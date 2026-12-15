@@ -1044,7 +1044,7 @@ fn the_three_routing_conditions_fold_from_the_days_events_and_clear_when_the_day
 }
 
 #[test]
-fn a_wall_names_the_ceiling_of_its_windows_kind_beside_the_shed_cap() {
+fn a_wall_names_the_ceiling_of_its_windows_kind() {
     const HOUR: i64 = 3_600_000;
     let t = 1_000 * HOUR;
     let spent = |account: &str, window: &str| EventRecord {
@@ -1072,9 +1072,80 @@ fn a_wall_names_the_ceiling_of_its_windows_kind_beside_the_shed_cap() {
             .collect::<Vec<_>>(),
         [
             ("a", serde_json::json!(["shed_cap", "five_hour_ceiling"])),
-            ("b", serde_json::json!(["shed_cap", "weekly_ceiling"])),
+            ("b", serde_json::json!(["weekly_ceiling"])),
         ],
         "a model week reads the weekly ceiling as the 7-day window does: {rows:?}"
+    );
+}
+
+#[test]
+fn a_weekly_wall_names_the_weekly_ceiling_alone_and_reads_no_round() {
+    const HOUR: i64 = 3_600_000;
+    let t = 1_000 * HOUR;
+    let spent = |at: i64, window: &str| EventRecord {
+        at,
+        kind: "window_spent".into(),
+        account_id: Some("a".into()),
+        detail: Some(serde_json::json!({ "window": window, "source": "poll" }).to_string()),
+        ..Default::default()
+    };
+    let (db, _dir) = common::temp_ledger();
+    for row in [
+        // A weekly projection round as a release that ran them stored it, an hour before the week was spent.
+        EventRecord {
+            at: t,
+            kind: "shedding_round".into(),
+            account_id: Some("a".into()),
+            pool_id: Some("p".into()),
+            detail: Some(
+                serde_json::json!({
+                    "window": "seven_day",
+                    "projection": 0.96,
+                    "trigger": "projection",
+                    "outcome": "marked 1",
+                    "reason": null,
+                })
+                .to_string(),
+            ),
+            ..Default::default()
+        },
+        spent(t + HOUR, "seven_day"),
+    ] {
+        db.insert_event(&row).unwrap();
+    }
+    let tables = phoebis_ledger::test_tables::subscription_costs();
+    let prices = phoebis_ledger::test_tables::api_prices();
+    let wall = |now: i64| {
+        db.write(|c| phoebis_ledger::fold_tick(c, &prices, &tables, None, now))
+            .unwrap();
+        let rows = db
+            .read_blocking(phoebis_ledger::routing_conditions)
+            .unwrap();
+        rows.iter()
+            .find(|r| r.kind.as_str() == "wall_reached" && r.subject_id == "a")
+            .unwrap_or_else(|| panic!("no wall on a: {rows:?}"))
+            .detail
+            .clone()
+    };
+    let detail = wall(t + 2 * HOUR);
+    assert_eq!(
+        (
+            &detail["setting"],
+            &detail["early_ms"],
+            &detail["projection_error"]
+        ),
+        (
+            &serde_json::json!(["weekly_ceiling"]),
+            &serde_json::Value::Null,
+            &serde_json::Value::Null
+        ),
+        "a weekly wall names no shed cap and reads no figure off the weekly round: {detail:?}"
+    );
+    db.insert_event(&spent(t + 2 * HOUR, "five_hour")).unwrap();
+    assert_eq!(
+        wall(t + 3 * HOUR)["setting"],
+        serde_json::json!(["shed_cap", "five_hour_ceiling", "weekly_ceiling"]),
+        "a 5-hour wall on the account brings the shed cap ahead of both ceilings"
     );
 }
 

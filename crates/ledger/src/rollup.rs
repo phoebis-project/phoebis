@@ -10,7 +10,9 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql, T
 
 use phoebis_bus::Kind;
 use phoebis_relay::{identifier_byte, is_filed_word, EFFORT_LEVELS, MAX_FILED_WORD_LEN};
-use phoebis_routing::{under_account_reason, window_length_ms, PinUsage, DAY_MS, HOUR_MS, WEEK_MS};
+use phoebis_routing::{
+    under_account_reason, window_length_ms, PinUsage, DAY_MS, FIVE_HOUR, HOUR_MS, WEEK_MS,
+};
 
 use crate::db::begin_write;
 #[cfg(test)]
@@ -1634,7 +1636,8 @@ pub const WEEKLY_CEILING_SETTING: &str = "weekly_ceiling";
 /// The settings each condition names, the ones an operator reads the condition against. The attention reader fills
 /// a cleared condition's `setting` from the same lists. A pool's round reads a sibling's runway over windows of both
 /// kinds, so `shed_no_runway` names both ceilings. A wall and a spent destination name the ceiling of the kind of
-/// each window they list, after `WALL_SETTINGS` on a wall.
+/// each window they list, after `WALL_SETTINGS` on a wall that lists the 5-hour window, since the shed rule tests that
+/// window alone.
 pub const CEILING_SETTINGS: &[&str] = &[FIVE_HOUR_CEILING_SETTING, WEEKLY_CEILING_SETTING];
 pub const WALL_SETTINGS: &[&str] = &[SHED_CAP_SETTING];
 pub const SLOW_SETTINGS: &[&str] = &[SLOW_DOWN_STRETCH_SETTING];
@@ -1774,7 +1777,8 @@ type Conditions = BTreeMap<(RoutingKind, String), Held>;
 
 /// The five routing conditions at `now` that `write_routing_conditions` writes, answered from reads alone: the trailing
 /// 24 hours of events, the slow-down spans standing at the day's cutoff, the hourly rollups' held time, the newest
-/// round ahead of each account's newest wall and the reconciled windows. Four read the trailing 24 hours of events:
+/// round ahead of each account's newest wall where that wall is on the 5-hour window, and the reconciled windows. Four
+/// read the trailing 24 hours of events:
 /// `shed_no_runway` per pool from its rounds that marked nothing for want of a destination with runway, each until a
 /// later event on its account refunds its window (a `window_reset`, `window_cleared` or `window_dropped` naming that
 /// window, or a `limit_reset_claimed` whose `cleared` lists it),
@@ -1787,11 +1791,12 @@ type Conditions = BTreeMap<(RoutingKind, String), Held>;
 /// `threshold_ms` of the newest counted span's start row,
 /// at least `SLOWED_LONG_FLOOR_MS`. The spans name the pool, the threshold and the start, so held time with no span in
 /// the day raises nothing. `since` is the oldest qualifying event's time, and for `slowed_long` the own start of the
-/// oldest span counted, which a span open from before the cutoff dates before the day. A wall reads the newest round on
-/// the account's newest wall's window inside that window's length before the wall: after a projection round its
-/// `projection_error` is one less the round's projection, after a stretch round its `early_ms` is the reset the wall's
-/// `window_spent` names less the wall's instant, 0 at or after the reset, and after a round the Fable reservation fired
-/// or with no round both are null. The fifth, `meter_drift`, reads the reconciled windows that ended inside
+/// oldest span counted, which a span open from before the cutoff dates before the day. An account whose newest wall is
+/// on the 5-hour window reads the newest round on that window within five hours before the wall: after a projection
+/// round its `projection_error` is one less the round's projection, zero or less behind a round on a horizon at the
+/// wall, after a stretch round its `early_ms` is the reset the wall's `window_spent` names less the wall's instant, 0 at
+/// or after the reset, and with no round both are null. An account whose newest wall is on a weekly window reads no
+/// round, so both are null. The fifth, `meter_drift`, reads the reconciled windows that ended inside
 /// `DRIFT_HOLD_MS` of `now`, the stored ones beside `tick`, the rows the same tick reconciled ahead of their write: per
 /// account, the newest row of each window with a rise of at least `MIN_RISE`, held while any reads outside `RATIO_LOW`
 /// to `RATIO_HIGH` over a priced share of at least `MIN_RISE`, `since` the oldest off row's `window_end` or `now` where
@@ -1990,13 +1995,19 @@ fn read_routing_conditions(
         entry.3 = (*at, window, detail);
     }
     for (account, (since, count, windows, (newest, window, detail))) in walls {
-        let round = newest_round(tx, account, window, newest)?;
-        // A projection round's projection that came true reads 1.0 at the wall, so the error is how far under the wall
-        // the round projected it, read off a round whose trigger is `projection` or that names no trigger, and off no
+        // Rounds run on the 5-hour window alone, so a weekly wall reads none, also where the ledger holds a weekly
+        // round of an earlier release.
+        let round = if window == FIVE_HOUR {
+            newest_round(tx, account, window, newest)?
+        } else {
+            None
+        };
+        // A projection round fires on a projection past the limit its horizon sets, which is the wall on a horizon at
+        // the wall, so the error, one less the projection, reads zero or less there. A 5-hour reading that names no
+        // reset stands on a horizon of five hours, whose limit is the 5-hour ceiling, so its round's error can read
+        // over zero. The error is read off a round whose trigger is `projection` or that names no trigger, and off no
         // other round. A stretch round's projection is the demand's at a moved horizon and measures nothing at the
-        // reset, where the slow-down paces the window to arrive, so its wall reads how early it came instead. The Fable
-        // reservation fires its round on the account's room while the projection can read far under the wall, so no
-        // projection predicted that wall.
+        // reset, where the slow-down paces the window to arrive, so its wall reads how early it came instead.
         let projection = round
             .as_ref()
             .filter(|round| matches!(round["trigger"].as_str(), None | Some("projection")))
@@ -2010,7 +2021,10 @@ fn read_routing_conditions(
                 detail: serde_json::json!({
                     "early_ms": early_ms(round.as_ref(), detail, newest),
                     "projection_error": projection.map(|p| 1.0 - p),
-                    "setting": window_settings(WALL_SETTINGS, &windows),
+                    "setting": window_settings(
+                        if windows.contains(FIVE_HOUR) { WALL_SETTINGS } else { &[] },
+                        &windows,
+                    ),
                     "walls": count,
                     "windows": windows,
                 }),
