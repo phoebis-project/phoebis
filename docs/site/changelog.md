@@ -29,6 +29,11 @@ the first release, 0.1.0.
   close no account for Fable and hold its room back in Pace's score. The routing log names such an account
   `fable_reserved` as its row's fit and partition and as the reason of such a move, and its member `closed` names the
   7-day room and the figure.
+- On a pool whose `protect_fable_allowance` is `steer` or `refuse`, Pace's score of a request of a model other than
+  Fable holds back the whole Fable room on an account open to the request, so new sessions leave an account ahead of
+  its Fable line, and the forecast of the account's Fable use until the score's deadline on a closed one
+  ([Selection](routing.md#selection)). A pool at `off` holds back the forecast on each account, as the releases up to
+  0.3.3 do on each pool.
 - This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
   registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
   ([Upgrades and renewals](operations.md#upgrades)).
