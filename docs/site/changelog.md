@@ -22,6 +22,13 @@ the first release, 0.1.0.
   ceiling in the fit alone. The routing log names such an account `at_ceiling` as its row's fit and partition and as the
   reason of such a move, and each candidate row gains the member `closed`, which names the line, its window, the
   window's reset, the prediction and the ceiling.
+- On a pool whose `protect_fable_allowance` is `steer` or `refuse`, an account whose 7-day room reads under its whole
+  Fable room, the cost model's week factor for the Fable week times the Fable week left, takes no new session of a
+  model other than Fable while an open account can take it, and with `migrate_when_spent` on its sessions of other
+  models move to an open account at their next request ([Moves](routing.md#moves)), where the releases up to 0.3.3
+  close no account for Fable and hold its room back in Pace's score. The routing log names such an account
+  `fable_reserved` as its row's fit and partition and as the reason of such a move, and its member `closed` names the
+  7-day room and the figure.
 - This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
   registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
   ([Upgrades and renewals](operations.md#upgrades)).
