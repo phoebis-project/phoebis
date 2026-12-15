@@ -5112,6 +5112,59 @@ fn a_pin_at_the_ceiling_line_waits_in_place_for_a_reset_inside_the_retry_bound()
     );
 }
 
+#[test]
+fn a_close_at_the_ceiling_holds_through_a_fall_of_two_points_and_opens_past_it() {
+    let s = snapshot(ceiling_pool());
+    let fresh = || {
+        let mut st = RoutingState::from_load(RoutingLoad::default());
+        st.record_sample("b", sample(0.1, 0.5, 500), 0);
+        st
+    };
+    // A fresh session at `now` over a's week read half a second before it: the pick, then a's fit and the instant
+    // of its close.
+    let placed = |st: &mut RoutingState, week: f64, now: i64| {
+        st.record_sample("a", sample(0.1, week, now - 500), 0);
+        let d = decide(
+            st,
+            &s,
+            &request(&s, None, "claude-sonnet-5", true, &[], now),
+            &mut rng(),
+        );
+        let a = candidate(&d.record, "a");
+        (
+            picked(&d.result).to_string(),
+            a.fit,
+            a.closed.as_ref().map(|closed| closed.since),
+        )
+    };
+    let mut st = fresh();
+    assert_eq!(
+        placed(&mut st, 0.90, 1_000),
+        ("b".into(), Some("at_ceiling"), Some(1_000)),
+        "a's week reads the ceiling itself"
+    );
+    assert_eq!(
+        placed(&mut st, 0.885, 2_000),
+        ("b".into(), Some("at_ceiling"), Some(1_000)),
+        "the close holds a's week a point and a half under the ceiling"
+    );
+    assert_eq!(
+        placed(&mut st, 0.879, 3_000).0,
+        "a",
+        "a's week falls more than two points under the ceiling"
+    );
+    assert_eq!(
+        placed(&mut st, 0.885, 4_000).0,
+        "a",
+        "the close cleared, so a reading under the ceiling closes nothing"
+    );
+    assert_eq!(
+        placed(&mut fresh(), 0.885, 1_000).0,
+        "a",
+        "no close came before the reading"
+    );
+}
+
 /// The pool of the Fable line's cases: `a` ahead of `b` under `protect`.
 fn fable_pool(protect: ProtectFableAllowance) -> Pool {
     Pool {

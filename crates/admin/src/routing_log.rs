@@ -439,19 +439,21 @@ pub(crate) struct DecisionRecord {
     /// (`at_ceiling` at the ceiling line, where a weekly window that the request draws reads at or over the pool's
     /// `weekly_ceiling` under 1.0, else `fable_reserved` at the Fable line, where on a pool whose
     /// `protect_fable_allowance` is `steer` or `refuse` the 7-day room of a request of a model other than Fable reads
-    /// under the cost model's Fable week factor times the Fable week left, with the 7-day window under 1.0), `window`
-    /// (the closing window that resets last, `seven_day` at the Fable line), `until` (that window's reset, null where
-    /// no closing window names one), at the ceiling line `prediction` (that window's prediction) and `ceiling` (the
-    /// pool's `weekly_ceiling`), and at the Fable line `room` (1 less the 7-day prediction) and `figure` (the week
-    /// factor times the Fable week left)), `partition` (the partition that dropped the member: `at_cap`, `at_ceiling`,
-    /// `fable_reserved`, `no_fit`, `spent` or `winding_down`, where a line's partition names a member that holds no
-    /// allowance `spent`), `rank`, `score`, `verdict` (`chosen`, `renewed`, `held_on`, `source`, `destination`,
-    /// `eligible`, `ranked`, `out` or `not_needed`), `runway_ms`, `fit` (`at_ceiling`, `ending`, `fable_reserved`,
-    /// `fits`, `least_bad`, `rewrite_only` or `spent`) and `binding` (the request's fit where a move's gate or the
-    /// `no_fit` partition read it, the runway null when unbounded, on a placement a `least_bad` row's runway to 1.0 and
-    /// its window, and an `at_ceiling`, `ending`, `fable_reserved` or `spent` row's null runway and window, where a
-    /// member that holds no allowance reads `spent` in place of `least_bad` or `ending`, and a member that a line
-    /// closed reads the word of its partition, `at_ceiling`, `fable_reserved` or `spent`),
+    /// under the cost model's Fable week factor times the Fable week left, with the 7-day window under 1.0, and a
+    /// member that a line closed stays closed while its reading stays within two points of the line), `window` (the
+    /// closing window that resets last, `seven_day` at the Fable line), `until` (that window's reset, null where no
+    /// closing window names one), `since` (when a decision first read the member at the line on that window), at the
+    /// ceiling line `prediction` (that window's prediction) and `ceiling` (the pool's `weekly_ceiling`), and at the
+    /// Fable line `room` (1 less the 7-day prediction) and `figure` (the week factor times the Fable week left)),
+    /// `partition` (the partition that dropped the member: `at_cap`, `at_ceiling`, `fable_reserved`, `no_fit`, `spent`
+    /// or `winding_down`, where a line's partition names a member that holds no allowance `spent`), `rank`, `score`,
+    /// `verdict` (`chosen`, `renewed`, `held_on`, `source`, `destination`, `eligible`, `ranked`, `out` or
+    /// `not_needed`), `runway_ms`, `fit` (`at_ceiling`, `ending`, `fable_reserved`, `fits`, `least_bad`, `rewrite_only`
+    /// or `spent`) and `binding` (the request's fit where a move's gate or the `no_fit` partition read it, the runway
+    /// null when unbounded, on a placement a `least_bad` row's runway to 1.0 and its window, and an `at_ceiling`,
+    /// `ending`, `fable_reserved` or `spent` row's null runway and window, where a member that holds no allowance reads
+    /// `spent` in place of `least_bad` or `ending`, and a member that a line closed reads the word of its partition,
+    /// `at_ceiling`, `fable_reserved` or `spent`),
     /// `burn` (the pins' burn by plan window, share per hour), `factor` (the member's slow-down factor as the last
     /// pinned selection on it read it, null with no read or on a pool whose slow-down is off).
     #[schema(value_type = Vec<Object>)]

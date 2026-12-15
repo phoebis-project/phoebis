@@ -324,12 +324,15 @@ pub struct CandidateFacts {
 }
 
 /// A line that closes a member: its word, the closing window that resets last with its reset (`None` where no closing
-/// window names one), and what the line read.
+/// window names one), the instant of the close, and what the line read.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct ClosedFacts {
     pub line: &'static str,
     pub window: &'static str,
     pub until: Option<i64>,
+    /// When a selection first read the member at the line on `window`, this decision's instant where it was the first.
+    /// The close holds the member closed while the window reads within two points under the line.
+    pub since: i64,
     #[serde(flatten)]
     pub reading: ClosedReading,
 }

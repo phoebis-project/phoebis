@@ -21,8 +21,8 @@ use tokio::time::Instant;
 use crate::affinity::{AffinityMap, PurgedEntry};
 use crate::listing::{row_for, snapshot_date};
 use crate::select::{
-    affinity_ttl_ms, lane_with_model, resolved, seconds_ms, Banded, SlowDownRead,
-    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW, SLOW_DOWN_WAIT_MS,
+    affinity_ttl_ms, lane_with_model, resolved, seconds_ms, Banded, Line, LineStanding,
+    SlowDownRead, RATE_LIMIT_REASON, RETRY_AFTER_WINDOW, SLOW_DOWN_WAIT_MS,
 };
 use crate::task::{account_reason, BurnRates, Generations, LastRequest};
 use crate::windows::{model_week, window_for, MODEL_WINDOWS};
@@ -1607,6 +1607,10 @@ pub struct RoutingState {
     /// that key's dated form once a resolution moved it. A placement of the agent reads the record in place of a fresh
     /// session's figures. Written through and loaded at the start.
     lapsed_agents: HashMap<PinKey, LapsedAgentRow>,
+    /// The instant a selection first read each account at a line on a window, by account id, window and line, for as
+    /// long as the close stands (`note_close`). Memory only: a restart starts with none, which costs at most one close
+    /// and open inside the margin before the next close.
+    line_closes: HashMap<(String, &'static str, Line), i64>,
     /// The ledger's last-answered spend per pool member and budgeted period, by `(pool_id, account_id, period)`;
     /// memory only.
     member_spend: HashMap<(String, String, BudgetPeriod), MemberSpend>,
@@ -1953,6 +1957,7 @@ impl RoutingState {
                 .into_iter()
                 .map(|record| (record.key(), record))
                 .collect(),
+            line_closes: HashMap::new(),
             member_spend: HashMap::new(),
             model_week_hours,
             next_epoch,
@@ -3357,6 +3362,43 @@ impl RoutingState {
         self.credits.remove(account_id);
         self.spend_heads.remove(account_id);
         self.spend_shares.remove(account_id);
+        self.line_closes.retain(|(id, _, _), _| id != account_id);
+    }
+
+    /// When a selection first read `account_id` at `line` on `window`, while that close stands.
+    pub(crate) fn close_since(
+        &self,
+        account_id: &str,
+        window: &'static str,
+        line: Line,
+    ) -> Option<i64> {
+        self.line_closes
+            .get(&(account_id.to_string(), window, line))
+            .copied()
+    }
+
+    /// A selection's note of where `account_id`'s `window` stands against `line` at `now`: at the line it marks the
+    /// close where none stands, within the margin it keeps what stands, and past the margin it clears the close.
+    pub(crate) fn note_close(
+        &mut self,
+        account_id: &str,
+        window: &'static str,
+        line: Line,
+        standing: LineStanding,
+        now: i64,
+    ) {
+        match standing {
+            LineStanding::At => {
+                self.line_closes
+                    .entry((account_id.to_string(), window, line))
+                    .or_insert(now);
+            }
+            LineStanding::Within => {}
+            LineStanding::Past => {
+                self.line_closes
+                    .remove(&(account_id.to_string(), window, line));
+            }
+        }
     }
 
     /// Every account's latest reading, by id: one snapshot for a caller that evaluates thresholds over all of them.
@@ -4776,9 +4818,9 @@ impl RoutingState {
         self.purge_projection_over(snapshot, &pinned);
         // None of these needs a deletion written: the overage rows cascade with the account and the next holder's
         // first reading replaces one left under another incarnation, the window and credits rows cascade too and
-        // the purge tick drops one of another incarnation, and charges and round-robin cursors are held in memory
-        // only. Samples, charges and cursors are keyed by id alone, so the reload drops those of a holder the id has
-        // moved past.
+        // the purge tick drops one of another incarnation, and charges, the closes at a line and round-robin cursors
+        // are held in memory only. Samples, charges, closes and cursors are keyed by id alone, so the reload drops
+        // those of a holder the id has moved past.
         let absent = |account_id: &str| snapshot.account(account_id).is_none();
         self.overage
             .retain(|account_id, evidence| !gone(account_id, evidence.incarnation));
@@ -4813,6 +4855,8 @@ impl RoutingState {
             });
         }
         self.charges.retain(|account_id, _| !absent(account_id));
+        self.line_closes
+            .retain(|(account_id, _, _), _| !absent(account_id));
         self.round_robin.retain(|(pool_id, _, cohort), _| {
             snapshot.pool(pool_id).is_some() && cohort.split(',').all(|id| !absent(id))
         });

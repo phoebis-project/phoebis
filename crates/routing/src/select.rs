@@ -35,6 +35,7 @@ use crate::state::{
     ResetHold, RoutingState, StateWrite, Tier, WindowReading, FAST_INPUT, FAST_OUTPUT, FIVE_HOUR,
     HOUR_MS, IN_FLIGHT_RECLAIM_MS, LAPSED_AGENT_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
 };
+use crate::task::SPENT_MARGIN;
 use crate::windows::{window_for, window_length_ms, MODEL_WINDOWS};
 use crate::{paid_source, term, Candidate, KeyRefusal, RegistrySnapshot, ResolveError};
 
@@ -1513,7 +1514,7 @@ fn holds_allowance(
 }
 
 /// A share under the wall at which the router treats an account as at the wall, for the requests that the line binds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Line {
     /// A weekly window that the request draws reads at or over the pool's `weekly_ceiling` under 1.0.
     Ceiling,
@@ -1539,6 +1540,8 @@ pub(crate) struct Closed {
     pub line: Line,
     pub window: &'static str,
     pub until: Option<i64>,
+    /// The instant of the close that a selection noted on the window and the line, `now` where none stands yet.
+    pub since: i64,
     /// Whether a closing window names no reset, so a wait in place would end with the account still closed.
     pub undated: bool,
     pub reading: LineReading,
@@ -1548,6 +1551,43 @@ pub(crate) struct Closed {
 pub(crate) enum LineReading {
     Ceiling { prediction: f64, ceiling: f64 },
     Fable { room: f64, figure: f64 },
+}
+
+/// Where a reading of a window stands against a line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum LineStanding {
+    /// At the line: it closes the account.
+    At,
+    /// Under the line by `SPENT_MARGIN` or less: a close that stands holds the account closed.
+    Within,
+    /// Under the line by more than `SPENT_MARGIN`: the account is open, and a close that stands clears.
+    Past,
+}
+
+/// Where a weekly window's prediction stands against the pool's `weekly_ceiling`.
+fn ceiling_standing(prediction: f64, ceiling: f64) -> LineStanding {
+    if prediction >= ceiling {
+        LineStanding::At
+    } else if prediction >= ceiling - SPENT_MARGIN {
+        LineStanding::Within
+    } else {
+        LineStanding::Past
+    }
+}
+
+/// Where the 7-day prediction `week` stands against the Fable line's `figure`, `None` at the 7-day wall, where the
+/// rules of a spent window decide, so a pool whose policy funds extra usage keeps the account there.
+fn fable_standing(week: f64, figure: f64) -> Option<LineStanding> {
+    let room = 1.0 - week;
+    if week >= 1.0 {
+        None
+    } else if room < figure {
+        Some(LineStanding::At)
+    } else if room < figure + SPENT_MARGIN {
+        Some(LineStanding::Within)
+    } else {
+        Some(LineStanding::Past)
+    }
 }
 
 /// What of the allowance test a request reads.
@@ -1613,7 +1653,9 @@ pub(crate) fn fable_figure(
 
 /// The line that closes `account_id` to a request judged in `window`, `None` for an account open to it. The ceiling
 /// line reads first, so an account at both lines stands at the ceiling line. A paid source draws no plan window, and
-/// an account with no prediction of a window reads that window as open.
+/// an account with no prediction of a window reads that window as open. A close that a selection noted on a window
+/// and a line (`note_lines`) holds the account closed while the window's reading stays within `SPENT_MARGIN` of the
+/// line.
 pub(crate) fn closed_at(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1625,13 +1667,26 @@ pub(crate) fn closed_at(
     if paid_source(snapshot, account_id) {
         return None;
     }
+    let closes = |name: &'static str, line: Line, standing: LineStanding| match standing {
+        LineStanding::At => true,
+        LineStanding::Within => state.close_since(account_id, name, line).is_some(),
+        LineStanding::Past => false,
+    };
+    let since =
+        |name: &'static str, line: Line| state.close_since(account_id, name, line).unwrap_or(now);
     if ceiling_line(pool) {
         let ceiling = pool.weekly_ceiling;
         let closing: Vec<(&'static str, f64, Option<i64>)> = weekly_windows(window)
             .filter_map(|name| {
                 state
                     .predicted(account_id, name, now)
-                    .filter(|reading| reading.utilization >= ceiling)
+                    .filter(|reading| {
+                        closes(
+                            name,
+                            Line::Ceiling,
+                            ceiling_standing(reading.utilization, ceiling),
+                        )
+                    })
                     .map(|reading| (name, reading.utilization, reading.reset))
             })
             .collect();
@@ -1646,6 +1701,7 @@ pub(crate) fn closed_at(
                 line: Line::Ceiling,
                 window: name,
                 until,
+                since: since(name, Line::Ceiling),
                 undated: closing.iter().any(|(_, _, reset)| reset.is_none()),
                 reading: LineReading::Ceiling {
                     prediction,
@@ -1659,15 +1715,53 @@ pub(crate) fn closed_at(
     }
     let week = state.predicted(account_id, SEVEN_DAY, now)?;
     let figure = fable_figure(state, snapshot, account_id, now)?;
-    let room = 1.0 - week.utilization;
-    // At the 7-day wall the rules of a spent window decide, so a pool whose policy funds extra usage keeps it there.
-    (week.utilization < 1.0 && room < figure).then_some(Closed {
-        line: Line::Fable,
-        window: SEVEN_DAY,
-        until: week.reset,
-        undated: week.reset.is_none(),
-        reading: LineReading::Fable { room, figure },
-    })
+    fable_standing(week.utilization, figure)
+        .is_some_and(|standing| closes(SEVEN_DAY, Line::Fable, standing))
+        .then(|| Closed {
+            line: Line::Fable,
+            window: SEVEN_DAY,
+            until: week.reset,
+            since: since(SEVEN_DAY, Line::Fable),
+            undated: week.reset.is_none(),
+            reading: LineReading::Fable {
+                room: 1.0 - week.utilization,
+                figure,
+            },
+        })
+}
+
+/// Notes where each window of `account_id` stands against each line that binds a request judged in `window`, the close
+/// that `closed_at` holds. Each line is noted whatever the other reads, so a close at the Fable line that a close at
+/// the ceiling line hides from `closed_at` holds once the ceiling line opens.
+fn note_lines(
+    state: &mut RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    account_id: &str,
+    window: &str,
+    now: i64,
+) {
+    if paid_source(snapshot, account_id) {
+        return;
+    }
+    if ceiling_line(pool) {
+        for name in weekly_windows(window) {
+            if let Some(reading) = state.predicted(account_id, name, now) {
+                let standing = ceiling_standing(reading.utilization, pool.weekly_ceiling);
+                state.note_close(account_id, name, Line::Ceiling, standing, now);
+            }
+        }
+    }
+    if !fable_line(pool, window) {
+        return;
+    }
+    let standing = state
+        .predicted(account_id, SEVEN_DAY, now)
+        .zip(fable_figure(state, snapshot, account_id, now))
+        .and_then(|(week, figure)| fable_standing(week.utilization, figure));
+    if let Some(standing) = standing {
+        state.note_close(account_id, SEVEN_DAY, Line::Fable, standing, now);
+    }
 }
 
 /// Whether a request of `draw` judged in `window` can go to `account_id`: a request sent fast passes, a request that
@@ -2420,6 +2514,21 @@ fn run(
     // its pool), the record's Pace figures are a placement's and leave the row out as `choose` does. A live pin's
     // renewal reads the row as every read other than a placement's own does.
     let placing_own = own_key.as_ref().filter(|_| pin.is_none());
+    // A request that reads the lines writes their closes, here ahead of each reader of `closed_at` below, so each
+    // reader of this selection reads one hold. A standing read, the projection and the probe holds write none and
+    // read the closes as the last such selection left them.
+    if Draw::of(request) == Draw::Lines {
+        for candidate in &request.candidates {
+            note_lines(
+                state,
+                snapshot,
+                pool,
+                &candidate.account_id,
+                window,
+                request.now,
+            );
+        }
+    }
     for candidate in &request.candidates {
         let blocking = state.blocking_cooldown(
             &candidate.account_id,
@@ -9750,6 +9859,7 @@ fn closed_facts(closed: Closed) -> ClosedFacts {
         line: closed.line.as_str(),
         window: closed.window,
         until: closed.until,
+        since: closed.since,
         reading: match closed.reading {
             LineReading::Ceiling {
                 prediction,
