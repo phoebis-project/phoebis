@@ -1630,9 +1630,9 @@ pub struct RoutingState {
     /// started, a keepalive probe left out, by the pin's key. An entry outlives `take_pin` and leaves where the pin's
     /// pace leaves.
     last_requests: HashMap<PinKey, LastRequest>,
-    /// When each window of the projection test first read over the ceiling at a pinned selection, keyed by pool id,
-    /// account id and window. Memory only: a restart starts from none. The stamp and the reading's reset it was set
-    /// under, `None` where the reading named none.
+    /// When the 5-hour window first read over the ceiling under the projection test at a pinned selection, keyed by
+    /// pool id, account id and window. Memory only: a restart starts from none. The stamp and the reading's reset it
+    /// was set under, `None` where the reading named none.
     projection_over: HashMap<(String, String, String), (i64, Option<i64>)>,
     /// The ledger's tables, which this crate cannot name, handed in by the task; unit tables until then, so a
     /// burn read through them is a token count.
@@ -4259,12 +4259,12 @@ impl RoutingState {
             .map(|(since, _)| *since)
     }
 
-    /// Sets the stamp at the first reading over the ceiling under the reading's `reset`, clears it at a reading at or
-    /// under, and restarts it at `now` under the new reset where the reset differs from the stamp's by `HOUR_MS` or
-    /// more in either direction, or where a 5-hour reading names none and the stamp's reset has passed. It leaves the
-    /// stamp alone otherwise: a smaller move keeps the stamp and its reset, a reading that names none beside a stamp
-    /// that names none keeps it, and a stamp that names none adopts the reading's reset, since a first reset is no
-    /// move.
+    /// Sets the 5-hour window's stamp at the first reading over the ceiling under the reading's `reset`, clears it at a
+    /// reading at or under, and restarts it at `now` under the new reset where the reset differs from the stamp's by
+    /// `HOUR_MS` or more in either direction, or where a reading names none and the stamp's reset has passed. It leaves
+    /// the stamp alone otherwise: a smaller move keeps the stamp and its reset, a reading that names none beside a
+    /// stamp that names none keeps it, and a stamp that names none adopts the reading's reset, since a first reset is
+    /// no move.
     pub fn note_projection(
         &mut self,
         pool_id: &str,
@@ -4291,7 +4291,7 @@ impl RoutingState {
             (Some(stamped), Some(reset)) => (reset - stamped).abs() >= HOUR_MS,
             // A 5-hour window past its reset names none until a sample follows, and the window the stamp was set under
             // ended there.
-            (Some(stamped), None) => window == FIVE_HOUR && stamped <= now,
+            (Some(stamped), None) => stamped <= now,
             (None, _) => false,
         };
         if restart {
@@ -4903,8 +4903,8 @@ impl RoutingState {
         }
     }
 
-    /// The projection stamps no test reads: every stamp of a pool whose shedding is off or that left the registry, the
-    /// 5-hour stamps of a pool that slows its pins, whose 5-hour test is the stretch, and the stamps of an account that
+    /// The projection stamps no test reads: every stamp of a pool whose shedding is off or that left the registry,
+    /// every stamp of a pool that slows its pins, whose 5-hour test is the stretch, and the stamps of an account that
     /// holds no pin of the pool, so a flipped switch or a quiet account starts its wait afresh. No age drops a stamp,
     /// since a window that reads over for hours keeps the stamp of its first reading over and the round after the
     /// dwell waits no second time. `pinned` holds the accounts a pin of each pool sits on.
@@ -4918,16 +4918,12 @@ impl RoutingState {
                 .get(pool_id)
                 .is_some_and(|accounts| accounts.contains(account_id))
         };
-        self.projection_over
-            .retain(|(pool_id, account_id, window), _| {
-                let Some(pool) = snapshot.pool(pool_id).filter(|pool| load_shedding(pool)) else {
-                    return false;
-                };
-                if window == FIVE_HOUR && slow_down(pool) {
-                    return false;
-                }
-                pinned(pool_id, account_id)
-            });
+        self.projection_over.retain(|(pool_id, account_id, _), _| {
+            let Some(pool) = snapshot.pool(pool_id).filter(|pool| load_shedding(pool)) else {
+                return false;
+            };
+            !slow_down(pool) && pinned(pool_id, account_id)
+        });
     }
 }
 

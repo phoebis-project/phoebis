@@ -31744,35 +31744,34 @@ fn the_purge_drops_the_projection_stamps_no_test_reads() {
             ..Pool::default()
         })
     };
-    // a holds a pin of the pool and b none, and both stand stamped over the ceiling on both windows.
+    // a holds a pin of the pool and b none, and both stand stamped over the ceiling on the 5-hour window.
     let mut st = rounding(vec![burning("s1", "a", 4.0, true, T)]);
-    for account in ["a", "b"] {
-        for window in [FIVE_HOUR, SEVEN_DAY] {
-            st.note_projection("p", account, window, true, None, T - MINUTE);
-        }
-    }
+    let stamp = |st: &mut RoutingState, account: &str| {
+        st.note_projection("p", account, FIVE_HOUR, true, None, T - MINUTE);
+    };
+    stamp(&mut st, "a");
+    stamp(&mut st, "b");
     let stamps = |st: &RoutingState| {
-        ["a", "b"].map(|account| {
-            [FIVE_HOUR, SEVEN_DAY].map(|window| st.projection_over_since("p", account, window))
-        })
+        ["a", "b"].map(|account| st.projection_over_since("p", account, FIVE_HOUR))
     };
     let stamped = Some(T - MINUTE);
     st.purge(&pool(true, false), T);
     assert_eq!(
         stamps(&st),
-        [[stamped, stamped], [None, None]],
-        "an account with no pin of the pool loses its stamps"
+        [stamped, None],
+        "an account with no pin of the pool loses its stamp"
     );
     st.purge(&pool(true, true), T);
     assert_eq!(
         stamps(&st),
-        [[None, stamped], [None, None]],
+        [None, None],
         "a pool that slows its pins tests the 5-hour window on the stretch"
     );
-    st.purge(&pool(false, true), T);
+    stamp(&mut st, "a");
+    st.purge(&pool(false, false), T);
     assert_eq!(
         stamps(&st),
-        [[None, None], [None, None]],
+        [None, None],
         "a pool with load shedding off tests no window"
     );
 }
