@@ -17,18 +17,25 @@ the first release, 0.1.0.
 - A pool takes the option `protect_fable_allowance` under each strategy, at `off`, `refuse` or `steer`, and a new pool
   starts at `off` ([Pools](routing.md#pools)), where the releases up to 0.3.3 hold no such option.
 - An account whose 7-day window or model week reads at or over the pool's `weekly_ceiling` under 1.0 takes no new
-  session while an account under the ceiling can take it, and with `migrate_when_spent` on its sessions move to an
-  account under the ceiling at their next request ([Moves](routing.md#moves)), where the releases up to 0.3.3 read the
-  ceiling in the fit alone. The routing log names such an account `at_ceiling` as its row's fit and partition and as the
-  reason of such a move, and each candidate row gains the member `closed`, which names the line, its window, the
-  window's reset, the prediction and the ceiling.
+  session, and with `migrate_when_spent` on its sessions move to an account under the ceiling at their next request
+  ([Moves](routing.md#moves)), where the releases up to 0.3.3 read the ceiling in the fit alone. The routing log names
+  such an account `at_ceiling` as its row's fit and partition and as the reason of such a move, and each candidate row
+  gains the member `closed`, which names the line, its window, the window's reset, the prediction and the ceiling.
 - On a pool whose `protect_fable_allowance` is `steer` or `refuse`, an account whose 7-day room reads under its whole
   Fable room, the cost model's week factor for the Fable week times the Fable week left, takes no new session of a
-  model other than Fable while an open account can take it, and with `migrate_when_spent` on its sessions of other
-  models move to an open account at their next request ([Moves](routing.md#moves)), where the releases up to 0.3.3
-  close no account for Fable and hold its room back in Pace's score. The routing log names such an account
-  `fable_reserved` as its row's fit and partition and as the reason of such a move, and its member `closed` names the
-  7-day room and the figure.
+  model other than Fable while an open account can take it, and under `refuse` none where no open account can, an
+  auxiliary call aside. With `migrate_when_spent` on, its sessions of other models move to an open account at their next
+  request ([Moves](routing.md#moves)), where the releases up to 0.3.3 close no account for Fable and hold its room back
+  in Pace's score. The routing log names such an account `fable_reserved` as its row's fit and partition and as the
+  reason of such a move, and its member `closed` names the 7-day room and the figure.
+- A pool at a `weekly_ceiling` under 1.0 refuses a request where each account that could take it stands at the
+  ceiling, and a pool whose `protect_fable_allowance` is `refuse` refuses a request of a model other than Fable where
+  each such account keeps its 7-day room for Fable. Each answers `429` `accounts_protected` with a message that names
+  the line, `Retry-After` and the `anthropic-ratelimit-unified-*` headers of the line's window
+  ([Refusal codes](client.md#refusal-codes)). The ledger counts such a request as a refusal by policy, and it raises no
+  `pool_exhausted`. An account under such a ceiling never reaches its weekly wall through the router or the extra usage
+  behind it, also where its weekly window reads spent, and at the 5-hour wall the pool's `overage_policy` decides as it
+  does on each pool. The releases up to 0.3.3 send such a request to an account and let the upstream decide.
 - On a pool whose `protect_fable_allowance` is `steer` or `refuse`, Pace's score of a request of a model other than
   Fable holds back the whole Fable room on an account open to the request, so new sessions leave an account ahead of
   its Fable line, and the forecast of the account's Fable use until the score's deadline on a closed one
