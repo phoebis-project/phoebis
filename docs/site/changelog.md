@@ -3,6 +3,14 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- The router runs shedding rounds on the 5-hour window alone: no round fires on the 7-day window, on a model week or on
+  the Fable reservation ([Moves](routing.md#moves)), where the releases up to 0.3.3 run those rounds. A session that
+  such a round marked before the upgrade stays on its account at its next request, and its mark clears as `healed`. The
+  pool warning `reservation_shedding_idle` leaves, where the releases up to 0.3.3 raise it on a pool whose option to
+  shed on the Fable reservation does nothing.
+
 ## 0.3.3
 
 - The description of a pool member's `pace_score` in the [API reference](api-reference.md) names the earlier of the
