@@ -48,6 +48,10 @@ the first release, 0.1.0.
   at 99.5 %, and the spent rule moves no session off an account that the upstream still serves
   ([Moves](routing.md#moves)), where the releases up to 0.3.3 store the poll's figure as read and read the window spent
   on the poll.
+- The `wall_reached` item of an account whose walls in the last 24 hours lie on weekly windows alone names
+  `weekly_ceiling` alone among its settings, and one whose newest wall lies on a weekly window reads `projection_error`
+  and `early_ms` as null ([Conditions and gauges](statistics.md#conditions-and-gauges)), where the releases up to 0.3.3
+  name `shed_cap` beside the weekly ceiling and read `projection_error` off a weekly projection round before the wall.
 - This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
   registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
   ([Upgrades and renewals](operations.md#upgrades)).
