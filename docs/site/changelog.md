@@ -16,6 +16,12 @@ the first release, 0.1.0.
   `steer`, and each other pool at `off` ([Pools](routing.md#pools)).
 - A pool takes the option `protect_fable_allowance` under each strategy, at `off`, `refuse` or `steer`, and a new pool
   starts at `off` ([Pools](routing.md#pools)), where the releases up to 0.3.3 hold no such option.
+- An account whose 7-day window or model week reads at or over the pool's `weekly_ceiling` under 1.0 takes no new
+  session while an account under the ceiling can take it, and with `migrate_when_spent` on its sessions move to an
+  account under the ceiling at their next request ([Moves](routing.md#moves)), where the releases up to 0.3.3 read the
+  ceiling in the fit alone. The routing log names such an account `at_ceiling` as its row's fit and partition and as the
+  reason of such a move, and each candidate row gains the member `closed`, which names the line, its window, the
+  window's reset, the prediction and the ceiling.
 - This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
   registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
   ([Upgrades and renewals](operations.md#upgrades)).
