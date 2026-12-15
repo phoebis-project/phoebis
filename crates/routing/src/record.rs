@@ -392,8 +392,10 @@ pub struct PaceFacts {
     /// hour: the burn the score subtracted. Beside a Fable reservation it is the demand of the pins and bookings whose
     /// model draws no model week, since the reservation stands for the others.
     pub burn: f64,
-    /// The share of the member's 7-day room the score held back for its expected use of a model week. Null where no
-    /// reservation applies.
+    /// The share of the member's 7-day room the score held back for the Fable week. On a pool whose
+    /// `protect_fable_allowance` is `steer` or `refuse` it is the whole Fable room, the figure of the Fable line, on an
+    /// account open to the request, and the forecast of the account's Fable use until the deadline on one closed to
+    /// it. A pool at `off` holds back the forecast on each account. Null where no reservation applies.
     pub fable_reservation: Option<f64>,
 }
 

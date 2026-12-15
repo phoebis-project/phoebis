@@ -1547,8 +1547,8 @@ pub struct AccountProjection {
     /// `pace_of`'s score whatever the account's kind: the spare rate on `seven_day` for an OAuth account, the
     /// remaining worst bucket for an api_key account (whose `windows` is empty).
     pub pace_score: f64,
-    /// The share of the account's 7-day room `pace_of` holds back for its expected Fable use on `seven_day`, the
-    /// figure `pace_score` subtracts, `None` where no reservation applies.
+    /// The share of the account's 7-day room `pace_of` holds back for the Fable week on `seven_day`, the figure
+    /// `pace_score` subtracts, `None` where no reservation applies.
     pub fable_reservation: Option<f64>,
     /// The slow-down entry in force for the account at the ask's instant, read through `slow_down_in_force`: `None`
     /// where the pool's switch is off, the account is an api_key one, an untiered one or one with no 5-hour reading,

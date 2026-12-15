@@ -424,8 +424,10 @@ pub(crate) struct DecisionRecord {
     /// `reserved` (the live bookings' rewrite the prediction carries)), `allowance_known`, `pace` (`remaining`,
     /// `reset`, `end`, `deadline`, `hours`, `score`, `window` (the window the score read, `seven_day` or the model's
     /// week such as `seven_day_fable`, null for an API key member), `burn` (the burn the score subtracts, share per
-    /// hour), `fable_reservation` (the share of the member's 7-day room the score held back for its expected Fable use,
-    /// null where no reservation applies), under Pace alone), `budget` (each `period`, `budget_usd`, `spent_usd`,
+    /// hour), `fable_reservation` (the share of the member's 7-day room the score held back for the Fable week: on a
+    /// pool whose `protect_fable_allowance` is `steer` or `refuse` the whole Fable room on a member open to the request
+    /// and the forecast of its Fable use on a closed one, on a pool at `off` the forecast on each member, null where no
+    /// reservation applies), under Pace alone), `budget` (each `period`, `budget_usd`, `spent_usd`,
     /// `period_start`, `period_end`, `observed_at`), `cooldowns` (each `scope`, `reason`, `window`, `until`,
     /// `blocking`), `credits` (`enabled`, `disabled_reason`, `utilization`, `observed_at`, `blocked`), `term` (`since`,
     /// `trial_ends_at`, `canceled`, `ends_at`, `winding_down`, `ended`), `prefix` (per rung the deepest entry the walk

@@ -5302,6 +5302,65 @@ fn the_fable_line_binds_no_account_at_the_seven_day_wall() {
 }
 
 #[test]
+fn pace_holds_back_the_whole_fable_room_among_open_accounts_and_the_forecast_among_closed_ones() {
+    let pace_pool = |protect| {
+        snapshot(Pool {
+            strategy: Strategy::Pace,
+            members: vec![("a", 0), ("b", 0)],
+            protect_fable_allowance: protect,
+            ..Pool::default()
+        })
+    };
+    // 7-day rooms of 0.45 and 0.30 stand over figures of 0.40 and 0.05, so both accounts are open. With no recorded
+    // Fable hour and no Fable pin, each forecast is zero.
+    let placed_open = |protect| {
+        let s = pace_pool(protect);
+        let mut st = loaded_with_hours(
+            Vec::new(),
+            Vec::new(),
+            fable_factor(0.5),
+            vec![
+                ("a", fable_read(0.55, 0.20, 24)),
+                ("b", fable_read(0.70, 0.90, 24)),
+            ],
+        );
+        let req = request(&s, None, "claude-sonnet-5", true, &[], RESERVED_AT);
+        picked(&select(&mut st, &s, &req, &mut rng()).0).to_string()
+    };
+    assert_eq!(
+        placed_open(ProtectFableAllowance::Off),
+        "a",
+        "0.45 over 24 hours outranks 0.30"
+    );
+    assert_eq!(
+        placed_open(ProtectFableAllowance::Steer),
+        "b",
+        "0.25 left over 24 hours outranks 0.05"
+    );
+    // 7-day rooms of 0.30 and 0.20 read under figures of 0.40 and 0.25, so the steering line closes both. a's record
+    // holds half a hundredth of the Fable week in the hour that just ended: 0.12 over the 24 hours, under the Fable
+    // room of 0.80, so the factor of a half holds back 0.06, and 0.24 left outranks b's 0.20.
+    let s = pace_pool(ProtectFableAllowance::Steer);
+    let mut st = loaded_with_hours(
+        vec![fable_hour("a", 99, 0.005)],
+        Vec::new(),
+        fable_factor(0.5),
+        vec![
+            ("a", fable_read(0.70, 0.20, 24)),
+            ("b", fable_read(0.80, 0.50, 24)),
+        ],
+    );
+    let req = request(&s, None, "claude-sonnet-5", true, &[], RESERVED_AT);
+    let d = decide(&mut st, &s, &req, &mut rng());
+    assert_eq!(picked(&d.result), "a");
+    assert!(
+        close(reservation_of(&d.record, "a"), 0.06),
+        "{:?}",
+        line(&d.record, "pick").facts
+    );
+}
+
+#[test]
 fn under_allow_a_spent_model_week_places_behind_a_plan_funded_sibling_unless_extra_usage_reads_blocked(
 ) {
     for prefer_subscription in [false, true] {

@@ -1178,14 +1178,18 @@ pub(crate) struct PoolMemberView {
     pub active_pins: usize,
     /// The score Pace ranks the member by under this pool's settings, whatever its kind: the spare rate on the 7-day
     /// window for an OAuth member (the share it can spend an hour until the earlier of the window's reset and the
-    /// account's end, less its pins' burn, where for a member that holds a Fable reading the room first loses its Fable
-    /// reservation and the burn counts its non-Fable pins alone), the room its worst live bucket leaves for an api_key
-    /// member. A member's score reads no model, and the 7-day window is the one every model draws. Null while the
-    /// router does not answer.
+    /// account's end, less its pins' burn, where for a member that holds a Fable reading the room first loses
+    /// `fable_reservation`, the whole Fable room on a member open to the request on a pool that protects the Fable
+    /// allowance and the forecast of its Fable use otherwise, and the burn counts its non-Fable pins alone), the room
+    /// its worst live bucket leaves for an api_key member. A member's score reads no model, and the 7-day window is the
+    /// one every model draws. Null while the router does not answer.
     pub pace_score: Option<f64>,
-    /// The share of the member's 7-day room Pace holds back for its expected Fable use, the reservation `pace_score`
-    /// subtracts. Null where no reservation applies (an api_key member, a usage-based seat, a member with no Fable
-    /// reading) and while the router does not answer.
+    /// The share of the member's 7-day room Pace holds back for the Fable week, the reservation `pace_score` subtracts.
+    /// On a pool whose `protect_fable_allowance` is `steer` or `refuse` it is the whole Fable room (the cost model's
+    /// Fable week factor times the Fable week left) on a member open to a request of a model other than Fable, and the
+    /// forecast of the member's Fable use until the score's deadline on a member closed to such a request. A pool at
+    /// `off` holds back the forecast on each member. Null where no reservation applies (an api_key member, a
+    /// usage-based seat, a member with no Fable reading) and while the router does not answer.
     pub fable_reservation: Option<f64>,
     /// The pins' burn on the member's 7-day window under this pool, in share per hour, null for an api_key member and
     /// a member with no reading of the window.

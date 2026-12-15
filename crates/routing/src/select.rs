@@ -9111,7 +9111,9 @@ pub(crate) fn pace_of(
 }
 
 /// `pace_of`'s figures, with the Fable reservation where `reserve` is set and the score and burn of no reservation
-/// otherwise.
+/// otherwise. On a pool whose `protect_fable_allowance` is `steer` or `refuse`, the reservation of a `seven_day`
+/// request is the figure of the Fable line (`fable_figure`) on an account open to the request and the forecast
+/// (`fable_reservation_of`) on one closed to it. A pool at `off` holds back the forecast on each account.
 #[allow(clippy::too_many_arguments)]
 fn pace_figures(
     state: &RoutingState,
@@ -9169,7 +9171,16 @@ fn pace_figures(
         ),
         None => (BTreeMap::new(), None),
     };
-    let fable_reservation = if reserve {
+    // The whole Fable room takes an open account's score to zero as the account nears its line, so new sessions leave
+    // it ahead of the line. A closed account holds back the forecast, so where a steering line closed each account the
+    // strategy ranks them by their expected Fable use.
+    let fable_reservation = if !reserve {
+        None
+    } else if fable_line(pool, window)
+        && draws_allowance(state, snapshot, pool, id, window, Draw::Lines, now)
+    {
+        fable_figure(state, snapshot, id, now)
+    } else {
         fable_reservation_of(
             state,
             id,
@@ -9179,8 +9190,6 @@ fn pace_figures(
             hours,
             per_hour(&demand, SEVEN_DAY_FABLE),
         )
-    } else {
-        None
     };
     let burn = match (fable_reservation, &off_model_weeks) {
         (Some(_), Some(off_model_weeks)) => per_hour(off_model_weeks, window),
@@ -9199,12 +9208,13 @@ fn pace_figures(
     }
 }
 
-/// The share of a member's 7-day room Pace holds back on a `seven_day` request for the member's expected use of the
-/// Fable week until the score's deadline: the pricer's `week_factor` times the smaller of the Fable room and the
-/// stronger of two rates over the score's `hours`, the peak hour of the member's record among the clock hours that
-/// ended within as many hours back as the score looks ahead (the hour still running counts at its sum so far) and
-/// `live`, the pins' demand on the week, each in share of the week per hour. `None` on a request on a model week, on a
-/// member with no Fable reading and where the pricer answers no factor.
+/// The forecast that Pace holds back from a member's 7-day room on a `seven_day` request where `pace_figures` holds
+/// back no figure of the Fable line, the member's expected use of the Fable week until the score's deadline: the
+/// pricer's `week_factor` times the smaller of the Fable room and the stronger of two rates over the score's `hours`,
+/// the peak hour of the member's record among the clock hours that ended within as many hours back as the score looks
+/// ahead (the hour still running counts at its sum so far) and `live`, the pins' demand on the week, each in share of
+/// the week per hour. `None` on a request on a model week, on a member with no Fable reading and where the pricer
+/// answers no factor.
 fn fable_reservation_of(
     state: &RoutingState,
     id: &str,
