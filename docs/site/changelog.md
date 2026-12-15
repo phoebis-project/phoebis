@@ -10,6 +10,15 @@ the first release, 0.1.0.
   such a round marked before the upgrade stays on its account at its next request, and its mark clears as `healed`. The
   pool warning `reservation_shedding_idle` leaves, where the releases up to 0.3.3 raise it on a pool whose option to
   shed on the Fable reservation does nothing.
+- The pool option `fable_reservation_shedding` leaves the admin API, and a pool body that sends it gets the `400` of an
+  unknown member, where the releases up to 0.3.3 take and answer it. After the upgrade a pool whose round on the Fable
+  reservation ran, under the strategy `pace` with `load_shedding` and the option on, stands at `protect_fable_allowance`
+  `steer`, and each other pool at `off` ([Pools](routing.md#pools)).
+- A pool takes the option `protect_fable_allowance` under each strategy, at `off`, `refuse` or `steer`, and a new pool
+  starts at `off` ([Pools](routing.md#pools)), where the releases up to 0.3.3 hold no such option.
+- This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
+  registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
+  ([Upgrades and renewals](operations.md#upgrades)).
 
 ## 0.3.3
 
