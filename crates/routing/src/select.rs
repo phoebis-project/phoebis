@@ -757,6 +757,13 @@ pub enum Exhaustion {
         deadline: i64,
         window: String,
     },
+    /// The earliest end among the obstacles is that of a line that refuses the request: the reset of `window`, the
+    /// line's window, on an account the line holds out.
+    Protected {
+        deadline: i64,
+        window: String,
+        line: Line,
+    },
     Untimed,
     /// Every fast-eligible candidate is out and at least one holds only a `fast_rate_limit` row: the earliest
     /// deadline.
@@ -870,9 +877,10 @@ pub const fn exhaustion_status(exhaustion: &Exhaustion, at_cap: bool) -> u16 {
         Exhaustion::ModelRejected => 404,
         Exhaustion::Pinned { obstacle } if obstacle.waits() => 429,
         Exhaustion::Untimed | Exhaustion::Pinned { .. } => 503,
-        Exhaustion::Timed { .. } | Exhaustion::FastLane { .. } | Exhaustion::FastCredits { .. } => {
-            429
-        }
+        Exhaustion::Timed { .. }
+        | Exhaustion::Protected { .. }
+        | Exhaustion::FastLane { .. }
+        | Exhaustion::FastCredits { .. } => 429,
     }
 }
 
@@ -920,8 +928,8 @@ pub enum SelectResult {
     Selected(Selection),
 }
 
-/// Why a candidate is out of the eligible set. Only a budget, a cooldown, an overage and a spent window carry a
-/// deadline the caller can wait for.
+/// Why a candidate is out of the eligible set. Only a budget, a cooldown, an overage, a spent window and a line carry
+/// a deadline the caller can wait for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Obstacle {
     Attempted,
@@ -948,6 +956,13 @@ pub enum Obstacle {
     Deleted,
     /// Canceled and past the saved end.
     Ended,
+    /// A line that refuses the request closes the account until `until`, the reset of `window`, the line's window.
+    /// Step 6's partitions and `spent_fence` give it to an account they hold out, and step 2 never does.
+    Line {
+        line: Line,
+        until: i64,
+        window: String,
+    },
     /// The account is in overage until `until`, which the pool's `never` policy refuses.
     Overage {
         until: i64,
@@ -968,7 +983,8 @@ pub enum Obstacle {
 
 impl Obstacle {
     /// The step-2 name `release_reasons` and the trace report for an obstacle: `attempted`, `budget`,
-    /// `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`, `spent`, or `subscription_ended`.
+    /// `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`, `spent`, or `subscription_ended`, and for a line
+    /// its word, `at_ceiling` or `fable_reserved`, which the exhausted step names.
     pub fn name(&self) -> &'static str {
         match self {
             Obstacle::Attempted => "attempted",
@@ -978,17 +994,19 @@ impl Obstacle {
             Obstacle::Credits { .. } => "credits",
             Obstacle::Deleted | Obstacle::Paused | Obstacle::Unready => "operator",
             Obstacle::Ended => "subscription_ended",
+            Obstacle::Line { line, .. } => line.as_str(),
             Obstacle::Overage { .. } => "overage",
             Obstacle::Spent { .. } => "spent",
         }
     }
 
-    /// When a wait clears the obstacle: the end of a budget's period, of a cooldown, of an overage and of a spent
-    /// window. None for each obstacle that no wait clears.
+    /// When a wait clears the obstacle: the end of a budget's period, of a cooldown, of a line's window, of an overage
+    /// and of a spent window. None for each obstacle that no wait clears.
     fn until(&self) -> Option<i64> {
         match self {
             Obstacle::Budget { until, .. }
             | Obstacle::Cooldown { until, .. }
+            | Obstacle::Line { until, .. }
             | Obstacle::Overage { until }
             | Obstacle::Spent { until, .. } => Some(*until),
             Obstacle::Attempted
@@ -1841,28 +1859,98 @@ fn draws_allowance(
     }
 }
 
-/// Whether an account with no allowance in the request's window still takes the request: under `allow`, where its
-/// extra usage is not read as blocked.
+/// Whether `line` refuses `request` where no account is open to it: the ceiling line refuses each request that reads
+/// it, and the Fable line refuses under `refuse` a request other than an auxiliary call.
+fn refuses(line: Line, pool: &PoolRow, request: &SelectRequest) -> bool {
+    match line {
+        Line::Ceiling => true,
+        Line::Fable => {
+            pool.protect_fable_allowance == ProtectFableAllowance::Refuse
+                && !placed_auxiliary_only(request)
+        }
+    }
+}
+
+/// The line that closes `account_id` to `request` judged in `window` where that line refuses the request, `None` for
+/// an account open to it, one at a steering line and a request that reads no line.
+fn refused_at(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    request: &SelectRequest,
+    account_id: &str,
+    window: &str,
+) -> Option<Closed> {
+    if Draw::of(request) != Draw::Lines {
+        return None;
+    }
+    closed_at(state, snapshot, pool, account_id, window, request.now)
+        .filter(|closed| refuses(closed.line, pool, request))
+}
+
+/// The one obstacle of an account that the refusing line `closed` holds out of a request judged in `window`, dated as
+/// the account serves again: by the latest reset among its spent windows (`spent_until`) and the line's window. The
+/// line's where its window resets after each spent window, the spent window's otherwise, a tie included, so an account
+/// whose weekly window reads spent under a ceiling below 1.0 answers on that window. `None` where no window names a
+/// reset.
+fn closed_obstacle(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    account_id: &str,
+    window: &str,
+    closed: &Closed,
+    now: i64,
+) -> Option<Obstacle> {
+    let spent = spent_obstacle(state, snapshot, account_id, window, now);
+    match closed.until {
+        Some(until)
+            if spent
+                .as_ref()
+                .and_then(Obstacle::until)
+                .is_none_or(|reset| until > reset) =>
+        {
+            Some(Obstacle::Line {
+                line: closed.line,
+                until,
+                window: closed.window.to_string(),
+            })
+        }
+        _ => spent,
+    }
+}
+
+/// Whether an account with no allowance in the request's window still takes a request of `draw` judged in `window`:
+/// under `allow`, where its extra usage is not read as blocked and, for a request that reads the lines, no line
+/// closes it.
 fn overage_funds(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     pool: &PoolRow,
     account_id: &str,
+    window: &str,
+    draw: Draw,
     now: i64,
 ) -> bool {
     // Extra usage funds every model, so under `allow` a spent window goes on in overage unless the poll read the
-    // account's extra usage as blocked. A state the poll has not read is no refusal.
+    // account's extra usage as blocked. A state the poll has not read is no refusal. The policy lifts no line, since
+    // the upstream bills extra usage behind the wall alone and a request on an account at a line draws the plan share
+    // that the line holds back. A weekly window spent under a ceiling below 1.0 stands at the ceiling line too.
     pool.overage_policy == OveragePolicy::Allow
         && state.credits_blocked(snapshot, account_id, now).is_none()
+        && (draw != Draw::Lines
+            || closed_at(state, snapshot, pool, account_id, window, now).is_none())
 }
 
-/// What a request bound to `account_id` answers where the account holds no allowance in `window` and
-/// `overage_funds` does not take the request: the spent obstacle of step 6's partition, dated by `spent_until`, or no
-/// obstacle where no spent window names a reset, which answers untimed as step 6 answers a pool of that one account.
-/// `None` for a request that goes on to the account: one outside the hold class, one judged in `seven_day`, whose
-/// allowance step 6 tests for no account either, a token count, a probe and a request sent fast. A count books nothing
-/// against the allowance, a probe answered here would read as exhausted while a sibling serves, and a fast request
-/// draws usage credits and no plan window, so each keeps its pin's account.
+/// What a request bound to `account_id` answers where a line that refuses it closes the account, with
+/// `migrate_when_spent` on, or where the account holds no allowance in `window` and `overage_funds` does not take the
+/// request. At a line the account's one obstacle (`closed_obstacle`), for a request judged in `seven_day` or in a model
+/// week alike, and at the wall the spent obstacle of step 6's partition, dated by `spent_until`. Either is no obstacle
+/// where no window names a reset, which answers untimed as step 6 answers a pool of that one account. `None` for a
+/// request that goes on to the account: one outside the hold class, a token count, a probe and a request sent fast,
+/// and at the wall alone one judged in `seven_day`, whose allowance step 6 tests for no account either. A count books
+/// nothing against the allowance, a probe answered here would read as exhausted while a sibling serves, and a fast
+/// request draws usage credits and no plan window, so each keeps its pin's account. With `migrate_when_spent` off a
+/// line binds placements and moves alone, so the bound request goes on to its account at a line.
 fn spent_fence(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1872,7 +1960,21 @@ fn spent_fence(
     window: &str,
     rec: &mut Recorder,
 ) -> Option<Exhaustion> {
-    // The fence tests the wall alone: a request of the hold class on an account at a line goes on to it.
+    if pool.shedding.migrate_when_spent && request.portability == Portability::Hold {
+        if let Some(closed) = refused_at(state, snapshot, pool, request, account_id, window) {
+            let held = closed_obstacle(state, snapshot, account_id, window, &closed, request.now);
+            // As step 6's partition of the line words an account it drops.
+            let word = if holds_allowance(state, snapshot, account_id, window, request.now) {
+                closed.line.as_str()
+            } else {
+                "spent"
+            };
+            if let Some(member) = rec.candidate_mut(account_id) {
+                member.partition = Some(word);
+            }
+            return Some(fenced(request, account_id, held, rec));
+        }
+    }
     let draw = if request.fast {
         Draw::Credits
     } else {
@@ -1883,7 +1985,7 @@ fn spent_fence(
         || request.probe.is_some()
         || window == SEVEN_DAY
         || draws_allowance(state, snapshot, pool, account_id, window, draw, request.now)
-        || overage_funds(state, snapshot, pool, account_id, request.now);
+        || overage_funds(state, snapshot, pool, account_id, window, draw, request.now);
     if goes_on {
         return None;
     }
@@ -2745,6 +2847,8 @@ fn run(
             Some(Obstacle::Deleted | Obstacle::Unready) => Some(PinnedObstacle::Operator),
             Some(Obstacle::Overage { until }) => Some(PinnedObstacle::Overage { until: *until }),
             Some(Obstacle::Spent { until, .. }) => Some(PinnedObstacle::Spent { until: *until }),
+            // A probe passes each line, so no line stands against its pinned member.
+            Some(Obstacle::Line { .. }) => None,
             None => None,
         };
         if let Some(obstacle) = standing {
@@ -2755,7 +2859,7 @@ fn run(
     }
 
     // Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve, but
-    // a request that `spent_fence` refuses for that account's allowance gets the spent window's answer, and a request
+    // a request that `spent_fence` refuses for that account's allowance or at a line gets that answer, and a request
     // bound by web search results or advisor results alone on an account that a line closes goes on with the pin to
     // step 4. Where that account cannot serve, a request of the hold class gets the account's own answer, and a
     // request bound by web search results or advisor results alone waits for it only where the wait ends while the pin
@@ -2864,8 +2968,8 @@ fn run(
     }
     // Past the idle expiry or a release at a client error the account that holds the state answers for a bound request
     // as a live pin's account does above: with its own obstacle outside the eligible set, and with the spent window's
-    // answer inside it where `spent_fence` refuses the request. The row or the record stays, so the bind keeps its
-    // start at the pin's last use.
+    // or the line's answer inside it where `spent_fence` refuses the request. The row or the record stays, so the bind
+    // keeps its start at the pin's last use.
     if let Some(account_id) = bound {
         let exhaustion = if bound_to.is_none() {
             let own = own_obstacle(state, snapshot, pool, request, account_id);
@@ -3054,12 +3158,17 @@ fn run(
 
     // Step 5: a live pin whose account is eligible is renewed; stickiness wins over priority.
     // A slowed pin waits before it renews. A pin whose account left the set takes the placement path below, whatever
-    // deadline stands on it.
+    // deadline stands on it, and so does a pin on an account that a line refusing the request closes, with
+    // `migrate_when_spent` on. As a request that the upstream refuses at the wall is placed afresh, an open sibling
+    // that the spent rule's gate left out or found at its cap still takes it, and with none open step 6 answers the
+    // line.
     if let Some(((current, current_key), warmth)) = pin.as_ref().zip(warmth) {
         // Step 1 read the pace before step 4's read could drop its deadline at a passed reset, so the record names the
         // deadline the pace holds once step 4 has read the account.
         rec.restamp_slow_down(state, current_key, request.now);
-        if let Some(candidate) = candidate_in(&eligible, &current.account_id) {
+        let refused = pool.shedding.migrate_when_spent
+            && refused_at(state, snapshot, pool, request, &current.account_id, window).is_some();
+        if let Some(candidate) = candidate_in(&eligible, &current.account_id).filter(|_| !refused) {
             if let Some(hold) =
                 renewal_hold(state, snapshot, pool, request, current, current_key, rec)
             {
@@ -3091,9 +3200,10 @@ fn run(
     // wider set it narrowed when it would otherwise empty the selection, and every candidate a partition drops joins
     // the trace under that partition's name.
     let mut skipped: Vec<Skipped> = Vec::new();
-    // A dated deadline for the accounts the model-window partition passes over, kept apart from `skipped`: it
-    // answers `exhaustion_of` when nothing is left to choose from, but every dropped candidate joins the trace as
-    // `spent` whether or not its reading names a reset, so the deadline never doubles as its own trace label.
+    // A dated deadline for the accounts the model-window partition and a refusing line's partition pass over, kept
+    // apart from `skipped`: it answers `exhaustion_of` when nothing is left to choose from, but every dropped candidate
+    // joins the trace under its partition's word whether or not its reading names a reset, so the deadline never
+    // doubles as its own trace label.
     let mut spent_deadlines: Vec<(String, Obstacle)> = Vec::new();
     // Under `allow`, the spent candidates kept on extra usage: `choose` orders them behind every plan-funded one.
     let mut spent_model: Vec<String> = Vec::new();
@@ -3126,11 +3236,26 @@ fn run(
                 left.push(c);
                 continue;
             }
-            if let Some(spent) = spent_obstacle(state, snapshot, &c.account_id, window, request.now)
-            {
-                spent_deadlines.push((c.account_id.clone(), spent));
+            // An account that a refusing line closes too is dropped here alone, since `overage_funds` keeps it out,
+            // with its one obstacle in place of the spent one.
+            let held = match refused_at(state, snapshot, pool, request, &c.account_id, window) {
+                Some(closed) => {
+                    closed_obstacle(state, snapshot, &c.account_id, window, &closed, request.now)
+                }
+                None => spent_obstacle(state, snapshot, &c.account_id, window, request.now),
+            };
+            if let Some(held) = held {
+                spent_deadlines.push((c.account_id.clone(), held));
             }
-            if overage_funds(state, snapshot, pool, &c.account_id, request.now) {
+            if overage_funds(
+                state,
+                snapshot,
+                pool,
+                &c.account_id,
+                window,
+                Draw::of(request),
+                request.now,
+            ) {
                 spent_model.push(c.account_id.clone());
                 left.push(c);
             } else {
@@ -3166,10 +3291,11 @@ fn run(
         partitions.push(Fact::text("spent", "off"));
     }
     // Each line passes each account it closes to the request over, under `spent` where the account holds no
-    // allowance and under the line's word otherwise, and falls through where it would empty the selection, so the
-    // strategy then picks among the closed accounts. A member it passes over keeps that word as its fit, with no
-    // runway, and one it let through stands on the fit ladder's last rung alone. `closed_at` names one line per
-    // account, so an account at both lines meets the ceiling line's partition alone.
+    // allowance and under the line's word otherwise. A steering line falls through where it would empty the selection,
+    // so the strategy then picks among the closed accounts, and a refusing line drops its accounts as a bound, each
+    // with its one obstacle, so where it leaves no account the selection answers the line. A member it passes over
+    // keeps that word as its fit, with no runway, and one it let through stands on the fit ladder's last rung alone.
+    // `closed_at` names one line per account, so an account at both lines meets the ceiling line's partition alone.
     let mut closed_words: Vec<(&str, FitWord)> = Vec::new();
     for (line, line_word, binds) in [
         (Line::Ceiling, FitWord::AtCeiling, ceiling_line(pool)),
@@ -3183,28 +3309,34 @@ fn run(
             partitions.push(Fact::text(line.as_str(), "off"));
             continue;
         }
+        let refusing = refuses(line, pool, request);
         let mut open: Vec<&Candidate> = Vec::new();
         for c in selection_set.iter().copied() {
-            let closes = closed_at(state, snapshot, pool, &c.account_id, window, request.now)
-                .is_some_and(|closed| closed.line == line);
-            if !closes {
+            let Some(closed) = closed_at(state, snapshot, pool, &c.account_id, window, request.now)
+                .filter(|closed| closed.line == line)
+            else {
                 open.push(c);
                 continue;
-            }
+            };
             let holds = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
                 holds_allowance(state, snapshot, &c.account_id, window, request.now)
             });
             let word = if holds { line_word } else { FitWord::Spent };
             closed_words.push((c.account_id.as_str(), word));
+            if refusing {
+                let held =
+                    closed_obstacle(state, snapshot, &c.account_id, window, &closed, request.now);
+                if let Some(held) = held {
+                    spent_deadlines.push((c.account_id.clone(), held));
+                }
+            }
         }
         let from = skipped.len();
-        partitions.push(narrow(
-            &mut selection_set,
-            &mut skipped,
-            open,
-            line.as_str(),
-            rec,
-        ));
+        partitions.push(if refusing {
+            keep_only(&mut selection_set, &mut skipped, open, line.as_str(), rec)
+        } else {
+            narrow(&mut selection_set, &mut skipped, open, line.as_str(), rec)
+        });
         for entry in &mut skipped[from..] {
             let word = read_of(&closed_words, &entry.account_id)
                 .expect("the partition passes over a closed account alone")
@@ -8556,6 +8688,19 @@ fn narrow<'a>(
             Fact::text(label, "fell_through")
         };
     }
+    keep_only(selection_set, skipped, kept, label, rec)
+}
+
+/// Replaces `selection_set` with `kept` whatever it leaves (a bound that drops its candidates as the spent partition
+/// drops a spent one), recording every dropped candidate under `label` in the trace and on its candidate row. Answers
+/// the partition's fact: the count dropped.
+fn keep_only<'a>(
+    selection_set: &mut Vec<&'a Candidate>,
+    skipped: &mut Vec<Skipped>,
+    kept: Vec<&'a Candidate>,
+    label: &'static str,
+    rec: &mut Recorder,
+) -> Fact {
     let mut dropped = 0;
     for c in selection_set.iter() {
         if candidate_in(&kept, &c.account_id).is_none() {
@@ -9632,7 +9777,8 @@ fn choose<'a>(
 /// limit anywhere answers the earliest fast reset, since the client waits for the fast lane rather than for a
 /// window it does not draw (`obstacle` names one only where it is the account's one blocker); a set whose every
 /// timed obstacle is a credits block answers the first one's reason, which no wait clears before the poll reads
-/// credits again.
+/// credits again. Otherwise the earliest end answers: `Protected` where it is a refusing line's, so the answer names
+/// the cause of its reset, and `Timed` for each other end.
 fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
     let fast_reset = obstacles
         .iter()
@@ -9657,6 +9803,7 @@ fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
             Obstacle::Credits { reason } => Some(Some(reason.as_str())),
             Obstacle::Budget { .. }
             | Obstacle::BudgetUnknown
+            | Obstacle::Line { .. }
             | Obstacle::Overage { .. }
             | Obstacle::Spent { .. } => Some(None),
             _ => None,
@@ -9669,10 +9816,13 @@ fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
             };
         }
     }
-    let cooldowns: Vec<(i64, String, String)> = obstacles
+    // Each end keeps the line it belongs to, so an earliest end that is a line's answers that line.
+    let cooldowns: Vec<(i64, String, String, Option<Line>)> = obstacles
         .into_iter()
         .filter_map(|o| match o {
-            Obstacle::Budget { until, .. } => Some((until, "overage".into(), "budget".into())),
+            Obstacle::Budget { until, .. } => {
+                Some((until, "overage".into(), "budget".into(), None))
+            }
             // A credits row's window is the upstream's refusal reason, a claim the client does not know; the
             // credits it refused are the overage the client does.
             Obstacle::Cooldown {
@@ -9680,24 +9830,34 @@ fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
                 reason,
                 scope: CooldownScope::FastCredits,
                 ..
-            } => Some((until, "overage".into(), reason)),
+            } => Some((until, "overage".into(), reason, None)),
             Obstacle::Cooldown {
                 until,
                 window,
                 reason,
                 ..
-            } => Some((until, window, reason)),
-            Obstacle::Overage { until } => Some((until, "overage".into(), "overage".into())),
-            Obstacle::Spent { until, window } => Some((until, window, "spent".into())),
+            } => Some((until, window, reason, None)),
+            Obstacle::Line {
+                line,
+                until,
+                window,
+            } => Some((until, window, line.as_str().into(), Some(line))),
+            Obstacle::Overage { until } => Some((until, "overage".into(), "overage".into(), None)),
+            Obstacle::Spent { until, window } => Some((until, window, "spent".into(), None)),
             _ => None,
         })
         .collect();
     let timed = cooldowns
         .iter()
-        .filter(|(_, _, reason)| reason != MODEL_REJECTED_REASON)
-        .min_by_key(|(until, _, _)| *until);
+        .filter(|(_, _, reason, _)| reason != MODEL_REJECTED_REASON)
+        .min_by_key(|(until, ..)| *until);
     match timed {
-        Some((deadline, window, _)) => Exhaustion::Timed {
+        Some((deadline, window, _, Some(line))) => Exhaustion::Protected {
+            deadline: *deadline,
+            window: window.clone(),
+            line: *line,
+        },
+        Some((deadline, window, _, None)) => Exhaustion::Timed {
             deadline: *deadline,
             window: window.clone(),
         },
@@ -9758,6 +9918,16 @@ fn exhaustion_facts(exhaustion: &Exhaustion, at_cap: bool) -> ExhaustionFacts {
             deadline: Some(*deadline),
             window: Some(window.clone()),
             ..facts("timed")
+        },
+        Exhaustion::Protected {
+            deadline,
+            window,
+            line,
+        } => ExhaustionFacts {
+            deadline: Some(*deadline),
+            window: Some(window.clone()),
+            obstacle: Some(line.as_str()),
+            ..facts("protected")
         },
         Exhaustion::Untimed => facts("untimed"),
         Exhaustion::FastLane { deadline } => ExhaustionFacts {
@@ -9921,6 +10091,10 @@ fn obstacle_facts(obstacle: &Obstacle) -> ObstacleFacts {
         },
         Obstacle::Spent { window, .. } => ObstacleFacts {
             reason: Some("spent".to_string()),
+            window: Some(window.clone()),
+            ..none
+        },
+        Obstacle::Line { window, .. } => ObstacleFacts {
             window: Some(window.clone()),
             ..none
         },

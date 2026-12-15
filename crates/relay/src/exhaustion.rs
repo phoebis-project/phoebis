@@ -1,16 +1,17 @@
 //! The answers for a pool with nothing to select: a 429 shaped like one rate-limited account so the client's
-//! automatic continue arms, a 503 only an operator can clear, the same 503 with a one-second retry for a key moved
-//! to another pool mid-flight, and the two 429s of a fast request no upstream's fast lane can take.
+//! automatic continue arms, for a pool whose accounts are rate limited and for one that refuses the request at a line,
+//! a 503 only an operator can clear, the same 503 with a one-second retry for a key moved to another pool mid-flight,
+//! and the two 429s of a fast request no upstream's fast lane can take.
 
 use std::borrow::Cow;
 
 use axum::http::HeaderValue;
 use axum::response::Response;
-use phoebis_routing::{Exhaustion, BUDGET_WINDOW, FIVE_HOUR, RETRY_AFTER_WINDOW};
+use phoebis_routing::{Exhaustion, Line, BUDGET_WINDOW, FIVE_HOUR, RETRY_AFTER_WINDOW};
 
 use crate::errors::{
-    exhaustion_status_code, Failure, FailureClass, ACCOUNTS_EXHAUSTED, ACCOUNTS_UNAVAILABLE,
-    MODEL_REJECTED,
+    exhaustion_status_code, Failure, FailureClass, ACCOUNTS_EXHAUSTED, ACCOUNTS_PROTECTED,
+    ACCOUNTS_UNAVAILABLE, MODEL_REJECTED,
 };
 use crate::ratelimit::{
     UNIFIED_OVERAGE_DISABLED_REASON, UNIFIED_REPRESENTATIVE_CLAIM, UNIFIED_RESET, UNIFIED_STATUS,
@@ -24,7 +25,11 @@ pub fn exhaustion_response(
 ) -> Response {
     let mut response = failure.response(request_id);
     match exhaustion {
-        Exhaustion::Timed { deadline, window } => {
+        // A line's window is a plan window the client knows, so its refusal arms the continue as a rate limit's does.
+        Exhaustion::Timed { deadline, window }
+        | Exhaustion::Protected {
+            deadline, window, ..
+        } => {
             // The client treats an unknown claim as no claim and then never arms its continue, so the one
             // window name it cannot know is rendered as the five-hour window, the deadline being what matters.
             // The spend window keeps its own name `spend` all the same: the client arms no continue on it, which
@@ -81,6 +86,14 @@ pub(crate) fn exhaustion_failure(exhaustion: &Exhaustion, now: i64) -> Failure {
             "every account in this pool is rate limited",
             Some(whole_seconds(*deadline, now)),
         ),
+        Exhaustion::Protected { deadline, line, .. } => (
+            "rate_limit_error",
+            match line {
+                Line::Ceiling => "this pool refuses requests at its weekly ceiling",
+                Line::Fable => "this pool holds its 7-day allowance for Fable",
+            },
+            Some(whole_seconds(*deadline, now)),
+        ),
         Exhaustion::FastLane { deadline } => (
             "rate_limit_error",
             "every account in this pool is at its fast limit",
@@ -112,7 +125,11 @@ fn exhaustion_class(exhaustion: &Exhaustion) -> FailureClass {
         // hold: conclusive, and no exhaustion of the pool for the attention gauge or the rollups to count.
         Exhaustion::Pinned { .. } => FailureClass::Rejected,
         Exhaustion::Timed { .. } | Exhaustion::Untimed => FailureClass::Exhausted,
-        Exhaustion::FastCredits { .. } | Exhaustion::FastLane { .. } => FailureClass::Refused,
+        // A line is the pool's own policy, so a request refused there counts as a refusal and no exhaustion of the
+        // pool.
+        Exhaustion::FastCredits { .. }
+        | Exhaustion::FastLane { .. }
+        | Exhaustion::Protected { .. } => FailureClass::Refused,
     }
 }
 
@@ -124,6 +141,7 @@ fn exhaustion_code(exhaustion: &Exhaustion) -> &'static str {
         Exhaustion::Pinned { obstacle } if obstacle.waits() => ACCOUNTS_EXHAUSTED,
         Exhaustion::Untimed | Exhaustion::Pinned { .. } => ACCOUNTS_UNAVAILABLE,
         Exhaustion::Timed { .. } => ACCOUNTS_EXHAUSTED,
+        Exhaustion::Protected { .. } => ACCOUNTS_PROTECTED,
         Exhaustion::FastLane { .. } => "fast_lane_exhausted",
         Exhaustion::FastCredits { .. } => "fast_credits_unavailable",
     }

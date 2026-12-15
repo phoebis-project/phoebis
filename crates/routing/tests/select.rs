@@ -7,7 +7,7 @@ use phoebis_routing::{
     AffinityRow, BandSegment, Banded, BudgetFacts, BurnRates, BurnUnit, CandidateFacts, ChainFacts,
     ClientClass, ClosedReading, CohortHold, CreditAccount, CreditsState, Decided, DecisionRecord,
     EvidenceSource, Exhaustion, FactEntity, FactValue, FailedOver, HeadMark, HoldFacts,
-    HoldOutcome, HoldReason, HoldWait, Holder, LaneFacts, LongContextRates, MemberSpend,
+    HoldOutcome, HoldReason, HoldWait, Holder, LaneFacts, Line, LongContextRates, MemberSpend,
     MigrateReason, MoveCause, Obstacle, OverageEvidence, PinRef, PinShed, PinUsage, PinnedObstacle,
     Placement, Portability, RateTable, Rates, RefusalFacts, RefusedRequest, RegimeRates,
     RegistrySnapshot, RequestFlags, Reservation, RoutingState, SelectRequest, SelectResult,
@@ -5301,6 +5301,354 @@ fn the_fable_line_binds_no_account_at_the_seven_day_wall() {
     assert_ne!(a.fit, Some("fable_reserved"));
 }
 
+/// `base` with `window` reading `utilization` and resetting at `reset`.
+fn resetting(
+    base: UtilizationSample,
+    window: &str,
+    utilization: f64,
+    reset: i64,
+) -> UtilizationSample {
+    let observed_at = base.observed_at;
+    base.with(
+        window,
+        WindowReading {
+            utilization,
+            reset: Some(reset),
+            observed_at,
+            source: WindowSource::Head,
+            plan: None,
+            tier: None,
+        },
+    )
+}
+
+/// A sample read at 500 whose 7-day window reads `seven_day` and resets at `reset`, its 5-hour window at 0.1.
+fn week_until(seven_day: f64, reset: i64) -> UtilizationSample {
+    resetting(sample(0.1, seven_day, 500), SEVEN_DAY, seven_day, reset)
+}
+
+/// A state whose cost model answers a Fable week factor of 0.5 and that holds each sample of `reads` on its account.
+fn line_state(reads: Vec<(&str, UtilizationSample)>) -> RoutingState {
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.set_share(fable_factor(0.5));
+    for (account, read) in reads {
+        st.record_sample(account, read, 0);
+    }
+    st
+}
+
+/// The answer of a pool whose `line` refuses the request until `deadline`, the reset of `window`.
+fn protected(deadline: i64, window: &str, line: Line) -> SelectResult {
+    SelectResult::Exhausted(Exhaustion::Protected {
+        deadline,
+        window: window.into(),
+        line,
+    })
+}
+
+#[test]
+fn a_pool_with_each_account_at_the_ceiling_answers_protected_at_the_earliest_reset() {
+    let (r1, r2) = (5 * HOUR, 6 * HOUR);
+    let s = snapshot(ceiling_pool());
+    let sonnet = request(&s, None, "claude-sonnet-5", true, &[], 1_000);
+    let mut st = line_state(vec![
+        ("a", week_until(0.90, r1)),
+        ("b", week_until(0.90, r2)),
+    ]);
+    let d = decide(&mut st, &s, &sonnet, &mut rng());
+    assert_eq!(d.result, protected(r1, SEVEN_DAY, Line::Ceiling));
+    assert_eq!(
+        fact(line(&d.record, "exhausted"), "kind"),
+        &FactValue::Text("protected".into())
+    );
+    // Each Fable week stands at the ceiling too and resets ahead of r1, so the 7-day window dates each account.
+    let fable = request(&s, None, "claude-fable-5-1", true, &[], 1_000);
+    let mut st = line_state(vec![
+        ("a", with_fable(week_until(0.90, r1), 0.90, Some(4 * HOUR))),
+        ("b", with_fable(week_until(0.90, r2), 0.90, Some(4 * HOUR))),
+    ]);
+    assert_eq!(
+        select(&mut st, &s, &fable, &mut rng()).0,
+        protected(r1, SEVEN_DAY, Line::Ceiling)
+    );
+    // Under `steer` each room of 0.10 reads under its figure of 0.40 as well, and the ceiling line, which refuses,
+    // names the accounts.
+    let steer = snapshot(Pool {
+        protect_fable_allowance: ProtectFableAllowance::Steer,
+        ..ceiling_pool()
+    });
+    let mut st = line_state(vec![
+        ("a", with_fable(week_until(0.90, r1), 0.20, None)),
+        ("b", with_fable(week_until(0.90, r2), 0.20, None)),
+    ]);
+    let req = request(&steer, None, "claude-sonnet-5", true, &[], 1_000);
+    assert_eq!(
+        select(&mut st, &steer, &req, &mut rng()).0,
+        protected(r1, SEVEN_DAY, Line::Ceiling)
+    );
+    let wall = snapshot(Pool {
+        policy: OveragePolicy::Allow,
+        weekly_ceiling: 1.0,
+        ..ceiling_pool()
+    });
+    let mut st = line_state(vec![("a", week_until(1.0, r1)), ("b", week_until(1.0, r2))]);
+    let req = request(&wall, None, "claude-sonnet-5", true, &[], 1_000);
+    assert!(
+        matches!(
+            select(&mut st, &wall, &req, &mut rng()).0,
+            SelectResult::Selected(_)
+        ),
+        "a ceiling of 1.0 is the wall, behind which extra usage serves"
+    );
+}
+
+#[test]
+fn both_accounts_at_the_fable_line_under_refuse_answer_protected() {
+    let (r1, r2) = (5 * HOUR, 6 * HOUR);
+    let s = snapshot(fable_pool(ProtectFableAllowance::Refuse));
+    // Each room of 0.30 reads under each figure of 0.40.
+    let mut st = line_state(vec![
+        ("a", with_fable(week_until(0.70, r1), 0.20, None)),
+        ("b", with_fable(week_until(0.70, r2), 0.20, None)),
+    ]);
+    let req = request(&s, None, "claude-sonnet-5", true, &[], 1_000);
+    assert_eq!(
+        select(&mut st, &s, &req, &mut rng()).0,
+        protected(r1, SEVEN_DAY, Line::Fable)
+    );
+}
+
+#[test]
+fn the_passes_of_a_refusing_line() {
+    let (r1, r2) = (5 * HOUR, 6 * HOUR);
+    let refuse = snapshot(fable_pool(ProtectFableAllowance::Refuse));
+    // Each room of 0.30 reads under each figure of 0.40.
+    let at_fable_line = |st: &mut RoutingState| {
+        st.record_sample("a", with_fable(week_until(0.70, r1), 0.20, None), 0);
+        st.record_sample("b", with_fable(week_until(0.70, r2), 0.20, None), 0);
+    };
+    let sonnet =
+        |session: Option<&str>, now| request(&refuse, session, "claude-sonnet-5", true, &[], now);
+    for (pass, req) in [
+        (
+            "an auxiliary call",
+            auxiliary(&refuse, &fresh_session(), 1_000),
+        ),
+        (
+            "a classifier call",
+            classifier_call(&refuse, &fresh_session(), 1_000),
+        ),
+        (
+            "a token count",
+            SelectRequest {
+                count: true,
+                ..sonnet(None, 1_000)
+            },
+        ),
+        ("a request sent fast", fast(sonnet(None, 1_000))),
+    ] {
+        let mut st = line_state(Vec::new());
+        at_fable_line(&mut st);
+        let result = select(&mut st, &refuse, &req, &mut rng()).0;
+        assert!(
+            matches!(result, SelectResult::Selected(_)),
+            "{pass}: {result:?}"
+        );
+    }
+    let mut st = line_state(Vec::new());
+    assert_eq!(
+        picked(&select(&mut st, &refuse, &sonnet(Some("s1"), 1_000), &mut rng()).0),
+        "a"
+    );
+    at_fable_line(&mut st);
+    let probe = SelectRequest {
+        probe: answered_on("a", 1),
+        ..sonnet(Some("s1"), 2_000)
+    };
+    let result = select(&mut st, &refuse, &probe, &mut rng()).0;
+    let SelectResult::Selected(sel) = &result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.renewed),
+        ("a", true),
+        "a probe renews its pin"
+    );
+
+    let ceiling = snapshot(ceiling_pool());
+    let at_ceiling = || {
+        line_state(vec![
+            ("a", week_until(0.90, r1)),
+            ("b", week_until(0.90, r2)),
+        ])
+    };
+    let call = auxiliary(&ceiling, &fresh_session(), 1_000);
+    assert_eq!(
+        select(&mut at_ceiling(), &ceiling, &call, &mut rng()).0,
+        protected(r1, SEVEN_DAY, Line::Ceiling),
+        "an auxiliary call reads the ceiling line as a turn does"
+    );
+    let call = classifier_call(&ceiling, &fresh_session(), 1_000);
+    let result = select(&mut at_ceiling(), &ceiling, &call, &mut rng()).0;
+    assert!(matches!(result, SelectResult::Selected(_)), "{result:?}");
+
+    // a's room of 0.30 reads under its figure of 0.40, and b's room of 0.50 stands past its figure and the margin.
+    let mut st = line_state(vec![
+        ("a", with_fable(week_until(0.70, r1), 0.20, None)),
+        ("b", with_fable(week_until(0.50, r2), 0.20, None)),
+    ]);
+    let call = auxiliary(&refuse, &fresh_session(), 1_000);
+    assert_eq!(
+        picked(&select(&mut st, &refuse, &call, &mut rng()).0),
+        "b",
+        "the Fable line steers an auxiliary call"
+    );
+}
+
+#[test]
+fn a_live_pin_at_the_ceiling_with_its_one_sibling_at_its_cap_is_held_and_with_it_closed_is_refused()
+{
+    let (r1, r2) = (5 * HOUR, 6 * HOUR);
+    let s = snapshot(Pool {
+        failover: Failover {
+            in_flight_cap: 1,
+            ..Failover::default()
+        },
+        ..ceiling_pool()
+    });
+    let req = |now| request(&s, Some("s1"), "claude-sonnet-5", true, &[], now);
+    // A state whose session `s1` placed its pin on a, which then reads the ceiling, and b as `b_read` names it.
+    let pinned_on_a = |b_read: UtilizationSample| {
+        let mut st = RoutingState::from_load(RoutingLoad::default());
+        assert_eq!(picked(&select(&mut st, &s, &req(1_000), &mut rng()).0), "a");
+        st.record_sample("a", week_until(0.90, r1), 0);
+        st.record_sample("b", b_read, 0);
+        st
+    };
+    let mut st = pinned_on_a(sample(0.1, 0.5, 500));
+    let _busy = st.in_flight().dispatched("b", 1_500);
+    let result = select(&mut st, &s, &req(2_000), &mut rng()).0;
+    let SelectResult::Held(hold) = &result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(
+        (hold.account_id.as_str(), hold.reason),
+        ("b", HoldReason::Cap)
+    );
+    let mut st = pinned_on_a(week_until(0.90, r2));
+    assert_eq!(
+        select(&mut st, &s, &req(2_000), &mut rng()).0,
+        protected(r1, SEVEN_DAY, Line::Ceiling)
+    );
+}
+
+#[test]
+fn a_hold_class_request_at_the_fable_line() {
+    let (r1, r2) = (5 * HOUR, 6 * HOUR);
+    // A turn of the hold class whose pin stands on a, on a pool at `protect` with `migrate_when_spent` as named, where
+    // each room of 0.30 reads under each figure of 0.40.
+    let decided = |protect, migrate_when_spent| {
+        let s = snapshot(Pool {
+            shedding: Shedding {
+                migrate_when_spent,
+                ..Shedding::default()
+            },
+            ..fable_pool(protect)
+        });
+        let req = |now| request(&s, Some("s1"), "claude-sonnet-5", false, &[], now);
+        let mut st = line_state(Vec::new());
+        assert_eq!(picked(&select(&mut st, &s, &req(1_000), &mut rng()).0), "a");
+        st.record_sample("a", with_fable(week_until(0.70, r1), 0.20, None), 0);
+        st.record_sample("b", with_fable(week_until(0.70, r2), 0.20, None), 0);
+        decide(&mut st, &s, &req(2_000), &mut rng())
+    };
+    let d = decided(ProtectFableAllowance::Refuse, true);
+    assert_eq!(d.result, protected(r1, SEVEN_DAY, Line::Fable));
+    assert_eq!(candidate(&d.record, "a").partition, Some("fable_reserved"));
+    assert_eq!(
+        landed(decided(ProtectFableAllowance::Steer, true).result),
+        ("a".into(), None),
+        "a steering line serves the bound request"
+    );
+    assert_eq!(
+        landed(decided(ProtectFableAllowance::Refuse, false).result),
+        ("a".into(), None),
+        "with migrate_when_spent off a line binds placements and moves alone"
+    );
+    // A Fable turn of the hold class whose pin stands on a, a's Fable week at 0.92 over the ceiling of 0.9 and its
+    // 7-day window at 0.50, b open.
+    let fable_reset = 4 * HOUR;
+    let fable_turn = |migrate_when_spent| {
+        let s = snapshot(Pool {
+            shedding: Shedding {
+                migrate_when_spent,
+                ..Shedding::default()
+            },
+            ..ceiling_pool()
+        });
+        let req = |now| request(&s, Some("s1"), "claude-fable-5-1", false, &[], now);
+        let mut st = line_state(Vec::new());
+        assert_eq!(picked(&select(&mut st, &s, &req(1_000), &mut rng()).0), "a");
+        st.record_sample(
+            "a",
+            with_fable(week_until(0.50, r1), 0.92, Some(fable_reset)),
+            0,
+        );
+        st.record_sample("b", with_fable(sample(0.1, 0.5, 500), 0.5, None), 0);
+        select(&mut st, &s, &req(2_000), &mut rng()).0
+    };
+    assert_eq!(
+        fable_turn(true),
+        protected(fable_reset, SEVEN_DAY_FABLE, Line::Ceiling)
+    );
+    assert_eq!(landed(fable_turn(false)), ("a".into(), None));
+}
+
+#[test]
+fn an_account_spent_on_its_seven_day_window_under_a_ceiling_below_one_reaches_no_extra_usage() {
+    let reset = 5 * HOUR;
+    let s = snapshot(Pool {
+        members: vec![("a", 0)],
+        policy: OveragePolicy::Allow,
+        ..ceiling_pool()
+    });
+    let mut st = line_state(vec![("a", week_until(1.0, reset))]);
+    let req = request(&s, None, "claude-sonnet-5", true, &[], 1_000);
+    assert_eq!(
+        select(&mut st, &s, &req, &mut rng()).0,
+        SelectResult::Exhausted(Exhaustion::Timed {
+            deadline: reset,
+            window: SEVEN_DAY.into()
+        })
+    );
+}
+
+#[test]
+fn an_account_spent_on_its_five_hour_window_and_at_the_ceiling_on_its_seven_day_window_answers_at_the_later_reset(
+) {
+    let (five_hour_reset, week_reset) = (1_000 + HOUR, 1_000 + 5 * 24 * HOUR);
+    let s = snapshot(Pool {
+        members: vec![("a", 0)],
+        ..ceiling_pool()
+    });
+    let read = with_fable(
+        resetting(
+            week_until(0.95, week_reset),
+            FIVE_HOUR,
+            1.0,
+            five_hour_reset,
+        ),
+        0.50,
+        None,
+    );
+    let mut st = line_state(vec![("a", read)]);
+    let req = request(&s, None, "claude-fable-5-1", true, &[], 1_000);
+    assert_eq!(
+        select(&mut st, &s, &req, &mut rng()).0,
+        protected(week_reset, SEVEN_DAY, Line::Ceiling)
+    );
+}
+
 #[test]
 fn pace_holds_back_the_whole_fable_room_among_open_accounts_and_the_forecast_among_closed_ones() {
     let pace_pool = |protect| {
@@ -5364,10 +5712,13 @@ fn pace_holds_back_the_whole_fable_room_among_open_accounts_and_the_forecast_amo
 fn under_allow_a_spent_model_week_places_behind_a_plan_funded_sibling_unless_extra_usage_reads_blocked(
 ) {
     for prefer_subscription in [false, true] {
+        // A weekly ceiling of 1.0, since a week spent under a lower one stands at the ceiling line, which keeps its
+        // account out of extra usage.
         let s = snapshot(Pool {
             policy: OveragePolicy::Allow,
             members: vec![("a", 0), ("b", 1)],
             prefer_subscription,
+            weekly_ceiling: 1.0,
             ..Pool::default()
         });
         let mut st = RoutingState::from_load(RoutingLoad::default());
@@ -5452,12 +5803,13 @@ fn under_allow_a_spent_model_week_places_behind_a_plan_funded_sibling_unless_ext
     }
 }
 
-/// A Fable request under `allow` on a pool of `a` alone, whose sample reads `spent`: with no credits reading the
-/// account goes on in overage, and a reading the poll took as blocked drops it.
+/// A Fable request under `allow` on a pool of `a` alone at a weekly ceiling of 1.0, whose sample reads `spent`: with no
+/// credits reading the account goes on in overage, and a reading the poll took as blocked drops it.
 fn spent_under_allow(spent: UtilizationSample, window: &str) {
     let s = snapshot(Pool {
         policy: OveragePolicy::Allow,
         members: vec![("a", 0)],
+        weekly_ceiling: 1.0,
         ..Pool::default()
     });
     let mut st = RoutingState::from_load(RoutingLoad::default());
@@ -18724,10 +19076,12 @@ fn the_candidate_table_fills_tier_pace_and_budget_for_every_member() {
 #[test]
 fn a_spent_model_member_s_tier_reads_the_partition_beside_a_plan_funded_sibling() {
     for prefer_subscription in [false, true] {
+        // A weekly ceiling of 1.0, so extra usage takes the spent week's member.
         let s = snapshot(Pool {
             policy: OveragePolicy::Allow,
             members: vec![("a", 0), ("b", 1)],
             prefer_subscription,
+            weekly_ceiling: 1.0,
             ..Pool::default()
         });
         let mut st = RoutingState::from_load(RoutingLoad::default());
@@ -23315,6 +23669,7 @@ fn with_no_member_holding_allowance_the_landing_stands_on_the_whole_set() {
     terms[1].cancellation = Cancellation::On {
         ends_at: Some(1_000 + 2 * HOUR),
     };
+    // A weekly ceiling of 1.0, since under a lower one each spent week stands at the ceiling line, which refuses.
     let s = snapshot_with_terms(
         Pool {
             members: vec![("a", 0), ("b", 1)],
@@ -23322,6 +23677,7 @@ fn with_no_member_holding_allowance_the_landing_stands_on_the_whole_set() {
                 wind_down_minutes: 180,
                 ..Failover::default()
             },
+            weekly_ceiling: 1.0,
             ..Pool::default()
         },
         terms,
@@ -23400,12 +23756,14 @@ fn a_member_kept_on_extra_usage_holds_no_allowance_so_a_member_inside_its_wind_d
                 wind_down_minutes: 180,
                 ..Failover::default()
             },
+            weekly_ceiling: 1.0,
             ..Pool::default()
         },
         terms,
     );
     let mut st = RoutingState::from_load(RoutingLoad::default());
-    // a's Fable week reads 1.0, which extra usage funds while no credits reading blocks it. b's reads 0.5.
+    // a's Fable week reads 1.0, which extra usage funds while no credits reading blocks it and no ceiling under 1.0
+    // holds a at the ceiling line. b's reads 0.5.
     st.record_sample(
         "a",
         with_fable(sample(0.2, 0.1, 1_000), 1.0, Some(9 * HOUR)),
@@ -34195,12 +34553,14 @@ fn a_row_its_pool_left_seven_days_back_under_a_longer_ttl_hands_its_mark_and_sum
     );
 }
 
-/// The pool of `bind_pool` under the overage policy `policy`, which `bind_pool` leaves at `prefer_plan`.
+/// The pool of `bind_pool` under the overage policy `policy`, which `bind_pool` leaves at `prefer_plan`, at a weekly
+/// ceiling of 1.0, so a spent week meets the wall alone and no ceiling line.
 fn bind_pool_under(policy: OveragePolicy) -> RegistrySnapshot {
     snapshot(Pool {
         policy,
         affinity: 300,
         members: vec![("a", 0), ("b", 1)],
+        weekly_ceiling: 1.0,
         ..Pool::default()
     })
 }

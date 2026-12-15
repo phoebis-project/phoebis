@@ -198,6 +198,9 @@ pub(crate) fn key_body_reads() -> Failure {
 const ACCOUNTS_AT_CAP: &str = "accounts_at_cap";
 /// The error code of a pool whose every account is rate limited until a known deadline.
 pub const ACCOUNTS_EXHAUSTED: &str = "accounts_exhausted";
+/// The error code of a request that the pool refuses at a line, where each account it could take stands at a line that
+/// refuses it.
+pub const ACCOUNTS_PROTECTED: &str = "accounts_protected";
 /// The error code of a pool with no account that can serve requests, and of a bound account that cannot.
 pub const ACCOUNTS_UNAVAILABLE: &str = "accounts_unavailable";
 

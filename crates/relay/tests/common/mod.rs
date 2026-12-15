@@ -217,6 +217,8 @@ pub struct PoolSpec {
     pub overage_policy: OveragePolicy,
     pub strategy: Strategy,
     pub thinking_diagnostics: bool,
+    /// The pool's ceiling on the 7-day window and each model week, 1.0 by default, which holds no ceiling line.
+    pub weekly_ceiling: f64,
 }
 
 impl Default for PoolSpec {
@@ -235,6 +237,7 @@ impl Default for PoolSpec {
             overage_policy: OveragePolicy::PreferPlan,
             strategy: Strategy::Priority,
             thinking_diagnostics: false,
+            weekly_ceiling: 1.0,
         }
     }
 }
@@ -949,6 +952,7 @@ async fn build(
                     strategy: pool.strategy,
                     affinity_ttl_seconds: pool.affinity_ttl_seconds,
                     overage_policy: pool.overage_policy,
+                    weekly_ceiling: pool.weekly_ceiling,
                     model_rules: pool.model_rules,
                     prefer_subscription: false,
                     failover: pool.failover,

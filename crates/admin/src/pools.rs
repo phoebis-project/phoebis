@@ -1513,12 +1513,14 @@ fn member_word(projection: Option<&AccountProjection>) -> Eligibility {
     // it does not answer, and routes that member nothing at that instant. A member with no usage reading still has a
     // projection, so it reads `eligible` or its obstacle's word. No account is attempted and the fast lane is off for
     // a projection, so the attempted and credits obstacles never arise, and neither takes a member out of the pool's
-    // standard set.
+    // standard set. A projection's obstacle holds no line either, since a line is no hold on the whole account.
     let Some(projection) = projection else {
         return Eligibility::Unknown;
     };
     match &projection.obstacle {
-        None | Some(Obstacle::Attempted | Obstacle::Credits { .. }) => Eligibility::Eligible,
+        None | Some(Obstacle::Attempted | Obstacle::Credits { .. } | Obstacle::Line { .. }) => {
+            Eligibility::Eligible
+        }
         Some(Obstacle::Budget { .. }) => Eligibility::Budget,
         Some(Obstacle::BudgetUnknown) => Eligibility::BudgetUnknown,
         Some(Obstacle::Cooldown { .. }) => Eligibility::Cooldown,

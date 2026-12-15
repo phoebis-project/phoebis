@@ -47,8 +47,8 @@ pub use chains::Chains;
 pub use classify::{Cooldown, Verdict, SPEND_CAP_REASON};
 pub use drift::DriftKind;
 pub use errors::{
-    anthropic_error, no_store, ACCOUNTS_EXHAUSTED, ACCOUNTS_UNAVAILABLE, BODY_OVER_BUDGET,
-    BODY_RESERVED_KEY, CLIENT_GONE_CODE, ERROR_CODE_HEADER, LEDGER_BEHIND,
+    anthropic_error, no_store, ACCOUNTS_EXHAUSTED, ACCOUNTS_PROTECTED, ACCOUNTS_UNAVAILABLE,
+    BODY_OVER_BUDGET, BODY_RESERVED_KEY, CLIENT_GONE_CODE, ERROR_CODE_HEADER, LEDGER_BEHIND,
 };
 pub use hold::INSPECT_BUFFER;
 pub use identity::{

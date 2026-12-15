@@ -9,6 +9,7 @@ use phoebis_bus::{Kind, Outcome};
 
 /// The codes that flag a rejected request with no attempt as refused, alphabetical.
 const REFUSAL_CODES: &[&str] = &[
+    phoebis_relay::ACCOUNTS_PROTECTED,
     "auth_ambiguous",
     "auth_malformed",
     "auth_missing",

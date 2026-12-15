@@ -282,7 +282,8 @@ pub(crate) struct SummaryExhaustion {
     pub window: Option<String>,
     pub reason: Option<String>,
     /// On a `pinned` exhaustion, the standing a probe was answered on: `attempted`, `budget_unknown`, `cooldown`,
-    /// `credits`, `no_pin`, `operator`, `overage`, `pin_moved`, `spent` or `subscription_ended`. Null on every other
+    /// `credits`, `no_pin`, `operator`, `overage`, `pin_moved`, `spent` or `subscription_ended`. On a `protected`
+    /// exhaustion, the word of the line whose window ends first: `at_ceiling` or `fable_reserved`. Null on every other
     /// kind.
     pub obstacle: Option<String>,
     /// The HTTP status of the exhaustion's answer. Absent on a row of an earlier build.
@@ -462,12 +463,14 @@ pub(crate) struct DecisionRecord {
     pub candidates: Vec<Value>,
     /// The steps in the order the engine ran them, each `step`, `verdict` and `facts`, each fact `key`, `value`,
     /// `account_id`, `unit`. The `partitions` step's facts `at_ceiling` and `fable_reserved` are each the count of the
-    /// members that the line passed over, `fell_through` where it would have left no member, or `off` for a request
-    /// sent fast, a token count, a keepalive probe and a marked classifier call, `at_ceiling` also on a pool at a
-    /// `weekly_ceiling` of 1.0, and `fable_reserved` also on a pool whose `protect_fable_allowance` is `off` and for a
-    /// request judged in a model's own week, such as a Fable request. The `move:spent` step carries the fact `line`
-    /// (`at_ceiling` or `fable_reserved`) beside `holds_allowance` false where a line alone closed the pin's account,
-    /// at `held`, at `fired` and at `no` with `no_destination`, and no such fact at a spent window.
+    /// members that the line passed over, `fell_through` where a line that steers the request would have left no
+    /// member, or `off` for a request sent fast, a token count, a keepalive probe and a marked classifier call,
+    /// `at_ceiling` also on a pool at a `weekly_ceiling` of 1.0, and `fable_reserved` also on a pool whose
+    /// `protect_fable_allowance` is `off` and for a request judged in a model's own week, such as a Fable request. A
+    /// line that refuses the request, the ceiling line and on a pool at `refuse` the Fable line for a request other
+    /// than an auxiliary call, drops each member it closes and never falls through. The `move:spent` step carries the
+    /// fact `line` (`at_ceiling` or `fable_reserved`) beside `holds_allowance` false where a line alone closed the
+    /// pin's account, at `held`, at `fired` and at `no` with `no_destination`, and no such fact at a spent window.
     #[schema(value_type = Vec<Object>)]
     pub walk: Vec<Value>,
     /// `kind`, `account_id`, `from_account_id`, `upstream_model`, `tier`, `strategy`, `rule`, `rung` (`rung`,
@@ -480,9 +483,11 @@ pub(crate) struct DecisionRecord {
     /// realize together), `stretch_ms`, `threshold_ms` and `cycle_ms` (the pin's cycle)), `exhaustion` (`kind`,
     /// `deadline`, `window`, `reason`, `obstacle` (on a `pinned` exhaustion the standing a probe was answered on:
     /// `attempted`, `budget_unknown`, `cooldown`, `credits`, `no_pin`, `operator`, `overage`, `pin_moved`, `spent` or
-    /// `subscription_ended`, with `deadline` filled on `cooldown`, `overage` and `spent`), `status` (the HTTP status
-    /// of the exhaustion's answer, absent on a record of an earlier build)), `refusal` (`kind`, `code`, `reason`),
-    /// `cohort_hold` (`waited_on`, `cohort`, `held_ms` (every wait summed), `waits` (each `reason`, `cap`,
+    /// `subscription_ended`, with `deadline` filled on `cooldown`, `overage` and `spent`, and on a `protected`
+    /// exhaustion, where a line that refuses the request held each member out and a line's window ends first, the
+    /// line's word, `at_ceiling` or `fable_reserved`, beside that window and its reset as `deadline`), `status` (the
+    /// HTTP status of the exhaustion's answer, absent on a record of an earlier build)), `refusal` (`kind`, `code`,
+    /// `reason`), `cohort_hold` (`waited_on`, `cohort`, `held_ms` (every wait summed), `waits` (each `reason`, `cap`,
     /// `reset`, `slow_down` or `rewrite`, and its `held_ms`)), `shed_marks`, `mark_cleared` (`reason`, `marked_at`,
     /// `marked_on`, `marked_window`, `projection`, `stretch_ms` and `threshold_ms` (the stretch and the threshold the
     /// heal read where a 5-hour mark healed on its stretch), and `limit` (the line the healing projection read at or
