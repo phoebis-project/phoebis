@@ -305,10 +305,10 @@ export function poolWarnings(pool: WarnedSettings, cohort: number): PoolWarning[
   }
   // With the slow-down on, a session over the ceiling is slowed toward the reset rather than left to spend its window.
   if (!pool.loadShedding && !pool.slowDown) {
-    warn('shedding_off', ['load_shedding', 'slow_down'], 'With load shedding off no round marks sessions on a member whose window would pass the ceiling, so a session stays until its window is spent or its account refuses it.');
+    warn('shedding_off', ['load_shedding', 'slow_down'], 'With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the ceiling, so a session stays until its window is spent or its account refuses it.');
   }
   if (!pool.migrateWhenSpent) {
-    warn('spent_moves_off', ['migrate_when_spent'], 'With spent moves off a session stays on a spent account until the upstream refuses it, so the destination gate never runs for that move.');
+    warn('spent_moves_off', ['migrate_when_spent'], 'With spent moves off a session stays on an account whose window is spent, or that stands at the weekly ceiling or holds its 7-day room for Fable, until the upstream refuses it, so the destination gate never runs for that move.');
   }
   if (pool.warmSessions === 'never') {
     warn('warm_never', ['warm_sessions'], 'With warm sessions never a round stops after the cold sessions, so the excess is covered only while cold sessions carry it.');

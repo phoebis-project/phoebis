@@ -80,7 +80,6 @@ const WARNING_FIELD_GROUP: Readonly<Record<string, PoolGroup>> = {
   affinity_ttl_seconds: 'pinning',
   burn_average_seconds: 'utilization',
   cache_ttl: 'cacheTtl',
-  fable_reservation_shedding: 'shedding',
   five_hour_ceiling: 'utilization',
   in_flight_cap: 'failover',
   load_shedding: 'shedding',
@@ -1190,12 +1189,12 @@ const formFrom = (pool: Pool): PoolForm => ({
   customAffinity: !isPreset(pool.affinityTtlSeconds),
   engine: {
     burnAverageSeconds: pool.burnAverageSeconds,
-    fableReservationShedding: pool.fableReservationShedding,
     fiveHourCeiling: pool.fiveHourCeiling,
     inFlightCap: pool.inFlightCap,
     loadShedding: pool.loadShedding,
     migrateWhenSpent: pool.migrateWhenSpent,
     overageMoveGraceMinutes: pool.overageMoveGraceMinutes,
+    protectFableAllowance: pool.protectFableAllowance,
     retryInPlaceSeconds: pool.retryInPlaceSeconds,
     returnToPlan: pool.returnToPlan,
     returnToPlanDwellSeconds: pool.returnToPlanDwellSeconds,
@@ -1539,18 +1538,14 @@ function PoolDialog({
       label: a.label,
       sevenDay: windowOf(a, '7d')?.utilization ?? null,
     }));
-    // The route's verdict, Fable reservation and factor per stored member, so a member in cooldown is no destination
-    // for a shed session, a member not saved yet holds no reservation, and a member whose account did not load is read
-    // by its stored factor.
+    // The route's verdict and factor per stored member, so a member in cooldown is no destination for a shed session,
+    // and a member whose account did not load is read by its stored factor.
     const stored = new Map((pool?.members ?? []).map((m) => [m.accountId, m]));
     const previewed = previewInput(input, form, opened);
     const preview = shedPreview(
       {
         ...previewed,
-        members: previewed.members.map((m) => {
-          const s = stored.get(m.accountId);
-          return { ...m, eligible: s?.eligible, fableReservation: s?.fableReservation ?? null };
-        }),
+        members: previewed.members.map((m) => ({ ...m, eligible: stored.get(m.accountId)?.eligible })),
       },
       accounts,
       pinsRead.current ?? [],
@@ -2094,11 +2089,6 @@ function PoolDialog({
                 }
               >
                 <ChoiceList choices={WARM_CHOICES} invalid={invalid('Warm sessions')} label="Warm sessions" name={`warm-${pool?.id ?? 'new'}`} onChange={(v) => setEngine('warmSessions', v)} value={form.engine.warmSessions} />
-              </Field>
-            </Expert>
-            <Expert>
-              <Field label="Fable reservation shedding" beside hint="On, under the Pace strategy, a round also runs on a member whose 7-day room is smaller than its Fable reservation. It marks non-Fable sessions alone, up to the shed cap.">
-                <Toggle checked={form.engine.fableReservationShedding} onChange={(v) => setEngine('fableReservationShedding', v)} label="Fable reservation shedding" />
               </Field>
             </Expert>
             <Expert>

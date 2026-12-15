@@ -53,9 +53,6 @@ text_enum! {
 pub struct Shedding {
     /// Off, no shedding round runs. The move off a spent account keeps `migrate_when_spent` as its own toggle.
     pub load_shedding: bool,
-    /// On a Pace pool with `load_shedding` on, a round also fires on an account whose 7-day room has fallen under its
-    /// Fable reservation. Off by default.
-    pub fable_reservation_shedding: bool,
     pub shed_cap: f64,
     pub burn_average_seconds: u64,
     pub shed_dwell_seconds: u64,
@@ -67,7 +64,6 @@ impl Default for Shedding {
     fn default() -> Self {
         Shedding {
             load_shedding: true,
-            fable_reservation_shedding: false,
             shed_cap: 0.5,
             burn_average_seconds: 1800,
             shed_dwell_seconds: 900,
@@ -144,6 +140,19 @@ text_enum! {
         Allow => "allow",
         Never => "never",
         PreferPlan => "prefer_plan",
+    }
+}
+
+text_enum! {
+    /// Whether a pool holds 7-day room for Fable: `off` holds none, `steer` closes an account to the requests of
+    /// the other models while its 7-day room reads under its Fable room, and `refuse` also refuses such a request
+    /// where no account is open to it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum ProtectFableAllowance {
+        #[default]
+        Off => "off",
+        Refuse => "refuse",
+        Steer => "steer",
     }
 }
 
@@ -399,6 +408,7 @@ pub struct PoolRow {
     pub five_hour_ceiling: f64,
     /// The same fraction for the 7-day window and each model week.
     pub weekly_ceiling: f64,
+    pub protect_fable_allowance: ProtectFableAllowance,
     pub model_rules: Vec<ModelRule>,
     pub keepalive_json: String,
     pub body_capture_hours: u32,
@@ -436,6 +446,7 @@ impl PoolRow {
             overage_policy: OveragePolicy::PreferPlan,
             five_hour_ceiling: DEFAULT_FIVE_HOUR_CEILING,
             weekly_ceiling: DEFAULT_WEEKLY_CEILING,
+            protect_fable_allowance: ProtectFableAllowance::Off,
             model_rules: Vec::new(),
             keepalive_json: "{}".into(),
             body_capture_hours: 0,
@@ -1111,7 +1122,7 @@ macro_rules! pool_columns {
          overage_move_grace_minutes, wind_down_minutes, cache_ttl_json, cache_diagnostics, affinity_mode, \
          subagent_placement, session_placement, min_shared_prefix_tokens, auto_mode_server, slow_down, \
          slow_down_stretch_seconds, slow_down_hold_seconds, return_to_plan, return_to_plan_dwell_seconds, \
-         thinking_diagnostics, weekly_ceiling, fable_reservation_shedding, feature_accounts_json"
+         thinking_diagnostics, weekly_ceiling, protect_fable_allowance, feature_accounts_json"
     };
 }
 
@@ -1173,7 +1184,7 @@ macro_rules! pool_params {
             $row.failover.return_to_plan_dwell_seconds,
             $row.thinking_diagnostics,
             $row.weekly_ceiling,
-            $row.shedding.fable_reservation_shedding,
+            $row.protect_fable_allowance,
             $row.feature_accounts,
             $($tail),+
         ]
@@ -2419,6 +2430,7 @@ fn row_to_pool(r: &rusqlite::Row<'_>) -> rusqlite::Result<PoolRow> {
         overage_policy: r.get(5)?,
         five_hour_ceiling: r.get(6)?,
         weekly_ceiling: r.get(34)?,
+        protect_fable_allowance: r.get(35)?,
         model_rules: json_column(r, 7)?,
         keepalive_json: r.get(8)?,
         body_capture_hours: r.get(9)?,
@@ -2430,7 +2442,6 @@ fn row_to_pool(r: &rusqlite::Row<'_>) -> rusqlite::Result<PoolRow> {
             burn_average_seconds: r.get::<_, i64>(12)? as u64,
             shed_dwell_seconds: r.get::<_, i64>(13)? as u64,
             load_shedding: r.get(14)?,
-            fable_reservation_shedding: r.get(35)?,
             migrate_when_spent: r.get(15)?,
             warm_sessions: r.get(16)?,
         },
@@ -2549,6 +2560,7 @@ fn pool_fields(row: &PoolRow) -> serde_json::Value {
         "overage_policy": row.overage_policy.as_str(),
         "five_hour_ceiling": row.five_hour_ceiling,
         "weekly_ceiling": row.weekly_ceiling,
+        "protect_fable_allowance": row.protect_fable_allowance.as_str(),
         "model_rules": row.model_rules,
         "body_capture_hours": row.body_capture_hours,
         "prefer_subscription": row.prefer_subscription,
@@ -2556,7 +2568,6 @@ fn pool_fields(row: &PoolRow) -> serde_json::Value {
         "burn_average_seconds": row.shedding.burn_average_seconds,
         "shed_dwell_seconds": row.shedding.shed_dwell_seconds,
         "load_shedding": row.shedding.load_shedding,
-        "fable_reservation_shedding": row.shedding.fable_reservation_shedding,
         "migrate_when_spent": row.shedding.migrate_when_spent,
         "warm_sessions": row.shedding.warm_sessions.as_str(),
         "slow_down": row.slow_down.slow_down,

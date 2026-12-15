@@ -12,7 +12,6 @@ import { recipeFiler } from '@/lib/keepalive';
 import { SHED_CAUSES, SHED_MARK_SHARE } from '@/lib/presets';
 import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
 import { compareRows, movedFrom } from '@/lib/routingLog';
-import { reservationRoundsRun } from '@/lib/selection';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { ACCOUNTS, LEGACY_FIVE_HOUR_SPENT_AT, LEGACY_LAPSED_AT, SHARED_WINDOWS, SUNSET_WEEK_RESETS_IN, accountById, lastReadingOf, rankTier } from './accounts';
 import { promptOf } from './catalog';
@@ -21,7 +20,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, RESERVATION_FABLE_SESSION_ID, RESERVATION_MARKED_SESSION_ID, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -220,7 +219,8 @@ function settingsNow(pool: PoolSeed): RecordSettings {
     affinityMode: pool.affinityMode,
     affinityTtlSeconds: pool.affinityTtlSeconds,
     burnAverageSeconds: pool.burnAverageSeconds,
-    fableReservationShedding: pool.fableReservationShedding,
+    // This build writes `protect_fable_allowance` in the switch's place, which the console reads as no such setting.
+    fableReservationShedding: null,
     fiveHourCeiling: pool.fiveHourCeiling,
     inFlightCap: pool.inFlightCap,
     legacy: null,
@@ -931,41 +931,26 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   const { fired: trigger, waits } = stretch === null ? triggerOf(source, pool.slowDown ? tested.filter((w) => w !== 'five_hour') : tested, at, pool, fires) : { fired: stretch, waits: [] };
   // The stretch's safety wait is read apart, so a stretch past it fires a round the story has to write.
   if (trigger !== null && !fires) throw new Error(`the story writes no round for ${source.accountId}'s ${trigger.window} window at ${iso(at)}, outside any dwell`);
-  // The Fable reservation's test runs once no window fired and reads off the 7-day projection, as the router's does.
-  // Its wait runs from the first reading of the room under the reservation, which `OVER_CEILING_SINCE` dates under
-  // `FABLE_RESERVATION`: outside a dwell a short room inside the wait holds the round back and names its stamp and its
-  // wait, and one past it would fire a round the story has to write.
-  const short = reservationShort(source, pool, at);
-  const shortRead = trigger === null && short !== null && (source.windows.seven_day?.projection ?? null) !== null;
-  const reservationWait = shortRead && spec.round === undefined && !fires ? reservationWaitOf(source, at, pool) : null;
-  const reservationWaits = reservationWait !== null && at - reservationWait.overSince < reservationWait.waitMs;
-  // A round on the reservation walks the source's pins of another model alone, so over Fable pins alone its test fires
-  // nothing, and the line says why behind the reservation's figure. The stamp still reads the room short.
-  const noOtherModel = shortRead && !reservationWaits && fablePinsAlone(source.accountId, pool, at);
-  const reserved = shortRead && !reservationWaits && !noOtherModel;
-  if (reserved && !fires) throw new Error(`the story writes no round for ${source.accountId}'s Fable reservation at ${iso(at)}, outside any dwell`);
   // A round the story writes is one the readings fire, as the router runs none on a selection whose tests fire nothing.
-  if (spec.round !== undefined && trigger === null && !reserved) throw new Error(`the story writes a round for ${source.accountId} at ${iso(at)} that no window's test and no Fable reservation fires`);
-  // The router stamps a test at the first selection that reads it over, a window past its own ceiling or the room
-  // under the reservation, and keeps the stamp while the account holds a pin of the pool at each sweep.
+  if (spec.round !== undefined && trigger === null) throw new Error(`the story writes a round for ${source.accountId} at ${iso(at)} that no window's test fires`);
+  // The router stamps a test at the first selection that reads a window past its own ceiling, and keeps the stamp
+  // while the account holds a pin of the pool at each sweep.
   for (const [test, date] of Object.entries(OVER_CEILING_SINCE[source.accountId] ?? {})) {
-    const reading = source.windows[test];
-    const over = test === FABLE_RESERVATION ? shortRead : tested.includes(test) && (reading?.projection ?? 0) > ceilingOn(pool, test);
+    const over = tested.includes(test) && (source.windows[test]?.projection ?? 0) > ceilingOn(pool, test);
     if (date === at && over) readOver.add(`${source.accountId}|${test}|${date}`);
   }
   // The stretch's round waits the safety wait, read above, so every other story round is held to its test's wait and
   // to the stamp the wait runs from.
-  const roundTest = spec.round === undefined ? null : trigger !== null ? (trigger.slowed ? null : trigger.window) : reserved ? FABLE_RESERVATION : null;
+  const roundTest = spec.round === undefined || trigger === null || trigger.slowed ? null : trigger.window;
   if (roundTest !== null) {
-    const words = roundTest === FABLE_RESERVATION ? 'Fable reservation' : `${roundTest} window`;
+    const words = `${roundTest} window`;
     const dated = firstReadingOf(source.accountId, roundTest);
-    const { overSince, waitMs } = roundTest === FABLE_RESERVATION ? reservationWaitOf(source, at, pool) : { overSince: dated ?? at, waitMs: projectionWaitOf(source, roundTest, dated ?? at, at, pool) };
+    const overSince = dated ?? at;
+    const waitMs = projectionWaitOf(source, roundTest, overSince, at, pool);
     if (at - overSince < waitMs) throw new Error(roundInsideWait(source.accountId, words, at, overSince, waitMs));
     if (dated !== undefined) stampHolds(source.accountId, roundTest, words, dated, at, pool);
   }
-  // The reservation's test names no rate, so its round writes no excess.
-  const fired: { by: string; excess: number | null; window: string } | null =
-    trigger !== null ? { by: trigger.slowed ? 'slow_down' : 'projection', excess: trigger.excess, window: trigger.window } : reserved ? { by: 'fable_reservation', excess: null, window: 'seven_day' } : null;
+  const fired: { by: string; excess: number; window: string } | null = trigger === null ? null : { by: trigger.slowed ? 'slow_down' : 'projection', excess: trigger.excess, window: trigger.window };
   const facts: WalkFact[] = [];
   for (const w of tested) {
     const x = source.windows[w];
@@ -980,11 +965,6 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   }
   const held = fiveHourHeld(source, pool, at);
   if (held) facts.push(fact('age_five_hour', held.ageMs, 'ms'), fact('hold_five_hour', held.holdMs, 'ms'));
-  // The router names the reservation wherever the room reads short, whether or not a window fired, and the stamp and
-  // the wait beside it while the room reads short inside the wait.
-  if (short !== null) facts.push(fact('fable_reservation', short, 'percent'));
-  if (noOtherModel) facts.push(fact('fable_reservation', 'no_other_model'));
-  if (reservationWaits && reservationWait !== null) facts.push(fact('over_since_fable_reservation', reservationWait.overSince, 'time'), fact('wait_fable_reservation', reservationWait.waitMs, 'ms'));
   // The line tests windows of both kinds, so the router writes both of the pool's ceilings here, whatever line the
   // trigger reads.
   facts.push(fact('five_hour_ceiling', pool.fiveHourCeiling, 'percent'), fact('weekly_ceiling', pool.weeklyCeiling, 'percent'));
@@ -992,12 +972,12 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   const stretchWaits = overSince !== null && at - overSince < SLOW_DOWN_WAIT_MS;
   if (stretchWaits) facts.push(fact('over_ms', at - overSince, 'ms'));
   // The hold holds back the round alone, as a wait does, so a held line goes on to the cooldown and the mark.
-  if (fired === null && waits.length === 0 && !stretchWaits && held === null && !reservationWaits) {
+  if (fired === null && waits.length === 0 && !stretchWaits && held === null) {
     no(4, facts);
     return none;
   }
   if (fired !== null) {
-    facts.push(fact('trigger', fired.window), fact('fired_by', fired.by), ...(fired.excess === null ? [] : [fact('excess', fired.excess, 'percent_per_hour')]));
+    facts.push(fact('trigger', fired.window), fact('fired_by', fired.by), fact('excess', fired.excess, 'percent_per_hour'));
     if (spec.round) {
       const round = roundOf(spec.round, fired.excess, pool);
       facts.push(fact('round', 'ran'), fact('target', round.target, 'percent_per_hour'), fact('marks', spec.round.marks.map(pinText)), fact('skipped', round.skipped));
@@ -1051,28 +1031,6 @@ function stretchTriggerOf(source: RecordCandidate, pool: PoolSeed, at: number): 
 }
 
 /**
- * The Fable reservation's test on the source, on a Pace pool that sheds on it with load shedding on: the reservation
- * `paceOf` holds back for the account's Fable week off the record's readings and burns, where the 7-day room it reads,
- * floored at 0, stands strictly under it. Null where the room holds the whole reservation, where none applies and on
- * any other pool.
- */
-function reservationShort(source: RecordCandidate, pool: PoolSeed, at: number): number | null {
-  if (!reservationRoundsRun(pool)) return null;
-  const pace = paceOf(accountOf(source.accountId), at, null, { burns: source.burn, readings: source.windows, reserve: true });
-  return pace.fableReservation !== null && pace.remaining < pace.fableReservation ? pace.fableReservation : null;
-}
-
-/**
- * Whether each pin the routing state keeps on the account under the pool's keys at `at` draws a week of its own, the
- * Fable use a round on the reservation leaves in place. The router also leaves a pin out of that round for its lane,
- * its agent's end and its session's account state, and drops a pin that a release took. Of those, this state can read
- * the account state alone, through `accountBoundAt`, and keeps neither the lane, the end nor the release.
- */
-function fablePinsAlone(accountId: string, pool: PoolSeed, at: number): boolean {
-  return heldModelsOf(accountId, pool, at).every((m) => modelWeeks(TABLES, m).length > 0);
-}
-
-/**
  * The windows a round on the account reads its trigger over at `at`, in the trigger's order: both shared windows, then
  * the week of each model that a pin of the pool on the account draws, whatever the request's model. The router also
  * leaves out a pin whose agent ended and drops a pin that a release took, and this state records neither the end nor
@@ -1086,23 +1044,19 @@ function triggerWindowsOf(accountId: string, pool: PoolSeed, at: number): string
 /** The instant a window's projected burn takes it to its wall, in whole milliseconds as the engine stores it. */
 const wallOf = (x: Pick<RecordCandidate['windows'][string], 'utilization'>, burn: number, at: number): number => Math.round(at + ((1 - x.utilization) / burn) * HOUR);
 
-/** The key `OVER_CEILING_SINCE` dates the Fable reservation's stamp under, beside the plan windows' names. */
-const FABLE_RESERVATION = 'fable_reservation';
-
 /** The instant of the selection that set a stamp, read off its request row. */
 const selectionAt = (requestId: string): number => storyAt(requestId, `${requestId}, the selection that first read a test over`);
 
 /**
- * The stamp of each test the story waits on, by account and by window, as the router's `note_projection` and
- * `note_reservation` set it: the instant of the first selection on the account that read the window's projection over
- * its own ceiling, or under `FABLE_RESERVATION` the 7-day room under the Fable reservation. Each is a renewal the day
- * holds, read off its row, and secondary's week takes the reading the story dates. The router keeps a stamp only while
+ * The stamp of each test the story waits on, by account and by window, as the router's `note_projection` sets it: the
+ * instant of the first selection on the account that read the window's projection over its own ceiling. Each is a
+ * renewal the day holds, read off its row, and secondary's week takes the reading the story dates. The router keeps a stamp only while
  * the account holds a pin of the pool at every purge sweep, so the rows from each stamp to its round keep one there. A
  * round on a window with no date here waits from its own instant, as the router's does on a missing stamp.
  */
 const OVER_CEILING_SINCE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   nightly: { seven_day_fable: selectionAt('req_4b9e2c71-a35') },
-  primary: { [FABLE_RESERVATION]: selectionAt('req_8e1d5a36-c92'), five_hour: selectionAt('req_c3a71e58-b46') },
+  primary: { five_hour: selectionAt('req_c3a71e58-b46') },
   secondary: { five_hour: selectionAt('req_5f2c8b19-d73'), seven_day: SECONDARY_WEEK_OVER_AT },
 };
 
@@ -1149,18 +1103,6 @@ function waitOf(source: RecordCandidate, window: string, at: number, pool: PoolS
 }
 
 /**
- * The stamp and the wait of the Fable reservation's test on a source whose room reads short, as the router's
- * `reservation_trigger` reads them: a quarter of the time from the stamp to the 7-day window's reset, at most twice the
- * pool's burn average, and the cap alone where the reading names no reset. A source the story dates no first short
- * reading for waits from `at`, as the router's does on a missing stamp.
- */
-function reservationWaitOf(source: RecordCandidate, at: number, pool: PoolSeed): { overSince: number; waitMs: number } {
-  const overSince = firstReadingOf(source.accountId, FABLE_RESERVATION) ?? at;
-  const reset = source.windows.seven_day?.reset ?? null;
-  return { overSince, waitMs: quarterWaitMs(reset === null ? null : Date.parse(reset), overSince, pool) };
-}
-
-/**
  * The window a round on `source` fires on where `fires` holds, and the excess per hour that lands its projection on the
  * line its horizon read: the wall at a reset or an end horizon, the window's own ceiling at the five-hour bound. Where
  * it does not hold, each window over its line is inside its wait and yields to the next. A 5-hour window under the hold
@@ -1196,10 +1138,9 @@ const walkedOf = (p: RoundPin) => p.skip === null || !LEFT_OUT_SKIPS.includes(p.
  * A round's figures off its pins: the burn it could remove, its target under the cap, what its marks removed, the
  * pins it skipped as the shed line names them, and its outcome with the reason a round that marked nothing records.
  * The reason is the deepest class a walked pin's skip names, where no pin was walked a left-out pin's own word, and
- * `unpriced` where neither names one, as the router ranks them. A round with no excess, as the Fable reservation's,
- * targets the cap's share of its burn alone.
+ * `unpriced` where neither names one, as the router ranks them.
  */
-function roundOf(round: ShedRound, excess: number | null, pool: PoolSeed) {
+function roundOf(round: ShedRound, excess: number, pool: PoolSeed) {
   const burnSum = round5(round.pins.reduce((n, p) => n + (p.burn ?? 0), 0));
   const walked = round.pins.filter(walkedOf);
   const skips = (walked.length > 0 ? walked : round.pins).flatMap((p) => (p.skip === null ? [] : [p.skip]));
@@ -1210,7 +1151,7 @@ function roundOf(round: ShedRound, excess: number | null, pool: PoolSeed) {
     reason,
     removed: round5(round.pins.filter((p) => p.marked).reduce((n, p) => n + (p.burn ?? 0), 0)),
     skipped: round.pins.flatMap((p) => (p.skip === null ? [] : [`${pinText(p)}: ${p.skip}`])),
-    target: round5(excess === null ? pool.shedCap * burnSum : Math.min(excess, pool.shedCap * burnSum)),
+    target: round5(Math.min(excess, pool.shedCap * burnSum)),
   };
 }
 
@@ -2308,21 +2249,6 @@ const SECONDARY_CLIMB_BURN = 0.09;
 const PRIMARY_STAMP_BURN = 0.115;
 
 /**
- * Primary's Fable reservation round, its pins as the round lists them. The round walks the pins whose model draws no
- * Fable week on the 7-day window: a cold Sonnet 5.5 pin, whose 0.0016 an hour covers the cap's half of the walked burn,
- * and the current pin, whose Sonnet 4.5 has no weight of its own and so no priced burn, which lifts the guard. The
- * router's walk tests a met target ahead of a pin with no priced burn, so the current pin behind the pick reads no skip
- * word. The Fable pin leaves the round before the order with no figure, though its 0.008 an hour on the Fable week
- * spends the room the reservation holds. Each pin stands on a row: the cold pin on its session's one turn of 11:05:10,
- * the current pin on the move of 11:08:30 and the Fable pin on its conversation's renewal of 11:02:40.
- */
-const RESERVATION_PINS: RoundPin[] = [
-  { agentId: 'main', burn: 0.0016, cold: true, keyId: 'desktop', lastInputTokens: 36_000, marked: true, model: 'claude-sonnet-5-5', note: 'cheapest', sessionId: RESERVATION_MARKED_SESSION_ID, skip: null },
-  { agentId: 'e90b', burn: null, cold: false, keyId: 'desktop', lastInputTokens: 88_000, marked: false, model: 'claude-sonnet-4-5', note: 'current', sessionId: sessionId('c64358b5'), skip: null },
-  { agentId: 'main', burn: null, cold: false, keyId: 'desktop', lastInputTokens: 52_000, marked: false, model: 'claude-fable-5-1', note: null, sessionId: RESERVATION_FABLE_SESSION_ID, skip: 'fable_model' },
-];
-
-/**
  * The last round's pins on primary, each pin of all that a request row holds there at 14:29:00, in the router's order:
  * the cold pins by burn, then the warm ones by burn over their prompt, a pin with no priced burn last in its group. The
  * priced pins share primary's 5-hour burn of 0.224 an hour by the 5-hour shares their turns took in the half hour of
@@ -2386,8 +2312,8 @@ function storySpecs(): Spec[] {
   const roundBurn = { secondary: { five_hour: round5(ROUND_PINS.reduce((n, p) => n + (p.burn ?? 0), 0)) } };
   // Secondary's 5-hour burn while the laptop conversation works there, ahead of the round's sessions.
   const climbBurn = { secondary: { five_hour: SECONDARY_CLIMB_BURN } };
-  // Primary's burns while its Fable pin draws the Fable week: the 7-day burn is the walked pin's and the Fable pin's
-  // share of that window, and the 5-hour burn the sessions' before the afternoon.
+  // Primary's burns while its Fable pin draws the Fable week: the 7-day burn is the Sonnet 5.5 pin's and the Fable
+  // pin's share of that window, and the 5-hour burn the sessions' before the afternoon.
   const reservationBurns = { primary: { five_hour: PRIMARY_EARLIER_BURN, seven_day: 0.0056, seven_day_fable: RESERVATION_FABLE_BURN } };
   // Nightly's burns through the Fable conversation's morning, the 7-day Fable window's all that conversation's. The
   // window reads 0.62 through the hour, so the burn takes its projection at the five-hour bound to 0.785.
@@ -2456,9 +2382,8 @@ function storySpecs(): Spec[] {
     }),
     // The desktop Fable conversation's morning on primary, whose week leaves a room of about 0.31 all morning. While
     // the conversation's pin draws the Fable week at 0.008 an hour, Pace holds back 0.32 of that room for it, so each
-    // of its renewals on primary reads the room under the reservation: the one of 10:13:30 is the first, which stamps
-    // the reservation's test, and it and the five after it name the reservation, the stamp and the hour's wait. The
-    // conversation's landing and the marked session's one turn are placements, which run no shed rule.
+    // of its renewals on primary reads the room under the reservation. The conversation's landing and the Sonnet 5.5
+    // session's one turn are placements, which run no shed rule.
     at('req_2d8f6b14-a79', 1, 1, t(10, 4), 'placed', 'primary'),
     at('req_8e1d5a36-c92', 1, 1, t(10, 13, 30), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 570_000) }),
     at('req_3f8c1d94-b57', 1, 1, t(10, 23, 20), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 590_000) }),
@@ -2467,17 +2392,12 @@ function storySpecs(): Spec[] {
     at('req_71b5f2c8-e40', 1, 1, t(10, 52, 50), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 590_000) }),
     at('req_f15c7a28-d63', 1, 1, t(11, 2, 40), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 590_000) }),
     at('req_a96e3d52-b18', 1, 1, t(11, 5, 10), 'placed', 'primary'),
-    // The moved session's next turn renews its pin on primary, whose row carries the source the move left. Primary's
-    // 7-day room has read under the Fable reservation since the Fable conversation's renewal of 10:13:30, the hour of
-    // the test's wait and ten seconds more, while every window reads under its line, so this renewal runs the
-    // reservation's round. The 7-day burn is the walked pin's and the Fable pin's, its Fable week burn in the 7-day
-    // window's share, and the 5-hour burn the sessions' before the afternoon. The Fable pin leaves with the sweep of
-    // 11:14:40 and takes its demand with it, so every later selection reads a room that holds the reservation.
-    at('req_5d1f8c3a-b27', 1, 1, t(11, 13, 40), 'renewed', 'primary', {
-      burns: reservationBurns,
-      pin: live('continues_pin', 310_000),
-      round: roundOfPins(RESERVATION_PINS),
-    }),
+    // The moved session's next turn renews its pin on primary, whose row carries the source the move left. Every window
+    // reads under its line, so this renewal runs no round. The 7-day burn is the Sonnet 5.5 pin's and the Fable pin's,
+    // its Fable week burn in the 7-day window's share, and the 5-hour burn the sessions' before the afternoon. The
+    // Fable pin leaves with the sweep of 11:14:40 and takes its demand with it, so every later selection reads a room
+    // that holds the reservation.
+    at('req_5d1f8c3a-b27', 1, 1, t(11, 13, 40), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 310_000) }),
     // The hour's sessions placed on secondary before its spent edge.
     at('req_a1f04c2e-7b3', 1, 1, t(14, 0, 10), 'placed', 'secondary', { inFlight: secondaryOnly }),
     at('req_b72e9d05-c14', 1, 1, t(14, 1, 30), 'placed', 'secondary', { inFlight: secondaryOnly }),
@@ -2878,7 +2798,6 @@ function poolRow(p: PoolSeed): Record<string, unknown> {
     cache_diagnostics: p.cacheDiagnostics,
     cache_ttl: { enabled: p.cacheTtl.enabled, inject_when_absent: p.cacheTtl.injectWhenAbsent, metered: encodeTtlRules(p.cacheTtl.metered), plan: encodeTtlRules(p.cacheTtl.plan) },
     enabled: p.status !== 'disabled',
-    fable_reservation_shedding: p.fableReservationShedding,
     five_hour_ceiling: p.fiveHourCeiling,
     in_flight_cap: p.inFlightCap,
     'keepalive.enabled': p.keepalive.enabled,
@@ -2893,6 +2812,7 @@ function poolRow(p: PoolSeed): Record<string, unknown> {
     overage_move_grace_minutes: p.overageMoveGraceMinutes,
     overage_policy: p.overagePolicy,
     prefer_subscription: p.preferSubscription,
+    protect_fable_allowance: p.protectFableAllowance,
     retry_in_place_seconds: p.retryInPlaceSeconds,
     return_to_plan: p.returnToPlan,
     return_to_plan_dwell_seconds: p.returnToPlanDwellSeconds,
@@ -2919,9 +2839,8 @@ function poolRow(p: PoolSeed): Record<string, unknown> {
  * runway there. A mark alone names its destination. The rewrite is the pin's Pro-week figure under `rewrite_unit`, a
  * figure of the pin alone, so an API-key destination reads it too, with the weekly window the pick compared on named,
  * and the share floor the round applied. Each pin names the thinking its move drops, null on a kept pair and with no
- * destination. A round the Fable reservation fired names the reservation, which any other round holds null. An event
- * of an earlier build (`EARLIER_BUILD`) stored the rewrite as the story's 20x equivalent of that window and names no
- * rewrite unit, no floor, no dropped thinking, no cold pin's order key (`per_drop`) and no reservation.
+ * destination. An event of an earlier build (`EARLIER_BUILD`) stored the rewrite as the story's 20x equivalent of that
+ * window and names no rewrite unit, no floor, no dropped thinking and no cold pin's order key (`per_drop`).
  */
 function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
   const earlier = EARLIER_BUILD.has(decision);
@@ -2936,10 +2855,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
   const candidate = record.candidates.find((c) => c.accountId === accountId);
   const source = candidate?.windows[window];
   const firedBy = String(value('fired_by'));
-  const reserved = firedBy === 'fable_reservation';
-  // The Fable reservation's test names no rate, so its line carries no excess and its round records the burn of the
-  // pins it walked in the excess's place.
-  const excess = value('excess') === undefined ? null : Number(value('excess'));
+  const excess = Number(value('excess'));
   const round = roundOf(roundOfPins(pins), excess, pool);
   // A round the stretch fired reads the demand to the window's horizon less the threshold, the slow-down's horizon.
   const slowed = firedBy === 'slow_down' ? slowReadAt(accountId, pool, at) : null;
@@ -3051,8 +2967,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
       ceiling,
       dwell_seconds: pool.shedDwellSeconds,
       dwell_until: at + pool.shedDwellSeconds * 1_000,
-      excess: excess ?? round.burnSum,
-      ...(earlier ? {} : { fable_reservation: reserved ? Number(value('fable_reservation')) : null }),
+      excess,
       factor: slowed?.factor ?? null,
       horizon,
       ...(earlier ? {} : { mark_share: SHED_MARK_SHARE }),
@@ -3647,7 +3562,6 @@ function buildEvents(): RoutingEvent[] {
       roundEvent('req_9f2e7c5a-c49/2', STRETCH_PINS),
       roundEvent('req_6e1f3b98-a24/1', NO_RUNWAY_PINS),
       roundEvent('req_3e7a5c19-f84/1', FABLE_WEEK_PINS),
-      roundEvent('req_5d1f8c3a-b27/1', RESERVATION_PINS),
       roundEvent(`${MOVED_PIN_CALL_ID}/1`, MOVED_PIN_ROUND_PINS),
     ].flatMap((e) => (e === null ? [] : [e])),
     ...markCleared(),

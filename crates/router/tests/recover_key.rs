@@ -1195,11 +1195,14 @@ fn the_receipt_of_a_registry_below_version_11_names_its_recipe_bodies() {
     // Step 12 adds the column, step 13 the affinity's, step 14 the pins' two and step 15 the account's, so a registry
     // that version 10 wrote holds none of them. Step 16 puts the bind's columns in place of the flag on the pins and on
     // the lapsed agents' records and adds `cold_at` and `auxiliary_only` to the records, so such a registry holds the
-    // flag and none of those columns. Step 17 adds the pins' `keepalive_stopped`.
+    // flag and none of those columns. Step 17 adds the pins' `keepalive_stopped`, and step 18 puts the pools'
+    // `protect_fable_allowance` in the place of `fable_reservation_shedding`.
     rusqlite::Connection::open(registry(dir.path()))
         .unwrap()
         .execute_batch(
-            "ALTER TABLE pins DROP COLUMN keepalive_stopped;
+            "ALTER TABLE pools DROP COLUMN protect_fable_allowance;
+             ALTER TABLE pools ADD COLUMN fable_reservation_shedding INTEGER NOT NULL DEFAULT 0;
+             ALTER TABLE pins DROP COLUMN keepalive_stopped;
              ALTER TABLE thinking_bindings DROP COLUMN reason;
              ALTER TABLE affinity DROP COLUMN static_hash;
              ALTER TABLE pins DROP COLUMN parent_agent_id;

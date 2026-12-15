@@ -107,12 +107,12 @@ export const CACHE_TTL_DEFAULTS: PoolCacheTtl = { enabled: false, injectWhenAbse
 export type PoolEngineFields = Pick<
   Pool,
   | 'burnAverageSeconds'
-  | 'fableReservationShedding'
   | 'fiveHourCeiling'
   | 'inFlightCap'
   | 'loadShedding'
   | 'migrateWhenSpent'
   | 'overageMoveGraceMinutes'
+  | 'protectFableAllowance'
   | 'retryInPlaceSeconds'
   | 'returnToPlan'
   | 'returnToPlanDwellSeconds'
@@ -130,11 +130,11 @@ export type PoolEngineFields = Pick<
 export const POOL_ENGINE_DEFAULTS: PoolEngineFields = {
   ...SHEDDING_PRESETS.balanced,
   ...FAILOVER_PRESETS.balanced,
-  fableReservationShedding: false,
   fiveHourCeiling: 0.95,
   loadShedding: true,
   migrateWhenSpent: true,
   overageMoveGraceMinutes: 30,
+  protectFableAllowance: 'off',
   returnToPlan: 'always',
   returnToPlanDwellSeconds: 900,
   slowDown: false,

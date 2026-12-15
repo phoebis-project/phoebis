@@ -13,8 +13,8 @@ use phoebis_routing::{AccountProjection, BurnUnit, MemberSpend, Obstacle, Regist
 use phoebis_session_engine::{pool_fundings, CeilingInputs, KeepalivePolicy};
 use phoebis_store::{
     stamp_token, AccountRow, AffinityMode, ApiKeyRow, AttachmentSubject, Feature, MemberWrite,
-    OveragePolicy, PinRow, PoolMember, PoolRow, ReturnToPlan, SessionPlacement, StoreError,
-    Strategy, SubagentPlacement, WarmSessions,
+    OveragePolicy, PinRow, PoolMember, PoolRow, ProtectFableAllowance, ReturnToPlan,
+    SessionPlacement, StoreError, Strategy, SubagentPlacement, WarmSessions,
 };
 use serde_json::{json, Value};
 use utoipa::ToSchema;
@@ -128,6 +128,10 @@ pub(crate) struct PoolInput {
     /// The ceiling of the 7-day window and each model week, `0.5` to `1.0`, default `1.0`.
     #[serde(default)]
     weekly_ceiling: Option<f64>,
+    /// `off`, `refuse` or `steer`, default `off`.
+    #[serde(default)]
+    #[schema(example = "steer")]
+    protect_fable_allowance: Option<String>,
     /// An ordered list of `{pattern, not}`, at most 256.
     #[serde(default)]
     model_rules: Option<Vec<RuleInput>>,
@@ -171,11 +175,6 @@ pub(crate) struct PoolInput {
     /// Default `true`. Off, no shedding round runs. The spent move keeps `migrate_when_spent`.
     #[serde(default)]
     load_shedding: Option<bool>,
-    /// Default `false`. On a `pace` pool with `load_shedding` on, a round also fires on an account whose 7-day room has
-    /// stood under its Fable reservation for the projection's wait, and walks the account's non-Fable pins alone. It
-    /// fires no round where it would walk no pin.
-    #[serde(default)]
-    fable_reservation_shedding: Option<bool>,
     /// `0.1` to `1.0`, default `0.5`.
     #[serde(default)]
     shed_cap: Option<f64>,
@@ -404,6 +403,14 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
     if let Some(ceiling) = input.weekly_ceiling {
         row.weekly_ceiling = within(ceiling, 0.5..=1.0, "weekly_ceiling is between 0.5 and 1.0")?;
     }
+    if let Some(word) = &input.protect_fable_allowance {
+        row.protect_fable_allowance = ProtectFableAllowance::parse(word).ok_or_else(|| {
+            failure(
+                StatusCode::BAD_REQUEST,
+                "protect_fable_allowance must be off, refuse, or steer",
+            )
+        })?;
+    }
     if let Some(list) = &input.model_rules {
         row.model_rules = parse_rules(list)?;
     }
@@ -478,9 +485,6 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
     }
     if let Some(on) = input.load_shedding {
         row.shedding.load_shedding = on;
-    }
-    if let Some(on) = input.fable_reservation_shedding {
-        row.shedding.fable_reservation_shedding = on;
     }
     if let Some(cap) = input.shed_cap {
         row.shedding.shed_cap = within(cap, 0.1..=1.0, "shed_cap is between 0.1 and 1.0")?;
@@ -626,7 +630,7 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Result<Respons
 // A macro, since each `400`'s description joins it through `concat!`, which takes literals and no `const`.
 macro_rules! pool_field_refusals {
     () => {
-        "- `label is at most 256 bytes`\n- `strategy must be pace, priority, or round_robin`\n- `affinity_ttl_seconds is 0 or at least 60`\n- `overage_policy must be prefer_plan, allow, or never`\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `keepalive is not a policy object: {detail}`: the keepalive policy's own sentence for a bad shape, or for a field the policy does not hold (`keepalive is not a policy object: unknown field ...`)\n- `keepalive.{field} must be between {min} and {max}, not {value}`: an out-of-range field (`keepalive.max_parked_seconds must be between 60 and 604800, not 59`)\n- `cache_ttl is not a policy object: {detail}`: the cache TTL policy's own sentence for a bad shape or an unknown field\n- `{set}[].model must be a model id`: an empty model id, `{set}` naming the rule set's list (`cache_ttl.plan.models` or `cache_ttl.metered.models`)\n- `{set} lists {model} twice`: a model listed twice\n- `cache_diagnostics must be true or false`\n- `thinking_diagnostics must be true or false`\n- `auto_mode_server must be true or false`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `keepalive.enabled requires affinity_ttl_seconds of at least 300: a probe follows the session pin, and a pin shorter than the shortest cache TTL cannot keep the session on the account it warmed`\n- `burn_average_seconds is between 600 and 7200`\n- `shed_cap is between 0.1 and 1.0`\n- `shed_dwell_seconds is between 300 and 7200`\n- `five_hour_ceiling is between 0.5 and 1.0`\n- `weekly_ceiling is between 0.5 and 1.0`\n- `warm_sessions must be always, never, or when_needed`\n- `retry_in_place_seconds is 0 to 300`\n- `in_flight_cap is at least 1`\n- `overage_move_grace_minutes is 0 to 300`\n- `wind_down_minutes is at most 10080 (one week)`\n- `return_to_plan must be always, when_cold, or never`\n- `return_to_plan_dwell_seconds is between 0 and 86400`\n- `slow_down_hold_seconds is between 1 and 300`\n- `slow_down_stretch_seconds is between 60 and 18000`\n- `affinity_mode must be always or when_cached`\n- `subagent_placement must be by_cohort, by_strategy, or with_main`\n- `session_placement must be by_strategy or by_warm_prefix`\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`"
+        "- `label is at most 256 bytes`\n- `strategy must be pace, priority, or round_robin`\n- `affinity_ttl_seconds is 0 or at least 60`\n- `overage_policy must be prefer_plan, allow, or never`\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `keepalive is not a policy object: {detail}`: the keepalive policy's own sentence for a bad shape, or for a field the policy does not hold (`keepalive is not a policy object: unknown field ...`)\n- `keepalive.{field} must be between {min} and {max}, not {value}`: an out-of-range field (`keepalive.max_parked_seconds must be between 60 and 604800, not 59`)\n- `cache_ttl is not a policy object: {detail}`: the cache TTL policy's own sentence for a bad shape or an unknown field\n- `{set}[].model must be a model id`: an empty model id, `{set}` naming the rule set's list (`cache_ttl.plan.models` or `cache_ttl.metered.models`)\n- `{set} lists {model} twice`: a model listed twice\n- `cache_diagnostics must be true or false`\n- `thinking_diagnostics must be true or false`\n- `auto_mode_server must be true or false`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `keepalive.enabled requires affinity_ttl_seconds of at least 300: a probe follows the session pin, and a pin shorter than the shortest cache TTL cannot keep the session on the account it warmed`\n- `burn_average_seconds is between 600 and 7200`\n- `shed_cap is between 0.1 and 1.0`\n- `shed_dwell_seconds is between 300 and 7200`\n- `five_hour_ceiling is between 0.5 and 1.0`\n- `weekly_ceiling is between 0.5 and 1.0`\n- `protect_fable_allowance must be off, refuse, or steer`\n- `warm_sessions must be always, never, or when_needed`\n- `retry_in_place_seconds is 0 to 300`\n- `in_flight_cap is at least 1`\n- `overage_move_grace_minutes is 0 to 300`\n- `wind_down_minutes is at most 10080 (one week)`\n- `return_to_plan must be always, when_cold, or never`\n- `return_to_plan_dwell_seconds is between 0 and 86400`\n- `slow_down_hold_seconds is between 1 and 300`\n- `slow_down_stretch_seconds is between 60 and 18000`\n- `affinity_mode must be always or when_cached`\n- `subagent_placement must be by_cohort, by_strategy, or with_main`\n- `session_placement must be by_strategy or by_warm_prefix`\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`"
     };
 }
 
@@ -912,14 +916,14 @@ pub(crate) struct Pool {
     pub five_hour_ceiling: f64,
     /// The ceiling of the 7-day window and each model week.
     pub weekly_ceiling: f64,
+    /// `off`, `refuse`, or `steer`.
+    #[schema(example = "steer")]
+    pub protect_fable_allowance: String,
     #[schema(value_type = Vec<crate::openapi::ModelRuleView>)]
     pub model_rules: Vec<phoebis_store::ModelRule>,
-    /// The first of the shedding fields, with `fable_reservation_shedding`, `shed_cap`, `burn_average_seconds`,
-    /// `shed_dwell_seconds`, `migrate_when_spent` and `warm_sessions`.
+    /// The first of the shedding fields, with `shed_cap`, `burn_average_seconds`, `shed_dwell_seconds`,
+    /// `migrate_when_spent` and `warm_sessions`.
     pub load_shedding: bool,
-    /// Whether a round also fires on an account whose 7-day room stands under its Fable reservation, on a `pace` pool
-    /// with `load_shedding` on, where it would walk a pin of another model.
-    pub fable_reservation_shedding: bool,
     pub shed_cap: f64,
     pub burn_average_seconds: u64,
     pub shed_dwell_seconds: u64,
@@ -1096,8 +1100,8 @@ fn warnings_of(row: &PoolRow, cache_ttl: &CacheTtlPolicy, cohort: usize) -> Vec<
         warnings.push(warning(
             "shedding_off",
             &["load_shedding", "slow_down"],
-            "With load shedding off no round marks sessions on a member whose window would pass the ceiling, so a \
-             session stays until its window is spent or its account refuses it."
+            "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the ceiling, \
+             so a session stays until its window is spent or its account refuses it."
                 .into(),
         ));
     }
@@ -1105,8 +1109,9 @@ fn warnings_of(row: &PoolRow, cache_ttl: &CacheTtlPolicy, cohort: usize) -> Vec<
         warnings.push(warning(
             "spent_moves_off",
             &["migrate_when_spent"],
-            "With spent moves off a session stays on a spent account until the upstream refuses it, so the destination \
-             gate never runs for that move."
+            "With spent moves off a session stays on an account whose window is spent, or that stands at the weekly \
+             ceiling or holds its 7-day room for Fable, until the upstream refuses it, so the destination gate never \
+             runs for that move."
                 .into(),
         ));
     }
@@ -1179,9 +1184,8 @@ pub(crate) struct PoolMemberView {
     /// router does not answer.
     pub pace_score: Option<f64>,
     /// The share of the member's 7-day room Pace holds back for its expected Fable use, the reservation `pace_score`
-    /// subtracts. A pool with `fable_reservation_shedding` on sheds the member's non-Fable sessions while the room
-    /// stands under it. Null where no reservation applies (an api_key member, a usage-based seat, a member with no
-    /// Fable reading) and while the router does not answer.
+    /// subtracts. Null where no reservation applies (an api_key member, a usage-based seat, a member with no Fable
+    /// reading) and while the router does not answer.
     pub fable_reservation: Option<f64>,
     /// The pins' burn on the member's 7-day window under this pool, in share per hour, null for an api_key member and
     /// a member with no reading of the window.
@@ -1618,9 +1622,9 @@ pub(crate) fn pool_json_from(context: &PoolContext, row: &PoolRow) -> Pool {
         min_shared_prefix_tokens: row.affinity.min_shared_prefix_tokens,
         five_hour_ceiling: row.five_hour_ceiling,
         weekly_ceiling: row.weekly_ceiling,
+        protect_fable_allowance: row.protect_fable_allowance.as_str().to_string(),
         model_rules: row.model_rules.clone(),
         load_shedding: row.shedding.load_shedding,
-        fable_reservation_shedding: row.shedding.fable_reservation_shedding,
         shed_cap: row.shedding.shed_cap,
         burn_average_seconds: row.shedding.burn_average_seconds,
         shed_dwell_seconds: row.shedding.shed_dwell_seconds,

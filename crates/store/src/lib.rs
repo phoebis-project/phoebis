@@ -207,10 +207,10 @@ pub use registry::{
     AttachmentSubject, BudgetPeriod, Cancellation, CompanionPermission, CompanionPermissions,
     Failover, Feature, FeatureOverride, GuardrailAttachment, GuardrailIndex, GuardrailRow,
     KeyFeatureAccounts, MemberWrite, ModelRule, OveragePolicy, PoolFeatureAccounts, PoolMember,
-    PoolRow, PresetStamp, RegistryChange, RegistryLoad, RetiredSecret, ReturnToPlan, RulesMode,
-    SessionPlacement, Shedding, SlowDown, Strategy, SubagentPlacement, SubjectKind,
-    SubscriptionTerm, WarmSessions, GUARDRAIL_BOUND, KEY_SECRET_PREFIX, LONG_CONTEXT_SUFFIX,
-    ROTATION_GRACE_MS,
+    PoolRow, PresetStamp, ProtectFableAllowance, RegistryChange, RegistryLoad, RetiredSecret,
+    ReturnToPlan, RulesMode, SessionPlacement, Shedding, SlowDown, Strategy, SubagentPlacement,
+    SubjectKind, SubscriptionTerm, WarmSessions, GUARDRAIL_BOUND, KEY_SECRET_PREFIX,
+    LONG_CONTEXT_SUFFIX, ROTATION_GRACE_MS,
 };
 pub use routing::{
     AffinityChain, AffinityRow, BindCause, BindCauseKind, BindClass, BindStart, BindingReason,

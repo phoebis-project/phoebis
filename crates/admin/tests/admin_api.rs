@@ -9124,35 +9124,6 @@ async fn a_pool_member_with_a_fable_hour_answers_its_fable_reservation_and_a_pai
 }
 
 #[tokio::test]
-async fn a_pool_patched_with_the_fable_reservation_shedding_option_on_answers_it_on_the_next_read()
-{
-    use common::{get, json, login, patch, post};
-    let (app, _up) = common::admin_app().await;
-    let cookie = login(&app, "admin-secret").await;
-    post(
-        &app,
-        "/admin/pools",
-        r#"{"id":"main","label":"Main"}"#,
-        Some(&cookie),
-    )
-    .await;
-    let patched = patch(
-        &app,
-        "/admin/pools/main",
-        r#"{"fable_reservation_shedding":true}"#,
-        Some(&cookie),
-    )
-    .await;
-    assert_eq!(patched.status(), 200);
-    let pools = json(get(&app, "/admin/pools", Some(&cookie)).await).await;
-    assert_eq!(
-        pools["pools"][0]["fable_reservation_shedding"].as_bool(),
-        Some(true),
-        "{pools}"
-    );
-}
-
-#[tokio::test]
 async fn a_pool_member_the_router_has_not_loaded_reads_unknown_while_a_paused_one_reads_unavailable(
 ) {
     use common::{get, json, login, post};

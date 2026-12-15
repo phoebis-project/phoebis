@@ -1852,6 +1852,50 @@ async fn a_pool_refuses_an_unknown_strategy_name_and_an_unknown_field() {
 }
 
 #[tokio::test]
+async fn a_pool_takes_protect_fable_allowance_and_refuses_another_word() {
+    let (app, _up) = common::admin_app().await;
+    let cookie = login(&app, "admin-secret").await;
+    let created = post(
+        &app,
+        "/admin/pools",
+        r#"{"id":"main","label":"Main"}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(created.status(), 201);
+    let patched = patch(
+        &app,
+        "/admin/pools/main",
+        r#"{"protect_fable_allowance":"refuse"}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(patched.status(), 200);
+    assert_eq!(
+        json(patched).await["protect_fable_allowance"],
+        "refuse",
+        "the pool answers the word it took"
+    );
+    let refused = patch(
+        &app,
+        "/admin/pools/main",
+        r#"{"protect_fable_allowance":"sometimes"}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(refused.status(), 400);
+    assert_eq!(
+        json(refused).await["error"],
+        "protect_fable_allowance must be off, refuse, or steer"
+    );
+    let listed = json(get(&app, "/admin/pools", Some(&cookie)).await).await;
+    assert_eq!(
+        listed["pools"][0]["protect_fable_allowance"], "refuse",
+        "the refused word left the stored one: {listed}"
+    );
+}
+
+#[tokio::test]
 async fn a_round_robin_pool_created_with_prefer_subscription_answers_the_flag() {
     let (app, _up) = common::admin_app().await;
     let cookie = login(&app, "admin-secret").await;
@@ -3221,8 +3265,8 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
             r#"{"load_shedding":true}"#,
             "shedding_off",
             &["load_shedding", "slow_down"][..],
-            "With load shedding off no round marks sessions on a member whose window would pass the ceiling, so a \
-             session stays until its window is spent or its account refuses it.",
+            "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the \
+             ceiling, so a session stays until its window is spent or its account refuses it.",
         ),
         (
             "stay",
@@ -3230,8 +3274,9 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
             r#"{"migrate_when_spent":true}"#,
             "spent_moves_off",
             &["migrate_when_spent"][..],
-            "With spent moves off a session stays on a spent account until the upstream refuses it, so the \
-             destination gate never runs for that move.",
+            "With spent moves off a session stays on an account whose window is spent, or that stands at the \
+             weekly ceiling or holds its 7-day room for Fable, until the upstream refuses it, so the destination \
+             gate never runs for that move.",
         ),
         (
             "never",
@@ -3288,8 +3333,8 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
         serde_json::json!([warning(
             "shedding_off",
             &["load_shedding", "slow_down"],
-            "With load shedding off no round marks sessions on a member whose window would pass the ceiling, so a \
-             session stays until its window is spent or its account refuses it."
+            "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the \
+             ceiling, so a session stays until its window is spent or its account refuses it."
         )])
     };
     let slowed = post(

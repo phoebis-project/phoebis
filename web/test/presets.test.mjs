@@ -95,7 +95,7 @@ const pin = (accountId, sessionId, burn, warm, over = {}) => ({
   warmUntil: at(warm ? NOW + 4 * MINUTE : NOW - 5 * MINUTE),
   ...over,
 });
-const member = (accountId, eligible = 'eligible', priority = 0) => ({ accountId, eligible, fableReservation: null, priority });
+const member = (accountId, eligible = 'eligible', priority = 0) => ({ accountId, eligible, priority });
 const pool = (accounts, over = {}) => ({
   burnAverageSeconds: 1_800,
   fiveHourCeiling: 0.9,
@@ -471,19 +471,6 @@ test('a held member with no other window over the ceiling is named beside the cl
   assert.ok(said.endsWith(heldSentence('hot', '10 min')), said);
 });
 
-test('a member that the line both holds back and cannot read counts once, so the line opens with No other member', () => {
-  // res's 5-hour window opened ten minutes ago and projects past the wall at its reset, so the hold keeps its round
-  // back. Its 7-day room of 0.2 stands under its reservation of 0.25, and its two pins of another model are served in
-  // dollars, so the preview cannot read its reservation round. cool is read under every ceiling, so one of the two
-  // members is named.
-  const base = fresh('res', 1.09, 0.85, 4 * HOUR + 50 * MINUTE);
-  const res = { ...base, fableWindow: win('7d_fable', 0.3, 5 * HOUR), windows: [base.windows[0], { ...base.windows[1], utilization: 0.8 }] };
-  const dollars = [pin('res', 's1', 0.03, false, { burnUnit: 'usd' }), pin('res', 's2', 0.02, false, { burnUnit: 'usd' })];
-  const preview = previewOf(pool([res, cool], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace' }), [res, cool], dollars, NOW);
-  const said = d.shedPreviewLine(preview, NOW);
-  assert.ok(said.startsWith('No other member projects over the ceiling on any window'), said);
-});
-
 test('a line that holds back each member the pass reached opens with the held sentence', () => {
   // hot's 5-hour window opened ten minutes ago and projects past the wall at its reset, and hot is the pool's one
   // member, so no other member is left for a first sentence.
@@ -678,7 +665,7 @@ test('a member over its ceiling whose one sibling is a usage-based seat reads a 
  */
 const addedSeat = (row) => {
   const seat = { fableWindow: null, id: 'seat', kind: 'oauth', label: 'seat', planEndedAt: null, usageBased: true, windows: [], ...row };
-  const members = [member('hot'), { accountId: 'seat', fableReservation: null, priority: 0 }];
+  const members = [member('hot'), { accountId: 'seat', priority: 0 }];
   const preview = previewOf({ ...pool([hot, seat]), members }, [hot, seat], [pin('hot', 'a', 0.03, false), second], NOW);
   return [preview.sessions, preview.quiet];
 };
@@ -743,96 +730,6 @@ test('the cold group walks the pins that drop nothing first', () => {
   assert.equal(read([pin('hot', 'light', 0.01, false, { moveDropCost: 0.0001, moveDropSize: 1_000 }), pin('hot', 'heavy', 0.02, false, { moveDropCost: 0.001, moveDropSize: 10_000 })]), 0.01);
   // The move that drops nothing still walks first where the other's 2 points over one weighted token top its 1.
   assert.equal(read([pin('hot', 'none', 0.01, false), pin('hot', 'dense', 0.02, false, { moveDropCost: 0.000001, moveDropSize: 1 })]), 0.01);
-});
-
-/**
- * `res`, an account whose 7-day window reads `utilization` under a projection of `projection` five hours out, and
- * whose 5-hour window projects `five` at its reset two hours out.
- */
-const reserving = (utilization, five = 0.3, projection = 0.85) => {
-  const res = fresh('res', five, projection, 2 * HOUR);
-  return { ...res, fableWindow: win('7d_fable', 0.3, 5 * HOUR), windows: [res.windows[0], { ...res.windows[1], utilization }] };
-};
-/** A sibling with runway on every window a pin of `res` draws, its Fable week too. */
-const runway = oauth('cool', 0.3, 0.2, 0.1);
-/** res's three cold pins: a Fable one, which draws the Fable week, and two Sonnet ones, which do not. */
-const reservingPins = [pin('res', 'f', 0.03, false, { model: 'claude-fable-5-1' }), pin('res', 's1', 0.03, false), pin('res', 's2', 0.02, false)];
-/** The preview of a Pace pool with the option on, its member res holding `reservation`. */
-const reservationPreview = (account, reservation, over = {}) =>
-  previewOf(pool([account, runway], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: reservation, priority: 0 }, member('cool')], strategy: 'pace', ...over }), [account, runway], reservingPins, NOW);
-
-test('the preview mirrors a Fable reservation round on the non-Fable pins of a member whose 7-day room stands under its reservation', () => {
-  // res's 7-day room is 1 less its reading of 0.8, 0.2, under its reservation of 0.25, while no window crosses the
-  // ceiling of 0.9, the closest its 7-day projection of 85 %. The round walks s1 and s2 alone, whose 5 points an hour
-  // the cap halves to 2.5, which s1's 3 covers, leaving s2's 2 over a tenth of the 5. A walk of f's 3 beside them would
-  // halve 8 to 4, which no pin covers, and mark f and then s1.
-  const none = { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: [], warm: 0 };
-  // hot's 5-hour round beside res's reservation round, each marking its own pins: two of hot's three, one of them warm,
-  // and s1 on res.
-  const res = reserving(0.8);
-  const beside = previewOf(
-    pool([hot, res, runway], { fableReservationShedding: true, members: [member('cool'), member('hot'), { accountId: 'res', fableReservation: 0.25, priority: 0 }], strategy: 'pace' }),
-    [hot, res, runway],
-    [...three, ...reservingPins],
-    NOW,
-  );
-  assert.deepEqual(
-    {
-      beside: d.shedPreviewLine(beside, NOW),
-      equalRoom: reservationPreview(reserving(0.75), 0.25).reservation,
-      noProjection: reservationPreview(reserving(0.8, 0.3, null), 0.25).reservation,
-      on: d.shedPreviewLine(reservationPreview(reserving(0.8), 0.25), NOW),
-      optionOff: reservationPreview(reserving(0.8), 0.25, { fableReservationShedding: false }).reservation,
-      priority: reservationPreview(reserving(0.8), 0.25, { strategy: 'priority' }).reservation,
-      sheddingOff: reservationPreview(reserving(0.8), 0.25, { loadShedding: false }).reservation,
-      windowFires: reservationPreview(reserving(0.8, 1.05), 0.25).reservation,
-    },
-    {
-      beside:
-        '1 member projects over the ceiling: hot. A round there would mark 2 sessions (1 warm), 4.5 %/h of the excess, to move to a sibling with runway. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark 1 non-Fable session (0 warm), to move to a sibling with runway.',
-      // 0.75 used leaves a room of 0.25, the whole reservation.
-      equalRoom: none,
-      // A 7-day window with no projection fires no reservation round, whatever its room.
-      noProjection: none,
-      on: 'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark 1 non-Fable session (0 warm), to move to a sibling with runway.',
-      optionOff: none,
-      priority: none,
-      sheddingOff: none,
-      // res's 5-hour projection of 105 % at its reset fires its own round, which the reservation's test never follows.
-      windowFires: none,
-    },
-  );
-});
-
-test('a member under its reservation whose walked pins are served in dollars reads as not known and marks nothing', () => {
-  // res's 7-day room of 0.2 stands under its reservation of 0.25, and its two pins of another model burn 0.03 and 0.02
-  // dollars an hour, as the route serves each pin of an account in overage. The router prices such a pin on the 7-day
-  // window, a share that the route does not serve, so the preview cannot read the round.
-  const res = reserving(0.8);
-  const dollars = [pin('res', 's1', 0.03, false, { burnUnit: 'usd' }), pin('res', 's2', 0.02, false, { burnUnit: 'usd' })];
-  const preview = previewOf(pool([res, runway], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace' }), [res, runway], dollars, NOW);
-  assert.deepEqual(preview.reservation, { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: ['res'], warm: 0 });
-  assert.equal(
-    d.shedPreviewLine(preview, NOW),
-    'No other member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. res is under its Fable reservation, and its round cannot be read from the served figures, so the preview marks nothing for it.',
-  );
-});
-
-test('a member under its reservation whose walked pins burn zero dollars reads no priced burn', () => {
-  // res's 7-day room of 0.2 stands under its reservation of 0.25, and its two pins of another model are served in
-  // dollars at a burn of 0, as the route serves a pin of an account in overage that was never renewed with usage. Such
-  // a pin burns nothing, so the router finds no priced burn and cancels the round.
-  const res = reserving(0.8);
-  const dollars = [pin('res', 's1', 0, false, { burnUnit: 'usd' }), pin('res', 's2', 0, false, { burnUnit: 'usd' })];
-  const preview = previewOf(pool([res, runway], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace' }), [res, runway], dollars, NOW);
-  assert.deepEqual({ unburned: preview.reservation.unburned, unread: preview.reservation.unread }, { unburned: ['res'], unread: [] });
-});
-
-test('a member under its reservation whose 7-day window is spent runs no reservation round', () => {
-  // res's 7-day window reads a utilization of 100 %, which leaves no room under its reservation of 0.25, and projects
-  // 90 % five hours out, at the weekly ceiling of 90, so no window fires. The router runs no round on a spent window,
-  // the reservation's among them.
-  assert.deepEqual(reservationPreview(reserving(1, 0.3, 0.9), 0.25).reservation, { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: [], warm: 0 });
 });
 
 test('a heavy pin with no runway beside slivers answers no_runway', () => {
@@ -1077,98 +974,4 @@ test('a walk whose pins each hold state on their account marks none and answers 
   const pins = [pin('hot', 'a', 0.03, false, { accountBound: true }), pin('hot', 'b', 0.02, false, { accountBound: true })];
   const preview = previewOf(pool([hot, cool]), [hot, cool], pins, NOW);
   assert.deepEqual([preview.sessions, preview.quiet], [0, 'account_bound']);
-});
-
-/**
- * res's reservation round over `pins`, res's 7-day room of 0.2 under its reservation of 0.25, beside `sibling` holding
- * `siblingReservation`.
- */
-const reservationRound = (pins, sibling = runway, siblingReservation = null) => {
-  const res = reserving(0.8);
-  const members = [
-    { accountId: 'res', fableReservation: 0.25, priority: 0 },
-    { accountId: sibling.id, eligible: 'eligible', fableReservation: siblingReservation, priority: 0 },
-  ];
-  return previewOf(pool([res, sibling], { fableReservationShedding: true, members, strategy: 'pace' }), [res, sibling], pins, NOW).reservation;
-};
-const fable = (sessionId, burn, over = {}) => pin('res', sessionId, burn, false, { model: 'claude-fable-5-1', ...over });
-
-test("a reservation round's guard counts the Fable pins that stay on the account", () => {
-  // s alone covers the target of 1.5, the cap's half of its 3. Its mark leaves the Fable pins' 4 points an hour on
-  // res, over the guard's tenth of 0.3.
-  assert.equal(reservationRound([pin('res', 's', 0.03, false), fable('f1', 0.02), fable('f2', 0.02)]).sessions, 1);
-});
-
-test("a reservation round's guard reads a Fable pin with no priced burn as a burn it cannot weigh", () => {
-  assert.equal(reservationRound([pin('res', 's', 0.03, false), fable('f', null)]).sessions, 1);
-});
-
-test("a reservation round's guard counts nothing for a Fable pin whose agent ended", () => {
-  // With f's agent ended nothing stays beside s, so the guard keeps s, the round's last_pin.
-  assert.equal(reservationRound([pin('res', 's', 0.03, false), fable('f', null, { ended: true })]).sessions, 0);
-});
-
-test('a reservation round moves no pin onto a sibling under its own Fable reservation', () => {
-  // Each pin's 3 points an hour cover the target of 3, the cap's half of their 6, and each mark leaves the other's 3.
-  // The sibling's 7-day room of 0.2 is under its reservation of 0.25, so no pin has a destination, the round's
-  // no_runway, and with no reservation the sibling takes one.
-  const sibling = { ...oauth('cool', 0.3, 0.85, 0.1), windows: [win('5h', 0.3), { ...win('7d', 0.85, 5 * HOUR), utilization: 0.8 }] };
-  const pins = [pin('res', 's1', 0.03, false), pin('res', 's2', 0.03, false)];
-  assert.deepEqual([reservationRound(pins, sibling, 0.25).sessions, reservationRound(pins, sibling, null).sessions], [0, 1]);
-});
-
-test("a reservation round reads a sibling's 7-day window that serves no share as untouched room", () => {
-  // The router reads a window it holds no reading of as a room of 1, over the sibling's reservation of 0.25. Each pin's
-  // 3 points an hour cover the target of 3, the cap's half of their 6, so the sibling takes one.
-  const sibling = { ...oauth('cool', 0.3, 0.3, 0.1), windows: [win('5h', 0.3), { ...win('7d', 0.3, 5 * HOUR), utilization: null }] };
-  assert.equal(reservationRound([pin('res', 's1', 0.03, false), pin('res', 's2', 0.03, false)], sibling, 0.25).sessions, 1);
-});
-
-test("a reservation round reads a sibling's 7-day window past its reset as untouched room", () => {
-  // The sibling under its own reservation that takes no pin, its week reset a minute ago. Its served share of 0.8 is
-  // from before the reset, and the router reads its own use since the reset, so the room reads 1, over the reservation
-  // of 0.25. Each pin's 3 points an hour cover the target of 3, the cap's half of their 6, so the sibling takes one.
-  const sibling = { ...oauth('cool', 0.3, 0.85, 0.1), windows: [win('5h', 0.3), { ...win('7d', 0.85, 5 * HOUR), resetsAt: at(NOW - MINUTE), utilization: 0.8 }] };
-  assert.equal(reservationRound([pin('res', 's1', 0.03, false), pin('res', 's2', 0.03, false)], sibling, 0.25).sessions, 1);
-});
-
-test('a member under its reservation with no pin of another model to move runs no round', () => {
-  const fablePins = [fable('f1', 0.03), fable('f2', 0.02)];
-  assert.deepEqual(reservationRound(fablePins), { idle: ['res'], labels: [], quiet: null, rounds: [], sessions: 0, unburned: [], unread: [], warm: 0 });
-  // A pin of another model that burns nothing is one that the round's test leaves out, so with z beside the Fable pins
-  // the member runs no round and stands apart from a member with no such pin.
-  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', 0, false)]), { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model that burns nothing');
-  // The test leaves out a pin that it cannot price as well.
-  assert.deepEqual(reservationRound([...fablePins, pin('res', 'z', null, false)]), { idle: [], labels: [], quiet: null, rounds: [], sessions: 0, unburned: ['res'], unread: [], warm: 0 }, 'a pin of another model with no priced burn');
-});
-
-test('a reservation round that marks nothing names its reason', () => {
-  // res's 7-day room of 0.2 stands under its reservation of 0.25, and its one pin of another model burns 3 points an
-  // hour. Cold, the pin covers the target of 1.5, the cap's half, and its mark would leave res no burn, so the guard
-  // keeps it. Warm under never, the walk stops before it.
-  const res = reserving(0.8);
-  const lineOf = (pins, over = {}) =>
-    d.shedPreviewLine(previewOf(pool([res, runway], { fableReservationShedding: true, members: [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, member('cool')], strategy: 'pace', ...over }), [res, runway], pins, NOW), NOW);
-  assert.deepEqual(
-    { guard: lineOf([pin('res', 's', 0.03, false)]), warm: lineOf([pin('res', 'w', 0.03, true)], { warmSessions: 'never' }) },
-    {
-      guard:
-        'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark no non-Fable session: each would leave its member too little burn.',
-      warm: 'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 1 member holds less 7-day room than its Fable reservation: res. A round there would mark no non-Fable session: each is warm.',
-    },
-  );
-});
-
-test('reservation rounds that would mark nothing for different reasons each give their own', () => {
-  // res's and yew's 7-day rooms of 0.2 stand under their reservations of 0.25. res's one cold pin of another model
-  // covers the target of 1.5, the cap's half of its 3, and its mark would leave res no burn, so the guard keeps it.
-  // yew's one pin is warm, and under never the walk stops before it.
-  const res = reserving(0.8);
-  const yew = { ...reserving(0.8), id: 'yew', label: 'yew' };
-  const members = [{ accountId: 'res', fableReservation: 0.25, priority: 0 }, { accountId: 'yew', fableReservation: 0.25, priority: 0 }, member('cool')];
-  const preview = previewOf(pool([res, yew, runway], { fableReservationShedding: true, members, strategy: 'pace', warmSessions: 'never' }), [res, yew, runway], [pin('res', 's', 0.03, false), pin('yew', 'w', 0.03, true)], NOW);
-  assert.equal(
-    d.shedPreviewLine(preview, NOW),
-    'No member projects over the ceiling on any window: the closest is res, 7d 85 % in 5h. 2 members hold less 7-day room than their Fable reservation: res, yew. A round on res would mark no non-Fable session: each would leave its member too little burn. A round on yew would mark no non-Fable session: each is warm.',
-  );
 });

@@ -613,24 +613,24 @@ test('a pool decodes the ceilings the router resolved for it, and a pool with no
 const SHEDDING_FIELDS = ['load_shedding', 'five_hour_ceiling', 'weekly_ceiling', 'shed_cap', 'burn_average_seconds', 'shed_dwell_seconds'];
 const shedding = (p) => [p.loadShedding, p.fiveHourCeiling, p.weeklyCeiling, p.shedCap, p.burnAverageSeconds, p.shedDwellSeconds];
 
-test('a pool decodes its switch, its Fable reservation option, its two ceilings, its cap, its average and its dwell and encodes them back', () => {
-  // The record's case reads the Fable reservation option alone, so the pool's read adds it to the shared fields.
-  const fields = [...SHEDDING_FIELDS, 'fable_reservation_shedding'];
-  const read = (p) => [...shedding(p), p.fableReservationShedding];
+test('a pool decodes its switch, its option to protect the Fable allowance, its two ceilings, its cap, its average and its dwell and encodes them back', () => {
+  // The record's case reads none of the option, so the pool's read adds it to the shared fields.
+  const fields = [...SHEDDING_FIELDS, 'protect_fable_allowance'];
+  const read = (p) => [...shedding(p), p.protectFableAllowance];
   const row = fixture('pools').pools[0];
   assert.deepEqual(read(d.decodePool(row)), fields.map((f) => row[f]), 'the captured pool reads as the route answered it');
-  // The option reads the other way from the switch, so a read of the switch's own member fails.
-  const wire = { ...row, burn_average_seconds: 3_600, fable_reservation_shedding: true, five_hour_ceiling: 0.8, load_shedding: false, shed_cap: 0.3, shed_dwell_seconds: 1_800, weekly_ceiling: 0.9 };
+  // The option takes a word other than the captured default, so a read that drops the member fails.
+  const wire = { ...row, burn_average_seconds: 3_600, five_hour_ceiling: 0.8, load_shedding: false, protect_fable_allowance: 'steer', shed_cap: 0.3, shed_dwell_seconds: 1_800, weekly_ceiling: 0.9 };
   const p = d.decodePool(wire);
-  assert.deepEqual(read(p), [false, 0.8, 0.9, 0.3, 3_600, 1_800, true], 'a pool with its switch off reads it off, and its option on reads it on');
+  assert.deepEqual(read(p), [false, 0.8, 0.9, 0.3, 3_600, 1_800, 'steer'], 'a pool with its switch off reads it off, and its option at steer reads steer');
   const back = d.encodePool({ ...p, name: p.name, status: 'active' });
   assert.deepEqual(Object.fromEntries(fields.map((f) => [f, back[f]])), Object.fromEntries(fields.map((f) => [f, wire[f]])), 'each goes back under the name the route reads');
-  const flipped = d.encodePool({ ...p, fableReservationShedding: false, loadShedding: true, name: p.name, status: 'active' });
-  assert.deepEqual([flipped.load_shedding, flipped.fable_reservation_shedding], [true, false], 'the switch is sent on as it is sent off, and the option off as it is sent on');
+  const flipped = d.encodePool({ ...p, loadShedding: true, name: p.name, protectFableAllowance: 'refuse', status: 'active' });
+  assert.deepEqual([flipped.load_shedding, flipped.protect_fable_allowance], [true, 'refuse'], 'the switch is sent on as it is sent off, and the option at each word it holds');
   const bare = { ...row };
   for (const f of fields) delete bare[f];
   const balanced = d.SHEDDING_PRESETS.balanced;
-  assert.deepEqual(read(d.decodePool(bare)), [true, 0.95, 1, balanced.shedCap, balanced.burnAverageSeconds, balanced.shedDwellSeconds, false], 'a row without the fields reads the switch on, the ceilings at 95 % and 100 %, the balanced preset and the option off');
+  assert.deepEqual(read(d.decodePool(bare)), [true, 0.95, 1, balanced.shedCap, balanced.burnAverageSeconds, balanced.shedDwellSeconds, 'off'], 'a row without the fields reads the switch on, the ceilings at 95 % and 100 %, the balanced preset and the option off');
 });
 
 const SLOW_FIELDS = ['return_to_plan', 'return_to_plan_dwell_seconds', 'slow_down', 'slow_down_hold_seconds', 'slow_down_stretch_seconds'];
@@ -902,12 +902,12 @@ test("every record version decodes its settings, a version 1 record's three remo
   const v3 = d.decodeDecisionRecord(body);
   const s = body.settings;
   assert.equal(v3.version, 3);
-  assert.equal(v3.settings.fableReservationShedding, false, 'the captured record reads the Fable reservation option the route answered');
+  assert.equal(v3.settings.fableReservationShedding, null, 'the captured record holds the option to protect the Fable allowance in the place of the switch, so it reads no switch');
   assert.deepEqual(shedding(v3.settings), SHEDDING_FIELDS.map((f) => s[f]), 'a version 3 record reads the new names');
   assert.equal(v3.settings.legacy, null);
   assert.equal(d.decodeDecisionRecord({ ...body, settings: { ...s, load_shedding: false } }).settings.loadShedding, false, 'the switch reads off');
   assert.equal(d.decodeDecisionRecord({ ...body, settings: { ...s, shed_share: 0.9 } }).settings.shedCap, s.shed_cap, 'a version 3 record reads no old name');
-  const { burn_average_seconds: _a, fable_reservation_shedding: _r, five_hour_ceiling: _f, load_shedding: _l, shed_cap: _c, shed_dwell_seconds: _d, weekly_ceiling: _w, ...shared } = s;
+  const { burn_average_seconds: _a, protect_fable_allowance: _r, five_hour_ceiling: _f, load_shedding: _l, shed_cap: _c, shed_dwell_seconds: _d, weekly_ceiling: _w, ...shared } = s;
   const old = { ...shared, burn_window_seconds: 600, migrate_band: 0.05, pace_floor: 0.05, select_below_utilization: 0.8, shed_ahead_of_pace: 0.2, shed_share: 0.5, source_dwell_seconds: 900 };
   const v1 = d.decodeDecisionRecord({ ...body, settings: old, version: 1 });
   assert.equal(v1.version, 1);

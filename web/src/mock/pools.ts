@@ -295,8 +295,6 @@ const POOL_ROWS: PoolSeed[] = [
     fiveHourCeiling: 0.75,
     weeklyCeiling: 0.78,
     loadShedding: true,
-    // On, so a member whose 7-day room stands under its Fable reservation runs a round on its non-Fable sessions.
-    fableReservationShedding: true,
     shedCap: 0.5,
     burnAverageSeconds: 1_800,
     shedDwellSeconds: 900,

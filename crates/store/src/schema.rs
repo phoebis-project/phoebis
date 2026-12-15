@@ -11,7 +11,8 @@
 //! `keepalive_agents`. Version 12 adds `thinking_bindings.reason`. Version 13 adds `affinity.static_hash`. Version 14
 //! adds `pins.parent_agent_id` and `pins.marker`. Version 15 adds `accounts.state_detail`. Version 16 adds the six
 //! `bind_*` columns to `pins` and to `lapsed_agents`, adds `lapsed_agents.auxiliary_only` and `lapsed_agents.cold_at`
-//! and drops `account_bound` from both tables. Version 17 adds `pins.keepalive_stopped`.
+//! and drops `account_bound` from both tables. Version 17 adds `pins.keepalive_stopped`. Version 18 adds
+//! `pools.protect_fable_allowance` and drops `pools.fable_reservation_shedding`.
 
 pub const SCHEMA: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -496,6 +497,17 @@ ALTER TABLE lapsed_agents DROP COLUMN account_bound;
 /// the fact. Clear on each row stored before the step.
 const V17: &str = "ALTER TABLE pins ADD COLUMN keepalive_stopped INTEGER NOT NULL DEFAULT 0;";
 
+/// Step 18 puts the pool's option to hold 7-day room for Fable in place of the switch to shed on the Fable
+/// reservation. A pool whose reservation round ran, a Pace pool with load shedding and the switch on, comes up at
+/// `steer`, which keeps the sessions of the other models off an account short of its Fable room as that round moved
+/// them. Each other pool comes up at `off`, since its stored switch moved no session.
+const V18: &str = r#"
+ALTER TABLE pools ADD COLUMN protect_fable_allowance TEXT NOT NULL DEFAULT 'off';
+UPDATE pools SET protect_fable_allowance = 'steer'
+  WHERE strategy = 'pace' AND load_shedding = 1 AND fable_reservation_shedding = 1;
+ALTER TABLE pools DROP COLUMN fable_reservation_shedding;
+"#;
+
 /// Applied in order above the stored `schema_version`, each inside one transaction. A migration may drop or
 /// rebuild a table, so an older build refuses a newer registry rather than misreading it.
 pub const MIGRATIONS: &[(u32, &str)] = &[
@@ -515,6 +527,7 @@ pub const MIGRATIONS: &[(u32, &str)] = &[
     (15, V15),
     (16, V16),
     (17, V17),
+    (18, V18),
 ];
 
 /// The newest schema version this build knows how to read. `prepare` refuses a registry stamped past it

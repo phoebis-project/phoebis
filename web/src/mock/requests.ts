@@ -1308,7 +1308,7 @@ export const OPUS_MORNING_SESSION_ID = 'e3b8d1f6-4a29-4c71-9d05-6b2a8f3c7e14';
 export const CLIMB_SESSION_ID = '5c9e7a31-8d24-4f60-b3a7-1e6d9c2f4b85';
 /** The desktop Fable conversation on primary whose demand puts primary's 7-day room under its Fable reservation. */
 export const RESERVATION_FABLE_SESSION_ID = 'd3a86b1f-7e42-4c95-a8d0-2b5f9e1c6a73';
-/** The desktop session whose cold Sonnet 5.5 pin primary's Fable reservation round marks. */
+/** The desktop session whose one Sonnet 5.5 turn lands on primary beside the desktop Fable conversation. */
 export const RESERVATION_MARKED_SESSION_ID = 'f6c2a8d4-3b71-4e95-8a0c-5d9e1b7f2c63';
 /**
  * The desktop session the mod released whole, its main agent after one turn, written out as its row lists past the
@@ -1847,12 +1847,9 @@ function storySeeds(): StorySeed[] {
     // A long-context notebook session early in the day, whose one turn writes its prefix on the hour and which never
     // comes back: the turn `idleWarming` probes after.
     answered('studio', NOW - 20 * HOUR, 21_000, { agentId: 'main', id: IDLE_NOTEBOOK_REQUEST_ID, keyId: 'notebook', model: 'claude-opus-5-5', requestClass: 'main', session: IDLE_NOTEBOOK_SESSION_ID, usage: { cacheWrite1h: 150_000, input: 3_100, output: 1_700 } }),
-    // A desktop Fable conversation's morning on primary, and the pins the reservation round of 11:13:40 lists beside
-    // its current one. The conversation's renewal of 10:13:30 is the first selection that reads primary's 7-day room
-    // under its Fable reservation, which stamps the test an hour ahead of the round. Each turn after it comes inside
-    // all's affinity window and the last runs to 11:04:10, so the conversation's Fable pin stands on primary at every
-    // purge sweep from the stamp to the round, which finds it there. The one turn of the session whose Sonnet 5.5 pin
-    // the round marks comes 8 min 30 s ahead of it, past the cache's five minutes and inside all's affinity window.
+    // A desktop Fable conversation's morning on primary, and one turn of a desktop Sonnet 5.5 session beside it. Each
+    // turn of the conversation comes inside all's affinity window and the last runs to 11:04:10, so the conversation's
+    // Fable pin stands on primary until the purge sweep of 11:14:40.
     reservationFable(t(10, 4), 11_800, 'req_2d8f6b14-a79', { cacheWrite1h: 40_100, input: 2_300, output: 1_420, thinking: 520 }),
     reservationFable(t(10, 13, 30), 9_600, 'req_8e1d5a36-c92', { cacheRead: 42_400, cacheWrite1h: 900, input: 700, output: 1_180, thinking: 440 }),
     reservationFable(t(10, 23, 20), 8_900, 'req_3f8c1d94-b57', { cacheRead: 44_000, cacheWrite1h: 900, input: 700, output: 1_090, thinking: 410 }),

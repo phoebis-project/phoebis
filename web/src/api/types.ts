@@ -455,6 +455,8 @@ export const POOL_STRATEGY_VALUES = ['pace', 'priority', 'round_robin'] as const
 export type PoolStrategy = (typeof POOL_STRATEGY_VALUES)[number];
 export const OVERAGE_POLICY_VALUES = ['allow', 'never', 'prefer_plan'] as const;
 export type OveragePolicy = (typeof OVERAGE_POLICY_VALUES)[number];
+export const PROTECT_FABLE_VALUES = ['off', 'refuse', 'steer'] as const;
+export type ProtectFableAllowance = (typeof PROTECT_FABLE_VALUES)[number];
 
 /** The lowest and the highest figure a pool's combinations resolve to, equal when every combination agrees. */
 export interface Range {
@@ -634,11 +636,6 @@ export interface Pool {
   /** The day's sum: the billed rows' dollars, every row's cost and the plan rows as the Pro-week figure, 0 with no
    *  plan-funded request. */
   day24h: FundedSum;
-  /**
-   * Whether a round also fires on a member whose 7-day room stands under its Fable reservation, on a Pace pool with
-   * load shedding on. Such a round marks non-Fable sessions alone.
-   */
-  fableReservationShedding: boolean;
   /** The account each feature of the pool's keys acts under, null for none. A key may override it. */
   featureAccounts: FeatureAccountIds;
   /**
@@ -675,6 +672,12 @@ export interface Pool {
   overagePolicy: OveragePolicy;
   /** Order the selection set by account kind before priority; the operator's answer alone. */
   preferSubscription: boolean;
+  /**
+   * Whether the pool holds 7-day room for Fable: `off` holds none, `steer` closes a member to the requests of the
+   * other models while its 7-day room reads under its Fable room, and `refuse` also refuses such a request where no
+   * member is open to it.
+   */
+  protectFableAllowance: ProtectFableAllowance;
   requests24h: number;
   /** The longest throttle a request waits out on its own member before it fails over. */
   retryInPlaceSeconds: number;
@@ -1483,7 +1486,10 @@ export interface RecordSettings {
   affinityMode: string;
   affinityTtlSeconds: number;
   burnAverageSeconds: number;
-  /** Whether the pool sheds on its members' Fable reservation. Null on a record stored before the router wrote it. */
+  /**
+   * Whether the pool shed on its members' Fable reservation, a setting that a record of a release up to 0.3.3 holds.
+   * Null on a record that holds no such setting.
+   */
   fableReservationShedding: boolean | null;
   /** Null on a version 1 record, which carried no ceiling. */
   fiveHourCeiling: number | null;

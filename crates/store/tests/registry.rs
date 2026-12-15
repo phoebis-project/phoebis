@@ -7,10 +7,10 @@ use phoebis_store::{
     Failover, FeatureOverride, GuardrailAttachment, GuardrailRow, Identity, KeepaliveAgentRow,
     KeyFeatureAccounts, LapsedAgentRow, MarkSource, MemberWrite, MemoryKey, MemoryRecord,
     MemoryStore, ModelRule, NewBundle, OveragePolicy, PinBind, PinBurn, PinMark, PinRow,
-    PoolFeatureAccounts, PoolRow, PresetStamp, RefreshAttempt, ReturnToPlan, RulesMode, Secret,
-    SessionPlacement, SessionRowKey, ShedStamp, SlowDown, StateCause, StorageKey, Store,
-    StoreError, Strategy, SubagentPlacement, SubscriptionRow, ThinkingBindingRow, WarmSessions,
-    WindowRow,
+    PoolFeatureAccounts, PoolRow, PresetStamp, ProtectFableAllowance, RefreshAttempt, ReturnToPlan,
+    RulesMode, Secret, SessionPlacement, SessionRowKey, ShedStamp, Shedding, SlowDown, StateCause,
+    StorageKey, Store, StoreError, Strategy, SubagentPlacement, SubscriptionRow,
+    ThinkingBindingRow, WarmSessions, WindowRow,
 };
 
 /// The wall clock, for a case that reads no stamp.
@@ -106,6 +106,18 @@ fn rename(
         enabled: None,
         cancellation: None,
     })
+}
+
+/// The eighteenth step taken back on a file this build wrote, which every case that takes a file back past version 18
+/// runs first: on reopen the step refuses its column as a duplicate, and `eighth_step_taken_back` drops the switch
+/// that the step drops. The switch comes back off on each pool.
+fn eighteenth_step_taken_back(conn: &rusqlite::Connection) {
+    conn.execute_batch(
+        "ALTER TABLE pools DROP COLUMN protect_fable_allowance;
+         ALTER TABLE pools ADD COLUMN fable_reservation_shedding INTEGER NOT NULL DEFAULT 0;
+         UPDATE meta SET value = '17' WHERE key = 'schema_version';",
+    )
+    .unwrap();
 }
 
 /// The seventeenth step taken back on a file this build wrote, which every case that takes a file back past version 17
@@ -257,14 +269,15 @@ fn sixth_step_taken_back(conn: &rusqlite::Connection) {
 }
 
 /// A registry as a version-5 build left it: the build's own file with the steps past version 5 taken back through
-/// `seventeenth_step_taken_back`, `sixteenth_step_taken_back`, `fifteenth_step_taken_back`,
-/// `fourteenth_step_taken_back`, `thirteenth_step_taken_back`, `eleventh_step_taken_back`, `tenth_step_taken_back`,
-/// `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and `sixth_step_taken_back`, the
-/// version row set to 5, then `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's
+/// `eighteenth_step_taken_back`, `seventeenth_step_taken_back`, `sixteenth_step_taken_back`,
+/// `fifteenth_step_taken_back`, `fourteenth_step_taken_back`, `thirteenth_step_taken_back`, `eleventh_step_taken_back`,
+/// `tenth_step_taken_back`, `ninth_step_taken_back`, `eighth_step_taken_back`, `seventh_step_taken_back` and
+/// `sixth_step_taken_back`, the version row set to 5, then `seed`, the rows a case stands at version 5 before its reopen. Each of the sixth step's
 /// column changes keeps its take-back. Its delete needs none, since a row it removed is seeded here, after the
 /// take-back.
 fn at_version_five(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
@@ -286,6 +299,7 @@ fn at_version_five(path: &std::path::Path, seed: &str) {
 /// left them, which a reopen that ran through to the eleventh step would empty.
 fn at_version_five_keeping_the_seventh_steps_columns(path: &std::path::Path, seed: &str) {
     let conn = rusqlite::Connection::open(path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
@@ -309,6 +323,7 @@ fn a_registry_at_version_ten_that_holds_a_session_and_an_agent_opens_with_neithe
     drop(Store::open(&path, &key, wall()).unwrap());
     // The file as a version-10 build left it, holding a session and its main agent as that build saved them.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
@@ -366,6 +381,7 @@ fn a_registry_stored_before_the_reason_loads_its_bound_facts_with_none() {
     drop(store);
     // The file as a version-11 build left it, holding one bound fact as that build stored it.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
@@ -472,6 +488,7 @@ fn a_registry_before_the_sixteenth_step_keeps_its_bound_pins_bound() {
     }
     // The file as a version-15 build left it, with s1's pin and the record bound and s2's pin free.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     conn.execute_batch(
@@ -577,6 +594,7 @@ fn a_version_one_registry_opens_at_the_build_s_version_with_the_new_columns_at_t
     // The file as a version-1 build left it: the steps' columns and tables taken back, the counters' table in the
     // baseline's shape with an all-time row, and the marker at 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
@@ -655,6 +673,7 @@ fn a_key_with_the_old_opt_out_migrates_to_a_set_without_keepalive_and_every_key_
     // reset columns and the feature account columns gone and the marker at 4, as the file's other migration test takes
     // a file back to version 1.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
@@ -887,6 +906,7 @@ fn a_registry_before_the_eighth_step_reads_its_pools_with_the_thinking_switch_of
     // fourteenth, the thirteenth, the eleventh, the tenth, the ninth and the eighth steps taken back, which leaves each
     // pool's one ceiling in `window_ceiling`, and the marker at 7.
     let conn = rusqlite::Connection::open(&path).unwrap();
+    eighteenth_step_taken_back(&conn);
     seventeenth_step_taken_back(&conn);
     sixteenth_step_taken_back(&conn);
     fifteenth_step_taken_back(&conn);
@@ -933,6 +953,68 @@ fn a_registry_before_the_eighth_step_reads_its_pools_with_the_thinking_switch_of
         6_000,
         "an account stored before the step dates its state from the row's last write"
     );
+}
+
+#[test]
+fn step_eighteen_sets_steer_on_a_pool_whose_reservation_round_ran_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let key = StorageKey::generate();
+    let path = dir.path().join("router.sqlite");
+    {
+        let store = Store::open(&path, &key, wall()).unwrap();
+        let idle = Shedding {
+            load_shedding: false,
+            ..Shedding::default()
+        };
+        for row in [
+            PoolRow::new("reserving"),
+            PoolRow {
+                shedding: idle,
+                ..PoolRow::new("idle")
+            },
+            PoolRow::new("pace"),
+            PoolRow {
+                strategy: Strategy::Priority,
+                ..PoolRow::new("priority")
+            },
+        ] {
+            store.insert_pool(&row, "test").unwrap();
+        }
+    }
+    // The file as a version-17 build left it, with the switch on where that build's operator set it.
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    eighteenth_step_taken_back(&conn);
+    conn.execute_batch(
+        "UPDATE pools SET fable_reservation_shedding = 1 WHERE id IN ('reserving', 'idle', 'priority');",
+    )
+    .unwrap();
+    drop(conn);
+    let store = Store::open(&path, &key, wall()).unwrap();
+    assert_eq!(
+        store
+            .pools()
+            .unwrap()
+            .iter()
+            .map(|p| (p.id.as_str(), p.protect_fable_allowance))
+            .collect::<Vec<_>>(),
+        [
+            ("idle", ProtectFableAllowance::Off),
+            ("pace", ProtectFableAllowance::Off),
+            ("priority", ProtectFableAllowance::Off),
+            ("reserving", ProtectFableAllowance::Steer),
+        ],
+        "the Pace pool that sheds with the switch on comes up at steer, and each pool whose round never ran at off"
+    );
+    drop(store);
+    let left: i64 = rusqlite::Connection::open(&path)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM pragma_table_info('pools') WHERE name = 'fable_reservation_shedding'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(left, 0, "the step drops the switch's column");
 }
 
 #[test]
