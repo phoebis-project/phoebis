@@ -42,6 +42,12 @@ the first release, 0.1.0.
   ceiling line and `fable_reserved` on a 7-day window at the Fable line. Its `protocol` stays 1
   ([The allowance route](relay.md#the-allowance-route)). The releases up to 0.3.3 answer no `fable_line` and word such a
   window by its own runway.
+- A usage poll's figure of a plan window under the reset of the window's last reading takes the router's own figure,
+  that reading plus the charges booked since, where that figure lies within half a point of the poll's, and the nearer
+  end of that span otherwise. So a poll that reads a window at 100 % over a figure of the router's own under 100 % lands
+  at 99.5 %, and the spent rule moves no session off an account that the upstream still serves
+  ([Moves](routing.md#moves)), where the releases up to 0.3.3 store the poll's figure as read and read the window spent
+  on the poll.
 - This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
   registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
   ([Upgrades and renewals](operations.md#upgrades)).
