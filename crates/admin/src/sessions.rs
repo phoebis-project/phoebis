@@ -149,9 +149,9 @@ pub(crate) struct Session {
     /// move, as for a model with no weight on that week, for a pin with no prompt size whose move drops no priced
     /// thinking and for a move that drops priced thinking where the cost model's cache writes weigh nothing, and on a
     /// row with no pin. Null too for a pin that no round can move: one with no destination, one whose pool left the
-    /// registry, one that holds account state and one that a reservation's round marked, while each other account
-    /// stands under its own reservation. The pick reads a null as 0. The figure stands whatever the pin's warmth, where
-    /// the pick reads a cold pin's move at `move_drop_cost` alone unless the pool's `warm_sessions` is `always`.
+    /// registry and one that holds account state. The pick reads a null as 0. The figure stands whatever the pin's
+    /// warmth, where the pick reads a cold pin's move at `move_drop_cost` alone unless the pool's `warm_sessions` is
+    /// `always`.
     pub move_cost: Option<f64>,
     /// The size a shedding round's order divides the pin's burn by while the pin is warm, in tokens: the prompt its
     /// move would rewrite on the destination a round would plan for it, plus the thinking the move would drop at the
@@ -345,8 +345,7 @@ pub(crate) struct AgentContext {
     /// and the move drops no priced thinking. Null where nothing prices the move, as for a model with no weight, for a
     /// pin with no prompt size whose move drops no priced thinking and for a move that drops priced thinking where the
     /// cost model's cache writes weigh nothing. Null too for a pin that no round can move: one with no destination, one
-    /// whose pool left the registry, one that holds account state and one that a reservation's round marked, while each
-    /// other account stands under its own reservation.
+    /// whose pool left the registry and one that holds account state.
     pub move_cost: Option<f64>,
     /// The size a shedding round's order divides this pin's burn by while the pin is warm, as the row's `move_size`.
     /// Null where the pin holds no prompt size.
