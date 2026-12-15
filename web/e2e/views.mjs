@@ -2437,7 +2437,7 @@ async function poolRoutingCards(theme) {
   }
   if (!read.handle) say('the utilization bar draws no 5-hour ceiling handle');
   else if (!read.handle.inside || read.handle.value === null) say(`the 5-hour ceiling handle sits off its track (${JSON.stringify(read.handle)})`);
-  if (!read.preview || !/^(Load shedding is off: no round runs\. )?(\d+ members? projects? over the ceiling|No member projects over the ceiling on any window)/.test(read.preview)) say(`the shedding preview reads ${JSON.stringify(read.preview)}`);
+  if (!read.preview || !/^(Load shedding is off: no round runs\. )?(\d+ members? projects? over the ceiling|No (other )?member projects over the ceiling)/.test(read.preview)) say(`the shedding preview reads ${JSON.stringify(read.preview)}`);
   if (!read.slowDownPreview || !/^(Slow-down is off: no request is held\.|No member is slowed\.|\d+ members? (is|are) slowed: )/.test(read.slowDownPreview)) say(`the slow-down preview reads ${JSON.stringify(read.slowDownPreview)}`);
   await closeByEscape(dialog, `${theme} /pools routing groups dialog`, say);
   await expertView(false).catch(() => {});

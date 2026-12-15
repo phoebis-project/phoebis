@@ -8289,12 +8289,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       missing: [JSON.stringify(fast), JSON.stringify(fromFast), JSON.stringify(edited), JSON.stringify(conservative), String(customHint), JSON.stringify(balanced)],
     });
     // At the mock's clock primary projects 112 % at its 5-hour reset and nightly 104 % at its own, both past the wall a
-    // reset ahead sets. secondary projects 100 % at its 5-hour reset, at the wall and not over it, and 80.8 % on its
-    // 7-day window at the five-hour bound, past all's weekly 78 %. Every sibling of each is over its ceiling too or out
-    // of the rotation. Under a weekly ceiling of 100 secondary's week drops under its line, and nightly and primary still
-    // cross. nightly's sessions serve their burn in dollars while its overage stands, so its round prices none of them.
-    // secondary's windows serve a burn of 0 (mock/accounts.ts), so its 7-day round prices none of its sessions either,
-    // and the line gives each member its own reason.
+    // reset ahead sets. secondary projects 100 % at its 5-hour reset, at the wall and not over it. Every sibling of each
+    // is over its ceiling too or out of the rotation. nightly's sessions serve their burn in dollars while its overage
+    // stands, so its round prices none of them, and the line gives each member its own reason. The round reads no weekly
+    // window, so a weekly ceiling of 100 changes nothing in it.
     const stored = preview();
     await type(weeklyField(), '100');
     const raised = preview();
@@ -8310,19 +8308,17 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     await pick('Load shedding preset', 'Balanced');
     shedSwitch()?.click();
     await m.settle(120);
+    const round = "2 members project over the ceiling: nightly, primary. A round on nightly would mark no session: none is priced. No sibling has runway for primary's sessions, so nothing would be marked.";
     results.push({
-      name: "/pools the shedding preview reads that nightly's round prices none and that no sibling has runway for primary, at all's ceilings beside secondary's round that prices none and at a weekly 100",
-      ok:
-        stored ===
-          "3 members project over the ceiling: nightly, primary, secondary. A round on nightly would mark no session: none is priced. No sibling has runway for primary's sessions, so nothing would be marked. A round on secondary would mark no session: none is priced." &&
-        raised === "2 members project over the ceiling: nightly, primary. A round on nightly would mark no session: none is priced. No sibling has runway for primary's sessions, so nothing would be marked.",
+      name: "/pools the shedding preview reads that nightly's round prices none and that no sibling has runway for primary, at all's ceilings and at a weekly 100 alike",
+      ok: stored === round && raised === round,
       missing: [stored, raised],
     });
     results.push({
       name: '/pools with the switch off the preview opens with its off line, a preset leaves the switch as it is, and the cap, the average and the dwell stay editable under Custom',
       ok:
         offRaised === 'Load shedding is off: no round runs. 2 members project over the ceiling: nightly, primary.' &&
-        offLine === 'Load shedding is off: no round runs. 3 members project over the ceiling: nightly, primary, secondary.' &&
+        offLine === 'Load shedding is off: no round runs. 2 members project over the ceiling: nightly, primary.' &&
         JSON.stringify(afterPreset) === '["false",[true,true,true]]' &&
         JSON.stringify(customOff) === '[false,false,false]' &&
         shedSwitch()?.getAttribute('aria-checked') === 'true',
@@ -8367,14 +8363,11 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       // secondary 100 % at its reset 25 min out (mock/accounts.ts), each over all's 5-hour ceiling of 75 % and each
       // window opened more than the hour of the hold ago. The stored pool runs no slow-down, so no account serves a
       // stretch figure for it. all's stretch threshold of 9,000 s (mock/pools.ts) leaves nightly's horizon less the
-      // threshold ahead, so the save can fire its stretch round, while primary's and secondary's have come. So each of
-      // those two reads its next window: secondary's 7-day window at 80.8 %, past all's weekly 78 %, fires a round that
-      // prices none of its sessions, and primary's reads under it.
+      // threshold ahead, so the save can fire its stretch round, while primary's and secondary's have come, so neither
+      // fires a round.
       results.push({
-        name: '/pools the shedding preview names a member whose stretch round the save of a slow-down turned on in the dialog can still fire, and reads each other member on its next window',
-        ok: shedOn.endsWith(
-          "1 member projects over the ceiling: secondary. A round there would mark no session: none is priced. nightly's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.",
-        ),
+        name: '/pools the shedding preview names a member whose stretch round the save of a slow-down turned on in the dialog can still fire, and no round on the members whose instant has come',
+        ok: shedOn === "No other member projects over the ceiling. nightly's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.",
         missing: [shedOn],
       });
     }

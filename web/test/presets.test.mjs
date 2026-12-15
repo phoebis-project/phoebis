@@ -213,25 +213,24 @@ test('the slow-down preview reads off, no slowed member, or the slowed members a
   assert.equal(d.slowDownPreviewLine(d.slowDownPreview(ghost, [alder])), '2 members are slowed: alder at 0.5x (42 min of 30 min), ghost at 0.4x. A session on ghost waits its cycle times 1.5, up to 120 s.', 'a member whose account did not load counts by its own factor, its stretch unknown');
 });
 
-test('the preview names the member closest to the ceiling when none projects over it on any window', () => {
+test('the preview names the member whose 5-hour window projects closest to the ceiling when none projects over it', () => {
   const near = oauth('near', 0.85, 0.3);
-  assert.equal(line([near, cool], []), `No member projects over the ceiling on any window: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`, 'a 5-hour horizon reads its clock time');
-  const weekly = oauth('weekly', 0.4, 0.884);
-  assert.equal(line([cool, weekly], []), 'No member projects over the ceiling on any window: the closest is weekly, 7d 88 % in 5h.', 'a weekly horizon reads the span to it');
+  assert.equal(line([near, cool], []), `No member projects over the ceiling: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`, 'a 5-hour horizon reads its clock time');
+  const weekly = oauth('weekly', 0.2, 0.884);
+  assert.equal(line([cool, weekly], []), `No member projects over the ceiling: the closest is cool, 5h 30 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`, 'a 7-day window nearer its ceiling is no closest window');
   const fable = oauth('fable', 0.4, 0.5, 0.87);
-  assert.equal(line([fable], [pin('fable', 'f', 0.01, false, { model: 'claude-fable-5-1' })]), 'No member projects over the ceiling on any window: the closest is fable, 7-day Fable 87 % in 5h.', "the 7-day Fable window reads where a pin's model draws it");
-  assert.equal(line([fable], [pin('fable', 's', 0.01, false)]), 'No member projects over the ceiling on any window: the closest is fable, 7d 50 % in 5h.', 'and only there');
-  assert.equal(line([{ id: 'key', kind: 'api_key', label: 'key', planEndedAt: null, windows: [], fableWindow: null }], []), 'No member projects over the ceiling on any window.', 'a pool of API-key members alone has no window to read');
+  assert.equal(line([fable], [pin('fable', 'f', 0.01, false, { model: 'claude-fable-5-1' })]), `No member projects over the ceiling: the closest is fable, 5h 40 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`, 'nor is the Fable week of a member that holds a Fable pin');
+  assert.equal(line([{ id: 'key', kind: 'api_key', label: 'key', planEndedAt: null, windows: [], fableWindow: null }], []), 'No member projects over the ceiling.', 'a pool of API-key members alone has no window to read');
 });
 
-test('the preview reads each window against its own ceiling', () => {
-  // weekly's 7-day window projects 93 % at the five-hour bound, three points past the weekly ceiling of 90: an excess
-  // of 0.6 points an hour over the five hours. five's 5-hour window projects 93 % with no reset ahead, under the 5-hour
-  // ceiling of 95.
+test('the preview reads the 5-hour window against the 5-hour ceiling, and no weekly window over the weekly ceiling fires a round', () => {
+  // weekly's 7-day window projects 93 % at the five-hour bound and fable's Fable week 97 %, past the weekly ceiling of
+  // 90, beside a Fable pin. five's 5-hour window projects 93 % with no reset ahead, under the 5-hour ceiling of 95.
   const weekly = { fableWindow: null, id: 'weekly', kind: 'oauth', label: 'weekly', planEndedAt: null, windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.93, 5 * HOUR), resetsAt: WEEKS_RESET }] };
+  const fable = oauth('fable', 0.3, 0.2, 0.97);
   const five = { fableWindow: null, id: 'five', kind: 'oauth', label: 'five', planEndedAt: null, windows: [{ ...win('5h', 0.93), resetsAt: null }, { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET }] };
-  const preview = previewOf(pool([weekly, five], { fiveHourCeiling: 0.95, weeklyCeiling: 0.9 }), [weekly, five], [], NOW);
-  assert.deepEqual(preview.hot.map((h) => [h.label, h.window, h.excess.toFixed(4)]), [['weekly', '7d', '0.0060']]);
+  const preview = previewOf(pool([weekly, fable, five], { fiveHourCeiling: 0.95, weeklyCeiling: 0.9 }), [weekly, fable, five], [pin('fable', 'f', 0.01, false, { model: 'claude-fable-5-1' })], NOW);
+  assert.deepEqual(preview.hot, []);
 });
 
 test('the excess of a horizon 30 seconds ahead divides by 30 seconds', () => {
@@ -250,45 +249,26 @@ test("a sibling's runway reads the weekly ceiling on its 7-day window", () => {
   assert.deepEqual([preview.sessions, preview.quiet], [1, null]);
 });
 
-test("closest ranks by the room to a window's own ceiling", () => {
-  // near's 5-hour window projects 90 %, five points under the 5-hour ceiling of 95. high's 7-day window projects 94 %,
-  // higher, but six points under the weekly ceiling of 100.
-  const near = { fableWindow: null, id: 'near', kind: 'oauth', label: 'near', planEndedAt: null, windows: [{ ...win('5h', 0.9), resetsAt: null }, { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET }] };
-  const high = { fableWindow: null, id: 'high', kind: 'oauth', label: 'high', planEndedAt: null, windows: [{ ...win('5h', 0.3), resetsAt: null }, { ...win('7d', 0.94, 5 * HOUR), resetsAt: WEEKS_RESET }] };
-  const preview = previewOf(pool([near, high], { fiveHourCeiling: 0.95, weeklyCeiling: 1 }), [near, high], [], NOW);
-  assert.deepEqual(preview.closest, { horizon: NOW + 2 * HOUR, label: 'near', projection: 0.9, window: '5h' });
-});
-
 test("the round's line is the wall at a reset and at the account's end", () => {
-  const hotOf = (account, ceilings) => previewOf(pool([account], ceilings), [account], [], NOW).hot.map((h) => [h.window, h.excess.toFixed(4)]);
-  const defaults = { fiveHourCeiling: 0.95, weeklyCeiling: 1 };
-  const weekly = { fiveHourCeiling: 0.95, weeklyCeiling: 0.9 };
+  const hotOf = (account) => previewOf(pool([account], { fiveHourCeiling: 0.95, weeklyCeiling: 1 }), [account], [], NOW).hot.map((h) => [h.window, h.excess.toFixed(4)]);
   // Each tested window reads its horizon two hours out. A 5-hour reset there and the account's end there bound it at
-  // the wall, and so does a weekly reset there, since it lies inside the five hours.
+  // the wall.
   const twoHours = at(NOW + 2 * HOUR);
   const quiet7d = { ...win('7d', 0.2, 5 * HOUR), resetsAt: WEEKS_RESET };
-  const quiet5h = { ...win('5h', 0.3), resetsAt: null };
   const fiveAtWall = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [{ ...win('5h', 0.97), resetsAt: twoHours }, quiet7d] };
   const fiveOverWall = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [{ ...win('5h', 1.03), resetsAt: twoHours }, quiet7d] };
   const fiveWithoutReset = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [{ ...win('5h', 0.97), resetsAt: null }, quiet7d] };
-  const weekAtReset = { fableWindow: null, id: 'm', kind: 'oauth', label: 'm', planEndedAt: null, windows: [quiet5h, { ...win('7d', 0.93, 2 * HOUR), resetsAt: twoHours }] };
-  const weekAtEnd = { ...weekAtReset, canceled: true, subscription: { endsAt: twoHours, trialEndsAt: null }, windows: [quiet5h, { ...win('7d', 0.93, 2 * HOUR), resetsAt: WEEKS_RESET }] };
+  const fiveAtEnd = { ...fiveWithoutReset, canceled: true, subscription: { endsAt: twoHours, trialEndsAt: null } };
   assert.deepEqual(
-    {
-      fiveAtWall: hotOf(fiveAtWall, defaults),
-      fiveOverWall: hotOf(fiveOverWall, defaults),
-      fiveWithoutReset: hotOf(fiveWithoutReset, defaults),
-      weekAtEnd: hotOf(weekAtEnd, weekly),
-      weekAtReset: hotOf(weekAtReset, weekly),
-    },
+    { fiveAtEnd: hotOf(fiveAtEnd), fiveAtWall: hotOf(fiveAtWall), fiveOverWall: hotOf(fiveOverWall), fiveWithoutReset: hotOf(fiveWithoutReset) },
     // 103 % three points over the wall two hours out is 1.5 points an hour, and 97 % two points over the 5-hour ceiling
     // with no reset 1 point an hour.
-    { fiveAtWall: [], fiveOverWall: [['5h', '0.0150']], fiveWithoutReset: [['5h', '0.0100']], weekAtEnd: [], weekAtReset: [] },
+    { fiveAtEnd: [], fiveAtWall: [], fiveOverWall: [['5h', '0.0150']], fiveWithoutReset: [['5h', '0.0100']] },
   );
 });
 
 test('the preview names every member over the ceiling, and says no sibling has runway when none can take their sessions', () => {
-  const second = oauth('second', 0.4, 0.95);
+  const second = oauth('second', 0.95, 0.4);
   const pins = [...three, pin('second', 'a', 0.05, false), pin('second', 'b', 0.01, false)];
   assert.equal(line([hot, second], pins), '2 members project over the ceiling: hot, second. No sibling has runway for them, so nothing would be marked.');
   const cooled = { ...pool([hot, cool]), members: [member('hot'), member('cool', 'cooldown')] };
@@ -405,35 +385,8 @@ test("the preview reads a sibling's runway on every window the pin's model draws
   // the two Sonnet pins in its place, 3 then 1 points an hour, which reach the cap's 4. The Fable pin stays the last
   // unmarked.
   const preview = previewOf(pool([hot, fableFull]), [hot, fableFull], pins, NOW);
-  assert.deepEqual([preview.hot.map((h) => h.label), preview.sessions, preview.covered.toFixed(3)], [['hot'], 2, '0.040'], 'busy draws no Fable pin of its own, so its 7-day Fable window fires no round there');
+  assert.deepEqual([preview.hot.map((h) => h.label), preview.sessions, preview.covered.toFixed(3)], [['hot'], 2, '0.040'], "busy's 7-day Fable window over the ceiling fires no round there");
   assert.equal(d.shedPreviewLine(preview, NOW), '1 member projects over the ceiling: hot. A round there would mark 2 sessions (0 warm), 4.0 %/h of the excess, to move to a sibling with runway.');
-});
-
-test('a round fired by the 7-day Fable window counts the pins whose model draws it alone, so it plans no Sonnet move', () => {
-  // fable-hot crosses on its 7-day Fable window alone: 99 % five hours out under the ceiling of 90, an excess of 1.8
-  // points an hour, while its shared windows sit under it. The Sonnet pin burns five points an hour and the two Fable
-  // pins one and a half between them, but only the Fable pins draw the week that fired, so the Sonnet pin sits the
-  // round out and the cap's 0.75 points an hour are reached by the heavier Fable pin alone.
-  const fableHot = oauth('fable-hot', 0.5, 0.4, 0.99);
-  const sibling = oauth('cool', 0.3, 0.2, 0.3);
-  const fable = (id, burn) => pin('fable-hot', id, burn, false, { model: 'claude-fable-5-1' });
-  const pins = [pin('fable-hot', 'sonnet-a', 0.05, false), fable('fable-b', 0.01), fable('fable-c', 0.005)];
-  const preview = previewOf(pool([fableHot, sibling]), [fableHot, sibling], pins, NOW);
-  assert.deepEqual(preview.hot.map((h) => [h.label, h.window, h.excess.toFixed(3)]), [['fable-hot', '7d_fable', '0.018']]);
-  assert.deepEqual([preview.sessions, preview.covered.toFixed(3), preview.quiet], [1, '0.010', null], "fable-b's point alone, never the Sonnet pin's five");
-  assert.equal(d.shedPreviewLine(preview, NOW), '1 member projects over the ceiling: fable-hot. A round there would mark 1 session (0 warm), 1.0 %/h of the excess, to move to a sibling with runway.');
-});
-
-test("a pin whose model does not draw the fired window is out of the preview's round", () => {
-  // hot crosses on its 7-day Fable window alone. The Sonnet pins draw no 7-day Fable window, so the round walks the
-  // Fable pin by itself, and the guard keeps a member's one walked pin, however much the Sonnet pins burn on the
-  // shared windows.
-  const fableHot = oauth('hot', 0.3, 0.2, 0.97);
-  const sibling = oauth('cool', 0.3, 0.2, 0.3);
-  const pins = [pin('hot', 'fable-a', 0.01, false, { model: 'claude-fable-5-1' }), pin('hot', 'sonnet-b', 0.05, false), pin('hot', 'sonnet-c', 0.03, false)];
-  const preview = previewOf(pool([fableHot, sibling]), [fableHot, sibling], pins, NOW);
-  assert.deepEqual([preview.hot.map((h) => h.window), preview.quiet, preview.sessions], [['7d_fable'], 'last_pin', 0]);
-  assert.equal(d.shedPreviewLine(preview, NOW), quiet('each would leave its member too little burn.'));
 });
 
 test('the preview counts an unpriced pin on the window for the last-pin rule still', () => {
@@ -447,27 +400,26 @@ test('the preview counts an unpriced pin on the window for the last-pin rule sti
 });
 
 /** The sentence that names a member whose 5-hour round the hold, twice the test pool's 30-minute average, took away. */
-const heldSentence = (label, age) => `${label}'s 5-hour window is ${age} old, under the hold of 1 h, so its round reads the next window.`;
+const heldSentence = (label, age) => `${label}'s 5-hour window is ${age} old, under the hold of 1 h, so it runs no round yet.`;
 
-test('a member whose 5-hour window is under the hold is read on its next window and named', () => {
-  // hot's 5-hour window reset ten minutes ago and projects past the wall at its next reset, so its round reads the
-  // 7-day window, over the ceiling too: 97 % five hours out, an excess of 1.4 points an hour, which cold-a's 3 covers
-  // alone.
+test('a member whose 5-hour window is under the hold runs no round and is named', () => {
+  // hot's 5-hour window reset ten minutes ago and projects past the wall at its next reset. Its 7-day window's 97 %
+  // five hours out stands over the weekly ceiling too, which fires no round.
   const young = fresh('hot', 1.09, 0.97, 4 * HOUR + 50 * MINUTE);
   const preview = previewOf(pool([young, cool]), [young, cool], three, NOW);
-  assert.deepEqual(preview.hot.map((h) => h.window), ['7d']);
+  assert.deepEqual(preview.hot, []);
   assert.deepEqual(preview.held, [{ ageMs: 600_000, holdMs: 3_600_000, id: 'hot', label: 'hot' }]);
-  assert.equal(d.shedPreviewLine(preview, NOW), `1 member projects over the ceiling: hot. A round there would mark 1 session (0 warm), 1.4 %/h of the excess, to move to a sibling with runway. ${heldSentence('hot', '10 min')}`);
-  assert.equal(line([young, cool], three, { loadShedding: false }), `Load shedding is off: no round runs. 1 member projects over the ceiling: hot. ${heldSentence('hot', '10 min')}`, 'the switch off names the held member too');
+  const nearest = `No other member projects over the ceiling: the closest is cool, 5h 30 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`;
+  assert.equal(d.shedPreviewLine(preview, NOW), `${nearest} ${heldSentence('hot', '10 min')}`);
+  assert.equal(line([young, cool], three, { loadShedding: false }), `Load shedding is off: no round runs. ${nearest} ${heldSentence('hot', '10 min')}`, 'the switch off names the held member too');
 });
 
 test('a held member with no other window over the ceiling is named beside the closest', () => {
   const young = fresh('hot', 1.09, 0.4, 4 * HOUR + 50 * MINUTE);
   const preview = previewOf(pool([young, cool]), [young, cool], three, NOW);
-  assert.deepEqual([preview.hot.length, preview.closest], [0, { horizon: NOW + 5 * HOUR, label: 'hot', projection: 0.4, window: '7d' }]);
-  // The closest weekly window reads the span to its horizon, whose spelling the duration format decides.
+  assert.deepEqual([preview.hot.length, preview.closest], [0, { horizon: NOW + 2 * HOUR, label: 'cool', projection: 0.3, window: '5h' }]);
   const said = d.shedPreviewLine(preview, NOW);
-  assert.ok(said.startsWith('No other member projects over the ceiling on any window: the closest is hot, 7d 40 % in '), said);
+  assert.ok(said.startsWith(`No other member projects over the ceiling: the closest is cool, 5h 30 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`), said);
   assert.ok(said.endsWith(heldSentence('hot', '10 min')), said);
 });
 
@@ -494,14 +446,14 @@ test('a window older than the hold fires as today', () => {
   assert.deepEqual(read(4 * HOUR), [['5h'], []], 'a window exactly as old as the hold fires');
 });
 
-test('a member whose 5-hour window is spent is read on its next window', () => {
+test('a member whose 5-hour window is spent runs no round, whatever its 7-day window reads', () => {
   // full's 5-hour window reads a utilization of 100 % and projects 109 % with no reset ahead, over the 5-hour ceiling
-  // of 90. The router runs no round on a spent window and tests the next one: full's 7-day 97 % five hours out, over
-  // the weekly ceiling of 90.
+  // of 90. The router runs no round on a spent window, and full's 7-day 97 % five hours out, over the weekly ceiling of
+  // 90, fires none either.
   const base = oauth('full', 1.09, 0.97);
   const full = { ...base, windows: [{ ...base.windows[0], utilization: 1 }, base.windows[1]] };
   const preview = previewOf(pool([full, cool]), [full, cool], [], NOW);
-  assert.deepEqual(preview.hot.map((h) => [h.label, h.window]), [['full', '7d']]);
+  assert.deepEqual(preview.hot, []);
 });
 
 test('a 5-hour reset more than five hours ahead starts no fresh window, so nothing is held', () => {
@@ -527,30 +479,13 @@ test('a held 5-hour window is not the closest reading, however near the ceiling 
   const preview = previewOf(pool([young, low]), [young, low], [], NOW);
   assert.deepEqual(preview.closest, { horizon: NOW + 2 * HOUR, label: 'low', projection: 0.6, window: '5h' });
   assert.deepEqual(preview.held, []);
-  assert.equal(d.shedPreviewLine(preview, NOW), `No member projects over the ceiling on any window: the closest is low, 5h 60 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
-});
-
-test('a pin on an account without a 5-hour window scales its 7-day burn by 1 on a 7-day round and by the Fable burn over the 7-day burn on a Fable round', () => {
-  // approved has no 5-hour window, so its pins' burn is a share of the 7-day window. On the 7-day round, 97 % at a
-  // horizon five hours out under a ceiling of 95 asks 0.4 points an hour, which a's 5 points cover.
-  const approved = { fableWindow: null, id: 'approved', kind: 'oauth', label: 'approved', planEndedAt: null, windows: [win('7d', 0.97, 5 * HOUR, 0.02)] };
-  const weekly = [pin('approved', 'a', 0.05, false, { burnWindow: 'seven_day' }), pin('approved', 'b', 0.03, false, { burnWindow: 'seven_day' })];
-  assert.equal(line([approved, cool], weekly, { fiveHourCeiling: 0.95, weeklyCeiling: 0.95 }), '1 member projects over the ceiling: approved. A round there would mark 1 session (0 warm), 0.4 %/h of the excess, to move to a sibling with runway.');
-  // On the Fable round the account burns its Fable week half as fast as its 7-day window, so the pins' 3 and 2 points
-  // read 1.5 and 1 there. 99 % two hours out asks 2 points an hour, the cap's half of their 2.5 bounds it at 1.25, and
-  // a's 1.5 covers that alone.
-  const fable = { fableWindow: win('7d_fable', 0.99, 2 * HOUR, 0.01), id: 'fable', kind: 'oauth', label: 'fable', planEndedAt: null, windows: [win('7d', 0.5, 5 * HOUR, 0.02)] };
-  const sibling = oauth('sibling', 0.3, 0.2, 0.2);
-  const pins = [pin('fable', 'a', 0.03, false, { burnWindow: 'seven_day', model: 'claude-fable-5' }), pin('fable', 'b', 0.02, false, { burnWindow: 'seven_day', model: 'claude-fable-5' })];
-  const preview = previewOf(pool([fable, sibling], { fiveHourCeiling: 0.95, weeklyCeiling: 0.95 }), [fable, sibling], pins, NOW);
-  assert.deepEqual(preview.hot.map((h) => [h.label, h.window]), [['fable', '7d_fable']]);
-  assert.equal(d.shedPreviewLine(preview, NOW), '1 member projects over the ceiling: fable. A round there would mark 1 session (0 warm), 1.5 %/h of the excess, to move to a sibling with runway.');
+  assert.equal(d.shedPreviewLine(preview, NOW), `No member projects over the ceiling: the closest is low, 5h 60 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
 });
 
 test('with load shedding off the preview opens by saying no round runs, then names the projection alone', () => {
   assert.equal(line([hot, cool], three, { loadShedding: false }), 'Load shedding is off: no round runs. 1 member projects over the ceiling: hot.');
   const near = oauth('near', 0.85, 0.3);
-  assert.equal(line([near], [], { loadShedding: false }), `Load shedding is off: no round runs. No member projects over the ceiling on any window: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
+  assert.equal(line([near], [], { loadShedding: false }), `Load shedding is off: no round runs. No member projects over the ceiling: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
 });
 
 test('the round marks cold pins first, then warm ones by burn over the size of their move, all by that under always, and cold ones alone under never', () => {
@@ -686,15 +621,6 @@ test('a usage-based seat that the form adds with its routing on and no flag is a
   assert.deepEqual(addedSeat({ routingEnabled: true, status: 'ready' }), [1, null]);
 });
 
-test('a member whose one Fable pin rides the fast lane still reads its Fable week', () => {
-  // fable-hot projects 99 % five hours out on its 7-day Fable window, over the weekly ceiling of 90, and its shared
-  // windows sit under it. Its one Fable pin rides the fast lane and leaves the round, but its model's week still counts
-  // among the windows the trigger reads, so the week fires.
-  const fableHot = oauth('fable-hot', 0.5, 0.4, 0.99);
-  const preview = previewOf(pool([fableHot, cool]), [fableHot, cool], [pin('fable-hot', 'f', 0.01, false, { fast: true, model: 'claude-fable-5-1' })], NOW);
-  assert.deepEqual(preview.hot.map((h) => [h.label, h.window]), [['fable-hot', '7d_fable']]);
-});
-
 test('the pick compares the served cost of a move', () => {
   // Under always both pins rank by burn over the size of their move: cold's 3 points an hour over 1,000 tokens ahead
   // of warm's 3 over 2,000. The cap's half of their 6 is 3, which each covers, and each mark leaves the other's 3 on
@@ -789,13 +715,12 @@ test("a slowed member's stretch round reads its horizon off the served horizon l
 test('a raised stretch threshold over a stored figure at the 5-hour ceiling names no 5-hour window as the closest', () => {
   // The form's 45 minutes stand above the stored 30, and the 5-hour window opened two hours ago, past the hold of an
   // hour. The stored figure of 90 % stands at the 5-hour ceiling of 90, so no 5-hour round fires. That figure reads at
-  // the stored instant and the form's threshold sets an earlier one, so it names no room to the 5-hour ceiling either,
-  // though it stands nearer that ceiling than the 7-day window's 40 % five hours out stands to the weekly ceiling of
-  // 90. cool's 7-day 20 % leaves more room than that.
+  // the stored instant and the form's threshold sets an earlier one, so it names no room to the 5-hour ceiling either.
+  // calm serves no slow-down entry, so its 5-hour window reads no stretch figure, and no window is left to name.
   const slow = stretched('slow', 0.97, 0.9);
   const calm = { ...cool, slowDown: null };
   const p = previewOf(pool([slow, calm], { slowDown: true, slowDownStretchSeconds: 2_700 }), [slow, calm], [], NOW);
-  assert.deepEqual(p.closest, { horizon: NOW + 5 * HOUR, label: 'slow', projection: 0.4, window: '7d' });
+  assert.equal(p.closest, null);
 });
 
 test('a slow-down that the form turns on over a pool saved without it names a member over the 5-hour ceiling as not known and marks nothing', () => {
@@ -810,35 +735,34 @@ test('a slow-down that the form turns on over a pool saved without it names a me
   assert.ok(said.endsWith(" eager's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it."), said);
 });
 
-test('a slow-down that the form turns on over a pool saved without it reads a member whose 5-hour horizon less the threshold has come on its next window', () => {
+test('a slow-down that the form turns on over a pool saved without it reads no round on a member whose 5-hour horizon less the threshold has come', () => {
   // soon's 5-hour window projects 109 % at its reset 20 minutes out, over the 5-hour ceiling of 90, and less than the
-  // form's 30 minutes is left to its horizon, so the saved slow-down fires no stretch round there. Its 7-day window's
-  // 40 % fires nothing.
+  // form's 30 minutes is left to its horizon, so the saved slow-down fires no stretch round there.
   const soon = { ...fresh('soon', 1.09, 0.4, 20 * MINUTE), slowDown: null };
   const calm = { ...cool, slowDown: null };
   const preview = previewOf(pool([soon, calm], { slowDown: true }), [soon, calm], [], NOW, false);
   assert.deepEqual({ hot: preview.hot, unsaved: preview.unsaved }, { hot: [], unsaved: [] });
 });
 
-test('a slow-down that the form turns on over a pool saved without it reads a member under the hold on its next window', () => {
+test('a slow-down that the form turns on over a pool saved without it reads no round on a member under the hold', () => {
   // hot's 5-hour window opened ten minutes ago, under the hold of an hour, so it fires no round whatever its stretch
-  // figure would read. Its 7-day window's 97 % five hours out, over the weekly ceiling of 90, fires.
+  // figure would read. Its 7-day window's 97 % five hours out, over the weekly ceiling of 90, fires none either.
   const young = { ...fresh('hot', 1.09, 0.97, 4 * HOUR + 50 * MINUTE), slowDown: null };
   const calm = { ...cool, slowDown: null };
   const preview = previewOf(pool([young, calm], { slowDown: true }), [young, calm], [], NOW, false);
-  assert.deepEqual({ hot: preview.hot.map((h) => [h.label, h.window]), unsaved: preview.unsaved }, { hot: [['hot', '7d']], unsaved: [] });
+  assert.deepEqual({ hot: preview.hot, unsaved: preview.unsaved }, { hot: [], unsaved: [] });
 });
 
-test('a slow-down that the form turns on over a pool saved without it reads a member whose 5-hour window is spent on its next window', () => {
+test('a slow-down that the form turns on over a pool saved without it reads no round on a member whose 5-hour window is spent', () => {
   // full's 5-hour window reads a utilization of 100 % and projects 109 % with no reset ahead, over the 5-hour ceiling
   // of 90, with more than the form's 30 minutes left to its horizon two hours out, and it holds no start, so no hold.
-  // The router runs no round on a spent window and tests the next one, so the save fires no stretch round there. Its
-  // 7-day window's 97 % five hours out, over the weekly ceiling of 90, fires.
+  // The router runs no round on a spent window, so the save fires no stretch round there. Its 7-day window's 97 % five
+  // hours out, over the weekly ceiling of 90, fires none either.
   const base = oauth('full', 1.09, 0.97);
   const full = { ...base, slowDown: null, windows: [{ ...base.windows[0], utilization: 1 }, base.windows[1]] };
   const calm = { ...cool, slowDown: null };
   const preview = previewOf(pool([full, calm], { slowDown: true }), [full, calm], [], NOW, false);
-  assert.deepEqual({ hot: preview.hot.map((h) => [h.label, h.window]), unsaved: preview.unsaved }, { hot: [['full', '7d']], unsaved: [] });
+  assert.deepEqual({ hot: preview.hot, unsaved: preview.unsaved }, { hot: [], unsaved: [] });
 });
 
 test("a slowed member's stretch figure fires no round once the horizon less the threshold has come", () => {
@@ -871,14 +795,6 @@ test("the preview counts a slowed member's pins at their unslowed burn in a stre
   assert.deepEqual(halfSpeed(stretched('slow', 0.97, 1.0)), [1, 1, '0.040']);
 });
 
-test("a slowed member's round on the 7-day window counts its pins at their served burn", () => {
-  // The stretch figure of 85 % stays under the 5-hour ceiling, and the 7-day window's 110 % five hours out, twenty
-  // points over the weekly ceiling, asks 4 points an hour. That round reads c's 1.5 and w's 3 as served, so it marks c
-  // and the guard keeps w. A division in that round would read 3 and 6 and mark w alone: 1 session, warm, 4 points.
-  const base = stretched('slow', 0.97, 0.85);
-  assert.deepEqual(halfSpeed({ ...base, windows: [base.windows[0], { ...base.windows[1], projection: 1.1 }] }), [1, 0, '0.015']);
-});
-
 /**
  * The preview of `stretched`'s member beside `cool`, which holds no slow-down entry, under the form's stretch threshold
  * of `seconds`: its sessions, the members over their lines and the members not known, and its line. At the stored 30
@@ -893,8 +809,7 @@ const stretchEdit = (seconds) => {
 };
 
 test("an edited stretch threshold above the stored one whose instant has come drops the member's mark", () => {
-  // Three hours before the reset three hours out is now, so the router's test reads no 5-hour window, and the 7-day
-  // window's 40 % fires nothing.
+  // Three hours before the reset three hours out is now, so the router's test reads no 5-hour window.
   assert.deepEqual(stretchEdit(10_800).read, [0, [], []]);
 });
 
@@ -908,8 +823,7 @@ test('an edited stretch threshold below the stored one names the member as not k
 test('an edited stretch threshold below the stored one whose instant has come reads no 5-hour window and leaves the member known', () => {
   // The reset 15 minutes out puts the horizon less the form's 15 minutes at now, so the router's test reads no 5-hour
   // window, as it reads none under the stored 30 minutes, whose instant lies behind now. The stretch figure of 93 %
-  // over the 5-hour ceiling of 90 marks nothing, the 7-day window's 40 % fires nothing, and the 5-hour window opened
-  // 4 h 45 min ago, past the hold of an hour.
+  // over the 5-hour ceiling of 90 marks nothing, and the 5-hour window opened 4 h 45 min ago, past the hold of an hour.
   const slow = stretched('slow', 0.97, 0.93, 15 * MINUTE);
   const calm = { ...cool, slowDown: null };
   const p = previewOf(pool([slow, calm], { slowDown: true, slowDownStretchSeconds: 900 }), [slow, calm], [pin('slow', 'a', 0.03, false), pin('slow', 't', 0.02, false)], NOW);
@@ -917,9 +831,9 @@ test('an edited stretch threshold below the stored one whose instant has come re
 });
 
 /**
- * `stretched`'s member with the stored stretch figure `stretch` and its 7-day window at 97 % five hours out, beside
- * `cool`, under the form's stretch threshold of 45 minutes, above the stored 30: the burn its marks cover, the members
- * over their lines with the window that fired, its sessions and the members not known.
+ * `stretched`'s member with the stored stretch figure `stretch` and its 7-day window at 97 % five hours out, over the
+ * weekly ceiling, beside `cool`, under the form's stretch threshold of 45 minutes, above the stored 30: the burn its
+ * marks cover, the members over their lines with the window that fired, its sessions and the members not known.
  */
 const raisedOver = (stretch) => {
   const base = stretched('slow', 0.97, stretch);
@@ -929,12 +843,11 @@ const raisedOver = (stretch) => {
   return { covered: p.covered.toFixed(3), hot: p.hot.map((h) => [h.label, h.window]), sessions: p.sessions, unknown: p.unknown };
 };
 
-test('a raised stretch threshold over a stored figure at the 5-hour ceiling reads the member on its 7-day window', () => {
+test('a raised stretch threshold over a stored figure at the 5-hour ceiling rules the round out and leaves the member known', () => {
   // The reset three hours out puts the horizon less the form's 45 minutes 2 h 15 min ahead, and the 5-hour window opened
   // two hours ago, past the hold of an hour. The stored figure of 90 % stands at the 5-hour ceiling of 90, and the
-  // earlier instant reads no more than it, so no 5-hour round fires. The 7-day window's 97 % five hours out, seven points
-  // over the weekly ceiling of 90, asks 1.4 points an hour, which a's 3 covers, leaving t's 2 over the guard's tenth.
-  assert.deepEqual(raisedOver(0.9), { covered: '0.014', hot: [['slow', '7d']], sessions: 1, unknown: [] });
+  // earlier instant reads no more than it, so no 5-hour round fires, and the 7-day window fires none either.
+  assert.deepEqual(raisedOver(0.9), { covered: '0.000', hot: [], sessions: 0, unknown: [] });
 });
 
 test('a raised stretch threshold over a stored figure past the 5-hour ceiling names the member as not known', () => {
@@ -942,31 +855,31 @@ test('a raised stretch threshold over a stored figure past the 5-hour ceiling na
   assert.deepEqual(raisedOver(0.91), { covered: '0.000', hot: [], sessions: 0, unknown: ['slow'] });
 });
 
-test('a member under the hold reads its 7-day window under an edited stretch threshold and names no round the hold took', () => {
-  // young's 5-hour window opened ten minutes ago, under the hold of an hour, so its round reads the 7-day window under
-  // any threshold: 97 % five hours out, seven points over the weekly ceiling of 90, asks 1.4 points an hour, which a's
-  // 3 covers, leaving t's 2 over the guard's tenth. Its stretch figure of 93 % over the 5-hour ceiling stands at the
-  // stored 30 minutes, so under the form's 15 it tells no round that the hold took away.
+test('a member under the hold names no round under an edited stretch threshold, held or not known', () => {
+  // young's 5-hour window opened ten minutes ago, under the hold of an hour, so it fires no round under any threshold,
+  // and its 7-day window's 97 % five hours out, over the weekly ceiling of 90, fires none either. Its stretch figure of
+  // 93 % over the 5-hour ceiling stands at the stored 30 minutes, so under the form's 15 it tells no round that the hold
+  // took away.
   const base = stretched('young', 0.97, 0.93, 4 * HOUR + 50 * MINUTE);
   const young = { ...base, windows: [base.windows[0], { ...base.windows[1], projection: 0.97 }] };
   const calm = { ...cool, slowDown: null };
   const p = previewOf(pool([young, calm], { slowDown: true, slowDownStretchSeconds: 900 }), [young, calm], [pin('young', 'a', 0.03, false), pin('young', 't', 0.02, false)], NOW);
   assert.deepEqual(
     { covered: p.covered.toFixed(3), held: p.held, hot: p.hot.map((h) => [h.label, h.window]), sessions: p.sessions, unknown: p.unknown },
-    { covered: '0.014', held: [], hot: [['young', '7d']], sessions: 1, unknown: [] },
+    { covered: '0.000', held: [], hot: [], sessions: 0, unknown: [] },
   );
 });
 
-test('a member whose 5-hour window is spent reads its 7-day window under an edited stretch threshold', () => {
+test('a member whose 5-hour window is spent stands neither over the ceiling nor not known under an edited stretch threshold', () => {
   // full's 5-hour window reads a utilization of 100 %, opened two hours ago, past the hold of an hour, and its reset
   // three hours out leaves more than the form's 15 minutes. Under that threshold its stored stretch figure of 93 %
-  // would leave it not known. The router runs no stretch round on a spent window and tests the next one: 97 % five
-  // hours out, seven points over the weekly ceiling of 90.
+  // would leave it not known. The router runs no stretch round on a spent window, and full's 7-day window's 97 % five
+  // hours out, over the weekly ceiling of 90, fires none either.
   const base = stretched('full', 0.97, 0.93);
   const full = { ...base, windows: [{ ...base.windows[0], utilization: 1 }, { ...base.windows[1], projection: 0.97 }] };
   const calm = { ...cool, slowDown: null };
   const p = previewOf(pool([full, calm], { slowDown: true, slowDownStretchSeconds: 900 }), [full, calm], [], NOW);
-  assert.deepEqual({ hot: p.hot.map((h) => [h.label, h.window]), unknown: p.unknown }, { hot: [['full', '7d']], unknown: [] });
+  assert.deepEqual({ hot: p.hot, unknown: p.unknown }, { hot: [], unknown: [] });
 });
 
 test('a walk whose pins each hold state on their account marks none and answers account_bound', () => {
