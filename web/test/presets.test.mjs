@@ -411,7 +411,7 @@ test('a member whose 5-hour window is under the hold runs no round and is named'
   assert.deepEqual(preview.held, [{ ageMs: 600_000, holdMs: 3_600_000, id: 'hot', label: 'hot' }]);
   const nearest = `No other member projects over the ceiling: the closest is cool, 5h 30 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`;
   assert.equal(d.shedPreviewLine(preview, NOW), `${nearest} ${heldSentence('hot', '10 min')}`);
-  assert.equal(line([young, cool], three, { loadShedding: false }), `Load shedding is off: no round runs. ${nearest} ${heldSentence('hot', '10 min')}`, 'the switch off names the held member too');
+  assert.equal(line([young, cool], three, { loadShedding: false }), `5-hour shedding is off: no round runs. ${nearest} ${heldSentence('hot', '10 min')}`, 'the switch off names the held member too');
 });
 
 test('a held member with no other window over the ceiling is named beside the closest', () => {
@@ -482,10 +482,10 @@ test('a held 5-hour window is not the closest reading, however near the ceiling 
   assert.equal(d.shedPreviewLine(preview, NOW), `No member projects over the ceiling: the closest is low, 5h 60 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
 });
 
-test('with load shedding off the preview opens by saying no round runs, then names the projection alone', () => {
-  assert.equal(line([hot, cool], three, { loadShedding: false }), 'Load shedding is off: no round runs. 1 member projects over the ceiling: hot.');
+test('with 5-hour shedding off the preview opens by saying no round runs, then names the projection alone', () => {
+  assert.equal(line([hot, cool], three, { loadShedding: false }), '5-hour shedding is off: no round runs. 1 member projects over the ceiling: hot.');
   const near = oauth('near', 0.85, 0.3);
-  assert.equal(line([near], [], { loadShedding: false }), `Load shedding is off: no round runs. No member projects over the ceiling: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
+  assert.equal(line([near], [], { loadShedding: false }), `5-hour shedding is off: no round runs. No member projects over the ceiling: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
 });
 
 test('the round marks cold pins first, then warm ones by burn over the size of their move, all by that under always, and cold ones alone under never', () => {
@@ -887,4 +887,37 @@ test('a walk whose pins each hold state on their account marks none and answers 
   const pins = [pin('hot', 'a', 0.03, false, { accountBound: true }), pin('hot', 'b', 0.02, false, { accountBound: true })];
   const preview = previewOf(pool([hot, cool]), [hot, cool], pins, NOW);
   assert.deepEqual([preview.sessions, preview.quiet], [0, 'account_bound']);
+});
+
+/**
+ * A plan account as the accounts route serves it, its 7-day window reading `seven` and its Fable week `fable`, a Fable
+ * week with no reading where none is named.
+ */
+const weekAccount = (id, seven, fable = null) => ({
+  fableWindow: fable === null ? null : { ...win('7d_fable', 0.5, 5 * HOUR), utilization: fable },
+  id,
+  kind: 'oauth',
+  label: id,
+  planEndedAt: null,
+  windows: [{ ...win('7d', 0.5, 5 * HOUR), utilization: seven }],
+});
+/** The weekly Preview over `accounts` at one priority, under a weekly ceiling of 90, each member's Fable line by id. */
+const weeklyOf = (accounts, over = {}, lines = {}) =>
+  d.weeklyPreview({ members: accounts.map((a) => ({ accountId: a.id, fableLine: lines[a.id] ?? null, priority: 0 })), migrateWhenSpent: true, protectFableAllowance: 'off', weeklyCeiling: 0.9, ...over }, accounts);
+
+test('the weekly Preview names the member whose 7-day window reads at the weekly ceiling, and not the one a point under it', () => {
+  assert.deepEqual(weeklyOf([weekAccount('at', 0.9), weekAccount('under', 0.89)]).atCeiling.map((m) => m.label), ['at']);
+});
+
+test('the weekly Preview names no member at the weekly ceiling where each reads under it, and the highest as the closest', () => {
+  const preview = weeklyOf([weekAccount('low', 0.8), weekAccount('near', 0.89)]);
+  assert.deepEqual([preview.atCeiling, preview.closest?.label], [[], 'near']);
+});
+
+test("the weekly Preview holds a member's 7-day room for Fable under its Fable line, and not at it", () => {
+  // short's room of 20 points stands under its line of 25, and even's room of 25 equals its line. Half of each Fable
+  // week left would read 40 points, so a Preview that worked its own figure off the reading would hold even too.
+  const accounts = [weekAccount('even', 0.75, 0.2), weekAccount('short', 0.8, 0.2)];
+  const preview = weeklyOf(accounts, { protectFableAllowance: 'steer' }, { even: 0.25, short: 0.25 });
+  assert.deepEqual(preview.heldForFable.map((m) => m.label), ['short']);
 });

@@ -78,7 +78,7 @@ function prefixThresholdRefusal(value: number): string | null {
 }
 
 /** The pool dialog's groups in rail order; a refusal names the one its control sits in. */
-export const POOL_GROUPS = ['identity', 'members', 'keys', 'models', 'guardrails', 'autoMode', 'features', 'selection', 'placement', 'pinning', 'utilization', 'shedding', 'slowDown', 'failover', 'overage', 'cacheTtl', 'keepalive', 'bodyCapture', 'cacheDiagnostics'] as const;
+export const POOL_GROUPS = ['identity', 'members', 'keys', 'models', 'guardrails', 'autoMode', 'features', 'selection', 'placement', 'pinning', 'burn', 'fiveHour', 'weekly', 'failover', 'overage', 'cacheTtl', 'keepalive', 'bodyCapture', 'cacheDiagnostics'] as const;
 export type PoolGroup = (typeof POOL_GROUPS)[number];
 
 /** A member row's refused control. */
@@ -211,21 +211,20 @@ export function poolRefusals(input: PoolInput, accountIds: ReadonlySet<string> |
   refuse('pinning', 'Session affinity in seconds', whole(affinity, 0, Number.MAX_SAFE_INTEGER) && (affinity === 0 || affinity >= 60) ? null : 'Session affinity is off or at least 60 whole seconds.');
   choice('pinning', 'Pin sessions', AFFINITY_MODE_VALUES, input.affinityMode);
 
-  // NaN is a field left empty or one whose text the browser could not parse, which fails the range and so holds the
-  // save.
-  fraction('utilization', SHARE_FIELD_LABELS.fiveHourCeiling, input.fiveHourCeiling, 50);
-  fraction('utilization', SHARE_FIELD_LABELS.weeklyCeiling, input.weeklyCeiling, 50);
-
   const engine = (group: PoolGroup, key: keyof typeof ENGINE_BOUNDS) =>
     refuse(group, ENGINE_FIELD_LABELS[key], whole(input[key], ENGINE_BOUNDS[key].min, ENGINE_BOUNDS[key].max) ? null : boundText(ENGINE_FIELD_LABELS[key], ENGINE_BOUNDS[key]));
-  engine('utilization', 'burnAverageSeconds');
+  engine('burn', 'burnAverageSeconds');
 
-  fraction('shedding', SHARE_FIELD_LABELS.shedCap, input.shedCap, 10);
-  engine('shedding', 'shedDwellSeconds');
-  choice('shedding', 'Warm sessions', WARM_SESSIONS_VALUES, input.warmSessions);
+  // NaN is a field left empty or one whose text the browser could not parse, which fails the range and so holds the
+  // save.
+  fraction('fiveHour', SHARE_FIELD_LABELS.fiveHourCeiling, input.fiveHourCeiling, 50);
+  engine('fiveHour', 'slowDownStretchSeconds');
+  engine('fiveHour', 'slowDownHoldSeconds');
+  fraction('fiveHour', SHARE_FIELD_LABELS.shedCap, input.shedCap, 10);
+  engine('fiveHour', 'shedDwellSeconds');
+  choice('fiveHour', 'Warm sessions', WARM_SESSIONS_VALUES, input.warmSessions);
 
-  engine('slowDown', 'slowDownStretchSeconds');
-  engine('slowDown', 'slowDownHoldSeconds');
+  fraction('weekly', SHARE_FIELD_LABELS.weeklyCeiling, input.weeklyCeiling, 50);
 
   engine('failover', 'inFlightCap');
   engine('failover', 'retryInPlaceSeconds');

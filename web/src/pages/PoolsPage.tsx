@@ -6,7 +6,7 @@ import { POOL_AFFINITY_DEFAULTS, POOL_ENGINE_DEFAULTS, type CreatePoolInput, typ
 import { oneOf, perFeature } from '@/api/decode';
 import { isStaleEdit, quietly, slug } from '@/api/http';
 import type {
-  Account, AffinityMode, ApiKey, AttentionItem, CacheTtl, CreatedApiKey, FeatureAccountIds, KeepaliveOverview, MemberEligibility, ModelRule, OveragePolicy, Pool, PoolCacheTtl, PoolMember, PoolStrategy, PoolWarning, Range, ReturnToPlan,
+  Account, AffinityMode, ApiKey, AttentionItem, CacheTtl, CreatedApiKey, FeatureAccountIds, KeepaliveOverview, MemberEligibility, ModelRule, OveragePolicy, Pool, PoolCacheTtl, PoolMember, PoolStrategy, PoolWarning, ProtectFableAllowance, Range, ReturnToPlan,
   SessionPlacement, SubagentPlacement, TtlRules, WarmSessions,
 } from '@/api/types';
 import { FEATURE_WORD_VALUES } from '@/api/types';
@@ -27,10 +27,9 @@ import { AttentionLine } from '@/components/ui/AttentionLine';
 import { CostReferenceLink } from '@/components/ui/CostReference';
 import { SpeedChip } from '@/components/ui/SpeedChip';
 import { sumTileOf, Tile } from '@/components/ui/Tile';
-import { UtilizationBar } from '@/components/UtilizationBar';
 import { IconPencil, IconPlus } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
+import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, GroupPart, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
 import { defaultRegime, regimeNames, regimeOf, regimeOptions, shownRegime } from '@/lib/costs';
@@ -39,8 +38,8 @@ import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtSho
 import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, accountListState, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, unlistedWords, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
 import { failedFirst, refreshAttention, useAsync, useAttention, useLatest, useNow, useQueryFilters, useWeekReading, type Loaded } from '@/lib/hooks';
 import { POOL_CREATE_MARKS, POOL_RAIL } from '@/lib/poolRail';
-import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf, shedPreview, shedPreviewLine, slowDownPreview, slowDownPreviewLine, type FailoverPreset, type SheddingPreset } from '@/lib/presets';
-import { minuteSpan, windowOf } from '@/lib/quota';
+import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf, shedPreview, shedPreviewLine, slowDownPreview, slowDownPreviewLine, weeklyPreview, weeklyPreviewLine, type FailoverPreset, type SheddingPreset } from '@/lib/presets';
+import { minuteSpan } from '@/lib/quota';
 import { aroundSubject, logHref, words } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
 import { GROUP_LABEL, INELIGIBLE_LABEL, LAST_RESORT_LABEL, RULE_NOTE, STRATEGY_LABEL, cooldownBadge, kindOrdered, memberSpeed, overageBadge, poolRegimes, poolStatusSentence, selectionOrder, spentBadge, type LastResort as LastResortWord, type Placement, type StandingBadge, windingDownBadge } from '@/lib/selection';
@@ -48,7 +47,7 @@ import { GROUP_LABEL, INELIGIBLE_LABEL, LAST_RESORT_LABEL, RULE_NOTE, STRATEGY_L
 const POOL_STATUS_TONE = { active: 'good', degraded: 'warning', disabled: 'neutral', exhausted: 'critical' } as const;
 // Every field of these groups belongs to the expert view, so with the mode off a group has nothing to show and leaves
 // the rail.
-const EXPERT_ONLY: ReadonlySet<PoolGroup> = new Set(['autoMode', 'cacheDiagnostics', 'failover', 'placement', 'slowDown']);
+const EXPERT_ONLY: ReadonlySet<PoolGroup> = new Set(['autoMode', 'burn', 'cacheDiagnostics', 'failover', 'placement']);
 const percentOf = (share: number) => Math.round(share * 10_000) / 100;
 /** A share's field in percent, and the share a percent field reports, null for an emptied field either way. */
 const percentField = (share: number | null) => (share === null ? null : percentOf(share));
@@ -70,27 +69,27 @@ const FEATURES: { group: PoolGroup; on: (pool: Pool) => boolean; word: (pool: Po
   { group: 'guardrails', on: (p) => p.guardrails.length > 0, word: (p) => plural(p.guardrails.length, 'guardrail') },
   { group: 'autoMode', on: (p) => !p.autoModeServer, word: () => 'server-side auto mode off' },
   // Drawn on every pool, so a pool whose switch is off says so on its card.
-  { group: 'shedding', on: () => true, word: (p) => (p.loadShedding ? `sheds above ${percentOf(p.fiveHourCeiling)} % (5-hour) and ${percentOf(p.weeklyCeiling)} % (weekly)` : 'shedding off') },
-  { group: 'slowDown', on: (p) => p.slowDown, word: (p) => `slows above ${minuteSpan(p.slowDownStretchSeconds * 1_000)}` },
+  { group: 'fiveHour', on: () => true, word: (p) => (p.loadShedding ? `sheds above ${percentOf(p.fiveHourCeiling)} % (5-hour)` : 'shedding off') },
+  { group: 'fiveHour', on: (p) => p.slowDown, word: (p) => `slows above ${minuteSpan(p.slowDownStretchSeconds * 1_000)}` },
   { group: 'cacheTtl', on: (p) => p.cacheTtl.enabled, word: () => 'cache TTL' },
   { group: 'keepalive', on: (p) => p.keepalive.enabled, word: () => 'keepalive' },
 ];
 /** The dialog group that edits each pool field a warning names. */
 const WARNING_FIELD_GROUP: Readonly<Record<string, PoolGroup>> = {
   affinity_ttl_seconds: 'pinning',
-  burn_average_seconds: 'utilization',
+  burn_average_seconds: 'burn',
   cache_ttl: 'cacheTtl',
-  five_hour_ceiling: 'utilization',
+  five_hour_ceiling: 'fiveHour',
   in_flight_cap: 'failover',
-  load_shedding: 'shedding',
-  migrate_when_spent: 'failover',
+  load_shedding: 'fiveHour',
+  migrate_when_spent: 'weekly',
   return_to_plan_dwell_seconds: 'overage',
-  shed_cap: 'shedding',
-  shed_dwell_seconds: 'shedding',
-  slow_down_hold_seconds: 'slowDown',
-  slow_down_stretch_seconds: 'slowDown',
-  warm_sessions: 'shedding',
-  weekly_ceiling: 'utilization',
+  shed_cap: 'fiveHour',
+  shed_dwell_seconds: 'fiveHour',
+  slow_down_hold_seconds: 'fiveHour',
+  slow_down_stretch_seconds: 'fiveHour',
+  warm_sessions: 'fiveHour',
+  weekly_ceiling: 'weekly',
 };
 /** Where a warning is fixed: the group of its first field, or none for a field this build does not know. */
 const warningGroup = (warning: PoolWarning): PoolGroup | null => WARNING_FIELD_GROUP[warning.fields[0] ?? ''] ?? null;
@@ -169,7 +168,7 @@ const PRESET_LABEL: Record<SheddingPreset, string> = { balanced: 'Balanced', con
 const SHEDDING_HINT: Record<SheddingPreset, string> = {
   balanced: 'The default.',
   conservative: 'Averages over an hour and waits longer between rounds: fewer cache rewrites, slower relief.',
-  custom: 'Set the cap, the burn average under Windows, and the dwell by hand.',
+  custom: 'Set the cap, the burn average under Burn, and the dwell by hand.',
   fast: 'Averages over fifteen minutes and sheds again sooner: faster relief, more cache rewrites.',
 };
 const FAILOVER_HINT: Record<FailoverPreset, string> = {
@@ -178,6 +177,12 @@ const FAILOVER_HINT: Record<FailoverPreset, string> = {
   custom: 'Set the cap and the retry bound by hand.',
   fast: 'Moves on sooner and spreads placements wider.',
 };
+// A scale from no protection to the most.
+const PROTECT_CHOICES: { body: string; title: string; value: ProtectFableAllowance }[] = [
+  { value: 'off', title: 'Off', body: 'nothing moves or is refused for Fable, and under Pace the score still prefers another member for the other models' },
+  { value: 'steer', title: 'Steer', body: 'a member whose 7-day room is under half of its Fable week left takes no new session of another model, and its sessions of other models move where another member can take them' },
+  { value: 'refuse', title: 'Refuse', body: 'as Steer, and a request of another model is refused where no member can take it' },
+];
 // A scale from the most returns to none.
 const RETURN_CHOICES: { body: string; title: string; value: ReturnToPlan }[] = [
   { value: 'always', title: 'Always', body: 'at once when cold, after the dwell when warm' },
@@ -679,7 +684,8 @@ function PoolCard({
         {features.length > 0 && (
           <div className="pool__features chips">
             {features.map((f) => (
-              <Fragment key={f.group}>
+              // Keyed by the word, since the shedding and the slow-down both open the 5-hour group.
+              <Fragment key={f.word(pool)}>
                 <BadgeLink to={editHref('/pools', pool.id, f.group, address)} title={`Opens the pool dialog on ${POOL_RAIL[f.group].label}`}>
                   {f.word(pool)}
                 </BadgeLink>
@@ -1531,15 +1537,9 @@ function PoolDialog({
       label: accounts.find((a) => a.id === budgetRefusal.member?.accountId)?.label ?? budgetRefusal.field,
       refusal: budgetRefusal.text,
     };
-    const memberAccounts = accounts.filter((a) => a.id in form.members);
-    const readings = memberAccounts.map((a) => ({
-      fiveHour: windowOf(a, '5h')?.utilization ?? null,
-      id: a.id,
-      label: a.label,
-      sevenDay: windowOf(a, '7d')?.utilization ?? null,
-    }));
-    // The route's verdict and factor per stored member, so a member in cooldown is no destination for a shed session,
-    // and a member whose account did not load is read by its stored factor.
+    // The route's verdict, factor and Fable line per stored member, so a member in cooldown is no destination for a shed
+    // session, a member whose account did not load is read by its stored factor, and a member not saved yet holds no
+    // Fable line.
     const stored = new Map((pool?.members ?? []).map((m) => [m.accountId, m]));
     const previewed = previewInput(input, form, opened);
     const preview = shedPreview(
@@ -1553,14 +1553,13 @@ function PoolDialog({
       pool?.slowDown ?? false,
     );
     const slowPreview = slowDownPreview({ ...previewed, members: previewed.members.map((m) => ({ ...m, factor: stored.get(m.accountId)?.factor ?? null })) }, accounts);
-    type CeilingKey = 'fiveHourCeiling' | 'weeklyCeiling';
-    const ceilingField = (key: CeilingKey, hint: string) => (
-      <Field label={SHARE_FIELD_LABELS[key]} className="cell--half" hint={hint}>
+    const weekly = weeklyPreview({ ...previewed, members: previewed.members.map((m) => ({ ...m, fableLine: stored.get(m.accountId)?.fableLine ?? null })) }, accounts);
+    // Each ceiling stands alone in its group, so it takes a row of its own.
+    const ceilingField = (key: 'fiveHourCeiling' | 'weeklyCeiling', hint: string) => (
+      <Field label={SHARE_FIELD_LABELS[key]} hint={hint}>
         <NumberInput min={CEILING_PERCENT.min} max={CEILING_PERCENT.max} value={percentField(form.engine[key])} onNumber={(v) => setEngine(key, shareField(v))} aria-label={SHARE_FIELD_LABELS[key]} aria-invalid={invalid(SHARE_FIELD_LABELS[key])} />
       </Field>
     );
-    // A handle takes a number, so an emptied or unparsable field puts it at 0.
-    const ceilingHandle = (key: CeilingKey) => ({ onChange: (v: number) => setEngine(key, v / 100), value: percentOf(form.engine[key] || 0) });
     // The open dialog's members stand in for this pool's stored ones, so an account taken out reads its pool at once.
     const ownName = pool?.name ?? draftName;
     const poolNameOf = (account: Account) => (account.id in form.members ? ownName : (otherPools.find((p) => p.members.some((m) => m.accountId === account.id))?.name ?? null));
@@ -1997,17 +1996,19 @@ function PoolDialog({
           </Expert>
         </div>
       ),
-      utilization: (
+      burn: (
         <>
-          <p className="dialog-group__intro">
-            The windows the router works from: the share of each it keeps every account under, and the span each session&apos;s burn is averaged over.
-          </p>
+          <p className="dialog-group__intro">The span each session&apos;s burn is averaged over, which both window groups read.</p>
           <div className="cells">
-            {ceilingField('fiveHourCeiling', "A move or a new session lands on a member only where its 5-hour window stays under this share until it resets. The slow-down paces a member's 5-hour window to it.")}
-            {ceilingField('weeklyCeiling', 'The same line for the 7-day window and each model week, read over the next five hours. A round runs on a member whose weekly window would pass it. At 100 a week is used up to its wall. Lower it for accounts with extra usage on or used outside the router.')}
-            {/* A full cell on its own row, since no half stands alone. */}
             <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.burnAverageSeconds)}>
-              <Field label={ENGINE_FIELD_LABELS.burnAverageSeconds} hint="The time constant of each session's burn average. The projection, the slow-down and the round read it. A 5-hour window younger than twice it fires no round. A slowed member's holds reach their full length over it. Editable under the Custom preset in Load shedding.">
+              <Field
+                label={ENGINE_FIELD_LABELS.burnAverageSeconds}
+                hint={
+                  <>
+                    The time constant of each session&apos;s burn average, which the fit of each new session and each move, Pace, the slow-down, the 5-hour shedding and the projections on the <PageLink to="/quota">Quota page</PageLink> read. A 5-hour window younger than twice it fires no round, and a slowed member&apos;s holds reach their full length over it. Editable under the Custom preset of <GroupLink id="fiveHour">5-hour shedding</GroupLink>.
+                  </>
+                }
+              >
                 <NumberInput
                   min={ENGINE_BOUNDS.burnAverageSeconds.min}
                   step={60}
@@ -2018,38 +2019,73 @@ function PoolDialog({
                 />
               </Field>
             </Expert>
-            <Field
-              label="Member utilization"
-              plain
-              hint={
-                <>
-                  Each tick is a member&apos;s latest 5-hour or 7-day reading, as on the <PageLink to="/quota">Quota page</PageLink>. Drag a ceiling&apos;s handle, or focus it and use the arrow keys.
-                </>
-              }
-            >
-              <UtilizationBar
-                fiveHourCeiling={ceilingHandle('fiveHourCeiling')}
-                weeklyCeiling={ceilingHandle('weeklyCeiling')}
-                min={CEILING_PERCENT.min}
-                max={CEILING_PERCENT.max}
-                readings={readings}
-              />
-            </Field>
           </div>
         </>
       ),
-      shedding: (
+      fiveHour: (
         <>
           <p className="dialog-group__intro">
-            A member whose window would pass the <GroupLink id="utilization">ceiling</GroupLink> before its reset, or within five hours on a weekly window, runs a round that marks the sessions that cover the excess, and each moves to a sibling with runway at its next request. With the slow-down on, a round fires when the time the slow-down adds passes the stretch threshold, and removes only what the slow-down cannot cover.
+            The share of the 5-hour window each member stays under, and the two ways a member is kept under it: the slow-down holds the requests of its sessions, and a round moves sessions off it.
           </p>
           <div className="cells">
-            <Field label="Load shedding" beside hint="Off, no round runs and nothing is marked. The ceiling still holds every move and new session, and Migrate when spent keeps its own switch.">
-              <Toggle checked={form.engine.loadShedding} onChange={(v) => setEngine('loadShedding', v)} label="Load shedding" />
+            {ceilingField('fiveHourCeiling', "A move or a new session lands on a member only where its 5-hour window stays under this share until it resets. The slow-down paces a member's 5-hour window to it.")}
+            {/* Every field of the slow-down is expert, so its heading and intro leave with them in the plain view. */}
+            {expertView && <GroupPart>Slow-down</GroupPart>}
+            {expertView && (
+              <p className="dialog-group__intro">
+                The slow-down holds each request of a session before it is forwarded, so an account whose sessions would pass the ceiling before the reset reaches it under the ceiling instead. A session waits its own cycle times the slow-down, so a fast session waits more than a slow one and each keeps its share.
+              </p>
+            )}
+            <Expert>
+              <Field label="Slow-down" beside hint="Holds requests on a member whose five-hour window would pass the ceiling. Auxiliary requests, compactions, the fast lane, probes and token counts are never held.">
+                <Toggle checked={form.engine.slowDown} onChange={(v) => setEngine('slowDown', v)} label="Slow-down" />
+              </Field>
+            </Expert>
+            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.slowDownStretchSeconds)}>
+              <Field
+                label={ENGINE_FIELD_LABELS.slowDownStretchSeconds}
+                className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.slowDownHoldSeconds) ? 'cell--half' : undefined}
+                hint="The time the slow-down may add to a session before a round moves sessions off the member, with 5-hour shedding on. Under it the slow-down holds alone."
+              >
+                <NumberInput
+                  min={ENGINE_BOUNDS.slowDownStretchSeconds.min}
+                  max={ENGINE_BOUNDS.slowDownStretchSeconds.max}
+                  step={60}
+                  value={form.engine.slowDownStretchSeconds}
+                  onNumber={(v) => setEngine('slowDownStretchSeconds', v)}
+                  aria-invalid={invalid(ENGINE_FIELD_LABELS.slowDownStretchSeconds)}
+                />
+              </Field>
+            </Expert>
+            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.slowDownHoldSeconds)}>
+              <Field label={ENGINE_FIELD_LABELS.slowDownHoldSeconds} className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.slowDownStretchSeconds) ? 'cell--half' : undefined} hint="The longest one request waits. 120 s leaves 60 s of the client's 180 s first-byte window for the upstream's head.">
+                <NumberInput
+                  min={ENGINE_BOUNDS.slowDownHoldSeconds.min}
+                  max={ENGINE_BOUNDS.slowDownHoldSeconds.max}
+                  value={form.engine.slowDownHoldSeconds}
+                  onNumber={(v) => setEngine('slowDownHoldSeconds', v)}
+                  aria-invalid={invalid(ENGINE_FIELD_LABELS.slowDownHoldSeconds)}
+                />
+              </Field>
+            </Expert>
+            <Expert>
+              <Field label="Preview" plain>
+                {/* Drawn as the shedding preview is, under a class of its own so a check reads the one it means. */}
+                <p className="shed-preview slow-down-preview num" role="status">
+                  {slowDownPreviewLine(slowPreview)}
+                </p>
+              </Field>
+            </Expert>
+            <GroupPart>5-hour shedding</GroupPart>
+            <p className="dialog-group__intro">
+              5-hour shedding runs a round on a member whose 5-hour window would pass the ceiling before its reset: the round marks the sessions that cover the excess, and each moves to a sibling with runway at its next request. With the slow-down on, a round fires when the time the slow-down adds passes the stretch threshold, and removes only what the slow-down cannot cover.
+            </p>
+            <Field label="5-hour shedding" beside hint="Off, no round runs and nothing is marked. The slow-down and the 5-hour ceiling keep working.">
+              <Toggle checked={form.engine.loadShedding} onChange={(v) => setEngine('loadShedding', v)} label="5-hour shedding" />
             </Field>
             <Expert>
               <Field label="Preset" plain hint={SHEDDING_HINT[sheddingPill]}>
-                <PresetPills label="Load shedding preset" value={sheddingPill} onPick={pickShedding} hints={SHEDDING_HINT} />
+                <PresetPills label="5-hour shedding preset" value={sheddingPill} onPick={pickShedding} hints={SHEDDING_HINT} />
               </Field>
             </Expert>
             {/* An expert half halves its row only while its mate draws, in the expert view or under the mate's refusal,
@@ -2111,60 +2147,40 @@ function PoolDialog({
           </div>
         </>
       ),
-      slowDown: (
+      weekly: (
         <>
           <p className="dialog-group__intro">
-            The slow-down holds each request of a session before it is forwarded, so an account whose sessions would pass the ceiling before the reset reaches it under the ceiling instead. A session waits its own cycle times the slow-down, so a fast session waits more than a slow one and each keeps its share.
+            Where a member stops short of the wall of a weekly window: at the weekly ceiling for each request, and where its 7-day room is held for Fable for the requests of the other models.
           </p>
           <div className="cells">
+            {ceilingField(
+              'weeklyCeiling',
+              'At this share of the 7-day window or a model week a member takes no new session, its sessions move to a member under its ceiling, and the pool refuses a request where none is. At 100 a week is used up to its wall, where extra usage can take over. Under 100 a member never reaches its weekly wall or the extra usage behind it, and the overage policy still decides at the 5-hour wall.',
+            )}
+            <Field label="Protect Fable allowance" plain hint="A Fable request draws its own week and half that share of the 7-day window, so the Fable week left needs half of itself in 7-day room.">
+              <ChoiceList choices={PROTECT_CHOICES} label="Protect Fable allowance" name={`protect-${pool?.id ?? 'new'}`} onChange={(v) => setEngine('protectFableAllowance', v)} value={form.engine.protectFableAllowance} />
+            </Field>
             <Expert>
-              <Field label="Slow-down" beside hint="Holds requests on a member whose five-hour window would pass the ceiling. Auxiliary requests, compactions, the fast lane, probes and token counts are never held.">
-                <Toggle checked={form.engine.slowDown} onChange={(v) => setEngine('slowDown', v)} label="Slow-down" />
-              </Field>
-            </Expert>
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.slowDownStretchSeconds)}>
               <Field
-                label={ENGINE_FIELD_LABELS.slowDownStretchSeconds}
-                className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.slowDownHoldSeconds) ? 'cell--half' : undefined}
-                hint="The time the slow-down may add to a session before a round moves sessions off the member, with load shedding on. Under it the slow-down holds alone."
+                label="Migrate when spent"
+                beside
+                hint="Moves a session at its next request off a member whose window for its model is spent, that stands at the weekly ceiling or whose 7-day room is held for Fable. Off, the session stays until the upstream refuses it, and the ceiling and the Fable protection bind new sessions alone."
               >
-                <NumberInput
-                  min={ENGINE_BOUNDS.slowDownStretchSeconds.min}
-                  max={ENGINE_BOUNDS.slowDownStretchSeconds.max}
-                  step={60}
-                  value={form.engine.slowDownStretchSeconds}
-                  onNumber={(v) => setEngine('slowDownStretchSeconds', v)}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.slowDownStretchSeconds)}
-                />
+                <Toggle checked={form.engine.migrateWhenSpent} onChange={(v) => setEngine('migrateWhenSpent', v)} label="Migrate when spent" />
               </Field>
             </Expert>
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.slowDownHoldSeconds)}>
-              <Field label={ENGINE_FIELD_LABELS.slowDownHoldSeconds} className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.slowDownStretchSeconds) ? 'cell--half' : undefined} hint="The longest one request waits. 120 s leaves 60 s of the client's 180 s first-byte window for the upstream's head.">
-                <NumberInput
-                  min={ENGINE_BOUNDS.slowDownHoldSeconds.min}
-                  max={ENGINE_BOUNDS.slowDownHoldSeconds.max}
-                  value={form.engine.slowDownHoldSeconds}
-                  onNumber={(v) => setEngine('slowDownHoldSeconds', v)}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.slowDownHoldSeconds)}
-                />
-              </Field>
-            </Expert>
-            <Expert>
-              <Field label="Preview" plain>
-                {/* Drawn as the shedding preview is, under a class of its own so a check reads the one it means. */}
-                <p className="shed-preview slow-down-preview num" role="status">
-                  {slowDownPreviewLine(slowPreview)}
-                </p>
-              </Field>
-            </Expert>
+            <Field label="Preview" plain>
+              {/* Drawn as the 5-hour group's previews are, under a class of its own so a check reads the one it means. */}
+              <p className="shed-preview weekly-preview num" role="status">
+                {weeklyPreviewLine(weekly)}
+              </p>
+            </Field>
           </div>
         </>
       ),
       failover: (
         <>
-          <p className="dialog-group__intro">
-            How long a request waits out a throttle on its member, how many requests one member serves at once, and whether a spent window moves the session at once.
-          </p>
+          <p className="dialog-group__intro">How long a request waits out a throttle on its member, and how many requests one member serves at once.</p>
           <div className="cells">
             <Expert>
               <Field label="Preset" plain hint={FAILOVER_HINT[failoverPill]}>
@@ -2196,11 +2212,6 @@ function PoolDialog({
                   disabled={failoverPill !== 'custom'}
                   aria-invalid={invalid(ENGINE_FIELD_LABELS.retryInPlaceSeconds)}
                 />
-              </Field>
-            </Expert>
-            <Expert>
-              <Field label="Migrate when spent" beside hint="Moves a session off a member whose window for its model is spent, to a sibling with allowance left, without waiting for a round or the upstream's 429.">
-                <Toggle checked={form.engine.migrateWhenSpent} onChange={(v) => setEngine('migrateWhenSpent', v)} label="Migrate when spent" />
               </Field>
             </Expert>
           </div>

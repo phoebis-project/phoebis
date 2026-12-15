@@ -4,23 +4,23 @@ import type { PoolGroup } from './forms';
 export const POOL_RAIL: Record<PoolGroup, { label: string; parent: string }> = {
   autoMode: { label: 'Auto mode', parent: 'Pool' },
   bodyCapture: { label: 'Body capture', parent: 'Visibility' },
+  burn: { label: 'Burn', parent: 'Quota' },
   cacheDiagnostics: { label: 'Diagnostics', parent: 'Visibility' },
   cacheTtl: { label: 'Cache TTL', parent: 'Caching' },
-  failover: { label: 'Failover', parent: 'Load' },
+  failover: { label: 'Failover', parent: 'Quota' },
   features: { label: 'claude.ai features', parent: 'Pool' },
+  fiveHour: { label: '5-hour window', parent: 'Quota' },
   guardrails: { label: 'Guardrails', parent: 'Pool' },
   identity: { label: 'Identity', parent: 'Pool' },
   keepalive: { label: 'Keepalive', parent: 'Caching' },
   keys: { label: 'Keys', parent: 'Pool' },
   members: { label: 'Members', parent: 'Pool' },
   models: { label: 'Models', parent: 'Pool' },
-  overage: { label: 'Overage and plan end', parent: 'Load' },
+  overage: { label: 'Overage and plan end', parent: 'Quota' },
   pinning: { label: 'Pinning', parent: 'Routing' },
   placement: { label: 'Placement', parent: 'Routing' },
   selection: { label: 'Selection', parent: 'Routing' },
-  shedding: { label: 'Load shedding', parent: 'Load' },
-  slowDown: { label: 'Slow-down', parent: 'Load' },
-  utilization: { label: 'Windows', parent: 'Load' },
+  weekly: { label: 'Weekly windows', parent: 'Quota' },
 };
 
 /** What a first pool needs, said on the create dialog's rail. The words stay while the refusal dots come and go. */

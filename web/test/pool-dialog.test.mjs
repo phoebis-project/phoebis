@@ -459,9 +459,10 @@ test('an emptied Hold (s) or Stretch (s) leaves the slow-down preview on the fig
   // (`web/src/mock/pools.ts`, `web/src/mock/accounts.ts`).
   const pool = pools.find((p) => p.id === 'work');
   assert.ok(pool?.slowDown, 'the mock holds the pool work with its slow-down on');
-  // Every field of the Slow-down group is expert, so opening on it turns the expert view on.
-  const container = await mountPage(`/pools?edit=${pool.id}&group=slowDown`);
+  // Every field of the slow-down is expert, so the 5-hour group's line turns the expert view on.
+  const container = await mountPage(`/pools?edit=${pool.id}&group=fiveHour`);
   await openDialog(container);
+  act(() => container.querySelector('dialog[open] section.dialog-group[aria-label="5-hour window"] button[aria-label="Turn on the expert view"]')?.click());
   const preview = () => container.querySelector('dialog[open] .slow-down-preview')?.textContent ?? '';
   const opened = preview();
   assert.ok(opened.endsWith('up to 120 s.'), `the preview names the stored hold: ${opened}`);
@@ -551,6 +552,33 @@ test("a save of a pool at steer sends the option at steer and no switch on the F
   );
 });
 
+test("a save after Refuse is picked on a pool at off sends the option at refuse in the route's body", async () => {
+  // The pool jobs stores the option at off, the store's default (`web/src/mock/pools.ts`), so a choice that never
+  // reaches the form sends off.
+  const pool = pools.find((p) => p.id === 'jobs');
+  assert.equal(pool?.protectFableAllowance, 'off', 'the mock holds the pool jobs at off');
+  const bodies = [];
+  const { fetch: wire } = globalThis;
+  globalThis.fetch = async (path, init) => {
+    if (init?.method === 'PATCH' && path === `/admin/pools/${pool.id}`) bodies.push(JSON.parse(init.body));
+    return new Response('{}', { status: 200 });
+  };
+  try {
+    const page = await mountPage(`/pools?edit=${pool.id}&group=weekly`);
+    await openDialog(page);
+    const choice = [...page.querySelectorAll('dialog[open] [role="radiogroup"][aria-label="Protect Fable allowance"] label')].find((l) => l.textContent?.startsWith('Refuse:'));
+    act(() => choice?.querySelector('input[type="radio"]')?.click());
+    act(() => [...page.querySelectorAll('dialog[open] .dialog__actions button')].find((b) => b.textContent?.trim() === 'Save pool')?.click());
+    await settled();
+  } finally {
+    globalThis.fetch = wire;
+  }
+  assert.deepEqual(
+    bodies.map((body) => body.protect_fable_allowance),
+    ['refuse'],
+  );
+});
+
 test("a key move sends the stored key's settings with the new pool, the name trimmed and an empty note as none", async () => {
   const pool = pools[0];
   const target = pools.find((p) => p.id !== pool.id);
@@ -614,14 +642,15 @@ test("a key move sends the stored key's settings with the new pool, the name tri
 });
 
 /**
- * The Load shedding group's Preview field, its expert view turned on through the group's line. The expert fields read
- * on their own once drawn, so the wait lets those reads land before the case reads the field.
+ * The 5-hour group's shedding Preview field, its expert view turned on through the group's line. The expert fields read
+ * on their own once drawn, so the wait lets those reads land before the case reads the field. The shedding's Preview is
+ * the group's last, after the slow-down's.
  */
 const shedPreviewField = async (container) => {
-  const group = () => container.querySelector('dialog[open] section.dialog-group[aria-label="Load shedding"]');
+  const group = () => container.querySelector('dialog[open] section.dialog-group[aria-label="5-hour window"]');
   act(() => group()?.querySelector('button[aria-label="Turn on the expert view"]')?.click());
   await settled();
-  return [...(group()?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Preview');
+  return [...(group()?.querySelectorAll('.field') ?? [])].filter((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Preview').pop();
 };
 
 test("a saved pool's Preview walks the pins the pool's own read answers", async () => {
@@ -650,7 +679,7 @@ test("a saved pool's Preview walks the pins the pool's own read answers", async 
   api.listPoolPins = async () => [pinOn('a'), pinOn('b')];
   api.listAccounts = async () => both;
   api.listPools = async () => listedWith(pool);
-  const container = await mountPage(`/pools?edit=${pool.id}&group=shedding`);
+  const container = await mountPage(`/pools?edit=${pool.id}&group=fiveHour`);
   await openDialog(container);
   assert.equal(
     (await shedPreviewField(container))?.querySelector('.shed-preview')?.textContent,
@@ -662,7 +691,7 @@ test("a saved pool's Preview draws the failure of its pins' read in place of a c
   api.listPoolPins = async () => {
     throw new ApiError(503, 'store busy', null);
   };
-  const container = await mountPage('/pools?edit=all&group=shedding');
+  const container = await mountPage('/pools?edit=all&group=fiveHour');
   await openDialog(container);
   const field = await shedPreviewField(container);
   assert.deepEqual([field?.querySelector('.shed-preview')?.textContent ?? null, field?.querySelector('p.muted')?.textContent ?? null], [null, "Could not load the pool's pins: store busy Try again"]);
@@ -671,7 +700,7 @@ test("a saved pool's Preview draws the failure of its pins' read in place of a c
 test("a saved pool's Preview draws a placeholder and no count while its pins' read is in flight", async () => {
   // A read that never settles holds the dialog where an empty list would read as no pin under the pool's keys.
   api.listPoolPins = () => new Promise(() => {});
-  const container = await mountPage('/pools?edit=all&group=shedding');
+  const container = await mountPage('/pools?edit=all&group=fiveHour');
   await openDialog(container);
   const field = await shedPreviewField(container);
   assert.deepEqual([field?.querySelector('.shed-preview')?.textContent ?? null, (field?.querySelector('.skeleton') ?? null) !== null], [null, true]);

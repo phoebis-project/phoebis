@@ -813,6 +813,14 @@ export function GroupLink({ id, children }: { children: ReactNode; id: string })
   );
 }
 
+/**
+ * The heading of one part of a dialog group that holds more than one, such as the slow-down and the shedding of a
+ * window: a label on a hairline, under the group's own heading.
+ */
+export function GroupPart({ children }: { children: ReactNode }) {
+  return <h4 className="dialog-group__part">{children}</h4>;
+}
+
 /** A hint link to a console page in a new tab, so the unsaved form stays open behind it; says so to a reader. */
 export function PageLink({ to, children }: { children: ReactNode; to: string }) {
   return (

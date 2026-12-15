@@ -2183,10 +2183,10 @@ async function poolCachingControls(theme) {
 }
 
 /**
- * The Load shedding group's switch, drawn in every view, against the Migrate when spent switch under Failover and the
- * Slow-down switch, both drawn in the expert view: the same switch with its label beside it, so one reading smaller or
- * lighter than another is the defect to catch. Each is read while its group shows, since a hidden group's boxes
- * measure nothing.
+ * The 5-hour shedding switch of the 5-hour window group, drawn in every view, against the Migrate when spent switch
+ * under Weekly windows and the Slow-down switch beside it, both drawn in the expert view: the same switch with its label
+ * beside it, so one reading smaller or lighter than another is the defect to catch. Each is read while its group shows,
+ * since a hidden group's boxes measure nothing.
  */
 async function poolSheddingSwitch(theme) {
   const say = (what) => failures.push(`${theme} /pools: ${what}`);
@@ -2195,9 +2195,9 @@ async function poolSheddingSwitch(theme) {
     await expertView(true);
     await page.locator('.pool button[aria-label^="Edit pool"]').first().click();
     await dialog.waitFor({ state: 'visible', timeout: 15_000 });
-    await railEntry(dialog, 'Load shedding').click();
+    await railEntry(dialog, '5-hour window').click();
   } catch (error) {
-    say(`the pool dialog never reached its Load shedding group (${error instanceof Error ? error.message : String(error)})`);
+    say(`the pool dialog never reached its 5-hour window group (${error instanceof Error ? error.message : String(error)})`);
     await page.keyboard.press('Escape');
     await expertView(false).catch(() => {});
     return;
@@ -2216,15 +2216,15 @@ async function poolSheddingSwitch(theme) {
       },
       [group, label],
     );
-  const shedding = await read('Load shedding', 'Load shedding');
+  const shedding = await read('5-hour window', '5-hour shedding');
   const others = [];
-  for (const [group, label] of [['Failover', 'Migrate when spent'], ['Slow-down', 'Slow-down']]) {
+  for (const [group, label] of [['Weekly windows', 'Migrate when spent'], ['5-hour window', 'Slow-down']]) {
     await railEntry(dialog, group).click();
     await settle();
     others.push([label, await read(group, label)]);
   }
-  if (!shedding) say('the Load shedding switch is not drawn to compare');
-  else measurements.push(`${theme} /pools load shedding switch ${JSON.stringify(shedding)}`);
+  if (!shedding) say('the 5-hour shedding switch is not drawn to compare');
+  else measurements.push(`${theme} /pools 5-hour shedding switch ${JSON.stringify(shedding)}`);
   for (const [label, other] of others) {
     if (!other) {
       say(`the ${label} switch is not drawn to compare`);
@@ -2233,18 +2233,17 @@ async function poolSheddingSwitch(theme) {
     measurements.push(`${theme} /pools ${label.toLowerCase()} switch ${JSON.stringify(other)}`);
     if (!shedding) continue;
     const differs = ['field', 'label', 'switch'].filter((key) => shedding[key] !== other[key]);
-    if (differs.length) say(`the Load shedding switch's ${differs.join(', ')} differs from the ${label} switch's`);
+    if (differs.length) say(`the 5-hour shedding switch's ${differs.join(', ')} differs from the ${label} switch's`);
   }
-  await closeByEscape(dialog, `${theme} /pools load shedding switch dialog`, say);
+  await closeByEscape(dialog, `${theme} /pools 5-hour shedding switch dialog`, say);
   await expertView(false).catch(() => {});
   await atRest();
 }
 
 /**
- * The Burn average field's hint in the expert view's Windows group: it closes on the sentence naming the preset that
+ * The Burn average field's hint in the expert view's Burn group: it closes on the sentence naming the preset that
  * unlocks the field, and holds the type, the ink, the line height, the margin and the left edge of the 5-hour ceiling
- * field's hint in the cell above it, as wide as its own field. The two ceilings' hints, the halves of one row, start at
- * one offset under their fields' tops.
+ * field's hint in the 5-hour window group, each as wide as its own field. Each is read while its group shows.
  */
 async function poolBurnAverageHint(theme) {
   const say = (what) => failures.push(`${theme} /pools: ${what}`);
@@ -2253,43 +2252,43 @@ async function poolBurnAverageHint(theme) {
     await expertView(true);
     await page.locator('.pool button[aria-label^="Edit pool"]').first().click();
     await dialog.waitFor({ state: 'visible', timeout: 15_000 });
-    await railEntry(dialog, 'Windows').click();
+    await railEntry(dialog, 'Burn').click();
   } catch (error) {
-    say(`the pool dialog never reached its Windows group (${error instanceof Error ? error.message : String(error)})`);
+    say(`the pool dialog never reached its Burn group (${error instanceof Error ? error.message : String(error)})`);
     await page.keyboard.press('Escape');
     await expertView(false).catch(() => {});
     return;
   }
   await settle();
-  const hints = await dialog.evaluate((el) => {
-    const section = [...el.querySelectorAll('section.dialog-group')].find((s) => s.getAttribute('aria-label') === 'Windows');
-    const read = (text) => {
-      const field = [...(section?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === text);
-      const hint = field?.querySelector(':scope > .field__hint');
-      if (!field || !hint || section.hidden) return null;
-      const s = getComputedStyle(hint);
-      const at = hint.getBoundingClientRect();
-      const frame = field.getBoundingClientRect();
-      return {
-        color: s.color,
-        font: `${s.fontFamily} ${s.fontSize} ${s.fontWeight}`,
-        left: Math.round(at.left - frame.left),
-        lineHeight: s.lineHeight,
-        margin: s.marginTop,
-        text: hint.textContent ?? '',
-        top: Math.round(at.top - frame.top),
-        wide: Math.round(at.width) === Math.round(frame.width),
-      };
-    };
-    return { average: read('Burn average (s)'), ceiling: read('5-hour ceiling (%)'), weekly: read('Weekly ceiling (%)') };
-  });
+  const hintIn = (group, text) =>
+    dialog.evaluate(
+      (el, [group, text]) => {
+        const section = [...el.querySelectorAll('section.dialog-group')].find((s) => s.getAttribute('aria-label') === group);
+        const field = [...(section?.querySelectorAll('.field') ?? [])].find((f) => f.querySelector('.field__label')?.textContent?.trim() === text);
+        const hint = field?.querySelector(':scope > .field__hint');
+        if (!field || !hint || section.hidden) return null;
+        const s = getComputedStyle(hint);
+        const at = hint.getBoundingClientRect();
+        const frame = field.getBoundingClientRect();
+        return {
+          color: s.color,
+          font: `${s.fontFamily} ${s.fontSize} ${s.fontWeight}`,
+          left: Math.round(at.left - frame.left),
+          lineHeight: s.lineHeight,
+          margin: s.marginTop,
+          text: hint.textContent ?? '',
+          wide: Math.round(at.width) === Math.round(frame.width),
+        };
+      },
+      [group, text],
+    );
+  const average = await hintIn('Burn', 'Burn average (s)');
+  await railEntry(dialog, '5-hour window').click();
+  await settle();
+  const hints = { average, ceiling: await hintIn('5-hour window', '5-hour ceiling (%)') };
   measurements.push(`${theme} /pools burn average hint ${JSON.stringify(hints)}`);
-  if (!hints.average?.text.endsWith('. Editable under the Custom preset in Load shedding.')) say(`the Burn average hint reads ${JSON.stringify(hints.average?.text ?? null)}, not closing on the preset that unlocks it`);
-  for (const finding of [
-    ...compare(hints.average, hints.ceiling, ['color', 'font', 'left', 'lineHeight', 'margin', 'wide'], 'the Burn average hint against the 5-hour ceiling hint above it'),
-    ...compare(hints.weekly, hints.ceiling, ['top'], 'the Weekly ceiling hint against the 5-hour ceiling hint beside it'),
-  ])
-    say(finding);
+  if (!hints.average?.text.endsWith('. Editable under the Custom preset of 5-hour shedding.')) say(`the Burn average hint reads ${JSON.stringify(hints.average?.text ?? null)}, not closing on the preset that unlocks it`);
+  for (const finding of compare(hints.average, hints.ceiling, ['color', 'font', 'left', 'lineHeight', 'margin', 'wide'], 'the Burn average hint against the 5-hour ceiling hint')) say(finding);
   await closeByEscape(dialog, `${theme} /pools burn average hint dialog`, say);
   await expertView(false).catch(() => {});
   await atRest();
@@ -2351,9 +2350,9 @@ async function poolEngineHints(theme) {
 }
 
 /**
- * The load groups in the expert view against the controls beside them, each measured while its group shows: a preset
+ * The Quota groups in the expert view against the controls beside them, each measured while its group shows: a preset
  * pill against a session-affinity pill, the overage grace field against the 5-hour ceiling field, and a warm-sessions
- * choice against an overage choice. Then the utilization bar's 5-hour ceiling handle and the shedding and slow-down
+ * choice and a Protect Fable allowance choice against an overage choice. Then the shedding, slow-down and weekly
  * preview lines.
  */
 async function poolRoutingCards(theme) {
@@ -2363,9 +2362,9 @@ async function poolRoutingCards(theme) {
     await expertView(true);
     await page.locator('.pool button[aria-label^="Edit pool"]').first().click();
     await dialog.waitFor({ state: 'visible', timeout: 15_000 });
-    await railEntry(dialog, 'Windows').click();
+    await railEntry(dialog, '5-hour window').click();
   } catch (error) {
-    say(`the pool dialog never reached its Windows group (${error instanceof Error ? error.message : String(error)})`);
+    say(`the pool dialog never reached its 5-hour window group (${error instanceof Error ? error.message : String(error)})`);
     await page.keyboard.press('Escape');
     await expertView(false).catch(() => {});
     return;
@@ -2391,22 +2390,22 @@ async function poolRoutingCards(theme) {
       // A pressed pill and a chosen radio are drawn in their own ink, so each side is read in its resting state.
       const idlePill = (group) => [...el.querySelectorAll(`[aria-label="${group}"] .pill`)].find((p) => p.getAttribute('aria-pressed') === 'false');
       const idleChoice = (group) => el.querySelector(`[aria-label="${group}"] .radio-list__item:not(.is-active)`);
-      const handle = shown(el.querySelector('[role="slider"][aria-label="5-hour ceiling"]'));
-      const track = el.querySelector('.ubar__track')?.getBoundingClientRect();
-      const knob = handle?.getBoundingClientRect();
-      const preview = shown(el.querySelector('.shed-preview'));
+      // The 5-hour group draws the slow-down's Preview ahead of the shedding's, and the weekly group a third.
+      const preview = shown(el.querySelector('.shed-preview:not(.slow-down-preview):not(.weekly-preview)'));
       const slowDownPreview = shown(el.querySelector('.slow-down-preview'));
+      const weeklyPreview = shown(el.querySelector('.weekly-preview'));
       return {
         affinityPill: box(idlePill('Session affinity')),
         ceilingField: box(el.querySelector('input[aria-label="5-hour ceiling (%)"]')),
         failoverPill: box(idlePill('Failover preset')),
-        handle: handle && knob && track ? { inside: knob.left + knob.width / 2 >= track.left - 1 && knob.right - knob.width / 2 <= track.right + 1, value: handle.getAttribute('aria-valuenow'), width: knob.width } : null,
         overageChoice: box(idleChoice('Overage policy')),
         overageField: box(el.querySelector('input[aria-label="Overage grace (min)"]') ?? [...el.querySelectorAll('.field')].find((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Overage grace (min)')?.querySelector('input')),
         preview: preview ? (preview.textContent ?? '').trim() : null,
-        sheddingPill: box(idlePill('Load shedding preset')),
+        protectChoice: box(idleChoice('Protect Fable allowance')),
+        sheddingPill: box(idlePill('5-hour shedding preset')),
         slowDownPreview: slowDownPreview ? (slowDownPreview.textContent ?? '').trim() : null,
         warmChoice: box(idleChoice('Warm sessions')),
+        weeklyPreview: weeklyPreview ? (weeklyPreview.textContent ?? '').trim() : null,
       };
     });
   const read = {};
@@ -2414,7 +2413,7 @@ async function poolRoutingCards(theme) {
     for (const [key, value] of Object.entries(part)) if (value !== null) read[key] = value;
   };
   keep(await measure());
-  for (const label of ['Pinning', 'Load shedding', 'Slow-down', 'Failover', 'Overage and plan end']) {
+  for (const label of ['Pinning', 'Weekly windows', 'Failover', 'Overage and plan end']) {
     await railEntry(dialog, label).click();
     await settle();
     keep(await measure());
@@ -2426,6 +2425,7 @@ async function poolRoutingCards(theme) {
     ['failoverPill', 'affinityPill', ['border', 'font', 'height', 'padding', 'radius']],
     ['overageField', 'ceilingField', ['background', 'border', 'font', 'height', 'padding', 'radius']],
     ['warmChoice', 'overageChoice', ['background', 'border', 'font', 'padding', 'radius']],
+    ['protectChoice', 'overageChoice', ['background', 'border', 'font', 'padding', 'radius']],
   ];
   for (const [mine, neighbour, keys] of pairs) {
     if (!read[mine] || !read[neighbour]) {
@@ -2435,84 +2435,11 @@ async function poolRoutingCards(theme) {
     const differs = keys.filter((key) => String(read[mine][key]) !== String(read[neighbour][key]));
     if (differs.length) say(`the ${mine}'s ${differs.join(', ')} differs from the ${neighbour}'s`);
   }
-  if (!read.handle) say('the utilization bar draws no 5-hour ceiling handle');
-  else if (!read.handle.inside || read.handle.value === null) say(`the 5-hour ceiling handle sits off its track (${JSON.stringify(read.handle)})`);
-  if (!read.preview || !/^(Load shedding is off: no round runs\. )?(\d+ members? projects? over the ceiling|No (other )?member projects over the ceiling)/.test(read.preview)) say(`the shedding preview reads ${JSON.stringify(read.preview)}`);
+  if (!read.preview || !/^(5-hour shedding is off: no round runs\. )?(\d+ members? projects? over the ceiling|No (other )?member projects over the ceiling)/.test(read.preview)) say(`the shedding preview reads ${JSON.stringify(read.preview)}`);
   if (!read.slowDownPreview || !/^(Slow-down is off: no request is held\.|No member is slowed\.|\d+ members? (is|are) slowed: )/.test(read.slowDownPreview)) say(`the slow-down preview reads ${JSON.stringify(read.slowDownPreview)}`);
+  if (!read.weeklyPreview || !/^(No member stands at the weekly ceiling|\d+ members? stands? at the weekly ceiling: |Protect Fable allowance is off: |No member holds its 7-day room for Fable\.|\d+ members? holds? (its|their) 7-day room for Fable: )/.test(read.weeklyPreview)) say(`the weekly preview reads ${JSON.stringify(read.weeklyPreview)}`);
   await closeByEscape(dialog, `${theme} /pools routing groups dialog`, say);
   await expertView(false).catch(() => {});
-  await atRest();
-}
-
-/**
- * The pool dialog's two ceiling handles in the plain view: each stands on its own track of used shares at the ceiling
- * its field holds, centered on the track's height and taller than the track, the first track's lowest mark stands
- * above the second track's highest with a focused handle's ring counted on both, an arrow key on the weekly handle
- * moves the weekly field a point, up where a point of room is left under the handle's maximum and down wherever less is
- * left, and leaves the 5-hour one, and the bar's legend names the two readings alone.
- */
-async function utilizationCeiling(theme) {
-  const say = (what) => failures.push(`${theme} /pools: ${what}`);
-  const dialog = page.locator('dialog[open]');
-  try {
-    await page.locator('.pool button[aria-label^="Edit pool"]').first().click();
-    await dialog.waitFor({ state: 'visible', timeout: 15_000 });
-    await railEntry(dialog, 'Windows').click();
-  } catch (error) {
-    say(`the pool dialog never reached its Windows group (${error instanceof Error ? error.message : String(error)})`);
-    await page.keyboard.press('Escape');
-    return;
-  }
-  await settle();
-  const KINDS = [
-    { field: '5-hour ceiling (%)', handle: '5-hour ceiling', key: 'fiveHour' },
-    { field: 'Weekly ceiling (%)', handle: 'Weekly ceiling', key: 'weekly' },
-  ];
-  const fields = () => dialog.evaluate((el, kinds) => kinds.map((k) => Number(el.querySelector(`input[aria-label="${k.field}"]`)?.value ?? Number.NaN)), KINDS);
-  const read = await dialog.evaluate((el, kinds) => {
-    const tracks = [...(el.querySelector('.ubar')?.querySelectorAll('.ubar__track') ?? [])];
-    const box = (node) => node?.getBoundingClientRect() ?? null;
-    const legend = [...(el.querySelector('.ubar')?.querySelectorAll('.legend li') ?? [])].map((li) => li.textContent?.trim() ?? '');
-    const handleOn = (track, kind) => {
-      const bar = box(track);
-      const knob = box(track?.querySelector(`[role="slider"][aria-label="${kind.handle}"]`));
-      const field = Number(el.querySelector(`input[aria-label="${kind.field}"]`)?.value ?? Number.NaN);
-      return { field, handle: bar && knob ? { at: ((knob.left + knob.width / 2 - bar.left) / bar.width) * 100, height: knob.height, middle: knob.top + knob.height / 2 - (bar.top + bar.height / 2), track: bar.height } : null };
-    };
-    // Each track's ticks and its handle, a handle marked so its focus ring can be counted on it.
-    const marks = (track) => [...(track?.querySelectorAll('.ubar__tick, [role="slider"]') ?? [])].map((n) => ({ bottom: box(n).bottom, slider: n.getAttribute('role') === 'slider', top: box(n).top }));
-    return { legend, marks: tracks.map(marks), ...Object.fromEntries(kinds.map((k, i) => [k.key, handleOn(tracks[i], k)])), tracks: tracks.length };
-  }, KINDS);
-  // An arrow key on the weekly handle, which also gives it keyboard focus, so its ring is read as drawn. The handle
-  // stops at its maximum, where a new router's pool holds the weekly ceiling, so there the key steps it down.
-  const before = await fields();
-  const weeklyHandle = dialog.locator('[role="slider"][aria-label="Weekly ceiling"]');
-  const step = before[1] + 1 <= Number(await weeklyHandle.getAttribute('aria-valuemax')) ? 1 : -1;
-  const [toward, back] = step === 1 ? ['ArrowUp', 'ArrowDown'] : ['ArrowDown', 'ArrowUp'];
-  await weeklyHandle.press(toward);
-  await settle();
-  const after = await fields();
-  const ring = await weeklyHandle.evaluate((el) => Number(/(-?[\d.]+)px\s*$/.exec(getComputedStyle(el).boxShadow)?.[1] ?? Number.NaN));
-  await weeklyHandle.press(back);
-  await settle();
-  const reach = (list, edge) => list.map((m) => (edge === 'bottom' ? m.bottom + (m.slider ? ring : 0) : m.top - (m.slider ? ring : 0)));
-  const gap = read.marks.length === 2 ? { first: Math.max(...reach(read.marks[0], 'bottom')), ring, second: Math.min(...reach(read.marks[1], 'top')) } : null;
-  const { marks: _marks, ...shown } = read;
-  measurements.push(`${theme} /pools ceiling handles ${JSON.stringify({ ...shown, gap, keyed: { after, before } })}`);
-  if (read.tracks !== 2) say(`the utilization bar draws ${read.tracks} tracks, not one per kind of window`);
-  for (const kind of KINDS) {
-    const { field, handle } = read[kind.key];
-    if (handle === null) say(`the utilization bar draws no ${kind.handle} handle on its track in the plain view`);
-    else {
-      if (Math.abs(handle.at - field) > 1) say(`the ${kind.handle} handle stands at ${handle.at.toFixed(1)}% of its track, not the field's ${field}%`);
-      if (Math.abs(handle.middle) > 1) say(`the ${kind.handle} handle sits ${handle.middle}px off its track's middle`);
-      if (handle.height <= handle.track) say(`the ${kind.handle} handle is ${handle.height}px tall, no taller than the ${handle.track}px track`);
-    }
-  }
-  if (gap === null || !Number.isFinite(gap.ring) || gap.first > gap.second) say(`the first track's marks reach ${gap?.first}px, past the second track's at ${gap?.second}px with a ${gap?.ring}px ring`);
-  if (after[1] !== before[1] + step || after[0] !== before[0]) say(`${toward} on the weekly handle moves the fields from ${JSON.stringify(before)} to ${JSON.stringify(after)}`);
-  if (JSON.stringify(read.legend) !== '["5-hour reading","7-day reading"]') say(`the bar's legend reads ${JSON.stringify(read.legend)}`);
-  await closeByEscape(dialog, `${theme} /pools ceiling handles dialog`, say);
   await atRest();
 }
 
@@ -3072,10 +2999,10 @@ async function chevronWeight(label, svg, size, stroke) {
  * while it shows: its height against the body's window, every cell against the two columns, every label beside its
  * switch or above its control, every control and hint as wide as its field, every dependent drawn and disabled
  * while its switch is off or its preset is not Custom, the warnings at their ends of their groups, no clipped select,
- * nothing pushed apart or past the frame, the two ceilings halving the Windows group's first row in both views and the
- * burn average on a row of its own under them in the expert view, and the mono Name input as tall as the Status select
- * beside it. The strips draw their groups without the column rail's indent and hairline, a parent there answers the
- * pointer, and a refusal dot follows its entry's words by 6 px on their line.
+ * nothing pushed apart or past the frame, each ceiling and the burn average on a row of their own in their groups, and
+ * the mono Name input as tall as the Status select beside it. The strips draw their groups without the column rail's
+ * indent and hairline, a parent there answers the pointer, and a refusal dot follows its entry's words by 6 px on their
+ * line.
  */
 async function poolDialogGeometry(theme) {
   for (const mode of ['plain', 'expert']) {
@@ -3131,45 +3058,30 @@ async function poolDialogWalk(theme, mode) {
       else if (Math.abs(heights.name - heights.status) > 1) found.push(`the Name input is ${heights.name} px tall against the Status select's ${heights.status} px`);
       found.push(...(await chevronWeight(`${theme} /pools ${mode} dialog Identity select`, dialog.locator('section.dialog-group[aria-label="Identity"] .select > svg'), 12, 1.5)));
     }
-    if (group === 'Windows') {
-      // The two ceilings halve the group's first row in both views, the 5-hour one in the first column and the weekly
-      // one in the second. The burn average draws in the expert view alone, on a row of its own across the grid's
-      // content box.
-      const cells = await dialog.evaluate((el) => {
-        const section = [...el.querySelectorAll('section.dialog-group')].find((s) => s.getAttribute('aria-label') === 'Windows');
-        const grid = section?.querySelector('.cells');
-        if (!grid) return null;
-        const at = (n) => Math.round(n * 100) / 100;
-        const s = getComputedStyle(grid);
-        const box = grid.getBoundingClientRect();
-        const left = box.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth);
-        const width = box.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth);
-        const column = (width - parseFloat(s.columnGap)) / 2;
-        const cell = (text) => {
+    // Each ceiling stands alone in the group of its window, and the burn average alone in Burn, which the plain view's
+    // rail leaves out, each on a row of its own across the grid's content box.
+    const lone = { Burn: 'Burn average (s)', '5-hour window': '5-hour ceiling (%)', 'Weekly windows': 'Weekly ceiling (%)' }[group];
+    if (lone) {
+      const cells = await dialog.evaluate(
+        (el, [group, text]) => {
+          const section = [...el.querySelectorAll('section.dialog-group')].find((s) => s.getAttribute('aria-label') === group);
+          const grid = section?.querySelector('.cells');
+          if (!grid) return null;
+          const at = (n) => Math.round(n * 100) / 100;
+          const s = getComputedStyle(grid);
+          const box = grid.getBoundingClientRect();
+          const left = box.left + parseFloat(s.paddingLeft) + parseFloat(s.borderLeftWidth);
+          const width = box.width - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight) - parseFloat(s.borderLeftWidth) - parseFloat(s.borderRightWidth);
           const r = [...section.querySelectorAll('.field')].find((f) => f.querySelector('.field__label')?.textContent?.trim() === text)?.getBoundingClientRect();
-          return r ? { left: at(r.left), top: at(r.top), width: at(r.width) } : null;
-        };
-        return {
-          average: cell('Burn average (s)'),
-          ceiling: cell('5-hour ceiling (%)'),
-          grid: { left: at(left), width: at(width) },
-          second: { left: at(left + column + parseFloat(s.columnGap)), width: at(column) },
-          weekly: cell('Weekly ceiling (%)'),
-        };
-      });
-      measurements.push(`${theme} /pools ${mode} dialog Windows ceiling cells ${JSON.stringify(cells)}`);
+          return { field: r ? { left: at(r.left), width: at(r.width) } : null, grid: { left: at(left), width: at(width) } };
+        },
+        [group, lone],
+      );
+      measurements.push(`${theme} /pools ${mode} dialog ${group} ${lone} cell ${JSON.stringify(cells)}`);
       // Whole pixels, since the grid's tracks and the arithmetic above round apart in the last digits.
       const px = (o) => o && Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v)]));
-      if (!cells) found.push('its cells grid is not drawn to measure the two ceilings against');
-      else {
-        found.push(...compare(px(cells.ceiling), px({ left: cells.grid.left, width: cells.second.width }), ['left', 'width'], 'the 5-hour ceiling against the first column'));
-        found.push(...compare(px(cells.weekly), px({ ...cells.second, top: cells.ceiling?.top ?? Number.NaN }), ['left', 'top', 'width'], 'the weekly ceiling against the second column beside the 5-hour one'));
-        if (!expert && cells.average) found.push('the burn average draws in the plain view');
-        if (expert) {
-          found.push(...compare(px(cells.average), px(cells.grid), ['left', 'width'], "the burn average against the grid's content box"));
-          if (!(cells.average && cells.ceiling && cells.average.top > cells.ceiling.top)) found.push('the burn average does not stand on a row under the two ceilings');
-        }
-      }
+      if (!cells) found.push(`its cells grid is not drawn to measure ${lone} against`);
+      else found.push(...compare(px(cells.field), px(cells.grid), ['left', 'width'], `${lone} against the grid's content box`));
     }
     if (group === 'Keepalive') {
       if (warning && !warning.closes) found.push('its warning does not close the group');
@@ -3226,12 +3138,12 @@ async function poolDialogWalk(theme, mode) {
       return null;
     }, group);
     if (gated) found.push(gated);
-    // Each preset field with the group that draws it: the shedding preset reaches the average under Windows.
+    // Each preset field with the group that draws it: the shedding preset reaches the average under Burn.
     const preset = {
-      'Load shedding': ['Load shedding preset', [['Load shedding', 'Shed cap (%)'], ['Windows', 'Burn average (s)'], ['Load shedding', 'Shed dwell (s)']]],
+      '5-hour window': ['5-hour shedding preset', [['5-hour window', 'Shed cap (%)'], ['Burn', 'Burn average (s)'], ['5-hour window', 'Shed dwell (s)']]],
       Failover: ['Failover preset', [['Failover', 'In flight'], ['Failover', 'Retry in place (s)']]],
     }[group];
-    // The presets and their fields are expert, so the plain walk reaches Load shedding with neither drawn.
+    // The presets and their fields are expert, so the plain walk reaches the 5-hour window with neither drawn.
     if (preset && expert) {
       const state = await dialog.evaluate(
         (el, [label, pills, fields]) => {
@@ -3347,7 +3259,7 @@ async function poolDialogWalk(theme, mode) {
       // The dialog reads the pool's pins and the keepalive overview as it opens, and this advance lands both: the
       // shedding Preview draws no line until the pins have landed, and the Keepalive group's return rate reads the
       // overview.
-      if (group === 'Load shedding') await advance(LOAD_MS);
+      if (group === '5-hour window') await advance(LOAD_MS);
       else await settle();
       const { found, line } = await check(group);
       found.push(...(await dependents(group)));
@@ -14738,7 +14650,6 @@ try {
       if (['/', '/accounts'].includes(view.path)) await absentSlotsPhone(theme, view.path);
       if (view.path === '/guardrails') await barRow(theme, view.path);
       if (view.path === '/guardrails') await barSortControl(theme, view.path);
-      if (view.path === '/pools') await utilizationCeiling(theme);
       if (view.path === '/pools' && mock) await anchoredRowUnderBanner(theme, view.path);
       if (view.path === '/pools') await barSortControl(theme, view.path);
       if (view.path === '/') await topbarHeights(theme);

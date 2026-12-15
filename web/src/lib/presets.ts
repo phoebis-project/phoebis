@@ -1,4 +1,4 @@
-import type { Account, MemberEligibility, Pool, PoolPin, RateLimitWindow } from '@/api/types';
+import type { Account, MemberEligibility, Pool, PoolPin, ProtectFableAllowance, RateLimitWindow } from '@/api/types';
 import { groupInto } from './counts';
 import { byteOrder, instant, noun, percentText, plural } from './format';
 import { openMark, pinTtlMs } from './keepalive';
@@ -653,7 +653,7 @@ const reasonLines = ({ quiet, rounds }: Pick<ShedPreview, 'quiet' | 'rounds'>, n
  * `unsaved`, and it leaves where those lists name each member that the pass reached.
  */
 export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()): string {
-  const off = preview.off ? ['Load shedding is off: no round runs.'] : [];
+  const off = preview.off ? ['5-hour shedding is off: no round runs.'] : [];
   const { closest, hot } = preview;
   const held = preview.held.map((h) => `${h.label}'s 5-hour window is ${minuteSpan(h.ageMs)} old, under the hold of ${minuteSpan(h.holdMs)}, so it runs no round yet.`);
   const unknown = preview.unknown.map(STRETCH_UNKNOWN);
@@ -731,4 +731,99 @@ export function slowDownPreviewLine(preview: SlowDownPreview): string {
   // A factor of 0 is a window at its ceiling, where every held request waits the whole hold.
   const wait = slowest.factor > 0 ? `waits its cycle times ${(1 / slowest.factor - 1).toFixed(1)}, up to ${hold}` : `waits the full ${hold}`;
   return `${head} ${who} ${wait}.`;
+}
+
+/** A weekly window that the weekly ceiling binds: the 7-day window or the Fable week. */
+type WeeklyWindow = '7d' | '7d_fable';
+
+/** The weekly group's dry run, from the readings the routes serve on each member. */
+export interface WeeklyPreview {
+  /**
+   * The members whose 7-day window or Fable week reads at or over a weekly ceiling under 1, each with those windows, in
+   * the members' order. Empty at a ceiling of 1, which closes no member.
+   */
+  atCeiling: { label: string; windows: { used: number; window: WeeklyWindow }[] }[];
+  ceiling: number;
+  /**
+   * With no member at a weekly ceiling under 1, the window that reads the highest under it, the first in the members'
+   * order among equals. Null at a ceiling of 1, with a member at the ceiling and with no window to read.
+   */
+  closest: { label: string; used: number; window: WeeklyWindow } | null;
+  /**
+   * The members whose 7-day room, 1 less the 7-day reading, stands under their Fable line while the 7-day reading stands
+   * under 1, in the members' order, whatever the pool's option, with the room and the Fable week left.
+   */
+  heldForFable: { fableLeft: number; label: string; room: number }[];
+  migrate: boolean;
+  protect: ProtectFableAllowance;
+}
+
+/**
+ * The weekly group's dry run, replayed from the data the routes serve: each member's 7-day and Fable readings from the
+ * accounts route, its `fableLine` from the pools route, and the weekly ceiling, Protect Fable allowance and Migrate when
+ * spent as the dialog holds them. An API-key member and a usage-based seat stand at no line, as the router reads them,
+ * and so does a member whose account did not load.
+ */
+export function weeklyPreview(
+  pool: Pick<Pool, 'migrateWhenSpent' | 'protectFableAllowance' | 'weeklyCeiling'> & { members: { accountId: string; fableLine: number | null; priority: number }[] },
+  accounts: Account[],
+): WeeklyPreview {
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  const listed = pool.members
+    .flatMap((m) => {
+      const account = byId.get(m.accountId);
+      return account === undefined || isPaidSource(account) ? [] : [{ account, fableLine: m.fableLine, priority: m.priority }];
+    })
+    .sort((a, b) => a.priority - b.priority || a.account.label.localeCompare(b.account.label));
+  const lined = pool.weeklyCeiling < 1;
+  const atCeiling: WeeklyPreview['atCeiling'] = [];
+  const heldForFable: WeeklyPreview['heldForFable'] = [];
+  let closest: WeeklyPreview['closest'] = null;
+  for (const { account, fableLine } of listed) {
+    const week = windowOf(account, '7d')?.utilization ?? null;
+    const fable = windowOf(account, '7d_fable')?.utilization ?? null;
+    const read = ([['7d', week], ['7d_fable', fable]] as const).flatMap(([window, used]) => (used === null ? [] : [{ used, window }]));
+    if (lined) {
+      const over = read.filter((w) => w.used >= pool.weeklyCeiling);
+      if (over.length > 0) atCeiling.push({ label: account.label, windows: over });
+      for (const w of read) if (w.used < pool.weeklyCeiling && (closest === null || w.used > closest.used)) closest = { label: account.label, ...w };
+    }
+    if (week !== null && week < 1 && fable !== null && fableLine !== null && 1 - week < fableLine) heldForFable.push({ fableLeft: 1 - fable, label: account.label, room: 1 - week });
+  }
+  return { atCeiling, ceiling: pool.weeklyCeiling, closest: atCeiling.length === 0 ? closest : null, heldForFable, migrate: pool.migrateWhenSpent, protect: pool.protectFableAllowance };
+}
+
+/**
+ * The weekly group's dry run in up to five sentences: under a ceiling below 1 the members at it, or the one closest to
+ * it, then under Off that the option moves nothing and the members it would hold, else the members that hold their
+ * 7-day room for Fable and what that does to the other models' sessions, then the refusal under Refuse.
+ */
+export function weeklyPreviewLine(preview: WeeklyPreview): string {
+  const sentences: string[] = [];
+  const reading = (window: WeeklyWindow, used: number) => `${WINDOW_SHORT[window]} ${percentText(used)}`;
+  if (preview.ceiling < 1) {
+    const n = preview.atCeiling.length;
+    const { closest } = preview;
+    const nearest = closest === null ? '' : `: the closest is ${closest.label}, ${reading(closest.window, closest.used)}`;
+    const members = preview.atCeiling.map((m) => `${m.label} (${m.windows.map((w) => reading(w.window, w.used)).join(', ')})`).join(', ');
+    sentences.push(n === 0 ? `No member stands at the weekly ceiling${nearest}.` : `${plural(n, 'member')} ${noun(n, 'stands', 'stand')} at the weekly ceiling: ${members}.`);
+  }
+  const held = preview.heldForFable;
+  const n = held.length;
+  if (preview.protect === 'off') {
+    sentences.push('Protect Fable allowance is off: nothing moves or is refused for Fable.');
+    if (n > 0) sentences.push(`${plural(n, 'member')} ${noun(n, 'holds', 'hold')} less 7-day room than half ${noun(n, 'its', 'their')} Fable week left: ${held.map((m) => m.label).join(', ')}.`);
+    return sentences.join(' ');
+  }
+  if (n === 0) {
+    sentences.push('No member holds its 7-day room for Fable.');
+  } else {
+    const members = held.map((m) => `${m.label} (${WINDOW_SHORT['7d']} ${percentText(m.room)} left, ${WINDOW_SHORT['7d_fable']} ${percentText(m.fableLeft)} left)`).join(', ');
+    const own = noun(n, 'its', 'their');
+    sentences.push(`${plural(n, 'member')} ${noun(n, 'holds', 'hold')} ${own} 7-day room for Fable: ${members}.`);
+    const sessions = preview.migrate ? `${own} sessions of other models move where another member can take them` : `${own} sessions stay, since Migrate when spent is off`;
+    sentences.push(`${noun(n, 'It takes', 'They take')} no new session of another model, and ${sessions}.`);
+  }
+  if (preview.protect === 'refuse') sentences.push('A request of another model is refused where no member can take it.');
+  return sentences.join(' ');
 }

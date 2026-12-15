@@ -1696,8 +1696,7 @@
   font-size: 13px;
 }
 
-.hbars__track,
-.ubar__track {
+.hbars__track {
   height: 8px;
   background: var(--surface-3);
   border-radius: var(--radius-xs);
