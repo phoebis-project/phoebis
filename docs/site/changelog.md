@@ -59,6 +59,18 @@ the first release, 0.1.0.
   `weekly_ceiling` alone among its settings, and one whose newest wall lies on a weekly window reads `projection_error`
   and `early_ms` as null ([Conditions and gauges](statistics.md#conditions-and-gauges)), where the releases up to 0.3.3
   name `shed_cap` beside the weekly ceiling and read `projection_error` off a weekly projection round before the wall.
+- The pool dialog's rail parent Load reads Quota and holds the groups Burn, 5-hour window, Weekly windows, Failover and
+  Overage and plan end ([Pools](console.md#pools)), where the releases up to 0.3.3 hold Windows, Load shedding,
+  Slow-down, Failover and Overage and plan end. Burn holds the burn average in the expert view. 5-hour window holds the
+  5-hour ceiling, then the slow-down and the shedding, each under a sub-heading, with the shedding's switch labelled
+  "5-hour shedding" and a Preview that reads the 5-hour window alone. Weekly windows holds the weekly ceiling, the
+  choice Protect Fable allowance in each view, Migrate when spent, which moves there from Failover, and a Preview that
+  names the members at the weekly ceiling, or the one closest to it, and each member whose 7-day room stands under its
+  Fable line. The Member utilization bar and the switch Fable reservation shedding leave the dialog, and a pool card's
+  shedding chip names the 5-hour ceiling alone.
+- The pool options `load_shedding`, `shed_cap` and `shed_dwell_seconds` keep their names in the admin API behind the
+  dialog's labels "5-hour shedding", Shed cap and Shed dwell, where the releases up to 0.3.3 label the switch Load
+  shedding. The three names are deprecated, and a later release replaces them.
 - This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
   registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
   ([Upgrades and renewals](operations.md#upgrades)).
