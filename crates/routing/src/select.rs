@@ -9,8 +9,8 @@ use std::sync::Arc;
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, AffinityMode, BindCause, BindClass, BindStart,
     BudgetPeriod, CooldownRow, CooldownScope, LapsedAgentRow, MarkSource, OveragePolicy, PinBind,
-    PinBurn, PinKey, PinMark, PinRow, PoolMember, PoolRow, ReturnToPlan, SessionPlacement,
-    ShedStamp, Strategy, SubagentPlacement, ThinkingSum, WarmSessions,
+    PinBurn, PinKey, PinMark, PinRow, PoolMember, PoolRow, ProtectFableAllowance, ReturnToPlan,
+    SessionPlacement, ShedStamp, Strategy, SubagentPlacement, ThinkingSum, WarmSessions,
 };
 use rand::{Rng, RngExt};
 
@@ -629,9 +629,9 @@ pub struct SelectionTrace {
 pub struct Skipped {
     pub account_id: String,
     /// A step-2 obstacle (`attempted`, `budget`, `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`,
-    /// `subscription_ended`), or a partition's name: `at_cap`, `at_ceiling` (the ceiling line's, which names an account
-    /// it passes over that holds no allowance `spent`), `no_fit`, `spent`, `winding_down`, or `ranked` for an eligible
-    /// sibling the strategy did not pick.
+    /// `subscription_ended`), or a partition's name: `at_cap`, `at_ceiling` (the ceiling line's), `fable_reserved` (the
+    /// Fable line's), `no_fit`, `spent`, `winding_down`, or `ranked` for an eligible sibling the strategy did not pick.
+    /// A line's partition names an account it passes over that holds no allowance `spent`.
     pub obstacle: &'static str,
 }
 
@@ -1517,13 +1517,17 @@ fn holds_allowance(
 pub enum Line {
     /// A weekly window that the request draws reads at or over the pool's `weekly_ceiling` under 1.0.
     Ceiling,
+    /// On a pool whose `protect_fable_allowance` is `steer` or `refuse`, the 7-day room of a request judged in
+    /// `seven_day` reads under the figure of the Fable line (`fable_figure`).
+    Fable,
 }
 
 impl Line {
-    /// The line's word on each surface: `at_ceiling`.
+    /// The line's word on each surface: `at_ceiling` or `fable_reserved`.
     pub const fn as_str(self) -> &'static str {
         match self {
             Line::Ceiling => "at_ceiling",
+            Line::Fable => "fable_reserved",
         }
     }
 }
@@ -1543,6 +1547,7 @@ pub(crate) struct Closed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum LineReading {
     Ceiling { prediction: f64, ceiling: f64 },
+    Fable { room: f64, figure: f64 },
 }
 
 /// What of the allowance test a request reads.
@@ -1583,8 +1588,32 @@ fn weekly_windows(window: &str) -> impl Iterator<Item = &'static str> + '_ {
         .chain([SEVEN_DAY])
 }
 
-/// The line that closes `account_id` to a request judged in `window`, `None` for an account open to it. A paid source
-/// draws no plan window, and an account with no prediction of a window reads that window as open.
+/// Whether the pool holds 7-day room for Fable against a request judged in `window`. A Fable request is judged in its
+/// own week, so the line binds the requests of the other models alone.
+fn fable_line(pool: &PoolRow, window: &str) -> bool {
+    pool.protect_fable_allowance != ProtectFableAllowance::Off && window == SEVEN_DAY
+}
+
+/// The figure of the Fable line on `account_id`: the cost model's week factor of the Fable week times the Fable week
+/// left, `None` for a paid source, with no Fable reading or with no factor.
+pub(crate) fn fable_figure(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    account_id: &str,
+    now: i64,
+) -> Option<f64> {
+    // A usage-based seat can keep a Fable reading from before its class, and its spend funds Fable whatever it reads.
+    if paid_source(snapshot, account_id) {
+        return None;
+    }
+    let reading = state.predicted(account_id, SEVEN_DAY_FABLE, now)?;
+    let factor = state.share().week_factor(SEVEN_DAY_FABLE, now)?;
+    Some(factor * (1.0 - reading.utilization).max(0.0))
+}
+
+/// The line that closes `account_id` to a request judged in `window`, `None` for an account open to it. The ceiling
+/// line reads first, so an account at both lines stands at the ceiling line. A paid source draws no plan window, and
+/// an account with no prediction of a window reads that window as open.
 pub(crate) fn closed_at(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1593,33 +1622,51 @@ pub(crate) fn closed_at(
     window: &str,
     now: i64,
 ) -> Option<Closed> {
-    if !ceiling_line(pool) || paid_source(snapshot, account_id) {
+    if paid_source(snapshot, account_id) {
         return None;
     }
-    let ceiling = pool.weekly_ceiling;
-    let closing: Vec<(&'static str, f64, Option<i64>)> = weekly_windows(window)
-        .filter_map(|name| {
-            state
-                .predicted(account_id, name, now)
-                .filter(|reading| reading.utilization >= ceiling)
-                .map(|reading| (name, reading.utilization, reading.reset))
-        })
-        .collect();
-    // As `spent_until` dates a spent account: a closing window that names no reset adds nothing to the date.
-    let &(name, prediction, until) = closing
-        .iter()
-        .filter(|(_, _, reset)| reset.is_some())
-        .max_by_key(|(_, _, reset)| *reset)
-        .or(closing.first())?;
-    Some(Closed {
-        line: Line::Ceiling,
-        window: name,
-        until,
-        undated: closing.iter().any(|(_, _, reset)| reset.is_none()),
-        reading: LineReading::Ceiling {
-            prediction,
-            ceiling,
-        },
+    if ceiling_line(pool) {
+        let ceiling = pool.weekly_ceiling;
+        let closing: Vec<(&'static str, f64, Option<i64>)> = weekly_windows(window)
+            .filter_map(|name| {
+                state
+                    .predicted(account_id, name, now)
+                    .filter(|reading| reading.utilization >= ceiling)
+                    .map(|reading| (name, reading.utilization, reading.reset))
+            })
+            .collect();
+        // As `spent_until` dates a spent account: a closing window that names no reset adds nothing to the date.
+        let last = closing
+            .iter()
+            .filter(|(_, _, reset)| reset.is_some())
+            .max_by_key(|(_, _, reset)| *reset)
+            .or(closing.first());
+        if let Some(&(name, prediction, until)) = last {
+            return Some(Closed {
+                line: Line::Ceiling,
+                window: name,
+                until,
+                undated: closing.iter().any(|(_, _, reset)| reset.is_none()),
+                reading: LineReading::Ceiling {
+                    prediction,
+                    ceiling,
+                },
+            });
+        }
+    }
+    if !fable_line(pool, window) {
+        return None;
+    }
+    let week = state.predicted(account_id, SEVEN_DAY, now)?;
+    let figure = fable_figure(state, snapshot, account_id, now)?;
+    let room = 1.0 - week.utilization;
+    // At the 7-day wall the rules of a spent window decide, so a pool whose policy funds extra usage keeps it there.
+    (week.utilization < 1.0 && room < figure).then_some(Closed {
+        line: Line::Fable,
+        window: SEVEN_DAY,
+        until: week.reset,
+        undated: week.reset.is_none(),
+        reading: LineReading::Fable { room, figure },
     })
 }
 
@@ -1865,10 +1912,10 @@ fn not_ready(account: &AccountRow) -> Option<&'static str> {
 /// of the fast lane's two rows, or the poll's credits state, blocks it), `budget_unknown` (the member carries a budget
 /// while the ledger is degraded) or else `budget` (the member's spend is at or above its configured budget), `overage`
 /// (in overage under a policy other than `allow`), `attempted` (this request already tried it), `spent` (no
-/// allowance left in the request's window), and else a line's word (`at_ceiling`) where a line closes the account to
-/// a request that reads the lines. A fast request draws no plan window, so neither `overage`, `spent` nor a line
-/// stands against it. Never empty: a pin released by a move whose destination then answered nothing carries
-/// `released`, the one fact the list above does not evaluate.
+/// allowance left in the request's window), and else a line's word (`at_ceiling` or `fable_reserved`) where a line
+/// closes the account to a request that reads the lines. A fast request draws no plan window, so neither `overage`,
+/// `spent` nor a line stands against it. Never empty: a pin released by a move whose destination then answered nothing
+/// carries `released`, the one fact the list above does not evaluate.
 fn release_reasons(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1963,7 +2010,7 @@ fn release_reasons(
 /// list holds behind it. The reload's purge takes a deleted account's pin before any selection reads it, and its
 /// landing takes `deleted` from the purge's entry as a failover's takes its word. The word stands here so the order
 /// covers every word `release_reasons` answers but `expired`, which the selection never reads as a move.
-const MOVE_CAUSE_ORDER: [&str; 18] = [
+const MOVE_CAUSE_ORDER: [&str; 19] = [
     "deleted",
     "paused",
     AccountState::Disconnected.as_str(),
@@ -1981,6 +2028,7 @@ const MOVE_CAUSE_ORDER: [&str; 18] = [
     "attempted",
     "spent",
     Line::Ceiling.as_str(),
+    Line::Fable.as_str(),
     "released",
 ];
 
@@ -2953,26 +3001,36 @@ fn run(
     } else {
         partitions.push(Fact::text("spent", "off"));
     }
-    // The ceiling line passes each account it closes to the request over, under `spent` where the account holds no
+    // Each line passes each account it closes to the request over, under `spent` where the account holds no
     // allowance and under the line's word otherwise, and falls through where it would empty the selection, so the
     // strategy then picks among the closed accounts. A member it passes over keeps that word as its fit, with no
-    // runway, and one it let through stands on the fit ladder's last rung alone.
+    // runway, and one it let through stands on the fit ladder's last rung alone. `closed_at` names one line per
+    // account, so an account at both lines meets the ceiling line's partition alone.
     let mut closed_words: Vec<(&str, FitWord)> = Vec::new();
-    if Draw::of(request) == Draw::Lines && ceiling_line(pool) {
+    for (line, line_word, binds) in [
+        (Line::Ceiling, FitWord::AtCeiling, ceiling_line(pool)),
+        (
+            Line::Fable,
+            FitWord::FableReserved,
+            fable_line(pool, window),
+        ),
+    ] {
+        if Draw::of(request) != Draw::Lines || !binds {
+            partitions.push(Fact::text(line.as_str(), "off"));
+            continue;
+        }
         let mut open: Vec<&Candidate> = Vec::new();
         for c in selection_set.iter().copied() {
-            if closed_at(state, snapshot, pool, &c.account_id, window, request.now).is_none() {
+            let closes = closed_at(state, snapshot, pool, &c.account_id, window, request.now)
+                .is_some_and(|closed| closed.line == line);
+            if !closes {
                 open.push(c);
                 continue;
             }
             let holds = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
                 holds_allowance(state, snapshot, &c.account_id, window, request.now)
             });
-            let word = if holds {
-                FitWord::AtCeiling
-            } else {
-                FitWord::Spent
-            };
+            let word = if holds { line_word } else { FitWord::Spent };
             closed_words.push((c.account_id.as_str(), word));
         }
         let from = skipped.len();
@@ -2980,7 +3038,7 @@ fn run(
             &mut selection_set,
             &mut skipped,
             open,
-            Line::Ceiling.as_str(),
+            line.as_str(),
             rec,
         ));
         for entry in &mut skipped[from..] {
@@ -2995,8 +3053,6 @@ fn run(
                 member.binding = None;
             }
         }
-    } else {
-        partitions.push(Fact::text(Line::Ceiling.as_str(), "off"));
     }
     // An account at its cap takes no fresh placement: a bound rather than a preference, so it runs ahead of the
     // preferences below and a free account the fit would pass over still takes the request. With every
@@ -3083,8 +3139,8 @@ fn run(
             );
             // The ladder refuses a `least_bad` or winding-down member with no allowance its rung, so its row reads
             // `spent` with no runway toward the rung it was refused. A `least_bad` row states the runway to 1.0, the
-            // one its rung ranks by. A member that the ceiling line's partition let through takes no rung at all, and
-            // its row reads the partition's word for it.
+            // one its rung ranks by. A member that a line's partition let through takes no rung at all, and its row
+            // reads the partition's word for it.
             let closed = read_of(&closed_words, &c.account_id);
             let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
                 && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
@@ -4713,6 +4769,7 @@ pub(crate) enum FitWord {
     RewriteOnly,
     LeastBad,
     Ending,
+    FableReserved,
     AtCeiling,
     Spent,
 }
@@ -4724,6 +4781,7 @@ impl FitWord {
             FitWord::RewriteOnly => "rewrite_only",
             FitWord::LeastBad => "least_bad",
             FitWord::Ending => "ending",
+            FitWord::FableReserved => Line::Fable.as_str(),
             FitWord::AtCeiling => Line::Ceiling.as_str(),
             FitWord::Spent => "spent",
         }
@@ -4770,7 +4828,7 @@ impl FitRead {
         match rung {
             FitWord::Fits | FitWord::RewriteOnly => self.rank_runway_ms,
             FitWord::LeastBad => self.wall_runway_ms,
-            FitWord::Ending | FitWord::AtCeiling | FitWord::Spent => None,
+            FitWord::Ending | FitWord::FableReserved | FitWord::AtCeiling | FitWord::Spent => None,
         }
     }
 }
@@ -9700,6 +9758,7 @@ fn closed_facts(closed: Closed) -> ClosedFacts {
                 prediction,
                 ceiling,
             },
+            LineReading::Fable { room, figure } => ClosedReading::Fable { room, figure },
         },
     }
 }

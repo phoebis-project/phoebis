@@ -334,11 +334,13 @@ pub struct ClosedFacts {
     pub reading: ClosedReading,
 }
 
-/// What a line read: at the ceiling line, the prediction of the line's window and the pool's `weekly_ceiling`.
+/// What a line read: at the ceiling line, the prediction of the line's window and the pool's `weekly_ceiling`, and at
+/// the Fable line, the 7-day room and the figure of the line that it read under.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
 #[serde(untagged)]
 pub enum ClosedReading {
     Ceiling { prediction: f64, ceiling: f64 },
+    Fable { room: f64, figure: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]

@@ -18939,6 +18939,12 @@ export const FIXTURES: Record<string, Fixture> = {
               "unit": null
             },
             {
+              "key": "fable_reserved",
+              "value": "off",
+              "account_id": null,
+              "unit": null
+            },
+            {
               "key": "at_cap",
               "value": 0,
               "account_id": null,
@@ -19436,6 +19442,12 @@ export const FIXTURES: Record<string, Fixture> = {
             },
             {
               "key": "at_ceiling",
+              "value": "off",
+              "account_id": null,
+              "unit": null
+            },
+            {
+              "key": "fable_reserved",
               "value": "off",
               "account_id": null,
               "unit": null

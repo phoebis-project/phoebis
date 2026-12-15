@@ -22,9 +22,9 @@ use phoebis_store::{
     BindCauseKind, BindClass, BindStart, BindingReason, BudgetPeriod, Cancellation,
     CompanionPermissions, CooldownRow, CooldownScope, Failover, Identity, KeyFeatureAccounts,
     MarkSource, ModelWeekHourRow, OveragePolicy, PinBind, PinBurn, PinKey, PinMark, PinRow,
-    PoolMember, PoolRow, RegistryLoad, ReturnToPlan, RoutingLoad, RulesMode, SessionPlacement,
-    ShedRoundRow, Shedding, SlowDown, Strategy, SubagentPlacement, SubscriptionTerm,
-    ThinkingBindingRow, ThinkingSum, WarmSessions,
+    PoolMember, PoolRow, ProtectFableAllowance, RegistryLoad, ReturnToPlan, RoutingLoad, RulesMode,
+    SessionPlacement, ShedRoundRow, Shedding, SlowDown, Strategy, SubagentPlacement,
+    SubscriptionTerm, ThinkingBindingRow, ThinkingSum, WarmSessions,
 };
 use rand::rngs::StdRng;
 use rand::SeedableRng;
@@ -99,6 +99,7 @@ struct Pool {
     min_shared_prefix_tokens: u64,
     five_hour_ceiling: f64,
     weekly_ceiling: f64,
+    protect_fable_allowance: ProtectFableAllowance,
     /// The row's switch, the one source of it: the helper writes it over `shedding.load_shedding`, which a case leaves
     /// alone, so the switch a case sets is the one it runs with.
     load_shedding: bool,
@@ -124,6 +125,7 @@ impl Default for Pool {
             // weekly line of 0.95 keep them.
             five_hour_ceiling: 0.95,
             weekly_ceiling: 0.95,
+            protect_fable_allowance: ProtectFableAllowance::Off,
             load_shedding: true,
             members: vec![("a", 0), ("b", 0), ("c", 0)],
             prefer_subscription: false,
@@ -215,6 +217,7 @@ fn load_of(pool: Pool, unavailable: &[(&str, bool, AccountState)]) -> RegistryLo
             overage_policy: pool.policy,
             five_hour_ceiling: pool.five_hour_ceiling,
             weekly_ceiling: pool.weekly_ceiling,
+            protect_fable_allowance: pool.protect_fable_allowance,
             prefer_subscription: pool.prefer_subscription,
             shedding: Shedding {
                 load_shedding: pool.load_shedding,
@@ -5107,6 +5110,142 @@ fn a_pin_at_the_ceiling_line_waits_in_place_for_a_reset_inside_the_retry_bound()
         (spent.verdict, fact(spent, "line")),
         ("held", &FactValue::Text("at_ceiling".into()))
     );
+}
+
+/// The pool of the Fable line's cases: `a` ahead of `b` under `protect`.
+fn fable_pool(protect: ProtectFableAllowance) -> Pool {
+    Pool {
+        members: vec![("a", 0), ("b", 1)],
+        protect_fable_allowance: protect,
+        ..Pool::default()
+    }
+}
+
+/// A state whose cost model answers a Fable week factor of 0.5 and that holds, per account, the 7-day and Fable
+/// readings of `reads`, so a Fable week at 0.20 gives a figure of 0.40.
+fn fable_line_state(reads: &[(&str, f64, f64)]) -> RoutingState {
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.set_share(fable_factor(0.5));
+    for &(account, seven_day, fable) in reads {
+        st.record_sample(
+            account,
+            with_fable(sample(0.1, seven_day, 500), fable, None),
+            0,
+        );
+    }
+    st
+}
+
+#[test]
+fn the_fable_line_closes_at_a_room_under_the_figure_and_binds_no_fable_request() {
+    let s = snapshot(fable_pool(ProtectFableAllowance::Steer));
+    let placed = |st: &mut RoutingState, model: &str| {
+        let req = request(&s, None, model, true, &[], 1_000);
+        picked(&select(st, &s, &req, &mut rng()).0).to_string()
+    };
+    let mut st = fable_line_state(&[("a", 0.60, 0.20), ("b", 0.50, 0.20)]);
+    assert_eq!(
+        placed(&mut st, "claude-sonnet-5"),
+        "a",
+        "a's room of 0.40 equals its figure"
+    );
+    let mut st = fable_line_state(&[("a", 0.61, 0.20), ("b", 0.50, 0.20)]);
+    assert_eq!(
+        placed(&mut st, "claude-sonnet-5"),
+        "b",
+        "a's room of 0.39 reads under its figure"
+    );
+    assert_eq!(
+        placed(&mut st, "claude-fable-5-1"),
+        "a",
+        "a Fable request is judged in its own week"
+    );
+}
+
+#[test]
+fn both_accounts_at_the_fable_line_place_under_off_and_steer() {
+    // Each room of 0.30 reads under each figure of 0.40.
+    let decided = |protect| {
+        let s = snapshot(fable_pool(protect));
+        let mut st = fable_line_state(&[("a", 0.70, 0.20), ("b", 0.70, 0.20)]);
+        let req = request(&s, None, "claude-sonnet-5", true, &[], 1_000);
+        decide(&mut st, &s, &req, &mut rng())
+    };
+    let rows = |d: &Decided| {
+        ["a", "b"].map(|id| {
+            let row = candidate(&d.record, id);
+            (row.fit, row.closed.as_ref().map(|closed| closed.line))
+        })
+    };
+    let off = decided(ProtectFableAllowance::Off);
+    assert_eq!(picked(&off.result), "a");
+    assert_eq!(
+        fact(line(&off.record, "partitions"), "fable_reserved"),
+        &FactValue::Text("off".into())
+    );
+    let [(a_fit, a_closed), (b_fit, b_closed)] = rows(&off);
+    assert_ne!(a_fit, Some("fable_reserved"));
+    assert_ne!(b_fit, Some("fable_reserved"));
+    assert_eq!((a_closed, b_closed), (None, None));
+    let steer = decided(ProtectFableAllowance::Steer);
+    assert_eq!(picked(&steer.result), "a");
+    assert_eq!(
+        fact(line(&steer.record, "partitions"), "fable_reserved"),
+        &FactValue::Text("fell_through".into())
+    );
+    assert_eq!(
+        rows(&steer),
+        [(Some("fable_reserved"), Some("fable_reserved")); 2]
+    );
+}
+
+#[test]
+fn a_live_pin_at_a_steering_fable_line_with_no_open_sibling_renews() {
+    let s = snapshot(fable_pool(ProtectFableAllowance::Steer));
+    let mut st = fable_line_state(&[]);
+    let req = |now| request(&s, Some("s1"), "claude-sonnet-5", true, &[], now);
+    assert_eq!(picked(&select(&mut st, &s, &req(1_000), &mut rng()).0), "a");
+    st.record_sample("a", with_fable(sample(0.1, 0.7, 1_500), 0.2, None), 0);
+    st.record_sample("b", with_fable(sample(0.1, 0.7, 1_500), 0.2, None), 0);
+    let d = decide(&mut st, &s, &req(2_000), &mut rng());
+    let SelectResult::Selected(sel) = &d.result else {
+        panic!("{:?}", d.result)
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.migrated, sel.trace.renewed),
+        ("a", None, true)
+    );
+    let spent = line(&d.record, "move:spent");
+    assert_eq!(
+        (
+            spent.verdict,
+            fact(spent, "no_destination"),
+            fact(spent, "line")
+        ),
+        (
+            "no",
+            &FactValue::Bool(true),
+            &FactValue::Text("fable_reserved".into())
+        )
+    );
+}
+
+#[test]
+fn the_fable_line_binds_no_account_at_the_seven_day_wall() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0)],
+        policy: OveragePolicy::Allow,
+        weekly_ceiling: 1.0,
+        ..fable_pool(ProtectFableAllowance::Refuse)
+    });
+    // The room of zero reads under the figure of 0.25.
+    let mut st = fable_line_state(&[("a", 1.0, 0.50)]);
+    let req = request(&s, None, "claude-sonnet-5", true, &[], 1_000);
+    let d = decide(&mut st, &s, &req, &mut rng());
+    assert_eq!(picked(&d.result), "a");
+    let a = candidate(&d.record, "a");
+    assert_eq!((a.partition, a.closed.as_ref()), (None, None));
+    assert_ne!(a.fit, Some("fable_reserved"));
 }
 
 #[test]
@@ -10022,6 +10161,7 @@ fn an_account_inside_its_wind_down_takes_no_placement_while_another_serves() {
         [
             "spent",
             "at_ceiling",
+            "fable_reserved",
             "at_cap",
             "no_fit",
             "ladder",
@@ -17894,6 +18034,7 @@ fn a_static_placement_records_the_three_rung_lines_and_the_partitions() {
         vec![
             "spent",
             "at_ceiling",
+            "fable_reserved",
             "at_cap",
             "no_fit",
             "ladder",
