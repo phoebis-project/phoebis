@@ -3161,12 +3161,14 @@ fn run(
     // deadline stands on it, and so does a pin on an account that a line refusing the request closes, with
     // `migrate_when_spent` on. As a request that the upstream refuses at the wall is placed afresh, an open sibling
     // that the spent rule's gate left out or found at its cap still takes it, and with none open step 6 answers the
-    // line.
+    // line. A request that a fallback credit directs to the pin's account passes the line, so its pin renews in place
+    // as at the wall.
     if let Some(((current, current_key), warmth)) = pin.as_ref().zip(warmth) {
         // Step 1 read the pace before step 4's read could drop its deadline at a passed reset, so the record names the
         // deadline the pace holds once step 4 has read the account.
         rec.restamp_slow_down(state, current_key, request.now);
-        let refused = pool.shedding.migrate_when_spent
+        let refused = directed.is_none()
+            && pool.shedding.migrate_when_spent
             && refused_at(state, snapshot, pool, request, &current.account_id, window).is_some();
         if let Some(candidate) = candidate_in(&eligible, &current.account_id).filter(|_| !refused) {
             if let Some(hold) =

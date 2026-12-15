@@ -5543,6 +5543,25 @@ fn a_live_pin_at_the_ceiling_with_its_one_sibling_at_its_cap_is_held_and_with_it
 }
 
 #[test]
+fn a_credited_turn_on_a_live_pin_of_its_issuer_at_the_ceiling_renews_the_pin() {
+    let s = snapshot(ceiling_pool());
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    let req = |now| request(&s, Some("s1"), "claude-sonnet-5", true, &[], now);
+    assert_eq!(picked(&select(&mut st, &s, &req(1_000), &mut rng()).0), "a");
+    st.record_sample("a", sample(0.1, 0.9, 1_500), 0);
+    st.record_sample("b", sample(0.1, 0.5, 1_500), 0);
+    let result = select(&mut st, &s, &credited(req(2_000), "a", 1), &mut rng()).0;
+    let SelectResult::Selected(sel) = &result else {
+        panic!("{result:?}")
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.trace.renewed),
+        ("a", true),
+        "the credit passes the line, so the pin renews in place as at the wall"
+    );
+}
+
+#[test]
 fn a_hold_class_request_at_the_fable_line() {
     let (r1, r2) = (5 * HOUR, 6 * HOUR);
     // A turn of the hold class whose pin stands on a, on a pool at `protect` with `migrate_when_spent` as named, where
