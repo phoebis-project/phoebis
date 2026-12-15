@@ -18,12 +18,13 @@ use crate::affinity::{
     AffinityEntry, AffinityMap, RungWalk, Visited, FIVE_MINUTES_MS, ONE_HOUR_MS,
 };
 use crate::record::{
-    key_fact, settings_of, BudgetFacts, By, CandidateFacts, CooldownFacts, CreditsFacts,
-    DecisionRecord, DecisionSummary, ExhaustionFacts, Fact, FactEntity, FactValue, HoldOutcome,
-    MarkClearedFacts, MoveCause, ObstacleFacts, Outcome, OverageFacts, PaceFacts, PinFacts,
-    PinKeyFacts, PinShed, PinWritten, PrefixEntry, PrefixLookup, RefusalFacts, RefusedRequest,
-    RequestFacts, ReservationFacts, Score, ShedPinFacts, ShedRoundFacts, SummaryFact, TermFacts,
-    WalkStep, WarmthFacts, WindowFacts, RECORD_VERSION, WALK_STEPS,
+    key_fact, settings_of, BudgetFacts, By, CandidateFacts, ClosedFacts, ClosedReading,
+    CooldownFacts, CreditsFacts, DecisionRecord, DecisionSummary, ExhaustionFacts, Fact,
+    FactEntity, FactValue, HoldOutcome, MarkClearedFacts, MoveCause, ObstacleFacts, Outcome,
+    OverageFacts, PaceFacts, PinFacts, PinKeyFacts, PinShed, PinWritten, PrefixEntry, PrefixLookup,
+    RefusalFacts, RefusedRequest, RequestFacts, ReservationFacts, Score, ShedPinFacts,
+    ShedRoundFacts, SummaryFact, TermFacts, WalkStep, WarmthFacts, WindowFacts, RECORD_VERSION,
+    WALK_STEPS,
 };
 use crate::resolve::pool_candidates;
 use crate::state::{
@@ -34,7 +35,7 @@ use crate::state::{
     ResetHold, RoutingState, StateWrite, Tier, WindowReading, FAST_INPUT, FAST_OUTPUT, FIVE_HOUR,
     HOUR_MS, IN_FLIGHT_RECLAIM_MS, LAPSED_AGENT_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
 };
-use crate::windows::{window_for, window_length_ms};
+use crate::windows::{window_for, window_length_ms, MODEL_WINDOWS};
 use crate::{paid_source, term, Candidate, KeyRefusal, RegistrySnapshot, ResolveError};
 
 /// Who sent the request, as the record and a refused request carry it: `claude-code/*` is Claude Code,
@@ -628,8 +629,9 @@ pub struct SelectionTrace {
 pub struct Skipped {
     pub account_id: String,
     /// A step-2 obstacle (`attempted`, `budget`, `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`,
-    /// `subscription_ended`), or a partition's name: `at_cap`, `no_fit`, `spent`, `winding_down`, or `ranked` for an
-    /// eligible sibling the strategy did not pick.
+    /// `subscription_ended`), or a partition's name: `at_cap`, `at_ceiling` (the ceiling line's, which names an account
+    /// it passes over that holds no allowance `spent`), `no_fit`, `spent`, `winding_down`, or `ranked` for an eligible
+    /// sibling the strategy did not pick.
     pub obstacle: &'static str,
 }
 
@@ -1510,17 +1512,137 @@ fn holds_allowance(
     allowance_windows(window).all(|name| spent_reading(state, account_id, name, now).is_none())
 }
 
-/// `holds_allowance` for a standard request judged in `window`. A request sent `fast` draws usage credits and no plan
-/// window, so it passes here whatever the plan windows read, and the fast lane's own obstacles keep their tests.
+/// A share under the wall at which the router treats an account as at the wall, for the requests that the line binds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Line {
+    /// A weekly window that the request draws reads at or over the pool's `weekly_ceiling` under 1.0.
+    Ceiling,
+}
+
+impl Line {
+    /// The line's word on each surface: `at_ceiling`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Line::Ceiling => "at_ceiling",
+        }
+    }
+}
+
+/// The line that closes an account to a request, the closing window that resets last with its reset, and the reading
+/// the record states.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Closed {
+    pub line: Line,
+    pub window: &'static str,
+    pub until: Option<i64>,
+    /// Whether a closing window names no reset, so a wait in place would end with the account still closed.
+    pub undated: bool,
+    pub reading: LineReading,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum LineReading {
+    Ceiling { prediction: f64, ceiling: f64 },
+}
+
+/// What of the allowance test a request reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Draw {
+    /// A request sent fast: usage credits and no plan window, so neither the wall nor a line.
+    Credits,
+    /// A marked classifier call, a token count and a keepalive probe: the wall alone.
+    Wall,
+    /// Each other request: the wall and each line.
+    Lines,
+}
+
+impl Draw {
+    pub(crate) fn of(request: &SelectRequest) -> Draw {
+        if request.fast {
+            Draw::Credits
+        } else if request.classifier || request.count || request.probe.is_some() {
+            Draw::Wall
+        } else {
+            Draw::Lines
+        }
+    }
+}
+
+/// Whether the pool holds its accounts to a ceiling line: a `weekly_ceiling` of 1.0 is the wall itself.
+fn ceiling_line(pool: &PoolRow) -> bool {
+    pool.weekly_ceiling < 1.0
+}
+
+/// The weekly windows a request judged in `window` draws, the ones the ceiling line reads: the model's own week where
+/// `window` is one, then `seven_day`.
+fn weekly_windows(window: &str) -> impl Iterator<Item = &'static str> + '_ {
+    MODEL_WINDOWS
+        .iter()
+        .map(|(_, week)| *week)
+        .filter(move |week| *week == window)
+        .chain([SEVEN_DAY])
+}
+
+/// The line that closes `account_id` to a request judged in `window`, `None` for an account open to it. A paid source
+/// draws no plan window, and an account with no prediction of a window reads that window as open.
+pub(crate) fn closed_at(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    account_id: &str,
+    window: &str,
+    now: i64,
+) -> Option<Closed> {
+    if !ceiling_line(pool) || paid_source(snapshot, account_id) {
+        return None;
+    }
+    let ceiling = pool.weekly_ceiling;
+    let closing: Vec<(&'static str, f64, Option<i64>)> = weekly_windows(window)
+        .filter_map(|name| {
+            state
+                .predicted(account_id, name, now)
+                .filter(|reading| reading.utilization >= ceiling)
+                .map(|reading| (name, reading.utilization, reading.reset))
+        })
+        .collect();
+    // As `spent_until` dates a spent account: a closing window that names no reset adds nothing to the date.
+    let &(name, prediction, until) = closing
+        .iter()
+        .filter(|(_, _, reset)| reset.is_some())
+        .max_by_key(|(_, _, reset)| *reset)
+        .or(closing.first())?;
+    Some(Closed {
+        line: Line::Ceiling,
+        window: name,
+        until,
+        undated: closing.iter().any(|(_, _, reset)| reset.is_none()),
+        reading: LineReading::Ceiling {
+            prediction,
+            ceiling,
+        },
+    })
+}
+
+/// Whether a request of `draw` judged in `window` can go to `account_id`: a request sent fast passes, a request that
+/// reads the wall alone reads `holds_allowance`, and each other request reads `holds_allowance` and no line that
+/// `closed_at` names.
 fn draws_allowance(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
     account_id: &str,
     window: &str,
-    fast: bool,
+    draw: Draw,
     now: i64,
 ) -> bool {
-    fast || holds_allowance(state, snapshot, account_id, window, now)
+    match draw {
+        Draw::Credits => true,
+        Draw::Wall => holds_allowance(state, snapshot, account_id, window, now),
+        Draw::Lines => {
+            holds_allowance(state, snapshot, account_id, window, now)
+                && closed_at(state, snapshot, pool, account_id, window, now).is_none()
+        }
+    }
 }
 
 /// Whether an account with no allowance in the request's window still takes the request: under `allow`, where its
@@ -1554,18 +1676,17 @@ fn spent_fence(
     window: &str,
     rec: &mut Recorder,
 ) -> Option<Exhaustion> {
+    // The fence tests the wall alone: a request of the hold class on an account at a line goes on to it.
+    let draw = if request.fast {
+        Draw::Credits
+    } else {
+        Draw::Wall
+    };
     let goes_on = request.portability != Portability::Hold
         || request.count
         || request.probe.is_some()
         || window == SEVEN_DAY
-        || draws_allowance(
-            state,
-            snapshot,
-            account_id,
-            window,
-            request.fast,
-            request.now,
-        )
+        || draws_allowance(state, snapshot, pool, account_id, window, draw, request.now)
         || overage_funds(state, snapshot, pool, account_id, request.now);
     if goes_on {
         return None;
@@ -1688,23 +1809,30 @@ fn spent_obstacle(
     })
 }
 
-/// The moment the account can serve the request again once every spent window has reset, with the key of the window
-/// that resets last. `None` when no window is spent, and when a spent window names no reset, since a wait would end
-/// with that window still spent.
+/// The moment the account can serve the request again once every spent window and the closing windows of the line
+/// `closed` names have reset, with the key of the window that resets last, the spent window's where it and the line's
+/// reset at one instant. `None` when no window is spent and no line closes the account, and when a spent or closing
+/// window names no reset, since a wait would end with that window still spent or the account still closed.
 fn refunded_at<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     account_id: &str,
     window: &'a str,
+    closed: Option<&Closed>,
     now: i64,
 ) -> Option<(i64, &'a str)> {
-    if spent_windows(state, snapshot, account_id, window, now)
-        .iter()
-        .any(|(reset, _)| reset.is_none())
+    if closed.is_some_and(|closed| closed.undated)
+        || spent_windows(state, snapshot, account_id, window, now)
+            .iter()
+            .any(|(reset, _)| reset.is_none())
     {
         return None;
     }
-    spent_until(state, snapshot, account_id, window, now)
+    let line = closed.and_then(|closed| closed.until.map(|until| (until, closed.window)));
+    // `max_by_key` answers the last of equal keys, so the spent window, chained behind, wins a tie.
+    line.into_iter()
+        .chain(spent_until(state, snapshot, account_id, window, now))
+        .max_by_key(|(reset, _)| *reset)
 }
 
 /// The pool's affinity in milliseconds, saturating for a value no clock reaches.
@@ -1736,8 +1864,9 @@ fn not_ready(account: &AccountRow) -> Option<&'static str> {
 /// `cooldown` (a live row blocks the model on the account), `fast_rate_limit` or `fast_credits` for a fast request (one
 /// of the fast lane's two rows, or the poll's credits state, blocks it), `budget_unknown` (the member carries a budget
 /// while the ledger is degraded) or else `budget` (the member's spend is at or above its configured budget), `overage`
-/// (in overage under a policy other than `allow`), `attempted` (this request already tried it), and `spent` (no
-/// allowance left in the request's window). A fast request draws no plan window, so neither `overage` nor `spent`
+/// (in overage under a policy other than `allow`), `attempted` (this request already tried it), `spent` (no
+/// allowance left in the request's window), and else a line's word (`at_ceiling`) where a line closes the account to
+/// a request that reads the lines. A fast request draws no plan window, so neither `overage`, `spent` nor a line
 /// stands against it. Never empty: a pin released by a move whose destination then answered nothing carries
 /// `released`, the one fact the list above does not evaluate.
 fn release_reasons(
@@ -1811,15 +1940,17 @@ fn release_reasons(
     if request.attempted.contains(&pin.account_id) {
         reasons.push("attempted");
     }
-    if !draws_allowance(
-        state,
-        snapshot,
-        &pin.account_id,
-        window_for(&request.canonical_model),
-        request.fast,
-        request.now,
-    ) {
-        reasons.push("spent");
+    let draw = Draw::of(request);
+    let window = window_for(&request.canonical_model);
+    if draw != Draw::Credits {
+        if !holds_allowance(state, snapshot, &pin.account_id, window, request.now) {
+            reasons.push("spent");
+        } else if let Some(closed) = pool
+            .filter(|_| draw == Draw::Lines)
+            .and_then(|pool| closed_at(state, snapshot, pool, &pin.account_id, window, request.now))
+        {
+            reasons.push(closed.line.as_str());
+        }
     }
     if reasons.is_empty() {
         reasons.push("released");
@@ -1832,7 +1963,7 @@ fn release_reasons(
 /// list holds behind it. The reload's purge takes a deleted account's pin before any selection reads it, and its
 /// landing takes `deleted` from the purge's entry as a failover's takes its word. The word stands here so the order
 /// covers every word `release_reasons` answers but `expired`, which the selection never reads as a move.
-const MOVE_CAUSE_ORDER: [&str; 17] = [
+const MOVE_CAUSE_ORDER: [&str; 18] = [
     "deleted",
     "paused",
     AccountState::Disconnected.as_str(),
@@ -1849,6 +1980,7 @@ const MOVE_CAUSE_ORDER: [&str; 17] = [
     "overage",
     "attempted",
     "spent",
+    Line::Ceiling.as_str(),
     "released",
 ];
 
@@ -2031,6 +2163,9 @@ struct Recorder {
     /// request found no pin.
     released: Vec<&'static str>,
     rule: Option<MigrateReason>,
+    /// The line the spent rule fired for, on an account that holds allowance, whose word the trace's `moved` reads in
+    /// place of the rule's.
+    spent_line: Option<Line>,
     source: Option<String>,
     /// A move no rule made, a failover's landing or a live pin replaced on another account: its word and the account
     /// it left, which the outcome names as its rule and its source. The row of that account reads `source`, as the row
@@ -2313,7 +2448,7 @@ fn run(
         state,
         pool,
     );
-    let judged = judged_candidate(state, snapshot, request, turn, &eligible, window);
+    let judged = judged_candidate(state, snapshot, pool, request, turn, &eligible, window);
     let directed = bound_to
         .map(|c| (c, BOUND_REASON))
         .or(credit.map(|c| (c, CREDIT_REASON)))
@@ -2408,11 +2543,12 @@ fn run(
     }
 
     // Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve, but
-    // a request that `spent_fence` refuses for that account's allowance gets the spent window's answer. Where that
-    // account cannot serve, a request of the hold class gets the account's own answer, and a request bound by web
-    // search results or advisor results alone waits for it only where the wait ends while the pin still stands, else
-    // it goes on as a portable request with that pin does. The client's classifier call holds no pin, so it goes where
-    // the direction read above or the placement sends it.
+    // a request that `spent_fence` refuses for that account's allowance gets the spent window's answer, and a request
+    // bound by web search results or advisor results alone on an account that a line closes goes on with the pin to
+    // step 4. Where that account cannot serve, a request of the hold class gets the account's own answer, and a
+    // request bound by web search results or advisor results alone waits for it only where the wait ends while the pin
+    // still stands, else it goes on as a portable request with that pin does. The client's classifier call holds no
+    // pin, so it goes where the direction read above or the placement sends it.
     let mut handed_on = false;
     if let (false, Some(((current, current_key), warmth))) =
         (request.portability.is_portable(), pin.as_ref().zip(warmth))
@@ -2431,60 +2567,81 @@ fn run(
             ) {
                 return (SelectResult::Exhausted(exhaustion), writes);
             }
-            // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read writes
-            // the account's entry and can open its slowed span.
-            if !(request.count || request.probe.is_some() || follows_bound) {
-                rec.slow_down =
-                    slow_down_read(state, snapshot, pool, &current.account_id, request.now);
-            }
-            // Step 1 read the pace before the read above could drop its deadline at a passed reset.
-            rec.restamp_slow_down(state, current_key, request.now);
-            if let Some(hold) =
-                renewal_hold(state, snapshot, pool, request, current, current_key, rec)
-            {
-                return (SelectResult::Held(hold), writes);
-            }
-            rec.step("bound", "renewed", vec![account_fact(&current.account_id)]);
-            return (
-                SelectResult::Selected(renew(
+            // A request bound by web search results or advisor results alone on an account that a line closes to it
+            // goes on to the spent rule with its pin, as one whose account cannot serve goes on below, so it can move
+            // at the price of its results. A request that reads no line renews: a fast one handed on would meet the
+            // drain and shed rules, which skip a count, a probe and a bound follower alone.
+            let closed = request.portability == Portability::Release
+                && pool.shedding.migrate_when_spent
+                && Draw::of(request) == Draw::Lines
+                && closed_at(
                     state,
                     snapshot,
                     pool,
-                    current,
-                    current_key,
-                    candidate,
-                    request,
-                    warmth,
-                    previous_account.as_deref(),
-                    &mut writes,
-                    rec,
-                )),
-                writes,
-            );
-        }
-        let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
-        // An account that the request's candidates no longer hold serves no request of this key when its cooldown
-        // ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the account itself.
-        let end = if serves {
-            own.as_ref().and_then(Obstacle::until)
+                    &current.account_id,
+                    window,
+                    request.now,
+                )
+                .is_some();
+            if closed {
+                rec.step("bound", "passed", vec![account_fact(&current.account_id)]);
+            } else {
+                // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read
+                // writes the account's entry and can open its slowed span.
+                if !(request.count || request.probe.is_some() || follows_bound) {
+                    rec.slow_down =
+                        slow_down_read(state, snapshot, pool, &current.account_id, request.now);
+                }
+                // Step 1 read the pace before the read above could drop its deadline at a passed reset.
+                rec.restamp_slow_down(state, current_key, request.now);
+                if let Some(hold) =
+                    renewal_hold(state, snapshot, pool, request, current, current_key, rec)
+                {
+                    return (SelectResult::Held(hold), writes);
+                }
+                rec.step("bound", "renewed", vec![account_fact(&current.account_id)]);
+                return (
+                    SelectResult::Selected(renew(
+                        state,
+                        snapshot,
+                        pool,
+                        current,
+                        current_key,
+                        candidate,
+                        request,
+                        warmth,
+                        previous_account.as_deref(),
+                        &mut writes,
+                        rec,
+                    )),
+                    writes,
+                );
+            }
         } else {
-            None
-        };
-        let expires_at = current.last_used_at.saturating_add(ttl_ms);
-        // A fenced request renews no pin, so a wait that reaches the pin's idle expiry ends in a free placement
-        // anyway. A probe warms the pin that it was sent for, so it never leaves that pin's account.
-        let waits = request.portability == Portability::Hold
-            || request.probe.is_some()
-            || end.is_some_and(|end| end < expires_at);
-        if waits {
-            let exhaustion = fenced(request, &current.account_id, own, rec);
-            return (SelectResult::Exhausted(exhaustion), writes);
+            let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
+            // An account that the request's candidates no longer hold serves no request of this key when its cooldown
+            // ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the account itself.
+            let end = if serves {
+                own.as_ref().and_then(Obstacle::until)
+            } else {
+                None
+            };
+            let expires_at = current.last_used_at.saturating_add(ttl_ms);
+            // A fenced request renews no pin, so a wait that reaches the pin's idle expiry ends in a free placement
+            // anyway. A probe warms the pin that it was sent for, so it never leaves that pin's account.
+            let waits = request.portability == Portability::Hold
+                || request.probe.is_some()
+                || end.is_some_and(|end| end < expires_at);
+            if waits {
+                let exhaustion = fenced(request, &current.account_id, own, rec);
+                return (SelectResult::Exhausted(exhaustion), writes);
+            }
+            let mut facts = vec![account_fact(&current.account_id)];
+            facts.extend(end.map(|end| Fact::int("deadline", end).unit("time")));
+            facts.push(Fact::int("expires_at", expires_at).unit("time"));
+            rec.step("bound", "passed", facts);
+            handed_on = !serves;
         }
-        let mut facts = vec![account_fact(&current.account_id)];
-        facts.extend(end.map(|end| Fact::int("deadline", end).unit("time")));
-        facts.push(Fact::int("expires_at", expires_at).unit("time"));
-        rec.step("bound", "passed", facts);
-        handed_on = !serves;
     }
     // A released pin whose account left the request's pool is handed on as step 1 hands on a portable request's row
     // that its pool left behind: no move rule runs for an account outside the pool, and the placement replaces the
@@ -2748,7 +2905,7 @@ fn run(
         Vec::new()
     };
     let mut verdicts: Vec<(&str, FitWord)> = Vec::new();
-    let mut partitions = Vec::with_capacity(5);
+    let mut partitions = Vec::with_capacity(6);
     if reads_allowance {
         let mut left: Vec<&Candidate> = Vec::new();
         let mut dropped = 0;
@@ -2795,6 +2952,51 @@ fn run(
         }
     } else {
         partitions.push(Fact::text("spent", "off"));
+    }
+    // The ceiling line passes each account it closes to the request over, under `spent` where the account holds no
+    // allowance and under the line's word otherwise, and falls through where it would empty the selection, so the
+    // strategy then picks among the closed accounts. A member it passes over keeps that word as its fit, with no
+    // runway, and one it let through stands on the fit ladder's last rung alone.
+    let mut closed_words: Vec<(&str, FitWord)> = Vec::new();
+    if Draw::of(request) == Draw::Lines && ceiling_line(pool) {
+        let mut open: Vec<&Candidate> = Vec::new();
+        for c in selection_set.iter().copied() {
+            if closed_at(state, snapshot, pool, &c.account_id, window, request.now).is_none() {
+                open.push(c);
+                continue;
+            }
+            let holds = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
+                holds_allowance(state, snapshot, &c.account_id, window, request.now)
+            });
+            let word = if holds {
+                FitWord::AtCeiling
+            } else {
+                FitWord::Spent
+            };
+            closed_words.push((c.account_id.as_str(), word));
+        }
+        let from = skipped.len();
+        partitions.push(narrow(
+            &mut selection_set,
+            &mut skipped,
+            open,
+            Line::Ceiling.as_str(),
+            rec,
+        ));
+        for entry in &mut skipped[from..] {
+            let word = read_of(&closed_words, &entry.account_id)
+                .expect("the partition passes over a closed account alone")
+                .as_str();
+            entry.obstacle = word;
+            if let Some(member) = rec.candidate_mut(&entry.account_id) {
+                member.partition = Some(word);
+                member.fit = Some(word);
+                member.runway_ms = None;
+                member.binding = None;
+            }
+        }
+    } else {
+        partitions.push(Fact::text(Line::Ceiling.as_str(), "off"));
     }
     // An account at its cap takes no fresh placement: a bound rather than a preference, so it runs ahead of the
     // preferences below and a free account the fit would pass over still takes the request. With every
@@ -2881,19 +3083,24 @@ fn run(
             );
             // The ladder refuses a `least_bad` or winding-down member with no allowance its rung, so its row reads
             // `spent` with no runway toward the rung it was refused. A `least_bad` row states the runway to 1.0, the
-            // one its rung ranks by.
+            // one its rung ranks by. A member that the ceiling line's partition let through takes no rung at all, and
+            // its row reads the partition's word for it.
+            let closed = read_of(&closed_words, &c.account_id);
             let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
                 && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
                     draws_allowance(
                         ctx.state,
                         ctx.snapshot,
+                        pool,
                         &c.account_id,
                         window,
-                        request.fast,
+                        Draw::of(request),
                         request.now,
                     )
                 });
-            let (fit, runway_ms, binding) = if no_allowance {
+            let (fit, runway_ms, binding) = if let Some(word) = closed {
+                (word, None, None)
+            } else if no_allowance {
                 (FitWord::Spent, None, None)
             } else if read.verdict == FitWord::LeastBad {
                 (read.verdict, read.wall_shown_ms, read.wall_binding.clone())
@@ -2907,6 +3114,7 @@ fn run(
             }
             verdicts.push((&c.account_id, read.verdict));
             match read.verdict {
+                _ if closed.is_some() => {}
                 FitWord::Fits => {
                     fitting.push(c);
                     reads.push((c.account_id.clone(), read));
@@ -3052,8 +3260,9 @@ fn run(
             // The cohort-aware hold is a cap exemption and nothing more: a session already on an account under
             // any agent lands there rather than waiting, and a still-held subagent waits where its own cohort
             // is rather than on the strategy's unrelated choice. A token count never gets here: it is never held.
-            let session_pin =
-                any_agent_pin(state, snapshot, request, &allowed, window, ttl_ms, rec);
+            let session_pin = any_agent_pin(
+                state, snapshot, pool, request, &allowed, window, ttl_ms, rec,
+            );
             if let Some(candidate) = session_pin {
                 rec.step(
                     "hold",
@@ -3311,8 +3520,12 @@ fn run(
                 strategy: pool.strategy.as_str(),
                 tier,
                 renewed: false,
+                // The spent rule's move off an account at a line reads the line's word.
                 moved: migrated
-                    .map(MigrateReason::as_str)
+                    .map(|reason| match (reason, rec.spent_line) {
+                        (MigrateReason::Spent, Some(line)) => line.as_str(),
+                        _ => reason.as_str(),
+                    })
                     .or(rec.moved.as_ref().map(|(word, _)| *word)),
                 skipped: trace_skipped,
                 placement,
@@ -4500,6 +4713,7 @@ pub(crate) enum FitWord {
     RewriteOnly,
     LeastBad,
     Ending,
+    AtCeiling,
     Spent,
 }
 
@@ -4510,6 +4724,7 @@ impl FitWord {
             FitWord::RewriteOnly => "rewrite_only",
             FitWord::LeastBad => "least_bad",
             FitWord::Ending => "ending",
+            FitWord::AtCeiling => Line::Ceiling.as_str(),
             FitWord::Spent => "spent",
         }
     }
@@ -4555,7 +4770,7 @@ impl FitRead {
         match rung {
             FitWord::Fits | FitWord::RewriteOnly => self.rank_runway_ms,
             FitWord::LeastBad => self.wall_runway_ms,
-            FitWord::Ending | FitWord::Spent => None,
+            FitWord::Ending | FitWord::AtCeiling | FitWord::Spent => None,
         }
     }
 }
@@ -5173,17 +5388,18 @@ fn gate<'a>(
         .iter()
         .copied()
         .filter(|c| c.account_id != current.account_id && keep(c))
-        // An account that holds no allowance in a window that the request's model draws is no destination of a standard
-        // request's pin: a move pays a cold rewrite there for a session that the account's plan cannot serve. The flag
-        // is the request's, as the spent fence and step 6 read it, so the spent partition of step 6 drops no sibling
-        // that the gate passed.
+        // An account that holds no allowance in a window that the request's model draws, or that a line closes to the
+        // request, is no destination of a standard request's pin: a move pays a cold rewrite there for a session that
+        // the account's plan cannot serve or that the line holds back from. The draw is the request's, as step 6 reads
+        // it, so neither the spent partition nor a line's partition of step 6 drops a sibling that the gate passed.
         .filter(|c| {
             draws_allowance(
                 ctx.state,
                 ctx.snapshot,
+                pool,
                 &c.account_id,
                 window,
-                request.fast,
+                Draw::of(request),
                 now,
             )
         })
@@ -5316,6 +5532,7 @@ fn move_of<'a>(
     rec: &mut Recorder,
 ) -> MoveVerdict<'a> {
     let (now, fallback_ms) = (request.now, request.fallback_ms);
+    let draw = Draw::of(request);
     // Every shed line below carries the account's pace whichever rule answered.
     let slow_down_facts = slow_down_facts(state, pool, &current.account_id, slowed);
     let prefer_plan = pool.overage_policy == OveragePolicy::PreferPlan;
@@ -5329,7 +5546,8 @@ fn move_of<'a>(
 
     // A spent window is not a hover: the pinned account cannot serve the request until the window resets, so
     // the pin moves outside the round's budget as soon as a sibling is known to hold allowance, rather than
-    // renewing until the upstream's 429 moves it one request later.
+    // renewing until the upstream's 429 moves it one request later. An account at a line is closed to the request as a
+    // spent one is, so its pin moves the same way to a sibling open to the request.
     // A fast request draws usage credits and no plan window, so neither a spent window nor plan overage is a
     // reason to move its session.
     if request.fast {
@@ -5348,7 +5566,15 @@ fn move_of<'a>(
             vec![Fact::bool("migrate_when_spent", false)],
             &slow_down_facts,
         );
-    } else if holds_allowance(ctx.state, ctx.snapshot, &current.account_id, window, now) {
+    } else if draws_allowance(
+        ctx.state,
+        ctx.snapshot,
+        pool,
+        &current.account_id,
+        window,
+        draw,
+        now,
+    ) {
         rule_line(
             rec,
             MigrateReason::Spent,
@@ -5357,6 +5583,26 @@ fn move_of<'a>(
             &slow_down_facts,
         );
     } else {
+        let closed = (draw == Draw::Lines)
+            .then(|| {
+                closed_at(
+                    ctx.state,
+                    ctx.snapshot,
+                    pool,
+                    &current.account_id,
+                    window,
+                    now,
+                )
+            })
+            .flatten();
+        // Where the account holds allowance a line alone closed it, and each `move:spent` record names that line's word.
+        // At a spent window the record reads as it does with no line.
+        let line = closed
+            .as_ref()
+            .filter(|_| holds_allowance(ctx.state, ctx.snapshot, &current.account_id, window, now))
+            .map(|closed| closed.line);
+        let mut facts = vec![Fact::bool("holds_allowance", false)];
+        facts.extend(line.map(|line| Fact::text("line", line.as_str())));
         // A reset inside the retry bound costs less than a cold rewrite: the request waits for it in place and the
         // pin renews once the window has refunded. The 429 that spent the window cools the account a margin past the
         // reset, so the wait runs to the later of the two, else the request would select again on a cooled account
@@ -5380,47 +5626,50 @@ fn move_of<'a>(
                 hold.account_id == current.account_id
                     && matches!(hold.reason, HoldReason::Cap | HoldReason::Reset)
             });
-        if let Some((reset, spent_window, until)) =
-            refunded_at(ctx.state, ctx.snapshot, &current.account_id, window, now)
-                .filter(|_| !held_on)
-                .map(|(reset, spent_window)| {
-                    (
-                        reset,
-                        spent_window,
-                        cooled_until.map_or(reset, |end| end.max(reset)),
-                    )
-                })
-                .filter(|(_, _, until)| *until <= bound)
-                // The wait is worth its time only where the account can serve behind it: no obstacle of its own, or
-                // one that ends no later than the wait. A paused, unready or deleted account and an unknown budget
-                // name no end, so the rule goes on to its move or to the exhaustion at once. The cooldown is left out
-                // of the read, since the wait's end holds it already.
-                .filter(|(_, _, until)| {
-                    obstacle(
-                        ctx.state,
-                        ctx.snapshot,
-                        pool,
-                        &current.account_id,
-                        None,
-                        &[],
-                        now,
-                        request.fallback_ms,
-                        request.fast,
-                    )
-                    .is_none_or(|obstacle| obstacle.until().is_some_and(|end| end <= *until))
-                })
+        let refunded = refunded_at(
+            ctx.state,
+            ctx.snapshot,
+            &current.account_id,
+            window,
+            closed.as_ref(),
+            now,
+        );
+        if let Some((reset, spent_window, until)) = refunded
+            .filter(|_| !held_on)
+            .map(|(reset, spent_window)| {
+                (
+                    reset,
+                    spent_window,
+                    cooled_until.map_or(reset, |end| end.max(reset)),
+                )
+            })
+            .filter(|(_, _, until)| *until <= bound)
+            // The wait is worth its time only where the account can serve behind it: no obstacle of its own, or
+            // one that ends no later than the wait. A paused, unready or deleted account and an unknown budget
+            // name no end, so the rule goes on to its move or to the exhaustion at once. The cooldown is left out
+            // of the read, since the wait's end holds it already.
+            .filter(|(_, _, until)| {
+                obstacle(
+                    ctx.state,
+                    ctx.snapshot,
+                    pool,
+                    &current.account_id,
+                    None,
+                    &[],
+                    now,
+                    request.fallback_ms,
+                    request.fast,
+                )
+                .is_none_or(|obstacle| obstacle.until().is_some_and(|end| end <= *until))
+            })
         {
             let wait_ms = until - now;
-            rec.step(
-                MigrateReason::Spent.step(),
-                "held",
-                vec![
-                    Fact::bool("holds_allowance", false),
-                    Fact::int("reset", reset).unit("time"),
-                    Fact::text("window", spent_window),
-                    Fact::int("wait_ms", wait_ms).unit("ms"),
-                ],
-            );
+            facts.extend([
+                Fact::int("reset", reset).unit("time"),
+                Fact::text("window", spent_window),
+                Fact::int("wait_ms", wait_ms).unit("ms"),
+            ]);
+            rec.step(MigrateReason::Spent.step(), "held", facts);
             not_run_after(rec, MigrateReason::Spent, &slow_down_facts);
             return MoveVerdict::Wait {
                 until,
@@ -5428,8 +5677,8 @@ fn move_of<'a>(
             };
         }
         let gate = spent_gate(ctx, pool, request, current, eligible, window, rec);
-        let facts = vec![Fact::bool("holds_allowance", false)];
         if let Some(moved) = concluded(rec, MigrateReason::Spent, facts, gate, &slow_down_facts) {
+            rec.spent_line = line;
             return moved;
         }
     }
@@ -6889,15 +7138,16 @@ fn destination_of(
         .copied()
         .filter(|c| c.account_id != pin.account_id)
         .filter(|c| !keeps_off(pin, &c.account_id, pool, now))
-        // `request` is shaped from the pin's row for a standing read and for each other pin of a round, so its flag is
-        // that row's lane. For the round's own pin it is the request in hand, whose flag the gate reads too.
+        // `request` is shaped from the pin's row for a standing read and for each other pin of a round, so its draw is
+        // that row's lane's. For the round's own pin it is the request in hand, whose draw the gate reads too.
         .filter(|c| {
             draws_allowance(
                 ctx.state,
                 ctx.snapshot,
+                pool,
                 &c.account_id,
                 window,
-                request.fast,
+                Draw::of(request),
                 now,
             )
         })
@@ -8092,6 +8342,7 @@ fn narrow<'a>(
 fn admits(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
     allowed: &[&Candidate],
     window: &str,
     account_id: &str,
@@ -8101,9 +8352,10 @@ fn admits(
         && draws_allowance(
             state,
             snapshot,
+            pool,
             account_id,
             window,
-            request.fast,
+            Draw::of(request),
             request.now,
         )
 }
@@ -8257,6 +8509,7 @@ const PLACED_DIRECTION: &str = "strategy";
 fn judged_candidate<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
     request: &SelectRequest,
     turn: Option<&JudgedTurn>,
     eligible: &[&'a Candidate],
@@ -8273,9 +8526,10 @@ fn judged_candidate<'a>(
                 draws_allowance(
                     state,
                     snapshot,
+                    pool,
                     &c.account_id,
                     window,
-                    request.fast,
+                    Draw::of(request),
                     request.now,
                 )
             })
@@ -8338,21 +8592,20 @@ fn placement_of<'a>(
     // One verdict per allowed account across the walks, since `ctx.state` stays borrowed immutably for the whole
     // placement and an account's allowance and its rung 4 blocker read the same at every entry of it.
     let index_of = |account_id: &str| allowed.iter().position(|c| c.account_id == account_id);
-    let admitted_at: Vec<OnceCell<bool>> = allowed
-        .iter()
-        .map(|c| read_of(allowances, &c.account_id).map_or_else(OnceCell::new, OnceCell::from))
-        .collect();
+    let draw = Draw::of(request);
+    let admitted_at: Vec<OnceCell<bool>> = allowed.iter().map(|_| OnceCell::new()).collect();
     let admitted = |account_id: &str| {
         index_of(account_id).is_some_and(|i| {
-            *admitted_at[i].get_or_init(|| {
-                draws_allowance(
-                    ctx.state,
-                    ctx.snapshot,
-                    account_id,
-                    window,
-                    request.fast,
-                    now,
-                )
+            *admitted_at[i].get_or_init(|| match read_of(allowances, account_id) {
+                // Step 6's reads are the wall's, so a request that reads the lines reads them beside it.
+                Some(wall) => {
+                    wall && (draw != Draw::Lines
+                        || closed_at(ctx.state, ctx.snapshot, pool, account_id, window, now)
+                            .is_none())
+                }
+                None => {
+                    draws_allowance(ctx.state, ctx.snapshot, pool, account_id, window, draw, now)
+                }
             })
         })
     };
@@ -8416,6 +8669,7 @@ fn placement_of<'a>(
         } else if !admits(
             ctx.state,
             ctx.snapshot,
+            pool,
             allowed,
             window,
             &pin.account_id,
@@ -8566,9 +8820,11 @@ fn record_lookups(rec: &mut Recorder, walk: &RungWalk<'_>, now: i64, content: bo
 /// The cohort-aware hold's first override: a session already on an account under any agent is never truly
 /// held, whichever agent's turn this is. A stale pin of the request's own agent can sort before an admissible
 /// one of another, so every pin of the session is checked rather than just the first the sort finds.
+#[allow(clippy::too_many_arguments)]
 fn any_agent_pin<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
     request: &SelectRequest,
     allowed: &[&'a Candidate],
     window: &str,
@@ -8580,7 +8836,15 @@ fn any_agent_pin<'a>(
         .session_pins(&request.key_id, session_id, &request.canonical_model)
         .find(|p| {
             request.now - p.last_used_at <= idle_ms
-                && admits(state, snapshot, allowed, window, &p.account_id, request)
+                && admits(
+                    state,
+                    snapshot,
+                    pool,
+                    allowed,
+                    window,
+                    &p.account_id,
+                    request,
+                )
         })?
         .account_id
         .clone();
@@ -8614,7 +8878,7 @@ fn subagent_cohort<'a>(
             .deepest(&request.canonical_model, &request.static_boundaries, |e| {
                 e.prefix_tokens > 0
                     && entry_refusal(ctx.snapshot, request, e, &|id| {
-                        admits(ctx.state, ctx.snapshot, allowed, window, id, request)
+                        admits(ctx.state, ctx.snapshot, pool, allowed, window, id, request)
                     })
                     .is_none()
             })?;
@@ -9422,6 +9686,24 @@ fn obstacle_facts(obstacle: &Obstacle) -> ObstacleFacts {
     }
 }
 
+/// The record's member `closed` for a line that closes a member.
+fn closed_facts(closed: Closed) -> ClosedFacts {
+    ClosedFacts {
+        line: closed.line.as_str(),
+        window: closed.window,
+        until: closed.until,
+        reading: match closed.reading {
+            LineReading::Ceiling {
+                prediction,
+                ceiling,
+            } => ClosedReading::Ceiling {
+                prediction,
+                ceiling,
+            },
+        },
+    }
+}
+
 /// A member's standing as step 2 reads it, eligible or not: the readings the rules and the pick below weigh. The
 /// tier is the one step 2 can know, with no member kept on extra usage yet. The partition corrects it. `own` is the
 /// request's pin key where its Pace figures are the placement's own, as `choose` reads them, and `None` otherwise.
@@ -9616,6 +9898,10 @@ fn candidate_facts(
             with_main: false,
         },
         obstacle: obstacle.map(obstacle_facts),
+        closed: (Draw::of(request) == Draw::Lines)
+            .then(|| closed_at(state, snapshot, pool, id, window, now))
+            .flatten()
+            .map(closed_facts),
         partition: None,
         rank: None,
         score: None,
@@ -9688,6 +9974,7 @@ fn finish(
         pin_reason,
         released,
         rule,
+        spent_line: _,
         source,
         moved,
         destinations,

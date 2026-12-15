@@ -18808,6 +18808,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "with_main": false
           },
           "obstacle": null,
+          "closed": null,
           "partition": null,
           "rank": null,
           "score": null,
@@ -18878,6 +18879,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "with_main": false
           },
           "obstacle": null,
+          "closed": null,
           "partition": null,
           "rank": null,
           "score": null,
@@ -18926,6 +18928,12 @@ export const FIXTURES: Record<string, Fixture> = {
           "facts": [
             {
               "key": "spent",
+              "value": "off",
+              "account_id": null,
+              "unit": null
+            },
+            {
+              "key": "at_ceiling",
               "value": "off",
               "account_id": null,
               "unit": null
@@ -19296,6 +19304,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "with_main": false
           },
           "obstacle": null,
+          "closed": null,
           "partition": null,
           "rank": 1,
           "score": 0.004642857142857143,
@@ -19372,6 +19381,7 @@ export const FIXTURES: Record<string, Fixture> = {
             "window": null,
             "until": null
           },
+          "closed": null,
           "partition": null,
           "rank": null,
           "score": null,
@@ -19420,6 +19430,12 @@ export const FIXTURES: Record<string, Fixture> = {
           "facts": [
             {
               "key": "spent",
+              "value": "off",
+              "account_id": null,
+              "unit": null
+            },
+            {
+              "key": "at_ceiling",
               "value": "off",
               "account_id": null,
               "unit": null

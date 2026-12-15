@@ -226,6 +226,7 @@
           "with_main": false
         },
         "obstacle": null,
+        "closed": null,
         "partition": null,
         "rank": null,
         "score": null,
@@ -296,6 +297,7 @@
           "with_main": false
         },
         "obstacle": null,
+        "closed": null,
         "partition": null,
         "rank": null,
         "score": null,
@@ -344,6 +346,12 @@
         "facts": [
           {
             "key": "spent",
+            "value": "off",
+            "account_id": null,
+            "unit": null
+          },
+          {
+            "key": "at_ceiling",
             "value": "off",
             "account_id": null,
             "unit": null

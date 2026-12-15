@@ -5861,6 +5861,50 @@ async fn a_spent_five_hour_window_migrates_the_pin_with_reason_spent() {
 }
 
 #[tokio::test]
+async fn a_move_at_the_ceiling_line_writes_pin_migrated_with_the_lines_word() {
+    use phoebis_routing::{MigrateReason, RouterEvent};
+    let store = shedding_store(&["a", "b"]);
+    let mut pool = store.pool("p").unwrap().unwrap();
+    pool.weekly_ceiling = 0.9;
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    assert_eq!(
+        landed_on(
+            handle
+                .select(request(&handle, Some("s1"), 1_000))
+                .await
+                .unwrap()
+        ),
+        ("a".into(), None)
+    );
+    handle.report(windows("a", 0.1, 0.9, 1_500)).await;
+    handle.report(windows("b", 0.1, 0.5, 1_500)).await;
+    handle.samples().await.unwrap();
+    now.store(2_000, Ordering::SeqCst);
+    let mut events = handle.subscribe_events();
+    assert_eq!(
+        landed_on(
+            handle
+                .select(request(&handle, Some("s1"), 2_000))
+                .await
+                .unwrap()
+        ),
+        ("b".into(), Some(MigrateReason::Spent))
+    );
+    assert_eq!(next_record(&mut events).await.outcome.rule, Some("spent"));
+    let seen = drained(&mut events).await;
+    assert!(
+        seen.iter().any(|event| matches!(
+            event,
+            RouterEvent::PinMigrated { from_account, to_account, reason, .. }
+                if from_account == "a" && to_account == "b" && reason == "at_ceiling"
+        )),
+        "{seen:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_pin_on_a_cooled_and_spent_account_with_no_sibling_allowance_moves_under_cooldown_with_both_facts(
 ) {
     use phoebis_routing::{Report, RouterEvent};

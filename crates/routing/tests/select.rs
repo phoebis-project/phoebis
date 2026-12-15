@@ -5,16 +5,17 @@ use phoebis_routing::{
     all_plan_windows, burn_average_ms, cohort_hold, decide, feature_ready, lane_key, resolve,
     shed_dwell_ms, warm, warmth_of, AccountTicket, AffinityChain, AffinityMap, AffinityReport,
     AffinityRow, BandSegment, Banded, BudgetFacts, BurnRates, BurnUnit, CandidateFacts, ChainFacts,
-    ClientClass, CohortHold, CreditAccount, CreditsState, Decided, DecisionRecord, EvidenceSource,
-    Exhaustion, FactEntity, FactValue, FailedOver, HeadMark, HoldFacts, HoldOutcome, HoldReason,
-    HoldWait, Holder, LaneFacts, LongContextRates, MemberSpend, MigrateReason, MoveCause, Obstacle,
-    OverageEvidence, PinRef, PinShed, PinUsage, PinnedObstacle, Placement, Portability, RateTable,
-    Rates, RefusalFacts, RefusedRequest, RegimeRates, RegistrySnapshot, RequestFlags, Reservation,
-    RoutingState, SelectRequest, SelectResult, SharePricer, SharedWindows, SlowDownEdge,
-    SlowDownRead, SlowDownState, StateWrite, UtilizationSample, WalkStep, Warmth, WarmthCause,
-    WindowFacts, WindowReading, WindowSource, FAST_CREDITS_REASON, FAST_RATE_LIMIT_REASON,
-    FIVE_HOUR, IN_FLIGHT_RECLAIM_MS, MODEL_REJECTED_REASON, SEVEN_DAY, SEVEN_DAY_FABLE,
-    SLOW_DOWN_MIN_HOLD_MS, SLOW_DOWN_WAIT_MS, WEEK_MS,
+    ClientClass, ClosedReading, CohortHold, CreditAccount, CreditsState, Decided, DecisionRecord,
+    EvidenceSource, Exhaustion, FactEntity, FactValue, FailedOver, HeadMark, HoldFacts,
+    HoldOutcome, HoldReason, HoldWait, Holder, LaneFacts, LongContextRates, MemberSpend,
+    MigrateReason, MoveCause, Obstacle, OverageEvidence, PinRef, PinShed, PinUsage, PinnedObstacle,
+    Placement, Portability, RateTable, Rates, RefusalFacts, RefusedRequest, RegimeRates,
+    RegistrySnapshot, RequestFlags, Reservation, RoutingState, SelectRequest, SelectResult,
+    SharePricer, SharedWindows, SlowDownEdge, SlowDownRead, SlowDownState, StateWrite,
+    UtilizationSample, WalkStep, Warmth, WarmthCause, WindowFacts, WindowReading, WindowSource,
+    FAST_CREDITS_REASON, FAST_RATE_LIMIT_REASON, FIVE_HOUR, IN_FLIGHT_RECLAIM_MS,
+    MODEL_REJECTED_REASON, SEVEN_DAY, SEVEN_DAY_FABLE, SLOW_DOWN_MIN_HOLD_MS, SLOW_DOWN_WAIT_MS,
+    WEEK_MS,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, Affinity, AffinityMode, ApiKeyRow, BindCause,
@@ -4918,6 +4919,193 @@ fn a_fable_pin_moves_off_an_account_whose_five_hour_window_is_spent_though_its_f
         ladder_of(&d.record),
         None,
         "the spent partition left no member, so the walk took no rung"
+    );
+}
+
+/// The pool of the ceiling line's cases: `a` ahead of `b` at a `weekly_ceiling` of 0.9.
+fn ceiling_pool() -> Pool {
+    Pool {
+        members: vec![("a", 0), ("b", 1)],
+        weekly_ceiling: 0.9,
+        ..Pool::default()
+    }
+}
+
+#[test]
+fn the_ceiling_line_closes_an_account_at_the_ceiling_itself_and_leaves_one_a_point_under_open() {
+    let s = snapshot(ceiling_pool());
+    let placed = |a: f64, b: f64| {
+        let mut st = RoutingState::from_load(RoutingLoad::default());
+        st.record_sample("a", sample(0.1, a, 500), 0);
+        st.record_sample("b", sample(0.1, b, 500), 0);
+        decide(
+            &mut st,
+            &s,
+            &request(&s, None, "claude-sonnet-5", true, &[], 1_000),
+            &mut rng(),
+        )
+    };
+    let d = placed(0.90, 0.89);
+    assert_eq!(picked(&d.result), "b", "a's week reads the ceiling itself");
+    let a = candidate(&d.record, "a");
+    assert_eq!(
+        (a.fit, a.partition),
+        (Some("at_ceiling"), Some("at_ceiling"))
+    );
+    assert_eq!(
+        a.closed
+            .as_ref()
+            .map(|closed| (closed.line, closed.window, closed.until, closed.reading)),
+        Some((
+            "at_ceiling",
+            "seven_day",
+            None,
+            ClosedReading::Ceiling {
+                prediction: 0.9,
+                ceiling: 0.9
+            }
+        ))
+    );
+    assert_eq!(candidate(&d.record, "b").closed, None);
+    assert_eq!(
+        picked(&placed(0.89, 0.90).result),
+        "a",
+        "a's week reads a point under the ceiling"
+    );
+}
+
+#[test]
+fn a_ceiling_line_on_the_fable_week_closes_an_account_to_fable_requests_alone() {
+    let s = snapshot(ceiling_pool());
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.record_sample("a", with_fable(sample(0.1, 0.5, 500), 0.9, None), 0);
+    st.record_sample("b", with_fable(sample(0.1, 0.5, 500), 0.5, None), 0);
+    let mut placed = |model: &str| {
+        let req = request(&s, None, model, true, &[], 1_000);
+        picked(&select(&mut st, &s, &req, &mut rng()).0).to_string()
+    };
+    assert_eq!(
+        placed("claude-fable-5-1"),
+        "b",
+        "a's Fable week reads the ceiling"
+    );
+    assert_eq!(
+        placed("claude-sonnet-5"),
+        "a",
+        "a Sonnet request draws no Fable week"
+    );
+}
+
+#[test]
+fn a_live_pin_at_the_ceiling_line_moves_to_an_open_sibling_under_the_spent_rule_with_its_line() {
+    let moved = |shedding: Shedding| {
+        let s = snapshot(Pool {
+            shedding,
+            ..ceiling_pool()
+        });
+        let mut st = RoutingState::from_load(RoutingLoad::default());
+        let req = |now| request(&s, Some("s1"), "claude-sonnet-5", true, &[], now);
+        assert_eq!(picked(&select(&mut st, &s, &req(1_000), &mut rng()).0), "a");
+        st.record_sample("a", sample(0.1, 0.9, 1_500), 0);
+        st.record_sample("b", sample(0.1, 0.5, 1_500), 0);
+        decide(&mut st, &s, &req(2_000), &mut rng())
+    };
+    let d = moved(Shedding::default());
+    let SelectResult::Selected(sel) = &d.result else {
+        panic!("{:?}", d.result)
+    };
+    assert_eq!(
+        (sel.account.id.as_str(), sel.migrated, sel.trace.moved),
+        ("b", Some(MigrateReason::Spent), Some("at_ceiling"))
+    );
+    let spent = line(&d.record, "move:spent");
+    assert_eq!(
+        (
+            spent.verdict,
+            fact(spent, "holds_allowance"),
+            fact(spent, "line")
+        ),
+        (
+            "fired",
+            &FactValue::Bool(false),
+            &FactValue::Text("at_ceiling".into())
+        )
+    );
+    let d = moved(Shedding {
+        migrate_when_spent: false,
+        ..Shedding::default()
+    });
+    assert_eq!(
+        landed(d.result),
+        ("a".into(), None),
+        "with migrate_when_spent off the pin renews"
+    );
+}
+
+#[test]
+fn a_request_bound_by_web_search_results_at_the_ceiling_line_goes_on_to_the_spent_rule() {
+    let s = snapshot(ceiling_pool());
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    let placing = of_class(&s, "s1", Portability::Release, 1_000);
+    assert_eq!(picked(&select(&mut st, &s, &placing, &mut rng()).0), "a");
+    st.record_sample("a", sample(0.1, 0.9, 1_500), 0);
+    st.record_sample("b", sample(0.1, 0.5, 1_500), 0);
+    let bound = of_class(&s, "s1", Portability::Release, 2_000);
+    assert_eq!(
+        landed(select(&mut st, &s, &bound, &mut rng()).0),
+        ("b".into(), Some(MigrateReason::Spent))
+    );
+}
+
+#[test]
+fn a_classifier_call_keeps_its_judged_turns_account_at_the_ceiling_line() {
+    let s = snapshot(ceiling_pool());
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    let mut r = rng();
+    let turn = opus_turn(&s, "s1", "main", "main", &[], 1_000);
+    assert_eq!(picked(&select(&mut st, &s, &turn, &mut r).0), "a");
+    st.record_sample("a", sample(0.1, 0.9, 1_000), 0);
+    st.record_sample("b", sample(0.1, 0.5, 1_000), 0);
+    // The suite records no stream end, so the judged turn's pin names the account the turn ran on.
+    let call = decide(&mut st, &s, &classifier_call(&s, "s1", 1_100), &mut r);
+    assert_eq!(
+        (picked(&call.result), direction(&call.record)),
+        ("a", &FactValue::Text("pin_account".into()))
+    );
+}
+
+#[test]
+fn a_pin_at_the_ceiling_line_waits_in_place_for_a_reset_inside_the_retry_bound() {
+    let s = snapshot(Pool {
+        failover: Failover {
+            retry_in_place_seconds: 120,
+            ..Failover::default()
+        },
+        ..ceiling_pool()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    let req = |now| request(&s, Some("s1"), "claude-sonnet-5", true, &[], now);
+    assert_eq!(picked(&select(&mut st, &s, &req(1_000), &mut rng()).0), "a");
+    let reset = 2_000 + 60_000;
+    let week = WindowReading {
+        utilization: 0.9,
+        reset: Some(reset),
+        observed_at: 1_500,
+        source: WindowSource::Head,
+        plan: None,
+        tier: None,
+    };
+    st.record_sample("a", sample(0.1, 0.9, 1_500).with(SEVEN_DAY, week), 0);
+    st.record_sample("b", sample(0.1, 0.5, 1_500), 0);
+    let d = decide(&mut st, &s, &req(2_000), &mut rng());
+    let SelectResult::Held(hold) = &d.result else {
+        panic!("{:?}", d.result)
+    };
+    assert_eq!((hold.reason, hold.until), (HoldReason::Reset, Some(reset)));
+    let spent = line(&d.record, "move:spent");
+    assert_eq!(
+        (spent.verdict, fact(spent, "line")),
+        ("held", &FactValue::Text("at_ceiling".into()))
     );
 }
 
@@ -9831,7 +10019,14 @@ fn an_account_inside_its_wind_down_takes_no_placement_while_another_serves() {
     let partitions = line(&d.record, "partitions");
     assert_eq!(
         partitions.facts.iter().map(|f| f.key).collect::<Vec<_>>(),
-        ["spent", "at_cap", "no_fit", "ladder", "winding_down"],
+        [
+            "spent",
+            "at_ceiling",
+            "at_cap",
+            "no_fit",
+            "ladder",
+            "winding_down"
+        ],
         "the wind-down stays the last partition"
     );
     assert_eq!(fact(partitions, "no_fit"), &FactValue::Int(1));
@@ -14708,10 +14903,12 @@ fn a_drain_move_prefers_a_fitting_sibling() {
 
 #[test]
 fn a_cold_pin_on_an_ending_account_stays_while_its_one_sibling_is_spent_and_moves_once_it_is_not() {
-    // a ends ten minutes out, inside the pool's thirty minutes of wind-down, and b is its one sibling.
+    // a ends ten minutes out, inside the pool's thirty minutes of wind-down, and b is its one sibling. The pool's
+    // ceiling is the wall, so b's week closes it at the wall alone.
     let s = snapshot_with_terms(
         Pool {
             members: vec![("a", 0), ("b", 1)],
+            weekly_ceiling: 1.0,
             ..Pool::default()
         },
         vec![SubscriptionTerm {
@@ -17694,7 +17891,14 @@ fn a_static_placement_records_the_three_rung_lines_and_the_partitions() {
     assert_eq!(partitions.verdict, "match");
     assert_eq!(
         partitions.facts.iter().map(|f| f.key).collect::<Vec<_>>(),
-        vec!["spent", "at_cap", "no_fit", "ladder", "winding_down"]
+        vec![
+            "spent",
+            "at_ceiling",
+            "at_cap",
+            "no_fit",
+            "ladder",
+            "winding_down"
+        ]
     );
     assert_eq!(
         fact(partitions, "at_cap"),
@@ -24857,7 +25061,11 @@ fn a_mark_holds_past_the_dwell_heals_when_the_projection_reads_under_the_wall_an
 
 #[test]
 fn a_standing_seven_day_mark_clears_as_healed_with_no_figure_and_the_pin_renews() {
-    let s = tiered(shedding_pool(Shedding::default()));
+    // With `migrate_when_spent` off the ceiling line moves no live pin, so only a round on the week could move s1.
+    let s = tiered(shedding_pool(Shedding {
+        migrate_when_spent: false,
+        ..Shedding::default()
+    }));
     // s1 stands under a mark that a round on the week left on a.
     let marked_at = T - 963_000;
     let mut st = rounding(vec![PinRow {

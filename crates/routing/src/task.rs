@@ -4209,11 +4209,16 @@ impl Task {
                                         now,
                                     ));
                                 }
-                                (Some(reason), _) => pin_events.push(RouterEvent::pin_migrated(
+                                // The trace's word, which names the line where the spent rule moved the pin off an
+                                // account at a line, and the rule's word for each other move.
+                                (Some(_), _) => pin_events.push(RouterEvent::pin_migrated(
                                     &pin_key,
                                     old.account_id.clone(),
                                     new,
-                                    reason.as_str(),
+                                    selection
+                                        .trace
+                                        .moved
+                                        .expect("a rule's move names its word in the trace"),
                                     Vec::new(),
                                     &record,
                                     None,

@@ -294,6 +294,9 @@ pub struct CandidateFacts {
     pub term: Option<TermFacts>,
     pub prefix: PrefixLookup,
     pub obstacle: Option<ObstacleFacts>,
+    /// The line that closes the member to the request, as step 2 reads it for a request that reads the lines. `None`
+    /// for a member at no line and for a request sent fast, a token count, a probe and a marked classifier call.
+    pub closed: Option<ClosedFacts>,
     /// The partition that dropped the member: a label that `narrow` writes, or `spent`, which step 6 writes for a
     /// member that it drops and the bound fence for the account that it refused the request on. `None` for one every
     /// partition kept.
@@ -318,6 +321,24 @@ pub struct CandidateFacts {
     /// The member's slow-down factor from the entry the last pinned selection on it wrote, `None` with no entry or on a
     /// pool whose slow-down is off.
     pub factor: Option<f64>,
+}
+
+/// A line that closes a member: its word, the closing window that resets last with its reset (`None` where no closing
+/// window names one), and what the line read.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct ClosedFacts {
+    pub line: &'static str,
+    pub window: &'static str,
+    pub until: Option<i64>,
+    #[serde(flatten)]
+    pub reading: ClosedReading,
+}
+
+/// What a line read: at the ceiling line, the prediction of the line's window and the pool's `weekly_ceiling`.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
+#[serde(untagged)]
+pub enum ClosedReading {
+    Ceiling { prediction: f64, ceiling: f64 },
 }
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
@@ -1224,6 +1245,7 @@ mod tests {
                     with_main: false,
                 },
                 obstacle: None,
+                closed: None,
                 partition: None,
                 rank: None,
                 score: None,
