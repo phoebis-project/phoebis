@@ -438,6 +438,7 @@ export function decodePool(v: unknown): Pool {
       burn: numOrNull(m.burn),
       // A row from before the router reported eligibility reads as not servable rather than as servable.
       eligible: oneOf(ELIGIBILITY_VALUES, m.eligible) ?? 'unavailable',
+      fableLine: numOrNull(m.fable_line),
       fableReservation: numOrNull(m.fable_reservation),
       factor: numOrNull(m.factor),
       // The route answers null for an account it cannot find, which is no API-key account either.

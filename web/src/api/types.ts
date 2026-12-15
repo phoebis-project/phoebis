@@ -558,6 +558,13 @@ export interface PoolMember {
   burn: number | null;
   eligible: MemberEligibility;
   /**
+   * The figure of the member's Fable line: the cost model's week factor times its Fable week left. On a pool at `steer`
+   * or `refuse` a member whose 7-day room stands under it is closed to the requests of the other models. The route
+   * answers it whatever the pool's option. Null on an API-key member, a usage-based seat, a member with no Fable reading
+   * or under a cost model with no week factor, and while the router does not answer.
+   */
+  fableLine: number | null;
+  /**
    * The share of the member's 7-day room Pace holds back for its expected Fable use, the reservation `paceScore`
    * subtracts. Null on an API-key member, a usage-based seat and a member with no Fable reading, and while the router
    * does not answer.
