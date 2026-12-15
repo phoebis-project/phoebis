@@ -34,6 +34,14 @@ the first release, 0.1.0.
   its Fable line, and the forecast of the account's Fable use until the score's deadline on a closed one
   ([Selection](routing.md#selection)). A pool at `off` holds back the forecast on each account, as the releases up to
   0.3.3 do on each pool.
+- `GET /admin/pools` and `GET /admin/pools/{id}` answer each member's `fable_line` whatever the pool's option: the
+  share of 7-day room that the member keeps for Fable on a pool whose `protect_fable_allowance` is `steer` or `refuse`.
+  A member's `fit` in `regime_fits` reads `at_ceiling` or `fable_reserved` where a line closes its 7-day window
+  ([API reference](api-reference.md)). The companion's allowance route answers `fable_line` per account on a pool at
+  `steer` or `refuse` and null on a pool at `off`, and a window's `fit` reads `at_ceiling` on a weekly window at the
+  ceiling line and `fable_reserved` on a 7-day window at the Fable line. Its `protocol` stays 1
+  ([The allowance route](relay.md#the-allowance-route)). The releases up to 0.3.3 answer no `fable_line` and word such a
+  window by its own runway.
 - This release writes the registry at schema 18, where the releases up to 0.3.3 write schema 17 and refuse to open a
   registry at 18. Returning to one of them after the upgrade means restoring the backup taken before it
   ([Upgrades and renewals](operations.md#upgrades)).
