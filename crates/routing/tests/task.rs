@@ -8368,6 +8368,108 @@ async fn probe_holds_list_a_pin_on_a_spent_week_where_a_sibling_holds_a_known_al
     );
 }
 
+/// At a line the spent rule moves a pin under each overage policy and whatever the account's extra usage reads, a
+/// session bound by web search results alone included, while a sibling stands open to its model.
+#[tokio::test]
+async fn the_probe_holds_name_a_line_and_the_pin_its_spent_rule_would_move() {
+    use phoebis_routing::{Line, LineWindow};
+    use phoebis_store::ProtectFableAllowance;
+    let store = seeded_oauth(&["a", "b"]);
+    let mut pool = store.pool("p").unwrap().unwrap();
+    pool.overage_policy = OveragePolicy::PreferPlan;
+    pool.protect_fable_allowance = ProtectFableAllowance::Steer;
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    // a's 7-day room of 0.30 stands under its figure of 0.5 times the Fable week's 0.80 left, and b's room of 0.80 clear
+    // of the same figure. Each 5-hour window is read, so b's allowance is known.
+    let reset = Some(AT + 48 * HOUR);
+    for (account, seven_day) in [("a", 0.70), ("b", 0.20)] {
+        for (window, utilization, reset) in [
+            (FIVE_HOUR, 0.10, Some(AT + 2 * HOUR)),
+            (SEVEN_DAY, seven_day, reset),
+            (SEVEN_DAY_FABLE, 0.20, reset),
+        ] {
+            assert!(store
+                .upsert_window(&window_row(account, window, utilization, reset))
+                .unwrap());
+        }
+    }
+    let bind = |class: BindClass, kind: BindCauseKind| PinBind {
+        class,
+        start: Some(BindStart {
+            cause: BindCause {
+                kind,
+                block_type: None,
+                message_index: None,
+            },
+            since: AT - HOUR,
+            request_id: "r-0".into(),
+        }),
+    };
+    // s3's session holds a container, so it stays on a and is served there.
+    write(
+        &store,
+        &[
+            stored_pin(&store, "s1", "a", 1, 0.0),
+            PinRow {
+                bind: Some(bind(BindClass::Release, BindCauseKind::WebSearch)),
+                ..stored_pin(&store, "s2", "a", 1, 0.0)
+            },
+            PinRow {
+                bind: Some(bind(BindClass::Hold, BindCauseKind::Container)),
+                ..stored_pin(&store, "s3", "a", 1, 0.0)
+            },
+        ],
+        &[],
+    );
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(
+        store,
+        clock(&now),
+        RouterConfig {
+            share: SharePricer::default()
+                .with_week_factor(|window, _| (window == SEVEN_DAY_FABLE).then_some(0.5)),
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
+    handle
+        .report(Report::Credits {
+            account_id: "a".into(),
+            state: CreditsState {
+                enabled: false,
+                disabled_reason: Some("org_level_disabled".into()),
+                utilization: None,
+                observed_at: AT,
+                incarnation: 1,
+            },
+            incarnation: 1,
+        })
+        .await;
+    let open = handle.probe_holds().await.unwrap();
+    // b's 7-day room falls to 0.30, under its figure.
+    handle
+        .report(observed("b", sample_with(AT, SEVEN_DAY, 0.70, reset)))
+        .await;
+    let closed = handle.probe_holds().await.unwrap();
+    assert_eq!(
+        open.line_windows,
+        [LineWindow {
+            pool_id: "p".into(),
+            account_id: "a".into(),
+            window: SEVEN_DAY.into(),
+            reset,
+            line: Line::Fable,
+            refuses: false,
+        }]
+    );
+    let key = |session: &str| PinKey::new("k", session, "main", "claude-sonnet-5");
+    assert_eq!(
+        (open.spent_moves, closed.spent_moves),
+        (HashSet::from([key("s1"), key("s2")]), HashSet::new()),
+        "with b at the line too, no sibling is open to the pins"
+    );
+}
+
 #[tokio::test]
 async fn two_pending_spend_heads_of_one_account_fold_to_the_newer() {
     let store = seeded_oauth(&["a"]);

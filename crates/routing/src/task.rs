@@ -11,8 +11,8 @@ use phoebis_oauth::{Clock, LandedMark, UsageSnapshot};
 use phoebis_store::{
     AccountState, BindCauseKind, BindClass, BindingReason, Cancellation, CooldownRow,
     CooldownScope, LapsedAgentRow, OveragePolicy, PinBind, PinBurn, PinKey, PinRow, PoolRow,
-    RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow, StateCause, Store, StoreError,
-    ThinkingSum,
+    ProtectFableAllowance, RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow,
+    StateCause, Store, StoreError, ThinkingSum,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, Notify};
 use tokio::time::Instant;
@@ -27,13 +27,13 @@ use crate::record::{
     MoveCause, PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
 };
 use crate::select::{
-    account_end, admits_lapsed, budget_facts, burn_unit, carries_conversation, decide,
+    account_end, admits_lapsed, budget_facts, burn_unit, carries_conversation, closed_at, decide,
     fable_figure, fresh_fit, fresh_prior, granted_runway, keyed_in, lane_is_fast, lapsed_record,
-    lapsed_request, longest_runway, mark_cleared_of, obstacle_on, pace_of, projection_of,
+    lapsed_request, line_on, longest_runway, mark_cleared_of, obstacle_on, pace_of, projection_of,
     projections_of, reads_spent, runway, slow_down_ramp, spend_spent, spent_plan_windows,
     standing_eligible, standing_move_read, standing_request, standing_spent_move,
     zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, Figures, FitRead, FitWord,
-    HoldReason, Holder, Judge, Judged, JudgedCharge, LandingFigures, MoveRead, Obstacle,
+    HoldReason, Holder, Judge, Judged, JudgedCharge, LandingFigures, Line, MoveRead, Obstacle,
     Projection, ProjectionMemo, ReadContext, Refusal, SelectRequest, SelectResult, MAIN_AGENT,
     RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
@@ -48,7 +48,9 @@ use crate::state::{
     WindowSource, FIVE_HOUR, HALF_PERCENT, HEAD_PERCENT, HOUR_MS, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use crate::windows::MODEL_WINDOWS;
-use crate::{model_week, resolve, term, window_length_ms, Candidate, Presented, RegistrySnapshot};
+use crate::{
+    model_week, resolve, term, window_for, window_length_ms, Candidate, Presented, RegistrySnapshot,
+};
 
 /// The router loop's command queue size, which `/admin/system` reports. A report that finds the queue full waits for a
 /// slot; one the closed queue refuses at shutdown is dropped and counted under its kind.
@@ -1793,17 +1795,36 @@ pub struct ProbeHolds {
     pub budgets: BTreeSet<(String, String)>,
     /// The accounts whose usage credits block the fast lane.
     pub credits: BTreeSet<String>,
+    /// Each window at which a line of a pool closes a member to a standard request at the task's clock, under each
+    /// pool the account is a member of.
+    pub line_windows: Vec<LineWindow>,
     /// The accounts whose overage evidence stands at the task's clock, under each overage policy of their pools.
     pub overage: BTreeSet<String>,
     /// The usage-based seats at their spend cap.
     pub spent: BTreeSet<String>,
-    /// The `PinKey` of each standard pin that the spent rule would move at the task's clock, in a pool under `allow`
-    /// whose spent rule is on. A pin whose session holds account state is left out, and so is each pin on an account
-    /// that `credits` lists.
+    /// The `PinKey` of each standard pin that the spent rule would move at the task's clock, in a pool whose spent rule
+    /// is on. Off a plan window that reads spent, in a pool under `allow`, it leaves out a pin whose session holds
+    /// account state and each pin on an account that `credits` lists. Off an account that a line of the pin's pool
+    /// closes to the pin's model, under each overage policy and whatever `credits` lists, it leaves out a pin of the
+    /// hold class alone.
     pub spent_moves: HashSet<PinKey>,
     /// Each `(account, window)` that reads spent at the task's clock, as the spent rule reads it, with the window's
     /// reset, `None` where the reading names none.
     pub spent_windows: Vec<(String, String, Option<i64>)>,
+}
+
+/// An account that a line of a pool closes, as the selector reads it at the task's clock.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineWindow {
+    pub pool_id: String,
+    pub account_id: String,
+    /// The line's window: a weekly window at the ceiling line, `seven_day` at the Fable line.
+    pub window: String,
+    /// The window's reset, `None` where the reading names none.
+    pub reset: Option<i64>,
+    pub line: Line,
+    /// Whether the line refuses a turn where no account is open: the ceiling line, and the Fable line under `refuse`.
+    pub refuses: bool,
 }
 
 /// A plan window of the account started again out of turn: a later reset ahead of the stored one's turn with a fallen
@@ -2256,8 +2277,9 @@ impl RouterHandle {
     /// What the selector's tests read against a probe at the task's clock: the pool members whose spend rows refuse
     /// them, the accounts whose usage credits block the fast lane, the accounts whose overage evidence stands under
     /// each overage policy of their pools, the usage-based seats at their spend cap, the standard pins that the spent
-    /// rule would move and the plan windows that read spent. The selector itself passes a probe on a spent plan window,
-    /// which the keepalive gate holds. One ask for the six, so a keepalive tick queues no command per recipe.
+    /// rule would move, the plan windows that read spent and the windows at which a line closes an account. The
+    /// selector itself passes a probe on a spent plan window and at a line, which the keepalive gate holds. One ask for
+    /// the seven, so a keepalive tick queues no command per recipe.
     pub async fn probe_holds(&self) -> Result<ProbeHolds, RouterGone> {
         self.ask(|reply| Command::ProbeHolds { reply }).await
     }
@@ -4607,6 +4629,44 @@ impl Task {
                     .filter(|(_, evidence)| evidence.stands(now, fallback_ms))
                     .map(|(account_id, _)| account_id)
                     .collect();
+                // Each weekly window on its own reading, in `closed_at`'s order: `closed_at` names the one closing window
+                // that resets last, and the gate reads each window that a model draws with its own reset, an undated
+                // one included.
+                for pool in snapshot.pools() {
+                    for member in snapshot.members(&pool.id) {
+                        let account_id = &member.account_id;
+                        for window in all_plan_windows().filter(|window| is_weekly_window(window)) {
+                            let Some(line) = line_on(
+                                &self.state,
+                                &snapshot,
+                                pool,
+                                account_id,
+                                window,
+                                window,
+                                now,
+                            ) else {
+                                continue;
+                            };
+                            holds.line_windows.push(LineWindow {
+                                pool_id: pool.id.clone(),
+                                account_id: account_id.clone(),
+                                window: window.to_string(),
+                                reset: self
+                                    .state
+                                    .predicted(account_id, window, now)
+                                    .and_then(|reading| reading.reset),
+                                line,
+                                refuses: match line {
+                                    Line::Ceiling => true,
+                                    Line::Fable => {
+                                        pool.protect_fable_allowance
+                                            == ProtectFableAllowance::Refuse
+                                    }
+                                },
+                            });
+                        }
+                    }
+                }
                 // Shared across the ask as the standings ask shares them: the list reads standard pins alone, so a
                 // pin's eligible set depends on its pool and model, and a sibling's projections on its pool.
                 let mut eligible_sets: HashMap<(String, String), Vec<Candidate>> = HashMap::new();
@@ -4633,23 +4693,53 @@ impl Task {
                         all_plan_windows(),
                         now,
                     );
-                    // The gate holds a probe on an account whose extra usage reads as blocked whatever the list says,
-                    // and a session that holds account state keeps its account, where its turn reads the cache.
-                    if !credits_blocked && !spent_windows.is_empty() {
+                    // The gate holds a probe on an account whose extra usage reads as blocked whatever the list says.
+                    let off_spent = !credits_blocked && !spent_windows.is_empty();
+                    let off_line = holds
+                        .line_windows
+                        .iter()
+                        .any(|line| line.account_id == account.id);
+                    if off_spent || off_line {
+                        // A session of the hold class keeps its account under both rules, and a steering line serves
+                        // it there.
                         let keep = |pin: &PinRow| {
                             !lane_is_fast(&pin.lane)
-                                && plan_windows(&pin.model).any(|name| {
-                                    spent_windows.iter().any(|(_, window)| *window == name)
-                                })
-                                && !pin.account_bound()
+                                && pin
+                                    .bind
+                                    .as_ref()
+                                    .is_none_or(|bind| bind.class != BindClass::Hold)
                         };
                         for pin in self.state.pins_on(&account.id, &keep) {
-                            let Some(pool) = snapshot.key_pool(&pin.key_id).filter(|pool| {
-                                pool.overage_policy == OveragePolicy::Allow
-                                    && pool.shedding.migrate_when_spent
-                            }) else {
+                            let Some(pool) = snapshot
+                                .key_pool(&pin.key_id)
+                                .filter(|pool| pool.shedding.migrate_when_spent)
+                            else {
                                 continue;
                             };
+                            // At a spent window a session that holds account state keeps its account, where its turn
+                            // reads the cache.
+                            let spent = off_spent
+                                && pool.overage_policy == OveragePolicy::Allow
+                                && !pin.account_bound()
+                                && plan_windows(&pin.model).any(|name| {
+                                    spent_windows.iter().any(|(_, window)| *window == name)
+                                });
+                            // No overage policy lifts a line, and an account at a line reads no spent window, so the
+                            // gate holds at a steering line through this list alone. A session bound by web search or
+                            // advisor results alone goes on to the spent rule at a line.
+                            let closed = off_line
+                                && closed_at(
+                                    &self.state,
+                                    &snapshot,
+                                    pool,
+                                    &account.id,
+                                    window_for(&pin.model),
+                                    now,
+                                )
+                                .is_some();
+                            if !(spent || closed) {
+                                continue;
+                            }
                             let eligible = eligible_sets
                                 .entry((pool.id.clone(), pin.model.clone()))
                                 .or_insert_with(|| {

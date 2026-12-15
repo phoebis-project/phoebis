@@ -1779,7 +1779,7 @@ pub(crate) fn closed_at(
 /// The line that closes `account_id` on the plan window `window` for a request judged in `judged`, in `closed_at`'s
 /// order: the ceiling line on a weekly window that the request draws, then the Fable line on `seven_day`. `None` where
 /// no line closes the account on `window`.
-fn line_on(
+pub(crate) fn line_on(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     pool: &PoolRow,
