@@ -20,7 +20,10 @@ use phoebis_routing::{
     longest_runway, warm, warm_until, AccountProjection, DisplayRow, FullState, HoldReason,
     Obstacle, PinActionKind, PinSlowDown, PinStanding, RegistrySnapshot, SessionStanding,
 };
-use phoebis_store::{AccountRow, AccountState, ApiKeyRow, BindClass, CompanionKey, PinBind};
+use phoebis_store::{
+    AccountRow, AccountState, ApiKeyRow, BindClass, CompanionKey, PinBind, PoolRow,
+    ProtectFableAllowance,
+};
 use serde::Serialize;
 
 use crate::engine::{Engine, SessionRead};
@@ -78,6 +81,10 @@ struct AccountView {
     tier: Option<String>,
     obstacle: Option<&'static str>,
     slow_down: Option<AccountSlowDownView>,
+    /// The share of 7-day room that the account keeps for Fable, on a pool whose `protect_fable_allowance` is `steer`
+    /// or `refuse`. Null on a pool at `off`, which keeps no room, and where the projection holds no figure: a paid
+    /// source, an account with no Fable reading and under a cost model with no Fable week factor.
+    fable_line: Option<f64>,
     windows: BTreeMap<String, WindowView>,
     spend: Vec<SpendView>,
 }
@@ -100,7 +107,9 @@ struct WindowView {
     ceiling: f64,
     /// The fit a fresh placement reads on the window, for a request that prices no rewrite, under the regime of the
     /// entrypoint on the session's most recently used pin, the base regime for a session with no pin, for a pin with no
-    /// entrypoint and for an entrypoint that no regime lists: `fits`, `rewrite_only`, `least_bad`, `ending` or `spent`.
+    /// entrypoint and for an entrypoint that no regime lists: `fits`, `rewrite_only`, `least_bad`, `ending`,
+    /// `fable_reserved` (`seven_day` at the Fable line, closed to the models other than Fable), `at_ceiling` (a weekly
+    /// window at the pool's weekly ceiling) or `spent`.
     fit: &'static str,
     runway_minutes: Option<u64>,
 }
@@ -377,7 +386,13 @@ async fn allowance(
                 },
                 strategy: pool.strategy.as_str(),
             },
-            accounts: accounts(companion_key, &snapshot, projections, entrypoint.as_deref()),
+            accounts: accounts(
+                companion_key,
+                &snapshot,
+                pool,
+                projections,
+                entrypoint.as_deref(),
+            ),
             pins: session_pins(companion_key, pins, now),
         };
         return json(
@@ -486,6 +501,7 @@ fn refusal(status: StatusCode, code: &'static str) -> Response {
 fn accounts(
     companion_key: &CompanionKey,
     snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
     projections: Vec<AccountProjection>,
     entrypoint: Option<&str>,
 ) -> Vec<AccountView> {
@@ -494,7 +510,7 @@ fn accounts(
         .filter_map(|projection| {
             let row = snapshot.account(&projection.account_id)?;
             active(row, projection.obstacle.as_ref())
-                .then(|| account_view(companion_key, snapshot, row, projection, entrypoint))
+                .then(|| account_view(companion_key, snapshot, pool, row, projection, entrypoint))
         })
         .collect();
     accounts.sort_by(|a, b| a.id.cmp(&b.id));
@@ -510,6 +526,7 @@ fn active(row: &AccountRow, obstacle: Option<&Obstacle>) -> bool {
 fn account_view(
     companion_key: &CompanionKey,
     snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
     row: &AccountRow,
     projection: AccountProjection,
     entrypoint: Option<&str>,
@@ -556,6 +573,9 @@ fn account_view(
             speed: entry.speed,
             since: entry.span.map(|span| stamp(span.since)),
         }),
+        fable_line: projection
+            .fable_line
+            .filter(|_| pool.protect_fable_allowance != ProtectFableAllowance::Off),
         windows,
         spend,
     }

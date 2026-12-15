@@ -21607,6 +21607,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 11,
               "pace_score": 0.004642857142857143,
               "fable_reservation": 0.22,
+              "fable_line": 0.22,
               "burn": null,
               "factor": null,
               "speed": null
@@ -21641,6 +21642,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 2,
               "pace_score": 1,
               "fable_reservation": null,
+              "fable_line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -21669,6 +21671,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 0,
               "pace_score": 1,
               "fable_reservation": null,
+              "fable_line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -22044,6 +22047,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 0,
               "pace_score": 42,
               "fable_reservation": null,
+              "fable_line": null,
               "burn": 0,
               "factor": null,
               "speed": null
@@ -22398,6 +22402,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 1,
               "pace_score": 0.005952380952380952,
               "fable_reservation": null,
+              "fable_line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -22426,6 +22431,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 0,
               "pace_score": 0.005952380952380952,
               "fable_reservation": null,
+              "fable_line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -22785,6 +22791,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 2,
               "pace_score": 0.005952380952380952,
               "fable_reservation": null,
+              "fable_line": null,
               "burn": null,
               "factor": 0.4430979057915315,
               "speed": 1
@@ -23155,6 +23162,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "active_pins": 0,
               "pace_score": 0.013888888888888888,
               "fable_reservation": null,
+              "fable_line": null,
               "burn": null,
               "factor": null,
               "speed": null

@@ -12,6 +12,7 @@
       "tier": null,
       "obstacle": null,
       "slow_down": null,
+      "fable_line": null,
       "windows": {},
       "spend": [
         {
@@ -28,6 +29,7 @@
       "tier": "default_claude_max_20x",
       "obstacle": null,
       "slow_down": null,
+      "fable_line": null,
       "windows": {
         "five_hour": {
           "utilization": 0.25,

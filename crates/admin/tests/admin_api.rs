@@ -9015,7 +9015,7 @@ async fn a_pool_member_answers_the_worst_fit_of_its_shared_windows_and_the_runwa
 async fn a_pool_members_fit_reads_its_worst_shared_window_and_no_model_week() {
     use common::{login, wait_json, NOW};
     const HOUR: i64 = 3_600_000;
-    // The weekly ceiling stands under 1.0, so a 7-day reading of 0.95 is past the ceiling with allowance left.
+    // The weekly ceiling stands under 1.0, so a 7-day reading of 0.95 stands at the ceiling line with allowance left.
     let parts = fit_harness(
         r#"{"id":"main","label":"Main","weekly_ceiling":0.9,"members":[{"account_id":"weekly","priority":0},{"account_id":"model-week","priority":0}]}"#,
         &["weekly", "model-week"],
@@ -9055,11 +9055,11 @@ async fn a_pool_members_fit_reads_its_worst_shared_window_and_no_model_week() {
             &pool_member(&pools, "model-week")["regime_fits"][0]["fit"]
         ),
         (
-            &serde_json::json!("least_bad"),
+            &serde_json::json!("at_ceiling"),
             &serde_json::json!("fits")
         ),
-        "a 7-day window past its ceiling after a 5-hour window that fits reads least bad, and a spent Fable week moves \
-         no member's word: {pools}"
+        "a 7-day window at the ceiling line after a 5-hour window that fits reads at_ceiling, and a spent Fable week \
+         moves no member's word: {pools}"
     );
 }
 

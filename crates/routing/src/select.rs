@@ -1651,6 +1651,50 @@ pub(crate) fn fable_figure(
     Some(factor * (1.0 - reading.utilization).max(0.0))
 }
 
+/// Whether a reading of `window` that stands at `standing` against `line` closes `account_id`: at the line, or within
+/// `SPENT_MARGIN` of it while a close that a selection noted on the window and the line (`note_lines`) stands.
+fn closes(
+    state: &RoutingState,
+    account_id: &str,
+    window: &'static str,
+    line: Line,
+    standing: LineStanding,
+) -> bool {
+    match standing {
+        LineStanding::At => true,
+        LineStanding::Within => state.close_since(account_id, window, line).is_some(),
+        LineStanding::Past => false,
+    }
+}
+
+/// The prediction of the weekly window `window` where the pool's ceiling line closes `account_id` on it.
+fn ceiling_closes(
+    state: &RoutingState,
+    pool: &PoolRow,
+    account_id: &str,
+    window: &'static str,
+    now: i64,
+) -> Option<WindowReading> {
+    state.predicted(account_id, window, now).filter(|reading| {
+        let standing = ceiling_standing(reading.utilization, pool.weekly_ceiling);
+        closes(state, account_id, window, Line::Ceiling, standing)
+    })
+}
+
+/// The prediction of `seven_day` and the figure where the Fable line closes `account_id`.
+fn fable_line_closes(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    account_id: &str,
+    now: i64,
+) -> Option<(WindowReading, f64)> {
+    let week = state.predicted(account_id, SEVEN_DAY, now)?;
+    let figure = fable_figure(state, snapshot, account_id, now)?;
+    fable_standing(week.utilization, figure)
+        .is_some_and(|standing| closes(state, account_id, SEVEN_DAY, Line::Fable, standing))
+        .then_some((week, figure))
+}
+
 /// The line that closes `account_id` to a request judged in `window`, `None` for an account open to it. The ceiling
 /// line reads first, so an account at both lines stands at the ceiling line. A paid source draws no plan window, and
 /// an account with no prediction of a window reads that window as open. A close that a selection noted on a window
@@ -1667,26 +1711,13 @@ pub(crate) fn closed_at(
     if paid_source(snapshot, account_id) {
         return None;
     }
-    let closes = |name: &'static str, line: Line, standing: LineStanding| match standing {
-        LineStanding::At => true,
-        LineStanding::Within => state.close_since(account_id, name, line).is_some(),
-        LineStanding::Past => false,
-    };
     let since =
         |name: &'static str, line: Line| state.close_since(account_id, name, line).unwrap_or(now);
     if ceiling_line(pool) {
         let ceiling = pool.weekly_ceiling;
         let closing: Vec<(&'static str, f64, Option<i64>)> = weekly_windows(window)
             .filter_map(|name| {
-                state
-                    .predicted(account_id, name, now)
-                    .filter(|reading| {
-                        closes(
-                            name,
-                            Line::Ceiling,
-                            ceiling_standing(reading.utilization, ceiling),
-                        )
-                    })
+                ceiling_closes(state, pool, account_id, name, now)
                     .map(|reading| (name, reading.utilization, reading.reset))
             })
             .collect();
@@ -1713,21 +1744,45 @@ pub(crate) fn closed_at(
     if !fable_line(pool, window) {
         return None;
     }
-    let week = state.predicted(account_id, SEVEN_DAY, now)?;
-    let figure = fable_figure(state, snapshot, account_id, now)?;
-    fable_standing(week.utilization, figure)
-        .is_some_and(|standing| closes(SEVEN_DAY, Line::Fable, standing))
-        .then(|| Closed {
-            line: Line::Fable,
-            window: SEVEN_DAY,
-            until: week.reset,
-            since: since(SEVEN_DAY, Line::Fable),
-            undated: week.reset.is_none(),
-            reading: LineReading::Fable {
-                room: 1.0 - week.utilization,
-                figure,
-            },
-        })
+    let (week, figure) = fable_line_closes(state, snapshot, account_id, now)?;
+    Some(Closed {
+        line: Line::Fable,
+        window: SEVEN_DAY,
+        until: week.reset,
+        since: since(SEVEN_DAY, Line::Fable),
+        undated: week.reset.is_none(),
+        reading: LineReading::Fable {
+            room: 1.0 - week.utilization,
+            figure,
+        },
+    })
+}
+
+/// The line that closes `account_id` on the plan window `window` for a request judged in `judged`, in `closed_at`'s
+/// order: the ceiling line on a weekly window that the request draws, then the Fable line on `seven_day`. `None` where
+/// no line closes the account on `window`.
+fn line_on(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    account_id: &str,
+    judged: &str,
+    window: &'static str,
+    now: i64,
+) -> Option<Line> {
+    if paid_source(snapshot, account_id) {
+        return None;
+    }
+    let ceiling = ceiling_line(pool)
+        && weekly_windows(judged).any(|name| name == window)
+        && ceiling_closes(state, pool, account_id, window, now).is_some();
+    if ceiling {
+        return Some(Line::Ceiling);
+    }
+    (window == SEVEN_DAY
+        && fable_line(pool, judged)
+        && fable_line_closes(state, snapshot, account_id, now).is_some())
+    .then_some(Line::Fable)
 }
 
 /// Notes where each window of `account_id` stands against each line that binds a request judged in `window`, the close
@@ -4923,10 +4978,12 @@ pub(crate) struct FitRead {
     pub rewrite: BTreeMap<String, f64>,
     pub reserved: BTreeMap<String, f64>,
     pub end: Option<i64>,
-    /// The word of each window the request's model draws that the account holds a reading of, by three tests in order:
-    /// `spent` at a prediction of 1.0 or more, `ending` inside the account's wind-down, else `fits`, `rewrite_only` or
-    /// `least_bad` on the window's own runway. A paid source and, on a placement, an untiered account give each window
-    /// the read's verdict. Only `fresh_fit`'s read, which the pools route answers from, fills it.
+    /// The word of each window the request's model draws that the account holds a reading of, by four tests in order:
+    /// `spent` at a prediction of 1.0 or more, the word of a line that closes the account on the window for the
+    /// request (`line_on`: `at_ceiling` on a weekly window, `fable_reserved` on `seven_day`), `ending` inside the
+    /// account's wind-down, else `fits`, `rewrite_only` or `least_bad` on the window's own runway. A paid source and,
+    /// on a placement, an untiered account give each window the read's verdict. Only `fresh_fit`'s read, which the
+    /// pools route answers from, fills it.
     pub words: BTreeMap<String, FitWord>,
 }
 
@@ -5011,11 +5068,23 @@ fn fit_read(
         plan_windows(&request.canonical_model)
             .filter(move |window| ctx.state.predicted(candidate, window, now).is_some())
     };
-    let spent_or = |window: &str, word: FitWord| {
+    let judged = window_for(&request.canonical_model);
+    let closed_or = |window: &'static str, word: FitWord| {
         if spent_reading(ctx.state, candidate, window, now).is_some() {
-            FitWord::Spent
-        } else {
-            word
+            return FitWord::Spent;
+        }
+        match line_on(
+            ctx.state,
+            ctx.snapshot,
+            pool,
+            candidate,
+            judged,
+            window,
+            now,
+        ) {
+            Some(Line::Ceiling) => FitWord::AtCeiling,
+            Some(Line::Fable) => FitWord::FableReserved,
+            None => word,
         }
     };
     let every = |word: FitWord| -> BTreeMap<String, FitWord> {
@@ -5026,10 +5095,11 @@ fn fit_read(
     if winding_down(ctx.snapshot, pool, candidate, now) {
         read.end = account_end(ctx.snapshot, candidate, now);
         read.verdict = FitWord::Ending;
-        // A spent window reads `spent` ahead of the wind-down, so the member ranks behind the ones that only end.
+        // A spent window and a line's window read their words ahead of the wind-down, so the member ranks behind the
+        // ones that only end.
         if words {
             read.words = held()
-                .map(|window| (window.to_string(), spent_or(window, FitWord::Ending)))
+                .map(|window| (window.to_string(), closed_or(window, FitWord::Ending)))
                 .collect();
         }
         return read;
@@ -5194,7 +5264,7 @@ fn fit_read(
                 FitWord::Fits
             };
             read.words
-                .insert(window.to_string(), spent_or(window, word));
+                .insert(window.to_string(), closed_or(window, word));
         }
         let Some(runway_ms) = runway_ms else {
             continue;

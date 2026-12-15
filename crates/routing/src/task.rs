@@ -27,14 +27,15 @@ use crate::record::{
     MoveCause, PinEventFacts, RefusalFacts, RefusedRequest, ShedRoundFacts,
 };
 use crate::select::{
-    account_end, admits_lapsed, budget_facts, burn_unit, carries_conversation, decide, fresh_fit,
-    fresh_prior, granted_runway, keyed_in, lane_is_fast, lapsed_record, lapsed_request,
-    longest_runway, mark_cleared_of, obstacle_on, pace_of, projection_of, projections_of,
-    reads_spent, runway, slow_down_ramp, spend_spent, spent_plan_windows, standing_eligible,
-    standing_move_read, standing_request, standing_spent_move, zeroes_lapsed_sums, zeroes_sums,
-    BurnRead, Decided, FailedOver, Figures, FitRead, FitWord, HoldReason, Holder, Judge, Judged,
-    JudgedCharge, LandingFigures, MoveRead, Obstacle, Projection, ProjectionMemo, ReadContext,
-    Refusal, SelectRequest, SelectResult, MAIN_AGENT, RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
+    account_end, admits_lapsed, budget_facts, burn_unit, carries_conversation, decide,
+    fable_figure, fresh_fit, fresh_prior, granted_runway, keyed_in, lane_is_fast, lapsed_record,
+    lapsed_request, longest_runway, mark_cleared_of, obstacle_on, pace_of, projection_of,
+    projections_of, reads_spent, runway, slow_down_ramp, spend_spent, spent_plan_windows,
+    standing_eligible, standing_move_read, standing_request, standing_spent_move,
+    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, Figures, FitRead, FitWord,
+    HoldReason, Holder, Judge, Judged, JudgedCharge, LandingFigures, MoveRead, Obstacle,
+    Projection, ProjectionMemo, ReadContext, Refusal, SelectRequest, SelectResult, MAIN_AGENT,
+    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
@@ -1550,6 +1551,10 @@ pub struct AccountProjection {
     /// The share of the account's 7-day room `pace_of` holds back for the Fable week on `seven_day`, the figure
     /// `pace_score` subtracts, `None` where no reservation applies.
     pub fable_reservation: Option<f64>,
+    /// The figure of the Fable line (`fable_figure`): the cost model's week factor of the Fable week times the Fable
+    /// week left, whatever the pool's `protect_fable_allowance`. `None` for a paid source, an account with no Fable
+    /// reading and under a cost model with no week factor.
+    pub fable_line: Option<f64>,
     /// The slow-down entry in force for the account at the ask's instant, read through `slow_down_in_force`: `None`
     /// where the pool's switch is off, the account is an api_key one, an untiered one or one with no 5-hour reading,
     /// the entry was read before its window's passed reset, or no pinned selection has read it since the last purge or
@@ -1587,18 +1592,21 @@ pub struct RegimeFit {
     /// The entrypoints that the regime lists, empty for the base regime, which each other entrypoint reads.
     pub entrypoints: Vec<String>,
     /// The worst word over the member's shared plan windows, by the order `fits`, `rewrite_only`, `least_bad`,
-    /// `ending`, `spent`, for a request that prices no rewrite on a model with no week of its own, its prior priced
-    /// under the regime: `spent` where a shared window's prediction stands at 1.0 or past it, else `ending` inside the
-    /// account's wind-down and past its end. The word stands whatever `AccountProjection::obstacle` holds. A paid
-    /// source, a member with no priced tier and a member with no reading of a shared window read the verdict of the
-    /// fit read itself: `fits` or `least_bad` for an api_key member, and `fits` for a usage-based seat and for a member
-    /// with no priced tier.
+    /// `ending`, `fable_reserved`, `at_ceiling`, `spent`, for a request that prices no rewrite on a model with no week
+    /// of its own, its prior priced under the regime: `spent` where a shared window's prediction stands at 1.0 or past
+    /// it, else `at_ceiling` where the 7-day window stands at the ceiling line, else `fable_reserved` where the account
+    /// stands at the Fable line, else `ending` inside the account's wind-down and past its end. The word stands
+    /// whatever `AccountProjection::obstacle` holds. A paid source, a member with no priced tier and a member with no
+    /// reading of a shared window read the verdict of the fit read itself: `fits` or `least_bad` for an api_key
+    /// member, and `fits` for a usage-based seat and for a member with no priced tier.
     pub fit: &'static str,
     /// The runway the ladder ranks the member's rung by under the regime, over the shared windows: to the ceiling under
     /// `fits` and `rewrite_only`, to 1.0 under `least_bad`, where a paid source with a full bucket reads 0. None for an
-    /// unbounded runway and for `ending` and `spent`.
+    /// unbounded runway and for `ending`, `fable_reserved`, `at_ceiling` and `spent`.
     pub runway_ms: Option<i64>,
-    /// The word of each plan window under the regime, by the window's id.
+    /// The word of each plan window under the regime, by the window's id. A model week reads `at_ceiling` where it
+    /// stands at the ceiling line for a request of its model, and `seven_day` reads `at_ceiling` or `fable_reserved`
+    /// where a line closes the account to a request of a model with no week of its own.
     pub windows: BTreeMap<String, &'static str>,
 }
 
@@ -3235,15 +3243,17 @@ fn pin_event_facts(event: &RouterEvent) -> Option<PinEventFacts> {
 /// The members of `pool_id` in account order, each with its projection per plan window and its Pace score at `now`
 /// under that pool's settings: the windows from one `projections_of` read on the achieved burn and one on the demand,
 /// so each window is built once per read, the score and the Fable reservation from `pace_of` on `seven_day`, the
-/// window Pace reads for a model without a week of its own, the slow-down entry in force, which the last pinned
-/// selection on the account wrote, the selector's obstacle on the account and the member's budgets. The fits a fresh
-/// placement reads on each member come from `fresh_fit` over the pool's `fresh_prior`, read once for the pool, one fit
-/// under the base regime, read with no entrypoint, and one for each named regime that `RoutingState::regimes` names at
-/// `now`, read with the regime's first entrypoint: one read on a request whose model draws no week of its own gives the
-/// member's word under the regime, its runway and the words of the shared windows, and each model week the account
-/// holds a reading of takes its word from a read on that week's model. A window joins the projection where the base
-/// regime's read gives it a word. Each window's runway to its ceiling comes from `runway`, as a pin's does. Empty for a
-/// pool the snapshot does not hold.
+/// window Pace reads for a model without a week of its own, the figure of the Fable line from `fable_figure`, the
+/// slow-down entry in force, which the last pinned selection on the account wrote, the selector's obstacle on the
+/// account and the member's budgets. The fits a fresh placement reads on each member come from `fresh_fit` over the
+/// pool's `fresh_prior`, read once for the pool, one fit under the base regime, read with no entrypoint, and one for
+/// each named regime that `RoutingState::regimes` names at `now`, read with the regime's first entrypoint: one read on
+/// a request whose model draws no week of its own gives the member's word under the regime, its runway and the words
+/// of the shared windows, and each model week the account holds a reading of takes its word from a read on that week's
+/// model. So a line reads on each window as it binds the request of that window's read: the Fable line on `seven_day`
+/// alone, and the ceiling line on a model week for a request of its model. A window joins the projection where the
+/// base regime's read gives it a word. Each window's runway to its ceiling comes from `runway`, as a pin's does. Empty
+/// for a pool the snapshot does not hold.
 fn projections(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -3385,6 +3395,7 @@ fn projections(
                 windows,
                 pace_score: pace.score,
                 fable_reservation: pace.fable_reservation,
+                fable_line: fable_figure(state, snapshot, account_id, now),
                 slow_down: state
                     .slow_down_in_force(pool, account_id, now)
                     .map(|entry| AccountSlowDown {

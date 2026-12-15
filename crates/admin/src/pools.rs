@@ -1191,6 +1191,12 @@ pub(crate) struct PoolMemberView {
     /// `off` holds back the forecast on each member. Null where no reservation applies (an api_key member, a
     /// usage-based seat, a member with no Fable reading) and while the router does not answer.
     pub fable_reservation: Option<f64>,
+    /// The figure of the Fable line: the share of 7-day room the member keeps for Fable on a pool whose
+    /// `protect_fable_allowance` is `steer` or `refuse`, the cost model's Fable week factor times the Fable week left.
+    /// The member stands at the line while its 7-day room reads under the figure. Answered whatever the pool's option.
+    /// Null for an api_key member, a usage-based seat, a member with no Fable reading and under a cost model with no
+    /// Fable week factor, and while the router does not answer.
+    pub fable_line: Option<f64>,
     /// The pins' burn on the member's 7-day window under this pool, in share per hour, null for an api_key member and
     /// a member with no reading of the window.
     pub burn: Option<f64>,
@@ -1210,8 +1216,11 @@ pub(crate) struct RegimeFitView {
     pub regime: Option<String>,
     /// The fit a fresh session's first request reads on the member under the regime, for a model with no week of its
     /// own: the worst word over its 5-hour and 7-day windows in the order `fits`, `rewrite_only`, `least_bad`,
-    /// `ending` (inside the pool's wind-down before the subscription's end, and past that end) and `spent` (a shared
-    /// plan window at 1.0 or past it), the order the router lands a fresh session by. A shared window outside the
+    /// `ending` (inside the pool's wind-down before the subscription's end, and past that end), `fable_reserved` (the
+    /// member's 7-day room under its `fable_line` on a pool whose `protect_fable_allowance` is `steer` or `refuse`),
+    /// `at_ceiling` (its 7-day window at or over the pool's `weekly_ceiling` under 1.0) and `spent` (a shared plan
+    /// window at 1.0 or past it), the order the router lands a fresh session by. A member that the router closed at a
+    /// line keeps the line's word while its reading stays within two points of the line. A shared window outside the
     /// account's set reads `spent` at 1.0 too, while a request on a model with no week of its own still lands on the
     /// member. The word stands whatever `eligible` reads, and a model week moves no member's word. An api_key member
     /// reads `fits` with room and `least_bad` without, and a usage-based seat, which reads no bucket, and a member with
@@ -1220,7 +1229,7 @@ pub(crate) struct RegimeFitView {
     pub fit: String,
     /// The runway in milliseconds the router ranks the member by among the members of its word: to the pool's
     /// ceiling under `fits` and `rewrite_only`, to 1.0 under `least_bad`, 0 for an api_key member with no room. Null
-    /// for an unbounded runway and under `ending` and `spent`.
+    /// for an unbounded runway and under `ending`, `fable_reserved`, `at_ceiling` and `spent`.
     pub runway_ms: Option<i64>,
 }
 
@@ -1360,6 +1369,7 @@ fn member_json(
         active_pins,
         pace_score: projection.map(|p| p.pace_score),
         fable_reservation: projection.and_then(|p| p.fable_reservation),
+        fable_line: projection.and_then(|p| p.fable_line),
         burn: projection
             .and_then(|p| p.windows.get(phoebis_routing::SEVEN_DAY))
             .map(|w| w.burn),

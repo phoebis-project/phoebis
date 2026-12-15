@@ -19212,6 +19212,67 @@ async fn a_regime_that_a_later_revision_names_joins_the_fits_at_its_instant() {
 }
 
 #[tokio::test]
+async fn the_projection_words_a_closed_window_by_its_line() {
+    use phoebis_store::ProtectFableAllowance;
+    let store = seeded_oauth(&["a", "b"]);
+    let reset = Some(1_000 + 48 * HOUR);
+    // a's 7-day room of 0.30 stands under its figure of 0.5 times the Fable week's 0.80 left. b's Fable week stands
+    // over the ceiling, and its 7-day room of 0.50 is clear of its figure of 0.04.
+    for (account, seven_day, fable) in [("a", 0.70, 0.20), ("b", 0.50, 0.92)] {
+        with_tier(&store, account);
+        for (window, utilization) in [(SEVEN_DAY, seven_day), (SEVEN_DAY_FABLE, fable)] {
+            assert!(store
+                .upsert_window(&window_row(account, window, utilization, reset))
+                .unwrap());
+        }
+    }
+    let protect = |option: ProtectFableAllowance| {
+        let mut pool = store.pool("p").unwrap().unwrap();
+        pool.weekly_ceiling = 0.9;
+        pool.protect_fable_allowance = option;
+        store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    };
+    protect(ProtectFableAllowance::Steer);
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(
+        store.clone(),
+        clock(&now),
+        RouterConfig {
+            share: SharePricer::default()
+                .with_week_factor(|window, _| (window == SEVEN_DAY_FABLE).then_some(0.5)),
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
+    // The member's word, the words of its 7-day window and its Fable week, and the figure of its Fable line.
+    let read = |projections: &[phoebis_routing::AccountProjection], account: &str| {
+        let projection = projection_of_account(projections, account);
+        let windows = &projection.base_fit.windows;
+        (
+            projection.base_fit.fit,
+            windows.get(SEVEN_DAY).copied(),
+            windows.get(SEVEN_DAY_FABLE).copied(),
+            projection.fable_line,
+        )
+    };
+    let steer = handle.projections("p").await.unwrap();
+    let (fit, seven_day, _, line) = read(&steer, "a");
+    assert_eq!(
+        (fit, seven_day),
+        ("fable_reserved", Some("fable_reserved")),
+        "{steer:?}"
+    );
+    assert!(close(line, 0.40), "{line:?}");
+    assert_eq!(read(&steer, "b").2, Some("at_ceiling"), "{steer:?}");
+    protect(ProtectFableAllowance::Off);
+    handle.reload().await.unwrap();
+    let off = handle.projections("p").await.unwrap();
+    let (fit, seven_day, _, line) = read(&off, "a");
+    assert_eq!((fit, seven_day), ("fits", Some("fits")), "{off:?}");
+    assert!(close(line, 0.40), "the figure stands under `off`: {line:?}");
+}
+
+#[tokio::test]
 async fn the_projections_ask_answers_the_slow_down_read_and_the_demand_beside_the_projection() {
     let now = Arc::new(AtomicI64::new(AT));
     let store = shedding_store(&["a"]);
