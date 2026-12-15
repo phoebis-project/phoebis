@@ -2384,7 +2384,6 @@ fn every_event_kind_the_router_emits_is_listed_once_in_the_kinds_alphabetically(
                 trigger: "slow_down",
                 stretch_ms: Some(2_400_000),
                 threshold_ms: Some(1_800_000),
-                fable_reservation: None,
                 factor: Some(0.4),
                 unit: "window_share",
                 rewrite_unit: "pro_week",

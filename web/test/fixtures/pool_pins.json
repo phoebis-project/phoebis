@@ -123,7 +123,7 @@
         "mark": {
           "on": "business",
           "at": 1791627640000,
-          "window": "seven_day_fable"
+          "window": "five_hour"
         },
         "move_cost": 0.004,
         "move_drop_cost": null,

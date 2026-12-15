@@ -1,6 +1,5 @@
 //! One selection: the spec's seven steps over the snapshot and the routing state.
 
-use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -28,15 +27,14 @@ use crate::record::{
 };
 use crate::resolve::pool_candidates;
 use crate::state::{
-    all_plan_windows, booked_rewrite, budget_reached, burn_average_ms, burn_decayed, ceiling,
-    keeps_off, load_shedding, mark_holds, plan_windows, reservation_shedding,
-    return_to_plan_dwell_ms, round_in_dwell, shed_cap, shed_dwell_ms, slow_down, slow_down_hold_ms,
-    slow_down_stretch_ms, standing_mark, warm, within_ttl, BandSegment, BurnUnit, MemberSpend,
-    PinPace, PinRef, PinUsage, Reservation, ResetHold, RoutingState, StateWrite, Tier,
-    WindowReading, FAST_INPUT, FAST_OUTPUT, FIVE_HOUR, HOUR_MS, IN_FLIGHT_RECLAIM_MS,
-    LAPSED_AGENT_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
+    all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling, keeps_off,
+    load_shedding, mark_holds, plan_windows, return_to_plan_dwell_ms, round_in_dwell, shed_cap,
+    shed_dwell_ms, slow_down, slow_down_hold_ms, slow_down_stretch_ms, standing_mark, warm,
+    within_ttl, BandSegment, BurnUnit, MemberSpend, PinPace, PinRef, PinUsage, Reservation,
+    ResetHold, RoutingState, StateWrite, Tier, WindowReading, FAST_INPUT, FAST_OUTPUT, FIVE_HOUR,
+    HOUR_MS, IN_FLIGHT_RECLAIM_MS, LAPSED_AGENT_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WEEK_MS,
 };
-use crate::windows::{model_week, window_for, window_length_ms, MODEL_WINDOWS};
+use crate::windows::{window_for, window_length_ms};
 use crate::{paid_source, term, Candidate, KeyRefusal, RegistrySnapshot, ResolveError};
 
 /// Who sent the request, as the record and a refused request carry it: `claude-code/*` is Claude Code,
@@ -2042,7 +2040,7 @@ struct Recorder {
     pin_written: Option<PinWritten>,
     hold_place: Option<&'static str>,
     shed_round: Option<ShedRoundRecord>,
-    /// The plan windows a round on the renewed pin's account tests, in the trigger's order, for the renewal fact.
+    /// The plan windows a round on the renewed pin's account tests, the 5-hour window alone, for the renewal fact.
     trigger_windows: Vec<&'static str>,
     /// Each projected window's round limit by window, index `i` for `candidates[i]`, beside the projection the
     /// member's facts carry, so the renewal fact tests that projection against its round's limit.
@@ -4034,8 +4032,8 @@ pub(crate) fn runway(
     Some(runway_ms)
 }
 
-/// Which burn a projection reads: the achieved burn, what the upstream sees (the weekly trigger, the reported figures),
-/// or the demand, the achieved burn over the account's realized speed (the fit gate, the slow-down).
+/// Which burn a projection reads: the achieved burn, what the upstream sees (the projection trigger, the reported
+/// figures), or the demand, the achieved burn over the account's realized speed (the fit gate, the slow-down).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum BurnRead {
     Achieved,
@@ -4940,16 +4938,10 @@ fn binding_of<'w>(runways: &[(&'w str, i64, bool)]) -> Option<(&'w str, i64)> {
         .map(|&(window, runway_ms, _)| (window, runway_ms))
 }
 
-/// The record's key for a per-window fact of the fit table, the shed line or the reserve step, spelled once per plan
-/// window since a fact's key is static. `None` for a window the table does not name.
+/// The record's key for a per-window fact of the fit table or the reserve step, spelled once per plan window since a
+/// fact's key is static. `None` for a window the table does not name.
 fn fit_key(kind: &str, window: &str) -> Option<&'static str> {
     Some(match (kind, window) {
-        ("horizon", FIVE_HOUR) => "horizon_five_hour",
-        ("horizon", SEVEN_DAY) => "horizon_seven_day",
-        ("horizon", SEVEN_DAY_FABLE) => "horizon_seven_day_fable",
-        ("wall", FIVE_HOUR) => "wall_five_hour",
-        ("wall", SEVEN_DAY) => "wall_seven_day",
-        ("wall", SEVEN_DAY_FABLE) => "wall_seven_day_fable",
         ("projection", FIVE_HOUR) => "projection_five_hour",
         ("projection", SEVEN_DAY) => "projection_seven_day",
         ("projection", SEVEN_DAY_FABLE) => "projection_seven_day_fable",
@@ -4962,12 +4954,6 @@ fn fit_key(kind: &str, window: &str) -> Option<&'static str> {
         ("burn", FIVE_HOUR) => "burn_five_hour",
         ("burn", SEVEN_DAY) => "burn_seven_day",
         ("burn", SEVEN_DAY_FABLE) => "burn_seven_day_fable",
-        ("over_since", FIVE_HOUR) => "over_since_five_hour",
-        ("over_since", SEVEN_DAY) => "over_since_seven_day",
-        ("over_since", SEVEN_DAY_FABLE) => "over_since_seven_day_fable",
-        ("wait", FIVE_HOUR) => "wait_five_hour",
-        ("wait", SEVEN_DAY) => "wait_seven_day",
-        ("wait", SEVEN_DAY_FABLE) => "wait_seven_day_fable",
         _ => return None,
     })
 }
@@ -5634,16 +5620,12 @@ fn move_of<'a>(
         );
         return MoveVerdict::Stay;
     }
-    // The shed rule's trigger, tested on every plan window the pool's pins on the account draw, in the windows' order,
-    // one round per selection at most: on a pool that slows its pins the 5-hour window's is the stretch over the
-    // threshold after the safety wait, every other window's the projection at its horizon over the limit the horizon's
-    // bound sets after the projection's wait, a window inside its wait yielding to the next, as a 5-hour window inside
-    // its hold does. A wait or the hold holds back the round alone, so a standing mark moves below while a window waits
-    // or is held as it does under a fired one. The line names every projection it read whether or not one fired, with
-    // its horizon and the wall instant its burn reaches, the stamp and the wait of each window inside its wait and the
-    // 5-hour window's age and hold inside the hold. On a pool that sheds on the Fable reservation, the reservation's
-    // test runs once no window fired, with a stamp of its own and the projection's wait, and its wait holds back the
-    // round alone as a window's does.
+    // The shed rule's trigger, tested on the 5-hour window, one round per selection at most: on a pool that slows its
+    // pins the stretch over the threshold after the safety wait, else the projection at the window's horizon over the
+    // limit the horizon's bound sets after the projection's wait. A wait or the hold holds back the round alone, so a
+    // standing mark moves below while the window waits or is held as it does under a fired one. The line names the
+    // projection it read whether or not it fired, with its horizon and the wall instant its burn reaches, the stamp and
+    // the wait inside the wait, and the window's age and hold inside the hold.
     let source = current.account_id.as_str();
     let tier = snapshot.priced_tier(source).unwrap_or_default();
     let projections = projections_of(
@@ -5656,32 +5638,18 @@ fn move_of<'a>(
         BurnRead::Achieved,
         None,
     );
-    let windows = trigger_windows(state, snapshot, pool, source);
+    let projection = projections.get(FIVE_HOUR);
     // A window with no reading this selection says nothing of its projection, so its stamp stands.
-    for window in &windows {
-        let Some(projection) = projections
-            .get(*window)
-            .filter(|_| projection_tested(pool, window))
-        else {
-            continue;
-        };
+    if let Some(projection) = projection.filter(|_| projection_tested(pool, FIVE_HOUR)) {
         state.note_projection(
             &pool.id,
             source,
-            window,
-            projection.at_horizon > ceiling(pool, window),
+            FIVE_HOUR,
+            projection.at_horizon > ceiling(pool, FIVE_HOUR),
             projection.reset,
             now,
         );
     }
-    let reservation = if reservation_shedding(pool) {
-        let read = reservation_read(state, snapshot, pool, source, now);
-        let over = read.as_ref().is_some_and(ReservationRead::over);
-        state.note_reservation(&pool.id, source, over, now);
-        read
-    } else {
-        None
-    };
     // The hold on the 5-hour round: each pin's burn average still carries the previous window's burst over the reset,
     // and the projection applies that rate to a horizon of up to five hours, so a round inside the first two averages
     // of a window would fire on the old window's burst. The age is read from the stored reading at each selection, so
@@ -5702,103 +5670,42 @@ fn move_of<'a>(
         waiting,
     } = trigger_of(
         pool,
-        &projections,
+        projection,
         slowed,
         over_since,
         young,
-        &windows,
-        &|window| state.projection_over_since(&pool.id, source, window),
+        state.projection_over_since(&pool.id, source, FIVE_HOUR),
         now,
     );
-    let (trigger, reservation_waits) = match trigger {
-        Some(trigger) => (Some(trigger), None),
-        None => reservation_trigger(
-            pool,
-            &projections,
-            reservation.as_ref(),
-            state.reservation_over_since(&pool.id, source),
-            slowed,
-            now,
-        ),
-    };
-    // A reservation's round walks the account's pins of another model alone, and it marks a pin for its priced
-    // burn alone. Where it would walk none, or each pin it would walk holds no priced burn, it marks nothing, and
-    // its dwell would hold back the round a window fires right after, so its test fires nothing. The wait above
-    // runs first, so its stamp and its wait still name a short room on such an account. The drop holds back the
-    // round alone, so a mark already standing on the request's pin still moves below.
-    let idle = trigger
-        .as_ref()
-        .filter(|trigger| matches!(trigger.source, TriggerSource::FableReservation { .. }))
-        .and_then(|trigger| {
-            let unit = burn_unit(state, snapshot, source, now, fallback_ms);
-            let current_key = current.key();
-            let average_ms = burn_average_ms(pool);
-            let mut walked = state.pins_on(source, &in_pool(snapshot, pool));
-            walked.retain(|p| left_out_as(p, trigger, unit, &current_key, fast).is_none());
-            if walked.is_empty() {
-                Some("no_other_model")
-            } else if walked.iter().all(|p| {
-                round_share(state, tier, trigger, average_ms, now, p)
-                    .is_none_or(|share| share == 0.0)
-            }) {
-                Some("no_priced_burn")
-            } else {
-                None
-            }
-        });
-    let trigger = trigger.filter(|_| idle.is_none());
     let mut facts = Vec::new();
-    for window in &windows {
-        let (Some(projection), Some(at), Some(until)) = (
-            projections.get(*window),
-            fit_key("projection", window),
-            fit_key("horizon", window),
-        ) else {
-            continue;
-        };
-        facts.push(Fact::number(at, projection.at_horizon).unit("percent"));
-        facts.push(Fact::int(until, projection.horizon).unit("time"));
-        if let (Some(wall), Some(key)) = (wall_of(projection, now), fit_key("wall", window)) {
-            facts.push(Fact::int(key, wall).unit("time"));
+    if let Some(projection) = projection {
+        facts.push(Fact::number("projection_five_hour", projection.at_horizon).unit("percent"));
+        facts.push(Fact::int("horizon_five_hour", projection.horizon).unit("time"));
+        if let Some(wall) = wall_of(projection, now) {
+            facts.push(Fact::int("wall_five_hour", wall).unit("time"));
         }
-        if let (Some(waits), Some(since), Some(wait)) = (
-            waiting.iter().find(|waits| waits.window == *window),
-            fit_key("over_since", window),
-            fit_key("wait", window),
-        ) {
-            facts.push(Fact::int(since, waits.over_since).unit("time"));
-            facts.push(Fact::int(wait, waits.wait_ms).unit("ms"));
-        }
+    }
+    if let Some(waits) = &waiting {
+        facts.push(Fact::int("over_since_five_hour", waits.over_since).unit("time"));
+        facts.push(Fact::int("wait_five_hour", waits.wait_ms).unit("ms"));
     }
     if let Some(age) = young {
         facts.push(Fact::int("age_five_hour", age).unit("ms"));
         facts.push(Fact::int("hold_five_hour", hold_ms).unit("ms"));
     }
-    if let Some(read) = reservation.as_ref().filter(|read| read.over()) {
-        facts.push(Fact::number("fable_reservation", read.reservation).unit("percent"));
-    }
-    if let Some(word) = idle {
-        facts.push(Fact::text("fable_reservation", word));
-    }
-    if let Some(waits) = &reservation_waits {
-        facts.push(Fact::int("over_since_fable_reservation", waits.over_since).unit("time"));
-        facts.push(Fact::int("wait_fable_reservation", waits.wait_ms).unit("ms"));
-    }
-    // The line tests windows of both kinds, so it carries both ceilings.
     facts.push(Fact::number("five_hour_ceiling", pool.five_hour_ceiling).unit("percent"));
-    facts.push(Fact::number("weekly_ceiling", pool.weekly_ceiling).unit("percent"));
     let stretch_waits = over_since.filter(|since| now - since < SLOW_DOWN_WAIT_MS);
     // A decision inside the safety wait says how long the stretch has read over the threshold.
     if let Some(since) = stretch_waits {
         facts.push(Fact::int("over_ms", now - since).unit("ms"));
     }
-    rec.trigger_windows = windows;
+    rec.trigger_windows = vec![FIVE_HOUR];
     if let Some(trigger) = trigger {
         facts.push(Fact::text("trigger", trigger.window));
         facts.push(Fact::text("fired_by", trigger.source.as_str()));
-        if let Some(excess) = trigger.source.excess() {
-            facts.push(Fact::number("excess", excess * 3_600.0).unit("percent_per_hour"));
-        }
+        facts.push(
+            Fact::number("excess", trigger.source.excess() * 3_600.0).unit("percent_per_hour"),
+        );
         if state
             .last_shed(&pool.id, source)
             .is_none_or(|at| !round_in_dwell(pool, at, now))
@@ -5839,12 +5746,7 @@ fn move_of<'a>(
         } else {
             facts.push(Fact::text("round", "within_dwell"));
         }
-    } else if waiting.is_empty()
-        && stretch_waits.is_none()
-        && young.is_none()
-        && reservation_waits.is_none()
-        && idle.is_none()
-    {
+    } else if waiting.is_none() && stretch_waits.is_none() && young.is_none() {
         rule_line(rec, MigrateReason::Shed, "no", facts, &slow_down_facts);
         return MoveVerdict::Stay;
     }
@@ -5882,10 +5784,8 @@ fn move_of<'a>(
         return MoveVerdict::Stay;
     }
     // The shed rule's keep is the no-return test: a pin never returns inside the dwell to the account that shed it.
-    // A mark of a reservation's round also keeps the pin off a sibling whose own room reads short of its reservation,
-    // as the round's plan did. With nothing fitting the pin renews in place and its mark stands, rather than landing
-    // on an account the next round would shed it from again.
-    let reserved_mark = state.pin(key).is_some_and(reservation_marked);
+    // With nothing fitting the pin renews in place and its mark stands, rather than landing on an account the next
+    // round would shed it from again.
     let ctx = ReadContext::new(state, snapshot, affinity);
     let gate = gate(
         ctx,
@@ -5894,18 +5794,7 @@ fn move_of<'a>(
         current,
         eligible,
         window,
-        &|c| {
-            !(keeps_off(current, &c.account_id, pool, now)
-                || (reserved_mark
-                    && short_of_reservation(
-                        ctx.state,
-                        ctx.snapshot,
-                        pool,
-                        &c.account_id,
-                        &[],
-                        now,
-                    )))
-        },
+        &|c| !keeps_off(current, &c.account_id, pool, now),
         true,
         rec,
     );
@@ -6339,8 +6228,7 @@ pub(crate) fn burn_unit(
     )
 }
 
-/// What fired a round: the first plan window, in the trigger's order, whose test read over past its wait, else the
-/// Fable reservation's test past its wait on `seven_day`.
+/// What fired a round: the 5-hour window's test, read over past its wait.
 pub(crate) struct Trigger {
     pub window: &'static str,
     /// The prediction at the round's instant.
@@ -6360,9 +6248,6 @@ pub(crate) struct Trigger {
 /// window.
 #[derive(Clone, Copy)]
 pub(crate) enum TriggerSource {
-    /// The account's 7-day room read under its Fable reservation. The test reads a room and no rate, so its round's
-    /// target is the shed cap's share of the walked burn alone.
-    FableReservation { reservation: f64 },
     /// The projection at the window's horizon.
     Projection { excess: f64 },
     /// The stretch, with the account's stretch and the pool's threshold.
@@ -6377,7 +6262,6 @@ impl TriggerSource {
     /// The source a mark of this test's round carries.
     pub(crate) fn mark_source(self) -> MarkSource {
         match self {
-            TriggerSource::FableReservation { .. } => MarkSource::FableReservation,
             TriggerSource::Projection { .. } => MarkSource::Projection,
             TriggerSource::SlowDown { .. } => MarkSource::SlowDown,
         }
@@ -6387,19 +6271,9 @@ impl TriggerSource {
         self.mark_source().as_str()
     }
 
-    pub(crate) fn excess(self) -> Option<f64> {
+    pub(crate) fn excess(self) -> f64 {
         match self {
-            TriggerSource::FableReservation { .. } => None,
-            TriggerSource::Projection { excess } | TriggerSource::SlowDown { excess, .. } => {
-                Some(excess)
-            }
-        }
-    }
-
-    pub(crate) fn fable_reservation(self) -> Option<f64> {
-        match self {
-            TriggerSource::FableReservation { reservation } => Some(reservation),
-            _ => None,
+            TriggerSource::Projection { excess } | TriggerSource::SlowDown { excess, .. } => excess,
         }
     }
 
@@ -6441,97 +6315,68 @@ struct Round {
     skipped: Vec<String>,
 }
 
-/// The plan windows a round on `source` tests, in the trigger's order: both shared windows, then each model week of
-/// `MODEL_WINDOWS` that a pin of the pool on the account draws, since a week no pin draws has no burn to shed.
-fn trigger_windows(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    pool: &PoolRow,
-    source: &str,
-) -> Vec<&'static str> {
-    let drawn: Vec<&'static str> = state
-        .pins_on(source, &in_pool(snapshot, pool))
-        .iter()
-        .map(|p| window_for(&p.model))
-        .collect();
-    [FIVE_HOUR, SEVEN_DAY]
-        .into_iter()
-        .chain(
-            MODEL_WINDOWS
-                .iter()
-                .map(|(_, window)| *window)
-                .filter(|window| drawn.contains(window)),
-        )
-        .collect()
-}
-
 /// Whether the projection test reads `window` on `pool`: every window but the 5-hour one on a pool that slows its pins,
 /// whose test there is the stretch.
 fn projection_tested(pool: &PoolRow, window: &str) -> bool {
     !(window == FIVE_HOUR && slow_down(pool))
 }
 
-/// What `trigger_of` read: the window that fired, if one did, and the windows of the projection test inside their wait,
-/// in the order it tested them.
+/// What `trigger_of` read: the trigger, if the window fired, and the wait of the projection test while the window
+/// reads over inside it.
 struct TriggerRead {
     fired: Option<Trigger>,
-    waiting: Vec<Waiting>,
+    waiting: Option<Waiting>,
 }
 
-/// A window of the projection test that reads over its limit and has not read over for its wait yet.
+/// The wait of the projection test on a 5-hour window that reads over its limit and has not read over for its wait yet.
 struct Waiting {
-    window: &'static str,
     /// When the window first read over the ceiling.
     over_since: i64,
     wait_ms: i64,
 }
 
-/// What fires a round, if anything: the first of `windows` whose test reads over past its wait, with the windows of the
-/// projection test that read over inside their wait before it. The excess is share per second on the fired window: the
-/// burn that, removed now, lands the projection at the horizon on the limit the test read, and on a span the band
+/// What fires a round on the 5-hour window, if anything, from its `projection`: its test read over past its wait, else
+/// the wait of the projection test while the window reads over inside it. The excess is share per second on the window:
+/// the burn that, removed now, lands the projection at the horizon on the limit the test read, and on a span the band
 /// crosses, the average rate to remove over the span.
 ///
-/// On a pool that slows its pins the 5-hour window's test is the stretch: it fires once `over_since`, the instant the
-/// stretch first read over the threshold, is `SLOW_DOWN_WAIT_MS` past, with the demand's projection at the read's
-/// horizon less the threshold over the ceiling. Removing the excess then brings the remaining demand's stretch to the
-/// threshold, so the round takes what the slow-down cannot cover. A read's horizon at or within the threshold puts that
-/// instant at or before `now` and fires nothing, since the slow-down alone holds the window to the horizon, and an
-/// account with no read fires nothing on the window. Every other window's test is the projection at its horizon over
-/// the limit the horizon's bound sets, strictly, on the achieved burn: the wall, 1.0, under `HorizonBound::Wall`, since
-/// the quota left at the horizon is lost, and the window's ceiling under `HorizonBound::Span`. It fires once the window
-/// has read over since `stamp` names for `min((wall - over_since) / 4, 2 * burn_average_ms)`, `wall` being the wall
-/// instant, where the projection's burn reaches 1.0 as `wall_of` reads it now, and the wait the cap alone while no burn
-/// reaches it, so a burst toward a near wall instant fires early, a slow climb waits, and one large turn's charge,
-/// which moves the prediction before the burn average has absorbed it, fires no round at the selection it lands on. The
-/// stamp stays the first reading over the window's own ceiling, so a window that crosses the wall under
-/// `HorizonBound::Wall` has spent the part of its wait it read between the two lines, which confirms the climb as the
-/// wait would. On a weekly window at a ceiling of 1.0 the two lines are one, so its wait runs whole from the crossing.
-/// Replayed over the recorded projection at the default burn average, with the ceiling as the line at every horizon,
-/// this wait fires 12 rounds while the window reads under the ceiling (2 on a window still under it at the horizon)
-/// where a quarter of the time to the horizon capped at the dwell fires 56 (33), falsely fires on 1 window of 32
-/// against 11, costs 170,044 tokens of rewrites and missed wall instants against 6,990,451, and fires 2 minutes before
-/// a wall instant the horizon's quarter misses and 159 minutes before another. A window inside its wait yields to the
-/// next. Neither test fires on a window whose prediction already reads 1.0 or more, which stands in no `waiting` list
-/// either, since a round has nothing left to save there.
+/// On a pool that slows its pins the test is the stretch: it fires once `over_since`, the instant the stretch first
+/// read over the threshold, is `SLOW_DOWN_WAIT_MS` past, with the demand's projection at the read's horizon less the
+/// threshold over the ceiling. Removing the excess then brings the remaining demand's stretch to the threshold, so the
+/// round takes what the slow-down cannot cover. A read's horizon at or within the threshold puts that instant at or
+/// before `now` and fires nothing, since the slow-down alone holds the window to the horizon, and an account with no
+/// read fires nothing. On another pool the test is the projection at the window's horizon over the limit the horizon's
+/// bound sets, strictly, on the achieved burn: the wall, 1.0, under `HorizonBound::Wall`, since the quota left at the
+/// horizon is lost, and the window's ceiling under `HorizonBound::Span`. It fires once the window has read over since
+/// `stamp` names for `min((wall - over_since) / 4, 2 * burn_average_ms)`, `wall` being the wall instant, where the
+/// projection's burn reaches 1.0 as `wall_of` reads it now, and the wait the cap alone while no burn reaches it, so a
+/// burst toward a near wall instant fires early, a slow climb waits, and one large turn's charge, which moves the
+/// prediction before the burn average has absorbed it, fires no round at the selection it lands on. The stamp stays the
+/// first reading over the window's own ceiling, so a window that crosses the wall under `HorizonBound::Wall` has spent
+/// the part of its wait it read between the two lines, which confirms the climb as the wait would. Replayed over the
+/// recorded projection at the default burn average, with the ceiling as the line at every horizon, this wait fires 12
+/// rounds while the window reads under the ceiling (2 on a window still under it at the horizon) where a quarter of the
+/// time to the horizon capped at the dwell fires 56 (33), falsely fires on 1 window of 32 against 11, costs 170,044
+/// tokens of rewrites and missed wall instants against 6,990,451, and fires 2 minutes before a wall instant the
+/// horizon's quarter misses and 159 minutes before another. Neither test fires on a window whose prediction already
+/// reads 1.0 or more, which reads no wait either, since a round has nothing left to save there.
 ///
-/// A 5-hour window whose age `young` names, under twice the pool's burn average, fires under neither test and yields to
-/// the next window as a waiting one does, since the burn average still carries the previous window's burst over the
-/// reset. Its wait is read first, so the line names the wait beside the age where both hold.
-#[allow(clippy::too_many_arguments)]
+/// A window whose age `young` names, under twice the pool's burn average, fires under neither test, since the burn
+/// average still carries the previous window's burst over the reset. Its wait is read first, so the line names the wait
+/// beside the age where both hold.
 fn trigger_of(
     pool: &PoolRow,
-    projections: &BTreeMap<String, Projection>,
+    projection: Option<&Projection>,
     read: Option<&SlowDownRead>,
     over_since: Option<i64>,
     young: Option<i64>,
-    windows: &[&'static str],
-    stamp: &dyn Fn(&str) -> Option<i64>,
+    stamp: Option<i64>,
     now: i64,
 ) -> TriggerRead {
-    let mut waiting = Vec::new();
-    let mut test = |window: &'static str| -> Option<Trigger> {
-        if window == FIVE_HOUR && slow_down(pool) {
-            let limit = ceiling(pool, window);
+    let mut waiting = None;
+    let mut test = || -> Option<Trigger> {
+        if slow_down(pool) {
+            let limit = ceiling(pool, FIVE_HOUR);
             let read = read?;
             if reads_spent(read.utilization) {
                 return None;
@@ -6543,7 +6388,7 @@ fn trigger_of(
             // A burn of nothing at the ceiling reads a stretch of the whole time to the read's horizon with nothing to
             // remove.
             return (projection > limit).then_some(Trigger {
-                window,
+                window: FIVE_HOUR,
                 utilization: read.utilization,
                 projection,
                 horizon,
@@ -6557,13 +6402,11 @@ fn trigger_of(
                 speed: Some(read.speed),
             });
         }
-        let projection = projections
-            .get(window)
+        let projection = projection
             .filter(|projection| !reads_spent(projection.predicted))
             .filter(|projection| projection.at_horizon > projection.limit)?;
-        if let Some(waits) = inside_wait(pool, window, stamp(window), wall_of(projection, now), now)
-        {
-            waiting.push(waits);
+        if let Some(waits) = inside_wait(pool, stamp, wall_of(projection, now), now) {
+            waiting = Some(waits);
             return None;
         }
         let source = TriggerSource::Projection {
@@ -6571,32 +6414,21 @@ fn trigger_of(
             excess: (projection.at_horizon - projection.limit)
                 / seconds(projection.horizon - now).max(1.0),
         };
-        Some(projection_trigger(window, projection, source, read))
+        Some(projection_trigger(FIVE_HOUR, projection, source, read))
     };
-    // The hold on the 5-hour round sits after the window's test so the line names the wait beside the age where both
-    // hold. A window younger than twice the pool's burn average fires under neither source and yields to the next
-    // window, since the burn average still carries the previous window's burst over the reset.
-    let fired = windows
-        .iter()
-        .find_map(|window| test(window).filter(|_| !(*window == FIVE_HOUR && young.is_some())));
+    // The hold on the round sits after the window's test so the line names the wait beside the age where both hold.
+    let fired = test().filter(|_| young.is_none());
     TriggerRead { fired, waiting }
 }
 
 /// The wait of a test that has read over since `stamp`, `min((wall - stamp) / 4, 2 * burn_average_ms)`, the cap alone
 /// where no `wall` is named: `Some` while `now` reads inside it.
-fn inside_wait(
-    pool: &PoolRow,
-    window: &'static str,
-    stamp: Option<i64>,
-    wall: Option<i64>,
-    now: i64,
-) -> Option<Waiting> {
+fn inside_wait(pool: &PoolRow, stamp: Option<i64>, wall: Option<i64>, now: i64) -> Option<Waiting> {
     // The shed rule stamps a test before it runs, so a missing stamp starts the wait now.
     let since = stamp.unwrap_or(now);
     let cap = burn_average_ms(pool).saturating_mul(2);
     let wait_ms = wall.map_or(cap, |wall| (wall.saturating_sub(since) / 4).min(cap));
     (now - since < wait_ms).then_some(Waiting {
-        window,
         over_since: since,
         wait_ms,
     })
@@ -6622,139 +6454,6 @@ fn projection_trigger(
     }
 }
 
-/// The Fable reservation's test on an account: its 7-day room and the reservation Pace holds back from that room for a
-/// `seven_day` request.
-#[derive(Clone, Copy)]
-struct ReservationRead {
-    room: f64,
-    reservation: f64,
-}
-
-impl ReservationRead {
-    /// Strictly under, since a room equal to the reservation still holds the whole of it.
-    fn over(&self) -> bool {
-        self.room < self.reservation
-    }
-}
-
-/// `account_id`'s reservation test under `pool`, read through `pace_of` as the pools route reads the member's score,
-/// `None` where no reservation applies: a paid source, an account with no Fable reading, a pricer with no factor for
-/// the Fable week.
-fn reservation_read(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    pool: &PoolRow,
-    account_id: &str,
-    now: i64,
-) -> Option<ReservationRead> {
-    let pace = pace_of(
-        state,
-        snapshot,
-        pool,
-        account_id,
-        snapshot.incarnation(account_id).unwrap_or(0),
-        SEVEN_DAY,
-        now,
-        None,
-    );
-    pace.fable_reservation.map(|reservation| ReservationRead {
-        room: pace.remaining,
-        reservation,
-    })
-}
-
-/// Whether `account_id`'s own 7-day room, less the rewrites that `planned` books on it, reads under its Fable
-/// reservation: the sibling that a reservation's round plans no move onto and that a pin it marked never moves onto.
-/// Only the round's plan hands bookings.
-fn short_of_reservation(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    pool: &PoolRow,
-    account_id: &str,
-    planned: &[Reservation],
-    now: i64,
-) -> bool {
-    short_under(
-        reservation_read(state, snapshot, pool, account_id, now),
-        planned,
-        account_id,
-    )
-}
-
-/// The test of `short_of_reservation` over `read`, the reservation read of `account_id` taken already, so a round that
-/// tests one sibling for several sets reads its reservation once.
-fn short_under(read: Option<ReservationRead>, planned: &[Reservation], account_id: &str) -> bool {
-    let booked = booked_rewrite(planned, account_id, SEVEN_DAY);
-    read.is_some_and(|read| {
-        ReservationRead {
-            room: read.room - booked,
-            ..read
-        }
-        .over()
-    })
-}
-
-/// Where `on` holds, the siblings of `eligible` that `short_under` passes with `planned` on the reservation reads that
-/// `read` answers, in their order, else `eligible` whole: the destinations a reservation's round, its plan, a standing
-/// read of a pin it marked and a window's round reading that pin keep, so the four refuse the same siblings.
-fn unreserved<'s, 'a>(
-    on: bool,
-    read: &dyn Fn(&str) -> Option<ReservationRead>,
-    eligible: &'s [&'a Candidate],
-    planned: &[Reservation],
-) -> Cow<'s, [&'a Candidate]> {
-    if !on {
-        return Cow::Borrowed(eligible);
-    }
-    Cow::Owned(
-        eligible
-            .iter()
-            .copied()
-            .filter(|c| !short_under(read(&c.account_id), planned, &c.account_id))
-            .collect(),
-    )
-}
-
-/// Whether `pin` stands under a mark of a reservation's round, which keeps its move off a sibling short of its
-/// reservation: the one test of the mark that the pin's own move, its standing read and a round's read of it make.
-fn reservation_marked(pin: &PinRow) -> bool {
-    standing_mark(pin).is_some_and(|mark| mark.source == Some(MarkSource::FableReservation))
-}
-
-/// What the Fable reservation's test fires once every window's test fired nothing: a round on `seven_day` once the
-/// account's room has read under its reservation since `since` for the projection's wait,
-/// `min((reset - since) / 4, 2 * burn_average_ms)` with `reset` the 7-day window's, the cap alone where its reading
-/// names none, else the stamp and the wait while the room reads short inside it. The round reads its window's figures
-/// off the 7-day projection as a projection round does, so an account with no 7-day projection fires nothing, and
-/// neither does one whose 7-day prediction already reads 1.0 or more.
-fn reservation_trigger(
-    pool: &PoolRow,
-    projections: &BTreeMap<String, Projection>,
-    read: Option<&ReservationRead>,
-    since: Option<i64>,
-    slowed: Option<&SlowDownRead>,
-    now: i64,
-) -> (Option<Trigger>, Option<Waiting>) {
-    let (Some(read), Some(projection)) = (
-        read.filter(|read| read.over()),
-        projections
-            .get(SEVEN_DAY)
-            .filter(|projection| !reads_spent(projection.predicted)),
-    ) else {
-        return (None, None);
-    };
-    if let Some(waits) = inside_wait(pool, SEVEN_DAY, since, projection.reset, now) {
-        return (None, Some(waits));
-    }
-    let source = TriggerSource::FableReservation {
-        reservation: read.reservation,
-    };
-    (
-        Some(projection_trigger(SEVEN_DAY, projection, source, slowed)),
-        None,
-    )
-}
-
 /// What the heal check read when it cleared a mark: the healing projection, with the stretch and the threshold where a
 /// 5-hour mark healed on its stretch, else the line the projection read at or under, and no figure where no test reads
 /// the window.
@@ -6771,28 +6470,25 @@ pub(crate) enum Healed {
         /// at or under it.
         limit: f64,
     },
-    /// No test reads the mark's window on the account any more: the account holds no reading of it, or no round reads
-    /// the account.
+    /// No test reads the mark's window on the account: no round tests the window, the account holds no reading of it,
+    /// or no round reads the account.
     Unread,
 }
 
-/// Whether a marked pin's window reads back at or under the round's test at `now`, the test the window fires on, so a
-/// mark heals in each state in which that test no longer fires, but for a window that reads spent. A 5-hour mark on a
-/// pool that slows its pins heals when the stretch reads at or under the threshold or the read's horizon lies at or
-/// within the threshold, read here since the heal runs ahead of the selection's own read, and answers the demand's
-/// projection at the read's horizon less the threshold, or the prediction where that instant has passed, since no
-/// horizon lies ahead to price. Where the stretch reads over the threshold with its horizon ahead, the mark heals when
-/// the stretch test's projection reads at or under the window's ceiling, the line that test fires over, and answers
-/// that projection with the ceiling as its limit. Every other mark heals when the projection on its window at its
-/// horizon, on the achieved burn, reads at or under the round's limit for that horizon, which the round's test passes
-/// only strictly over: under `HorizonBound::Wall` the wall, where the quota left is lost, and under
-/// `HorizonBound::Span` the ceiling. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose
-/// model draws no model week also stands while the account's 7-day room reads under its reservation, since a mark of
-/// the reservation's round would otherwise heal on the projection alone before its pin moved. A mark heals with no
-/// figure (`Healed::Unread`) where no test reads its window on the account any more: the account holds no reading of
-/// the window, or no round reads the account, as for an API-key account, a usage-based seat, or under the stretch test
-/// an account whose tier the profile has not priced. A mark on a window that reads spent stands under both tests, since
-/// the spent rule decides its pin. `None` for a mark that stands.
+/// Whether a marked pin's 5-hour window reads back at or under the round's test at `now`, so a mark heals in each state
+/// in which that test no longer fires, but for a window that reads spent. On a pool that slows its pins the mark heals
+/// when the stretch reads at or under the threshold or the read's horizon lies at or within the threshold, read here
+/// since the heal runs ahead of the selection's own read, and answers the demand's projection at the read's horizon
+/// less the threshold, or the prediction where that instant has passed, since no horizon lies ahead to price. Where the
+/// stretch reads over the threshold with its horizon ahead, the mark heals when the stretch test's projection reads at
+/// or under the window's ceiling, the line that test fires over, and answers that projection with the ceiling as its
+/// limit. On another pool the mark heals when the projection at the window's horizon, on the achieved burn, reads at or
+/// under the round's limit for that horizon, which the round's test passes only strictly over: under
+/// `HorizonBound::Wall` the wall, where the quota left is lost, and under `HorizonBound::Span` the ceiling. A mark
+/// heals with no figure (`Healed::Unread`) where no test reads its window on the account: a mark on another window, the
+/// account holding no reading of the window, or no round reading the account, as for an API-key account, a usage-based
+/// seat, or under the stretch test an account whose tier the profile has not priced. A mark on a window that reads
+/// spent stands under both tests, since the spent rule decides its pin. `None` for a mark that stands.
 fn healed(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -6800,9 +6496,13 @@ fn healed(
     pin: &PinRow,
     now: i64,
 ) -> Option<Healed> {
-    let window = pin.mark.as_ref()?.window.as_str();
+    // A stored row of an earlier release can hold a mark of a round on a weekly window or on the Fable reservation, and
+    // no round tests those, so the mark clears at the pin's next request and the pin renews in place.
+    if pin.mark.as_ref()?.window != FIVE_HOUR {
+        return Some(Healed::Unread);
+    }
     let tier = snapshot.priced_tier(&pin.account_id).unwrap_or_default();
-    if window == FIVE_HOUR && slow_down(pool) {
+    if slow_down(pool) {
         let Some(read) = slow_down_of(state, snapshot, pool, &pin.account_id, tier, now) else {
             return Some(Healed::Unread);
         };
@@ -6814,7 +6514,7 @@ fn healed(
         if read.stretch_ms > read.threshold_ms && read.stretch_horizon() > now {
             // A stretch record would carry a stretch over its threshold, which the routing log words as a reset at or
             // within the threshold, so this heal is recorded as the projection's.
-            let limit = ceiling(pool, window);
+            let limit = ceiling(pool, FIVE_HOUR);
             return read
                 .stretch_projection(now)
                 .filter(|projection| *projection <= limit)
@@ -6832,20 +6532,15 @@ fn healed(
         pool,
         &pin.account_id,
         tier,
-        window,
+        FIVE_HOUR,
         now,
         BurnRead::Achieved,
     ) else {
         return Some(Healed::Unread);
     };
-    // The projection's verdict first, so a mark it holds reads no reservation. A window that reads spent keeps its
-    // mark: a prediction of exactly 1.0 with nothing burning would else read at the wall and heal.
-    let heals = !reads_spent(projection.predicted)
-        && projection.at_horizon <= projection.limit
-        && !(window == SEVEN_DAY
-            && model_week(&pin.model).is_none()
-            && reservation_shedding(pool)
-            && short_of_reservation(state, snapshot, pool, &pin.account_id, &[], now));
+    // A window that reads spent keeps its mark: a prediction of exactly 1.0 with nothing burning would else read at the
+    // wall and heal.
+    let heals = !reads_spent(projection.predicted) && projection.at_horizon <= projection.limit;
     heals.then_some(Healed::Projection {
         projection: projection.at_horizon,
         limit: projection.limit,
@@ -7335,12 +7030,10 @@ pub(crate) fn standing_eligible(
 }
 
 /// A standing pin's `move_read` at the destination a round's order reads for it now among `eligible`, the set
-/// `standing_eligible` answers for the pin's pool, model and lane speed, with no booking planned. A pin under a
-/// standing mark of a reservation's round reads among the siblings whose own 7-day room stands at or above their
-/// reservation, as its own move does. `pool` is the pool of the pin's key, `None` where it left the registry. The read
-/// carries no cost where no destination stands for the pin, where its pool left the registry, where the pin holds
-/// account state and where a reservation's round marked the pin while each sibling stands short of its reservation,
-/// since no round plans such a move. `memo` holds the siblings' projections for every pin of one standings ask.
+/// `standing_eligible` answers for the pin's pool, model and lane speed, with no booking planned. `pool` is the pool of
+/// the pin's key, `None` where it left the registry. The read carries no cost where no destination stands for the pin,
+/// where its pool left the registry and where the pin holds account state, since no round plans such a move. `memo`
+/// holds the siblings' projections for every pin of one standings ask.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn standing_move_read(
     state: &RoutingState,
@@ -7360,15 +7053,7 @@ pub(crate) fn standing_move_read(
     };
     let (destination, read) = match pool {
         Some(pool) => {
-            let reserved_mark = reservation_marked(pin);
-            // The pin's own move refuses a sibling short of its reservation, so the read names no destination there.
             let eligible: Vec<&Candidate> = eligible.iter().collect();
-            let eligible = unreserved(
-                reserved_mark,
-                &|id| reservation_read(ctx.state, ctx.snapshot, pool, id, now),
-                &eligible,
-                &[],
-            );
             move_at(ctx, pool, &request, &eligible, pin, &[], now, fallback_ms)
         }
         // A pin whose pool left the registry has no siblings to plan a move among.
@@ -7425,9 +7110,6 @@ enum RoundSkip {
     NoRunway,
     Sliver,
     FastLane,
-    OffWindow,
-    /// The word a round the Fable reservation fired leaves a pin whose model draws a model week out under.
-    FableModel,
     Ended,
     AccountBound,
     NoBurn,
@@ -7442,8 +7124,6 @@ impl RoundSkip {
             RoundSkip::NoRunway => "no_runway",
             RoundSkip::Sliver => "sliver",
             RoundSkip::FastLane => "fast_lane",
-            RoundSkip::OffWindow => "off_window",
-            RoundSkip::FableModel => "fable_model",
             RoundSkip::Ended => "ended",
             RoundSkip::AccountBound => "account_bound",
             RoundSkip::NoBurn => "no_burn",
@@ -7454,13 +7134,11 @@ impl RoundSkip {
     }
 }
 
-/// The word a round on `trigger` in `unit` leaves `pin` out of its walk under, `None` for a pin it walks. A pin takes
-/// the first word whose cause holds, in `RoundSkip`'s order. `current` is the request's pin key, whose lane speed
-/// `current_fast` names and whose own row the request frees of `account_bound`, every other pin read off its row. The
-/// shed rule asks it of the account's pins ahead of a reservation's round, so the test and the round cannot part.
+/// The word a round in `unit` leaves `pin` out of its walk under, `None` for a pin it walks. A pin takes the first word
+/// whose cause holds, in `RoundSkip`'s order. `current` is the request's pin key, whose lane speed `current_fast` names
+/// and whose own row the request frees of `account_bound`, every other pin read off its row.
 fn left_out_as(
     pin: &PinRow,
-    trigger: &Trigger,
     unit: BurnUnit,
     current: &PinKey,
     current_fast: bool,
@@ -7474,23 +7152,8 @@ fn left_out_as(
     if unit == BurnUnit::WindowShare && on_fast_lane {
         return Some(RoundSkip::FastLane);
     }
-    // A pin whose model does not draw the trigger's window burns nothing there whatever the pricer answers, since
-    // the projection that fired summed the burn of the drawing models alone: it has no share to shed and none the burn
-    // guard counts as left unmarked, so it leaves before the order under both units. A fast-lane pin leaves first,
-    // since it has no plan share at all.
-    if !plan_windows(&pin.model).any(|window| window == trigger.window) {
-        return Some(RoundSkip::OffWindow);
-    }
-    // A round the Fable reservation fired sheds the 7-day room that the account's Fable use is expected to need, so a
-    // pin whose model draws a model week is that use and stays, though it draws the 7-day window too.
-    if matches!(trigger.source, TriggerSource::FableReservation { .. })
-        && model_week(&pin.model).is_some()
-    {
-        return Some(RoundSkip::FableModel);
-    }
     // The keep left a pin whose agent ended out of every figure, so the round lists it for its record and walks it
-    // nowhere, its pin and cache kept for a respawn. A fast-lane pin, a pin off the window and the Fable pin of a
-    // reservation's round keep their words whatever their agent did.
+    // nowhere, its pin and cache kept for a respawn. A fast-lane pin keeps its word whatever its agent did.
     if pin.ended {
         return Some(RoundSkip::Ended);
     }
@@ -7507,8 +7170,7 @@ fn left_out_as(
 /// decay's cutoff. The excess a round removes is an average rate over `[now, horizon)` as the band weighs it, so the
 /// figure is the pin's own average over that span, at least one second, since a rate at `now` would over-read or
 /// under-read its relief by the band's factor on a span the band crosses. Under the stretch the excess is the
-/// demand's, so the figure reads over the speed that demand was read at. The reservation's test reads it ahead of the
-/// round, so the test and the round read one figure and cannot part.
+/// demand's, so the figure reads over the speed that demand was read at.
 fn round_share(
     state: &RoutingState,
     tier: &str,
@@ -7551,27 +7213,22 @@ fn round_share(
 /// and in a `usd` round by the dollar burn at `now` (cold first, those whose move drops no thinking by burn and then
 /// the rest by burn over the dropped thinking at the weight of output, then warm by burn over the rewrite plus that
 /// weighted drop, each move read at the pin's own destination, bounded by `warm_sessions`, a fast-lane pin out of a
-/// window-share round, and a pin whose model does not draw the trigger's window and a pin with no priced burn on it out
-/// of any round, since none of them has a share of it to shed, a pin whose model draws a model week out of a round the
-/// Fable reservation fired (`fable_model`), since its use is what the reservation keeps room for, a pin whose agent
-/// ended out of any round too, since its agent sends no new turn and marking its decayed burn relieves nothing, and a
-/// pin whose session holds account state out of any round (`account_bound`), since it stays on its account until a
-/// portable turn of the conversation, or until a request bound by web search results or advisor results alone leaves
-/// it because its account cannot serve in time), then walked while the removed burn is under the target,
-/// `min(excess, shed_cap x burn_sum)` on the trigger's window, and `shed_cap x burn_sum` under the reservation, whose
-/// test names no excess. Once one pin's burn covers what the target still asks, the walk marks the covering pin whose
-/// move costs the least, `cheapest` on the record, rather than the next in the order: a warm pin's rewrite plus the
-/// share of the thinking its move drops, and a cold pin's share of that thinking alone. Where no covering pin has a
-/// destination, the walk marks the pin at its position only where its burn covers `SHED_MARK_SHARE` of the rest,
-/// `sliver` otherwise. A standing mark is a move pending, so its burn counts as removed and the pin is skipped. A pin
-/// whose mark would leave the account's other unmarked priced pins, with the live Fable pins of a reservation's round,
-/// under `SHED_MARK_SHARE` of the burn sum is never marked, `last_pin` before its gate is read, while no unpriced pin
-/// stands unmarked. An unpriced pin is never marked, and a pin with no fitting destination counts nothing. A
-/// reservation's round plans no move onto a sibling whose own room, less the rewrites that its earlier marks booked
-/// there, reads short of its reservation. Each mark plans a reservation on its destination, which the next pin's fit
-/// counts, so a sibling's headroom is taken once. Each pin other than the request's own is read among the members that
-/// no obstacle holds off for its own model and lane speed. The current pin's warmth, lane and `account_bound` are this
-/// request's, every other pin's the stored ones.
+/// window-share round, a pin with no priced burn on the trigger's window out of any round, since it has no share of it
+/// to shed, a pin whose agent ended out of any round too, since its agent sends no new turn and marking its decayed
+/// burn relieves nothing, and a pin whose session holds account state out of any round (`account_bound`), since it
+/// stays on its account until a portable turn of the conversation, or until a request bound by web search results or
+/// advisor results alone leaves it because its account cannot serve in time), then walked while the removed burn is
+/// under the target, `min(excess, shed_cap x burn_sum)` on the trigger's window. Once one pin's burn covers what the
+/// target still asks, the walk marks the covering pin whose move costs the least, `cheapest` on the record, rather than
+/// the next in the order: a warm pin's rewrite plus the share of the thinking its move drops, and a cold pin's share of
+/// that thinking alone. Where no covering pin has a destination, the walk marks the pin at its position only where its
+/// burn covers `SHED_MARK_SHARE` of the rest, `sliver` otherwise. A standing mark is a move pending, so its burn counts
+/// as removed and the pin is skipped. A pin whose mark would leave the account's other unmarked priced pins under
+/// `SHED_MARK_SHARE` of the burn sum is never marked, `last_pin` before its gate is read, while no unpriced pin stands
+/// unmarked. An unpriced pin is never marked, and a pin with no fitting destination counts nothing. Each mark plans a
+/// reservation on its destination, which the next pin's fit counts, so a sibling's headroom is taken once. Each pin
+/// other than the request's own is read among the members that no obstacle holds off for its own model and lane speed.
+/// The current pin's warmth, lane and `account_bound` are this request's, every other pin's the stored ones.
 #[allow(clippy::too_many_arguments)]
 fn shed_round(
     ctx: ReadContext<'_>,
@@ -7624,7 +7281,7 @@ fn shed_round(
     let mut left_out: Vec<(PinRow, RoundSkip)> = Vec::new();
     let mut walked = Vec::new();
     for (p, burn) in pins {
-        match left_out_as(&p, trigger, unit, &current_key, current_fast) {
+        match left_out_as(&p, unit, &current_key, current_fast) {
             Some(word) => left_out.push((p, word)),
             None => walked.push((p, burn)),
         }
@@ -7634,9 +7291,9 @@ fn shed_round(
     left_out.sort_by_key(|(_, word)| *word);
 
     // The walk's figures: each pin's burn on the trigger's window in share per second through `round_share`, `None`
-    // for a pin the pricer does not weight, the one case left once the partition above took the pins whose model does
-    // not draw the window, and the record's figures per hour. Each pin's figure is computed once before the order,
-    // which reads it in a window-share round, and the pick's loop reads every covering candidate at every position.
+    // for a pin the pricer does not weight, and the record's figures per hour. Each pin's figure is computed once
+    // before the order, which reads it in a window-share round, and the pick's loop reads every covering candidate at
+    // every position.
     let tier = ctx.snapshot.priced_tier(account_id).unwrap_or_default();
     // A walked pin beside its figures: `burn` the order sorts by, `share` the walk's figure, `read` its move at the
     // destination its own next request would take, and `destination` that account with its fit's runway.
@@ -7662,30 +7319,14 @@ fn shed_round(
             (p, burn, share)
         })
         .collect();
-    // A pin with no priced burn on the window has nothing to shed, so it leaves before the order and the burn guard as
-    // an off-window pin does. An unpriced pin stays walked, since its burn is unknown rather than none.
+    // A pin with no priced burn on the window has nothing to shed, so it leaves before the order and the burn guard. An
+    // unpriced pin stays walked, since its burn is unknown rather than none.
     let (burnless, pins): (Vec<_>, Vec<_>) = pins
         .into_iter()
         .partition(|(_, _, share)| share.is_some_and(|share| share == 0.0));
     left_out.extend(burnless.into_iter().map(|(p, _, _)| (p, RoundSkip::NoBurn)));
-    // A reservation's round sheds the room the account's Fable use is expected to need, so a sibling whose own room
-    // reads short of its reservation is no destination, since the move would spend that room in turn. The filter runs
-    // once, ahead of the order, and the plan reads each later mark's sibling again with the rewrites that the earlier
-    // marks booked there.
-    let reserving = matches!(trigger.source, TriggerSource::FableReservation { .. });
-    // The round reads the state without writing it, so a sibling's reservation reads the same at each narrowing below,
-    // and the round reads it once.
-    let reservations: RefCell<HashMap<String, Option<ReservationRead>>> = RefCell::default();
-    let read_of = |id: &str| {
-        *reservations
-            .borrow_mut()
-            .entry(id.to_string())
-            .or_insert_with(|| reservation_read(ctx.state, ctx.snapshot, pool, id, now))
-    };
-    let eligible = unreserved(reserving, &read_of, eligible, &[]);
     // Each other pin's own next request reads the members that no obstacle holds off for that pin's model and lane
-    // speed, so the round builds that set once per model and speed, as the pools route does, and narrows it as it
-    // narrowed this request's.
+    // speed, so the round builds that set once per model and speed, as the pools route does.
     let mut built: HashMap<(String, bool), Vec<Candidate>> = HashMap::new();
     for (p, _, _) in pins.iter().filter(|(p, _, _)| !is_current(p)) {
         let fast = lane_is_fast(&p.lane);
@@ -7703,26 +7344,19 @@ fn shed_round(
     }
     let own_sets: HashMap<(String, bool), Vec<&Candidate>> = built
         .iter()
-        .map(|(key, set)| {
-            let set: Vec<&Candidate> = set.iter().collect();
-            (
-                key.clone(),
-                unreserved(reserving, &read_of, &set, &[]).into_owned(),
-            )
-        })
+        .map(|(key, set)| (key.clone(), set.iter().collect()))
         .collect();
     let eligible_of = |p: &PinRow| {
         if is_current(p) {
-            return &*eligible;
+            return eligible;
         }
         own_sets
             .get(&(p.model.clone(), lane_is_fast(&p.lane)))
             .map(Vec::as_slice)
             .expect("the round built a set for each walked pin's model and lane speed")
     };
-    // The order reads each walked pin's move where the pin's own next request would land it, a pin under a
-    // reservation's standing mark among the siblings that its own move can take, with no booking planned, since what a
-    // move rewrites and drops depends on the destination. A reservation's round narrowed each set above already.
+    // The order reads each walked pin's move where the pin's own next request would land it, with no booking planned,
+    // since what a move rewrites and drops depends on the destination.
     let pins: Vec<RoundPin> = pins
         .into_iter()
         .map(|(p, burn, share)| {
@@ -7738,9 +7372,8 @@ fn shed_round(
                 p
             };
             let req = pin_request(request, &row, current_row);
-            let own = eligible_of(&row);
-            let eligible = unreserved(!reserving && reservation_marked(&row), &read_of, own, &[]);
-            let (found, read) = move_at(ctx, pool, &req, &eligible, &row, &[], now, fallback_ms);
+            let eligible = eligible_of(&row);
+            let (found, read) = move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
             RoundPin {
                 row,
                 burn,
@@ -7794,26 +7427,14 @@ fn shed_round(
     let per_hour = |share: f64| share * 3_600.0;
     let burn_sum: f64 = ordered.iter().filter_map(|p| p.share).sum();
     let cap = shed_cap(pool);
-    let target = trigger
-        .source
-        .excess()
-        .map_or(cap * burn_sum, |excess| excess.min(cap * burn_sum));
+    let target = trigger.source.excess().min(cap * burn_sum);
     let dwell_ms = shed_dwell_ms(pool);
     // The round never takes nearly all of an account's burn: a mark is refused where the other unmarked priced pins
     // would hold under `SHED_MARK_SHARE` of the round's burn sum. An unpriced pin's burn is unknown and not none, so
-    // while one stands unmarked it is the pin that stays and the guard refuses nothing. A reservation's round leaves
-    // the account's Fable pins out, and the burn of those whose agent has not ended stays on the account, so it counts
-    // on the left.
-    let fable_stays: Vec<Option<f64>> = left_out
-        .iter()
-        .filter(|(p, word)| *word == RoundSkip::FableModel && !p.ended)
-        .map(|(p, _)| round_share(ctx.state, tier, trigger, average_ms, now, p))
-        .collect();
+    // while one stands unmarked it is the pin that stays and the guard refuses nothing.
     let unpriced_stays = ordered
         .iter()
-        .any(|p| p.share.is_none() && !mark_holds(&p.row))
-        || fable_stays.iter().any(Option::is_none);
-    let fable_burn: f64 = fable_stays.iter().flatten().sum();
+        .any(|p| p.share.is_none() && !mark_holds(&p.row));
     let leaves_too_little = |candidate: usize, marks: &[Mark]| {
         if unpriced_stays {
             return false;
@@ -7827,8 +7448,7 @@ fn shed_round(
                     && !marks.iter().any(|m| is_pin(&p.row, &m.key))
             })
             .filter_map(|(_, p)| p.share)
-            .sum::<f64>()
-            + fable_burn;
+            .sum::<f64>();
         left < SHED_MARK_SHARE * burn_sum
     };
     // A standing mark is a move pending, so its burn counts as removed before the walk marks anything else.
@@ -7855,9 +7475,8 @@ fn shed_round(
         let (found, moved) = if planned.is_empty() {
             (walked.destination.clone(), walked.read)
         } else {
-            let own = eligible_of(p);
-            let eligible = unreserved(reserving, &read_of, own, planned);
-            let (found, moved) = move_at(ctx, pool, &req, &eligible, p, planned, now, fallback_ms);
+            let eligible = eligible_of(p);
+            let (found, moved) = move_at(ctx, pool, &req, eligible, p, planned, now, fallback_ms);
             (
                 found.map(|(destination, fit)| (destination, fit.runway_ms)),
                 moved,
@@ -8001,8 +7620,8 @@ fn shed_round(
         reads[index] = read;
     }
     let (outcome, reason) = if marks.is_empty() {
-        // The deepest class in the order `no_runway`, `sliver`, `off_window`, `ended`, `account_bound`, `no_burn`,
-        // `unpriced`, `last_pin`, `standing`: a walked pin's skip, or where no pin was walked a left-out pin's own
+        // The deepest class in the order `no_runway`, `sliver`, `ended`, `account_bound`, `no_burn`, `unpriced`,
+        // `last_pin`, `standing`: a walked pin's skip, or where no pin was walked a left-out pin's own
         // word. `unpriced` where neither names a class, since no priced burn was there to remove. `no_runway` leads,
         // the word the attention list's shed condition reads.
         let mut skips: Vec<RoundSkip> = reads.iter().filter_map(|read| read.skip).collect();
@@ -8019,8 +7638,8 @@ fn shed_round(
     } else {
         (format!("marked {}", marks.len()), None)
     };
-    // A left-out pin's row (`fast_lane`, `off_window`, `fable_model`, `ended`, `account_bound` or `no_burn`) carries no
-    // share and no read, so its figures follow the partition's word and never what the pricer answers for it.
+    // A left-out pin's row (`fast_lane`, `ended`, `account_bound` or `no_burn`) carries no share and no read, so its
+    // figures follow the partition's word and never what the pricer answers for it.
     let pin_facts = |p: &PinRow, walked: Option<(usize, &RoundPin)>, left: Option<RoundSkip>| {
         let position = walked.map(|(i, _)| i);
         let read = position.map(|i| &reads[i]);
@@ -8093,15 +7712,13 @@ fn shed_round(
         trigger: trigger.source.as_str(),
         stretch_ms: trigger.source.stretch_ms(),
         threshold_ms: trigger.source.threshold_ms(),
-        fable_reservation: trigger.source.fable_reservation(),
         factor: trigger.factor,
         unit: unit.as_str(),
         rewrite_unit: "pro_week",
         burn_average_seconds: whole_seconds(average_ms),
         shed_cap: cap,
         burn_sum: per_hour(burn_sum),
-        // The reservation's test names no rate, and every pin the round walked spends the reserved room.
-        excess: per_hour(trigger.source.excess().unwrap_or(burn_sum)),
+        excess: per_hour(trigger.source.excess()),
         target: per_hour(target),
         mark_share: SHED_MARK_SHARE,
         removed: per_hour(removed),
@@ -8386,7 +8003,7 @@ fn renew(
     // A bound or a count request, a portable one whose move found every destination at its cap, and one on a pool
     // with load shedding off, renew without the shed rule's read.
     if rec.trigger_windows.is_empty() {
-        rec.trigger_windows = trigger_windows(state, snapshot, pool, &current.account_id);
+        rec.trigger_windows = vec![FIVE_HOUR];
     }
     let row_handed = handed_row(current, request, cause);
     Selection {
@@ -11200,7 +10817,7 @@ mod plan_window_tests {
     fn every_projected_window_has_its_fact_keys() {
         let projected: Vec<&str> = all_plan_windows().collect();
         for window in &projected {
-            for kind in ["burn", "horizon", "projection", "rewrite", "reserved"] {
+            for kind in ["burn", "projection", "rewrite", "reserved"] {
                 assert!(
                     fit_key(kind, window).is_some(),
                     "{kind} has no fact key on {window}"

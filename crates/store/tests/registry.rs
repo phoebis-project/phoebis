@@ -1120,7 +1120,7 @@ fn a_pin_with_a_distinct_value_in_every_integer_field_and_every_optional_group_s
             at: 7,
             on: "a".into(),
             window: "five_hour".into(),
-            source: Some(MarkSource::FableReservation),
+            source: Some(MarkSource::SlowDown),
         }),
         entrypoint: Some("cli".into()),
         effort: Some("high".into()),

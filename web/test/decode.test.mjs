@@ -755,7 +755,7 @@ test("a session reads its pin's open mark and the instant its pin was written on
   const s = d.decodeSession(marked);
   assert.deepEqual(
     { mark: s.mark, pinnedAt: s.pinnedAt },
-    { mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'seven_day_fable' }, pinnedAt: '2026-10-10T10:16:42.000Z' },
+    { mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'five_hour' }, pinnedAt: '2026-10-10T10:16:42.000Z' },
     'the marked row as the route answers it',
   );
   // The captured row's `pinned_at` and `last_refresh_at` are one instant, so the captured read cannot part them, and
@@ -2628,7 +2628,7 @@ test("a pool's pin decodes each nullable member as the capture holds it", () => 
   const pin = (session) => pins.find((p) => p.sessionId === session && p.agentId === 'main');
   assert.deepEqual(
     { accountBound: pin('s-bound').accountBound, fast: pin('s-fast').fast, mark: pin('s-marked').mark, moveDropCost: pin('s-dropped').moveDropCost, moveDropSize: pin('s-dropped').moveDropSize },
-    { accountBound: true, fast: true, mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'seven_day_fable' }, moveDropCost: 0.01, moveDropSize: 36_000 },
+    { accountBound: true, fast: true, mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'five_hour' }, moveDropCost: 0.01, moveDropSize: 36_000 },
     'the bound, the fast, the marked and the dropped pins as the route answers them',
   );
 });

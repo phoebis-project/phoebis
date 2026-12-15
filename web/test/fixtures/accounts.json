@@ -55,6 +55,17 @@
         },
         "windows": [
           {
+            "id": "five_hour",
+            "utilization": 0.62,
+            "resets_at": 1791724600000,
+            "observed_at": 1791720900000,
+            "projection": 0.62,
+            "horizon": 1791724600000,
+            "burn": 0.0,
+            "demand": 0.0,
+            "lead": -0.18000000000000005
+          },
+          {
             "id": "seven_day_fable",
             "utilization": 0.12,
             "resets_at": 1791807400000,
@@ -64,17 +75,6 @@
             "burn": 0.0,
             "demand": 0.0,
             "lead": -0.7371428571428571
-          },
-          {
-            "id": "five_hour",
-            "utilization": 0.62,
-            "resets_at": 1791724600000,
-            "observed_at": 1791720900000,
-            "projection": null,
-            "horizon": null,
-            "burn": null,
-            "demand": null,
-            "lead": -0.18000000000000005
           },
           {
             "id": "seven_day",

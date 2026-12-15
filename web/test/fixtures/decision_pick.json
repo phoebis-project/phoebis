@@ -139,6 +139,18 @@
             "demand": null,
             "reserved": 0.0
           },
+          "five_hour": {
+            "utilization": 0.62,
+            "reset": 1791724600000,
+            "source": "head",
+            "observed_at": 1791720900000,
+            "age_ms": 100000,
+            "ahead": -0.18000000000000005,
+            "projection": 0.62,
+            "horizon": 1791724600000,
+            "demand": 0.0,
+            "reserved": 0.0
+          },
           "seven_day_fable": {
             "utilization": 0.12,
             "reset": 1791807400000,
@@ -208,7 +220,7 @@
         "fit": "fits",
         "binding": null,
         "burn": {
-          "seven_day_fable": 0.0
+          "five_hour": 0.0
         },
         "factor": null
       },

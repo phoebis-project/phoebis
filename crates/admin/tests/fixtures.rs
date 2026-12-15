@@ -435,11 +435,11 @@ const SLOWED_MODEL: &str = "claude-sonnet-4-6";
 /// The model of the pin of `s-marked`, which no other pin of the capture draws.
 const MARKED_MODEL: &str = "claude-fable-5-2";
 
-/// The capture's burn rate: one input token a second burns the whole window an hour, on two windows alone. The 5-hour
-/// window of `SLOWED_MODEL` is the one the slow-down's stretch test reads. The Fable week of `MARKED_MODEL` is the one
-/// the round on `business` fires on, so the 5-hour window of `business`, which the spent story reads at its wall, stays
-/// unpriced. Every other pin and window prices nothing, as the harness's pricer answers without a rate, so no other
-/// pin's figures move.
+/// The capture's burn rate: one input token a second burns the whole window an hour, on the 5-hour window of two models
+/// alone. That of `SLOWED_MODEL` is the one the slow-down's stretch test reads, and that of `MARKED_MODEL` the one the
+/// round on `business` fires on. The marked pin's burn reads nothing at the capture's instant, so the 5-hour window of
+/// `business`, which the spent story reads at its wall, holds no priced burn there. Every other pin and window prices
+/// nothing, as the harness's pricer answers without a rate, so no other pin's figures move.
 fn seeded_rate(
     window: &str,
     _entrypoint: Option<&str>,
@@ -450,8 +450,7 @@ fn seeded_rate(
 ) -> Option<f64> {
     matches!(
         (model, window),
-        (SLOWED_MODEL, phoebis_routing::FIVE_HOUR)
-            | (MARKED_MODEL, phoebis_routing::SEVEN_DAY_FABLE)
+        (SLOWED_MODEL | MARKED_MODEL, phoebis_routing::FIVE_HOUR)
     )
     .then(|| burn.input / 3_600.0)
 }
@@ -4176,9 +4175,9 @@ async fn every_route_is_captured_and_holds_its_shape() {
             input_transformations: None,
         })
         .await;
-    // `s-marked`: a pin of `MARKED_MODEL`, the one pin the capture's rate prices on the Fable week. Its 18,000 input
-    // tokens fold over the pool's 30-minute average to ten a second, ten Fable weeks an hour, so with the week at 0.12
-    // its projection five hours out reads far over the wall and the round below marks it, and the pin fixtures carry a
+    // `s-marked`: a pin of `MARKED_MODEL`, the one pin of `business` the capture's rate prices. Its 18,000 input tokens
+    // fold over the pool's 30-minute average to ten a second, ten 5-hour windows an hour, so with the window at 0.62 its
+    // projection five hours out reads far over the wall and the round below marks it, and the pin fixtures carry a
     // mark.
     let answer = parts
         .router
@@ -4212,10 +4211,36 @@ async fn every_route_is_captured_and_holds_its_shape() {
             input_transformations: None,
         })
         .await;
+    // The router's reading of `business`'s 5-hour window at the ledger sample's figures, which the account rows read
+    // from the router too. Its reset lies past the capture's instant, so no reset passes before the spent story reads
+    // the window again, and its horizon at the turns below lies five hours out.
+    parts
+        .router
+        .report(phoebis_routing::Report::Sample {
+            account_id: "business".into(),
+            sample: phoebis_routing::UtilizationSample {
+                observed_at: phoebis_ledger::bucket_of(now - 60_000) * 1_000,
+                ..Default::default()
+            }
+            .with(
+                phoebis_routing::FIVE_HOUR,
+                phoebis_routing::WindowReading {
+                    utilization: 0.62,
+                    reset: Some(now + 3_600_000),
+                    observed_at: phoebis_ledger::bucket_of(now - 60_000) * 1_000,
+                    source: phoebis_routing::WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+            incarnation: 1,
+            source_request_id: None,
+        })
+        .await;
     // The next two turns of `s-dropped` run through its pin with every member of the pool a candidate. Each runs the
-    // shed rule on `business`: the first stamps the Fable week over the wall, and the second, past the wait that a wall
-    // minutes out sets, fires the round that marks the week's one priced pin. The pin of the turns holds no priced burn,
-    // so the round leaves it where it stands.
+    // shed rule on `business`: the first stamps the 5-hour window over the wall, and the second, past the wait that a
+    // wall minutes out sets, fires the round that marks the window's one priced pin. The pin of the turns holds no
+    // priced burn, so the round leaves it where it stands.
     for (request_id, at) in [
         ("r-dropped-2", back + 60_000),
         ("r-dropped-3", back + 240_000),
@@ -4345,7 +4370,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
     assert!(
         pins.iter()
             .any(|p| p.session_id == "s-marked" && p.mark.is_some()),
-        "the round marks the Fable week's one priced pin: {pins:?}"
+        "the round marks the 5-hour window's one priced pin: {pins:?}"
     );
     parts
         .clock_cell
@@ -6083,7 +6108,6 @@ async fn routing_stories(
                 trigger: "projection",
                 stretch_ms: None,
                 threshold_ms: None,
-                fable_reservation: None,
                 factor: None,
                 unit: "window_share",
                 rewrite_unit: "pro_week",
@@ -6239,87 +6263,6 @@ async fn routing_stories(
             holds: 2,
             at: at(32),
         },
-        // The round that the Fable reservation fired, a minute ahead of the projection's round, so the log lists it
-        // behind that one. At a 7-day reset two days out, which is the round's own and which no seeded reading holds,
-        // the seeded hour's share reads 0.48 of the Fable week, under the Fable room of 0.88, so `FABLE_FACTOR` holds
-        // back 0.12, past the 0.1 of room that 0.9 leaves. Five hours of the walked pin's burn reach 0.926, under the
-        // ceiling, so no window's test fired. The test names no rate, so the excess is the walked burn and the target
-        // is the shed cap's part of it. A mark of the one walked pin would leave no burn unmarked, so the guard keeps
-        // it.
-        RouterEvent::SheddingRound {
-            account_id: "business".into(),
-            pool_id: "main".into(),
-            request_id: "r-failover".into(),
-            pin: PinKey::new("desktop", "s1", "main", "claude-sonnet-5-5"),
-            round: Box::new(phoebis_routing::ShedRoundFacts {
-                window: "seven_day".into(),
-                utilization: 0.9,
-                projection: 0.926,
-                horizon: at(1) + 18_000_000,
-                ceiling: 1.0,
-                trigger: "fable_reservation",
-                stretch_ms: None,
-                threshold_ms: None,
-                fable_reservation: Some(0.12),
-                factor: None,
-                unit: "window_share",
-                rewrite_unit: "pro_week",
-                burn_average_seconds: 1_800,
-                shed_cap: 0.2,
-                burn_sum: 0.0052,
-                excess: 0.0052,
-                target: 0.00104,
-                mark_share: 0.1,
-                removed: 0.0,
-                warm_sessions: "when_needed",
-                pins: vec![
-                    phoebis_routing::ShedPinFacts {
-                        key_id: "desktop".into(),
-                        session_id: "s1".into(),
-                        agent_id: "main".into(),
-                        model: "claude-sonnet-5-5".into(),
-                        cold: true,
-                        burn: Some(0.0052),
-                        last_input_tokens: 52_000,
-                        dropped_thinking_tokens: None,
-                        per_rewrite: Some(1e-7),
-                        per_drop: None,
-                        marked: false,
-                        rewrite: None,
-                        rewrite_window: None,
-                        planned: None,
-                        runway_ms: None,
-                        skip: Some("last_pin"),
-                        note: Some("current"),
-                    },
-                    phoebis_routing::ShedPinFacts {
-                        key_id: "desktop".into(),
-                        session_id: "s-reserved".into(),
-                        agent_id: "main".into(),
-                        model: "claude-fable-5-1".into(),
-                        cold: true,
-                        burn: None,
-                        last_input_tokens: 0,
-                        dropped_thinking_tokens: None,
-                        per_rewrite: None,
-                        per_drop: None,
-                        marked: false,
-                        rewrite: None,
-                        rewrite_window: None,
-                        planned: None,
-                        runway_ms: None,
-                        skip: Some("fable_model"),
-                        note: None,
-                    },
-                ],
-                marks: Vec::new(),
-                outcome: "nothing_to_mark".into(),
-                reason: Some("last_pin"),
-                dwell_seconds: 900,
-                dwell_until: at(1) + 900_000,
-            }),
-            at: at(1),
-        },
     ];
     // The routing log lists the rows of one instant by their ids, and the mirror writes the router's four rows of this
     // instant on its own task. Waiting for the two cooldowns, the last of the four, keeps all four ahead of the
@@ -6330,6 +6273,85 @@ async fn routing_stories(
             phoebis_ledger::event_of(event).expect("the router's event has a row"),
         ));
     }
+    // A round that the Fable reservation fired, as a release up to 0.3.3 stored it, a minute ahead of the projection's
+    // round, so the log lists it behind that one. The router writes no such round, so the row goes into the ledger as
+    // the ledger stores it. At a 7-day reset two days out, which is the round's own and which no seeded reading holds,
+    // the seeded hour's share reads 0.48 of the Fable week, under the Fable room of 0.88, so `FABLE_FACTOR` holds back
+    // 0.12, past the 0.1 of room that 0.9 leaves. Five hours of the walked pin's burn reach 0.926, under the ceiling,
+    // so no window's test fired. The test names no rate, so the excess is the walked burn and the target is the shed
+    // cap's part of it. A mark of the one walked pin would leave no burn unmarked, so the guard keeps it.
+    let pin_row = |session_id: &str,
+                   model: &str,
+                   burn: Value,
+                   last_input_tokens: u64,
+                   per_rewrite: Value,
+                   skip: &str,
+                   note: Value| {
+        j!({
+            "key_id": "desktop",
+            "session_id": session_id,
+            "agent_id": "main",
+            "model": model,
+            "cold": true,
+            "burn": burn,
+            "last_input_tokens": last_input_tokens,
+            "dropped_thinking_tokens": null,
+            "per_rewrite": per_rewrite,
+            "per_drop": null,
+            "marked": false,
+            "rewrite": null,
+            "rewrite_window": null,
+            "planned": null,
+            "runway_ms": null,
+            "skip": skip,
+            "note": note,
+        })
+    };
+    let reservation_round = j!({
+        "window": "seven_day",
+        "utilization": 0.9,
+        "projection": 0.926,
+        "horizon": at(1) + 18_000_000,
+        "ceiling": 1.0,
+        "trigger": "fable_reservation",
+        "stretch_ms": null,
+        "threshold_ms": null,
+        "fable_reservation": 0.12,
+        "factor": null,
+        "unit": "window_share",
+        "rewrite_unit": "pro_week",
+        "burn_average_seconds": 1_800,
+        "shed_cap": 0.2,
+        "burn_sum": 0.0052,
+        "excess": 0.0052,
+        "target": 0.00104,
+        "mark_share": 0.1,
+        "removed": 0.0,
+        "warm_sessions": "when_needed",
+        "pins": [
+            pin_row("s1", "claude-sonnet-5-5", j!(0.0052), 52_000, j!(1e-7), "last_pin", j!("current")),
+            pin_row("s-reserved", "claude-fable-5-1", Value::Null, 0, Value::Null, "fable_model", Value::Null),
+        ],
+        "marks": [],
+        "outcome": "nothing_to_mark",
+        "reason": "last_pin",
+        "dwell_seconds": 900,
+        "dwell_until": at(1) + 900_000,
+        "persisted": true,
+    });
+    parts.ledger.record(Record::Event(EventRecord {
+        at: at(1),
+        kind: "shedding_round".into(),
+        account_id: Some("business".into()),
+        key_id: Some("desktop".into()),
+        session_id: Some("s1".into()),
+        model: Some("claude-sonnet-5-5".into()),
+        detail: Some(reservation_round.to_string()),
+        pool_id: Some("main".into()),
+        agent_id: Some("main".into()),
+        request_id: Some("r-failover".into()),
+        ..Default::default()
+    }));
     parts.ledger.record(phoebis_ledger::poll_backoff(
         &phoebis_oauth::BackoffEdge::Started {
             account_id: "business".into(),

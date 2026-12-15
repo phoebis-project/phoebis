@@ -74,7 +74,6 @@ text_enum! {
     /// The test that fired a mark's round, stored as its word beside the mark.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum MarkSource {
-        FableReservation => "fable_reservation",
         Projection => "projection",
         SlowDown => "slow_down",
     }

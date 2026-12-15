@@ -1003,8 +1003,8 @@ pub(crate) struct Pool {
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolWarning {
     /// `affinity_under_cache_ttl`, `cap_under_cohort`, `cap_under_quarter`, `five_hour_ceiling_low`,
-    /// `five_hour_ceiling_without_margin`, `hold_over_window`, `reservation_shedding_idle`, `return_at_once`,
-    /// `shedding_off`, `spent_moves_off`, `warm_never`, or `weekly_ceiling_low`.
+    /// `five_hour_ceiling_without_margin`, `hold_over_window`, `return_at_once`, `shedding_off`, `spent_moves_off`,
+    /// `warm_never`, or `weekly_ceiling_low`.
     #[schema(example = "five_hour_ceiling_low")]
     pub code: String,
     /// The pool fields the check reads.
@@ -1125,15 +1125,6 @@ fn warnings_of(row: &PoolRow, cache_ttl: &CacheTtlPolicy, cohort: usize) -> Vec<
             &["slow_down_hold_seconds"],
             "A hold over 150 seconds leaves under 30 seconds of the client's first-byte window for the upstream's \
              head, so a slowed request can time out at the client and be sent again."
-                .into(),
-        ));
-    }
-    if row.shedding.fable_reservation_shedding && !phoebis_routing::reservation_shedding(row) {
-        warnings.push(warning(
-            "reservation_shedding_idle",
-            &["fable_reservation_shedding", "load_shedding", "strategy"],
-            "The option to shed on the Fable reservation does nothing here, since its rounds run on a Pace pool with \
-             load shedding on."
                 .into(),
         ));
     }
