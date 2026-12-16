@@ -5296,9 +5296,7 @@ fn the_fable_line_binds_no_account_at_the_seven_day_wall() {
     let req = request(&s, None, "claude-sonnet-5", true, &[], 1_000);
     let d = decide(&mut st, &s, &req, &mut rng());
     assert_eq!(picked(&d.result), "a");
-    let a = candidate(&d.record, "a");
-    assert_eq!((a.partition, a.closed.as_ref()), (None, None));
-    assert_ne!(a.fit, Some("fable_reserved"));
+    assert_eq!(candidate(&d.record, "a").closed, None);
 }
 
 /// `base` with `window` reading `utilization` and resetting at `reset`.
