@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use phoebis_ledger::{funding_of, Speed};
-use phoebis_routing::{seconds_ms, Holder, Line, LineWindow, RegistrySnapshot};
+use phoebis_routing::{seconds_ms, Holder, LineWindow, RegistrySnapshot};
 use phoebis_store::{AccountState, CooldownScope, OveragePolicy, PinKey, PoolRow};
 
 use crate::sessions::state::Agent;
@@ -281,8 +281,8 @@ pub(crate) fn gate(
     let draws = |window: &str| {
         phoebis_routing::plan_windows(&warming.canonical_model).any(|name| name == window)
     };
-    let spent_past_probes = !fast
-        && pool.shedding.migrate_when_spent
+    let spent_rule = !fast && pool.shedding.migrate_when_spent;
+    let spent_past_probes = spent_rule
         && (pool.overage_policy != OveragePolicy::Allow
             || view.credits.contains(&account.id)
             || view.spent_moves.contains(&pin_key))
@@ -294,16 +294,14 @@ pub(crate) fn gate(
     // policy other than `allow`, since the returning turn leaves this account or is refused. At a steering line a
     // session that the spent rule cannot move is served on its account, so there the line holds a pin that
     // `spent_moves` names alone.
-    let at_line_past_probes = !fast
-        && pool.shedding.migrate_when_spent
+    let at_line_past_probes = spent_rule
         && view.line_windows.iter().any(|line| {
             line.pool_id == pool.id
                 && line.account_id == account.id
-                && match line.line {
-                    Line::Ceiling => draws(&line.window),
-                    // A model with a week of its own is judged in it, and the Fable line binds the other models.
-                    Line::Fable => phoebis_routing::model_week(&warming.canonical_model).is_none(),
-                }
+                && line.line.binds(
+                    &line.window,
+                    phoebis_routing::window_for(&warming.canonical_model),
+                )
                 && (line.refuses || view.spent_moves.contains(&pin_key))
                 && past_probes(&line.reset)
         });
@@ -316,6 +314,7 @@ pub(crate) fn gate(
 #[cfg(test)]
 mod tests {
     use phoebis_ledger::PlanTables;
+    use phoebis_routing::Line;
     use phoebis_store::AccountKind;
 
     use crate::sessions::state::{AgentState, HeldPark, Park, ParkKind};

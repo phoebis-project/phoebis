@@ -1704,14 +1704,17 @@ const SLOWED_LONG_STRETCHES: i64 = 2;
 const SLOWED_LONG_FLOOR_MS: i64 = HOUR_MS;
 
 /// The detail of the newest `shedding_round` on the account's `window` inside the window's length before the wall at
-/// `at`, read on the wall's own window since a round projects the window that fired it. A round a weekly window's
-/// length back can sit outside the trailing day.
+/// `at`, read on the wall's own window since a round projects the window that fired it. Rounds run on the 5-hour
+/// window alone, so a weekly wall reads none, also where the ledger holds a weekly round of an earlier release.
 fn newest_round(
     tx: &Transaction<'_>,
     account: &str,
     window: &str,
     at: i64,
 ) -> Result<Option<serde_json::Value>, LedgerError> {
+    if window != FIVE_HOUR {
+        return Ok(None);
+    }
     let length = window_length_ms(window);
     Ok(tx
         .prepare_cached(
@@ -1995,13 +1998,7 @@ fn read_routing_conditions(
         entry.3 = (*at, window, detail);
     }
     for (account, (since, count, windows, (newest, window, detail))) in walls {
-        // Rounds run on the 5-hour window alone, so a weekly wall reads none, also where the ledger holds a weekly
-        // round of an earlier release.
-        let round = if window == FIVE_HOUR {
-            newest_round(tx, account, window, newest)?
-        } else {
-            None
-        };
+        let round = newest_round(tx, account, window, newest)?;
         // A projection round fires on a projection past the limit its horizon sets, which is the wall on a horizon at
         // the wall, so the error, one less the projection, reads zero or less there. A 5-hour reading that names no
         // reset stands on a horizon of five hours, whose limit is the 5-hour ceiling, so its round's error can read

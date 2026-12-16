@@ -1549,6 +1549,25 @@ impl Line {
             Line::Fable => "fable_reserved",
         }
     }
+
+    /// Whether the line binds the plan window `window` for a request judged in `judged`, the window half of
+    /// `line_pairs`: the ceiling line binds each weekly window that the request draws, and the Fable line binds
+    /// `seven_day` for a request judged in `seven_day`.
+    pub fn binds(self, window: &str, judged: &str) -> bool {
+        match self {
+            Line::Ceiling => weekly_windows(judged).any(|name| name == window),
+            Line::Fable => window == SEVEN_DAY && judged == SEVEN_DAY,
+        }
+    }
+
+    /// Whether the line refuses a request of `pool` where no account is open to it: the ceiling line, and the Fable
+    /// line under `refuse`.
+    pub(crate) fn refuses_on(self, pool: &PoolRow) -> bool {
+        match self {
+            Line::Ceiling => true,
+            Line::Fable => pool.protect_fable_allowance == ProtectFableAllowance::Refuse,
+        }
+    }
 }
 
 /// The line that closes an account to a request, the closing window that resets last with its reset, and the reading
@@ -1878,13 +1897,7 @@ fn draws_allowance(
 /// Whether `line` refuses `request` where no account is open to it: the ceiling line refuses each request that reads
 /// it, and the Fable line refuses under `refuse` a request other than an auxiliary call.
 fn refuses(line: Line, pool: &PoolRow, request: &SelectRequest) -> bool {
-    match line {
-        Line::Ceiling => true,
-        Line::Fable => {
-            pool.protect_fable_allowance == ProtectFableAllowance::Refuse
-                && !placed_auxiliary_only(request)
-        }
-    }
+    line.refuses_on(pool) && !(line == Line::Fable && placed_auxiliary_only(request))
 }
 
 /// The instant an account serves a request judged in `window` again once each spent window and the closing windows of

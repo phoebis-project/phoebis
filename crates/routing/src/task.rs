@@ -11,8 +11,8 @@ use phoebis_oauth::{Clock, LandedMark, UsageSnapshot};
 use phoebis_store::{
     AccountState, BindCauseKind, BindClass, BindingReason, Cancellation, CooldownRow,
     CooldownScope, LapsedAgentRow, OveragePolicy, PinBind, PinBurn, PinKey, PinRow, PoolRow,
-    ProtectFableAllowance, RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow,
-    StateCause, Store, StoreError, ThinkingSum,
+    RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow, StateCause, Store, StoreError,
+    ThinkingSum,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, Notify};
 use tokio::time::Instant;
@@ -4208,23 +4208,27 @@ impl Task {
                     },
                     (Some(old), Some(new)) if old.epoch != new.epoch => {
                         if let SelectResult::Selected(selection) = &result {
-                            // With no migration, the record's word tells a live pin replaced onto another account,
-                            // whose event keeps the whole list, from an expiry.
-                            match (selection.migrated, record.outcome.rule) {
-                                (None, Some(word)) => {
+                            match selection.trace.moved {
+                                // The trace's word: a rule's move, under the line's word where the spent rule moved
+                                // the pin off an account at a line, whose event carries no list, or a live pin
+                                // replaced onto another account, whose event keeps the whole list.
+                                Some(word) => {
+                                    let rule = selection.migrated.is_some();
                                     pin_events.push(RouterEvent::pin_migrated(
                                         &pin_key,
                                         old.account_id.clone(),
                                         new,
                                         word,
-                                        released.clone(),
+                                        if rule { Vec::new() } else { released.clone() },
                                         &record,
                                         None,
                                         now,
                                     ));
-                                    left = Some("moved");
+                                    if !rule {
+                                        left = Some("moved");
+                                    }
                                 }
-                                (None, None) => {
+                                None => {
                                     // An expiry: the list holds `expired`, or the pin was replaced on its own
                                     // account. It names no source.
                                     left = Some("released");
@@ -4242,21 +4246,6 @@ impl Task {
                                         now,
                                     ));
                                 }
-                                // The trace's word, which names the line where the spent rule moved the pin off an
-                                // account at a line, and the rule's word for each other move.
-                                (Some(_), _) => pin_events.push(RouterEvent::pin_migrated(
-                                    &pin_key,
-                                    old.account_id.clone(),
-                                    new,
-                                    selection
-                                        .trace
-                                        .moved
-                                        .expect("a rule's move names its word in the trace"),
-                                    Vec::new(),
-                                    &record,
-                                    None,
-                                    now,
-                                )),
                             }
                         }
                     }
@@ -4656,13 +4645,7 @@ impl Task {
                                     .predicted(account_id, window, now)
                                     .and_then(|reading| reading.reset),
                                 line,
-                                refuses: match line {
-                                    Line::Ceiling => true,
-                                    Line::Fable => {
-                                        pool.protect_fable_allowance
-                                            == ProtectFableAllowance::Refuse
-                                    }
-                                },
+                                refuses: line.refuses_on(pool),
                             });
                         }
                     }
@@ -4709,6 +4692,9 @@ impl Task {
                                     .as_ref()
                                     .is_none_or(|bind| bind.class != BindClass::Hold)
                         };
+                        // The ask writes no state, so the pins of one pool and one judged window share one read of
+                        // the lines.
+                        let mut closes: HashMap<(&str, &str), bool> = HashMap::new();
                         for pin in self.state.pins_on(&account.id, &keep) {
                             let Some(pool) = snapshot
                                 .key_pool(&pin.key_id)
@@ -4727,16 +4713,19 @@ impl Task {
                             // No overage policy lifts a line, and an account at a line reads no spent window, so the
                             // gate holds at a steering line through this list alone. A session bound by web search or
                             // advisor results alone goes on to the spent rule at a line.
+                            let judged = window_for(&pin.model);
                             let closed = off_line
-                                && closed_at(
-                                    &self.state,
-                                    &snapshot,
-                                    pool,
-                                    &account.id,
-                                    window_for(&pin.model),
-                                    now,
-                                )
-                                .is_some();
+                                && *closes.entry((pool.id.as_str(), judged)).or_insert_with(|| {
+                                    closed_at(
+                                        &self.state,
+                                        &snapshot,
+                                        pool,
+                                        &account.id,
+                                        judged,
+                                        now,
+                                    )
+                                    .is_some()
+                                });
                             if !(spent || closed) {
                                 continue;
                             }
@@ -5540,11 +5529,6 @@ impl Task {
                     .collect();
                 // Read ahead of `held_at_the_wall`, which gives a reading with no reset the stored one's and moves a
                 // poll's figure inside its rounded percent.
-                let unnamed = sample.poll
-                    && sample
-                        .windows
-                        .get(FIVE_HOUR)
-                        .is_some_and(|reading| reading.reset.is_none());
                 let polled = sample.poll.then(|| sample.windows.clone());
                 let sample = self.held_at_the_wall(&account_id, sample, &stored, now);
                 // A cooled account sends no requests, so a window the upstream reset ahead of the deadline it
@@ -5579,7 +5563,9 @@ impl Task {
                             Self::restarted_ahead_of_turn(
                                 stored,
                                 counted,
-                                unnamed && window.as_str() == FIVE_HOUR,
+                                polled.is_some()
+                                    && window.as_str() == FIVE_HOUR
+                                    && counted.reset.is_none(),
                             )
                         });
                         self.window_edges(
