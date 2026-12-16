@@ -1635,10 +1635,10 @@ pub const FIVE_HOUR_CEILING_SETTING: &str = "five_hour_ceiling";
 pub const WEEKLY_CEILING_SETTING: &str = "weekly_ceiling";
 
 /// The settings each condition names, the ones an operator reads the condition against. The attention reader fills
-/// a cleared condition's `setting` from the same lists. A pool's round reads a sibling's runway over windows of both
-/// kinds, so `shed_no_runway` names both ceilings. A wall and a spent destination name the ceiling of the kind of
-/// each window they list, after `WALL_SETTINGS` on a wall that lists the 5-hour window, since the shed rule tests that
-/// window alone.
+/// a cleared condition's `setting` from the same lists, and none for a cleared wall or spent destination, which lists
+/// no window. A pool's round reads a sibling's runway over windows of both kinds, so `shed_no_runway` names both
+/// ceilings. A wall and a spent destination name the ceiling of the kind of each window they list, after
+/// `WALL_SETTINGS` on a wall that lists the 5-hour window, since the shed rule tests that window alone.
 pub const CEILING_SETTINGS: &[&str] = &[FIVE_HOUR_CEILING_SETTING, WEEKLY_CEILING_SETTING];
 pub const WALL_SETTINGS: &[&str] = &[SHED_CAP_SETTING];
 pub const SLOW_SETTINGS: &[&str] = &[SLOW_DOWN_STRETCH_SETTING];

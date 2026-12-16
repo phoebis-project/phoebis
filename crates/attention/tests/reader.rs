@@ -1993,7 +1993,7 @@ async fn an_account_that_reached_its_wall_under_a_ceiling_holds_the_condition_wi
             &json!({
                 "early_ms": null,
                 "projection_error": null,
-                "setting": ["shed_cap"],
+                "setting": [],
                 "walls": 0,
                 "windows": [],
             })

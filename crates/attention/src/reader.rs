@@ -12,7 +12,7 @@ use phoebis_bus::{Event, Kind as RequestKind, Origin, Outcome, OTHER_VERSION};
 use phoebis_ledger::{
     asked, polled, RoutingCondition, RoutingKind, UnpricedModel, CEILING_SETTINGS,
     FIVE_HOUR_CEILING_SETTING, SHED_CAP_SETTING, SLOW_DOWN_STRETCH_SETTING, SLOW_SETTINGS,
-    WALL_SETTINGS, WEEKLY_CEILING_SETTING,
+    WEEKLY_CEILING_SETTING,
 };
 use phoebis_oauth::{
     grant_states, resets_left, Grant, GrantStatus, LimitResets, PollStatus, UsageService,
@@ -1214,7 +1214,7 @@ fn routing_conditions(
             json!({
                 "early_ms": null,
                 "projection_error": null,
-                "setting": WALL_SETTINGS,
+                "setting": [],
                 "walls": 0,
                 "windows": [],
             }),

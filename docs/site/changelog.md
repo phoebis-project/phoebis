@@ -60,9 +60,10 @@ the first release, 0.1.0.
   account that the upstream still serves ([Moves](routing.md#moves)), where the releases up to 0.3.3 store the poll's
   figure as read and read the window spent on the poll.
 - The `wall_reached` item of an account whose walls in the last 24 hours lie on weekly windows alone names
-  `weekly_ceiling` alone among its settings, and one whose newest wall lies on a weekly window reads `projection_error`
-  and `early_ms` as null ([Conditions and gauges](statistics.md#conditions-and-gauges)), where the releases up to 0.3.3
-  name `shed_cap` beside the weekly ceiling and read `projection_error` off a weekly projection round before the wall.
+  `weekly_ceiling` alone among its settings, one whose newest wall lies on a weekly window reads `projection_error` and
+  `early_ms` as null, and a cleared item names no setting
+  ([Conditions and gauges](statistics.md#conditions-and-gauges)), where the releases up to 0.3.3 name `shed_cap` beside
+  the weekly ceiling and on a cleared item and read `projection_error` off a weekly projection round before the wall.
 - The pool dialog's rail parent Load reads Quota and holds the groups Burn, 5-hour window, Weekly windows, Failover and
   Overage and plan end ([Pools](console.md#pools)), where the releases up to 0.3.3 hold Windows, Load shedding,
   Slow-down, Failover and Overage and plan end. Burn holds the burn average in the expert view. 5-hour window holds the
