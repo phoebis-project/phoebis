@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.4.0
 
 - The router runs shedding rounds on the 5-hour window alone: no round fires on the 7-day window, on a model week or on
   the Fable reservation ([Moves](routing.md#moves)), where the releases up to 0.3.3 run those rounds. A session that
