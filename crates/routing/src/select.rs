@@ -1685,7 +1685,8 @@ fn closes(
     }
 }
 
-/// The prediction of the weekly window `window` where the pool's ceiling line closes `account_id` on it.
+/// The prediction of the weekly window `window` where it closes `account_id` against the pool's `weekly_ceiling`. The
+/// caller tests that the pool holds the ceiling line, a `weekly_ceiling` under 1.0 (`ceiling_line`).
 fn ceiling_closes(
     state: &RoutingState,
     pool: &PoolRow,
@@ -1699,7 +1700,8 @@ fn ceiling_closes(
     })
 }
 
-/// The prediction of `seven_day` and the figure where the Fable line closes `account_id`.
+/// The prediction of `seven_day` and the figure where they close `account_id` against the figure of the Fable line.
+/// The caller tests that the pool's option holds the Fable line for the request (`fable_line`).
 fn fable_line_closes(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
