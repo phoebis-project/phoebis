@@ -9,10 +9,18 @@ import { ageWord, HOUR, hourCeil, hourFloor } from '@/lib/time';
 import { UNIT_LABEL, type UnitPosition, type WeekPosition } from '@/lib/unit';
 import { windowHint } from '@/lib/windows';
 
+/**
+ * The word of each line, which names an account that the line closes as its fit, its partition, the obstacle of a
+ * refusal and the reason of a move off it.
+ */
+export const LINE_LABEL = { at_ceiling: 'at ceiling', fable_reserved: 'Fable reserved' } as const;
+
 /** Why a session's pin moved, as the pool card's moves tile, the rewrites legend and the routing log word it. */
 export const PIN_MIGRATION_LABEL: Record<PinMigrationReason, string> = {
+  at_ceiling: LINE_LABEL.at_ceiling,
   cooldown: 'failed over',
   drain: 'winding down',
+  fable_reserved: LINE_LABEL.fable_reserved,
   fast_lane: 'fast lane cooling',
   mark: 'account marked',
   overage: 'overage',
@@ -22,14 +30,15 @@ export const PIN_MIGRATION_LABEL: Record<PinMigrationReason, string> = {
 };
 /**
  * The pool's own balancing: what the pool card's move tile sums, the rule moves on the pool's member accounts in the
- * last hour.
+ * last hour. The spent rule names a move off an account at a line by the line's word.
  */
-export const RULE_MOVE_REASONS: readonly PinMigrationReason[] = ['drain', 'overage', 'return_to_plan', 'shed', 'spent'];
+export const RULE_MOVE_REASONS: readonly PinMigrationReason[] = ['at_ceiling', 'drain', 'fable_reserved', 'overage', 'return_to_plan', 'shed', 'spent'];
 /** The moves an answer forced on a session, which the pool card's move tile names apart from its count. */
 export const FAILOVER_MOVE_REASONS: readonly PinMigrationReason[] = ['cooldown', 'fast_lane', 'mark'];
 
 /** Why the router released a pin, in the order the selection found them, and the cause of a move it forced. */
 const PIN_RELEASE_LABEL: Record<PinReleaseReason, string> = {
+  at_ceiling: LINE_LABEL.at_ceiling,
   attempted: 'already tried by this request',
   budget: 'account at its budget',
   budget_unknown: 'account budget unknown',
@@ -38,6 +47,7 @@ const PIN_RELEASE_LABEL: Record<PinReleaseReason, string> = {
   deleted: 'account deleted',
   disconnected: 'account disconnected',
   expired: 'pin idle past the affinity window',
+  fable_reserved: LINE_LABEL.fable_reserved,
   fast_credits: 'usage credits unavailable for fast mode',
   fast_rate_limit: 'fast lane rate limited',
   funding_required: 'funding required',
@@ -56,14 +66,18 @@ export const releaseLabel = (reason: string): string => lookup(PIN_RELEASE_LABEL
 
 /**
  * The moves an account's state forced on a session: the cause words of a replaced pin's move that no rule and no
- * failover shares. `cooldown`, `overage` and `spent` stay in their lists, since a count keyed by the word alone
- * cannot tell a cause from the rule or the failover of the same word.
+ * failover shares. `cooldown`, `overage`, `spent` and the lines' words stay in their lists, since a count keyed by the
+ * word alone cannot tell a cause from the rule or the failover of the same word.
  */
 export const CAUSE_MOVE_REASONS: readonly PinReleaseReason[] = ['attempted', 'budget', 'budget_unknown', 'deleted', 'disconnected', 'fast_credits', 'fast_rate_limit', 'funding_required', 'paused', 'reauth_required', 'released', 'subscription_ended', 'unpaired', 'unserved'];
 
 /** A move's reason in words: a rule's or a failover's label, else the cause's words as a release reads them, else
  *  the word as the router sent it. */
 export const moveLabel = (reason: string): string => lookup(PIN_MIGRATION_LABEL, reason) ?? releaseLabel(reason);
+
+/** A move's destination fit in words, as the moves by reason draw it: a line's word by its label, each other fit with
+ *  its underscores as spaces. */
+export const moveFitLabel = (fit: string): string => lookup(LINE_LABEL, fit) ?? fit.replace(/_/g, ' ');
 
 /** The held bars: one per bucket with its milliseconds and request count, and the range's sum for the legend. */
 export function heldBars(answer: RewritesAnswer): { bars: HeldPoint[]; totalMs: number; totalRequests: number } {

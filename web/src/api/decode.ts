@@ -645,6 +645,9 @@ function decodeRecordCandidate(v: unknown): RecordCandidate {
     binding: strOrNull(c.binding),
     budget: list(c.budget).map(rec).map((b) => ({ budgetUsd: num(b.budget_usd), observedAt: isoOrNull(b.observed_at), period: str(b.period), periodEnd: isoOrNull(b.period_end), periodStart: isoOrNull(b.period_start), spentUsd: numOrNull(b.spent_usd) })),
     burn: numberMap(c.burn),
+    closed: orNull(c.closed, (x) => ({
+      ceiling: numOrNull(x.ceiling), figure: numOrNull(x.figure), line: str(x.line), prediction: numOrNull(x.prediction), room: numOrNull(x.room), since: isoOr(x.since, epoch), until: isoOrNull(x.until), window: str(x.window),
+    })),
     cooldowns: list(c.cooldowns).map(rec).map((x) => ({ blocking: bool(x.blocking), reason: str(x.reason), scope: str(x.scope), until: isoOr(x.until, epoch), window: str(x.window) })),
     credits: orNull(c.credits, (x) => ({ blocked: strOrNull(x.blocked), disabledReason: strOrNull(x.disabled_reason), enabled: bool(x.enabled), observedAt: isoOr(x.observed_at, epoch), utilization: numOrNull(x.utilization) })),
     enabled: bool(c.enabled), factor: numOrNull(c.factor), fit: strOrNull(c.fit), inFlight: num(c.in_flight), inFlightCap: num(c.in_flight_cap), inOverage: bool(c.in_overage), incarnation: num(c.incarnation), kind: accountKind(c.kind),
@@ -696,7 +699,7 @@ function decodeRecordSettings(x: Rec, version: number): RecordSettings {
     affinityMode: str(x.affinity_mode), affinityTtlSeconds: num(x.affinity_ttl_seconds), fableReservationShedding: boolOrNull(x.fable_reservation_shedding), inFlightCap: num(x.in_flight_cap),
     migrateWhenSpent: bool(x.migrate_when_spent),
     minSharedPrefixTokens: num(x.min_shared_prefix_tokens), overageMoveGraceMinutes: num(x.overage_move_grace_minutes), overagePolicy: str(x.overage_policy), poolUpdatedAt: isoOr(x.pool_updated_at, epoch),
-    preferSubscription: bool(x.prefer_subscription), retryInPlaceSeconds: num(x.retry_in_place_seconds), returnToPlan: strOrNull(x.return_to_plan), returnToPlanDwellSeconds: numOrNull(x.return_to_plan_dwell_seconds),
+    preferSubscription: bool(x.prefer_subscription), protectFableAllowance: strOrNull(x.protect_fable_allowance), retryInPlaceSeconds: num(x.retry_in_place_seconds), returnToPlan: strOrNull(x.return_to_plan), returnToPlanDwellSeconds: numOrNull(x.return_to_plan_dwell_seconds),
     sessionPlacement: str(x.session_placement), slowDown: boolOrNull(x.slow_down), slowDownHoldSeconds: numOrNull(x.slow_down_hold_seconds),
     slowDownStretchSeconds: numOrNull(x.slow_down_stretch_seconds), strategy: str(x.strategy), subagentPlacement: str(x.subagent_placement), warmSessions: str(x.warm_sessions), windDownMinutes: num(x.wind_down_minutes),
   };

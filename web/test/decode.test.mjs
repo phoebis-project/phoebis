@@ -903,6 +903,7 @@ test("every record version decodes its settings, a version 1 record's three remo
   const s = body.settings;
   assert.equal(v3.version, 3);
   assert.equal(v3.settings.fableReservationShedding, null, 'the captured record holds the option to protect the Fable allowance in the place of the switch, so it reads no switch');
+  assert.equal(v3.settings.protectFableAllowance, 'off', 'and it reads the option');
   assert.deepEqual(shedding(v3.settings), SHEDDING_FIELDS.map((f) => s[f]), 'a version 3 record reads the new names');
   assert.equal(v3.settings.legacy, null);
   assert.equal(d.decodeDecisionRecord({ ...body, settings: { ...s, load_shedding: false } }).settings.loadShedding, false, 'the switch reads off');
@@ -914,6 +915,7 @@ test("every record version decodes its settings, a version 1 record's three remo
   assert.deepEqual(shedding(v1.settings), [null, null, null, 0.5, 600, 900], 'the three renamed settings read the old names, the switch and the ceilings none');
   assert.deepEqual(v1.settings.legacy, { paceFloor: 0.05, selectBelowUtilization: 0.8, shedAheadOfPace: 0.2 });
   assert.equal(v1.settings.fableReservationShedding, null, 'a version 1 record, written before the Fable reservation option, reads none');
+  assert.equal(v1.settings.protectFableAllowance, null, 'nor the option to protect the Fable allowance, which a release after 0.3.3 first writes');
   assert.equal(v1.settings.strategy, s.strategy, 'every setting both versions name reads as today');
   const off = d.decodeDecisionRecord({ ...body, settings: { ...old, select_below_utilization: null, shed_ahead_of_pace: null }, version: 1 });
   assert.deepEqual(off.settings.legacy, { paceFloor: 0.05, selectBelowUtilization: null, shedAheadOfPace: null }, 'a setting the pool left off reads null');
@@ -938,13 +940,16 @@ test("a record before version 3 reads its session under the older member's name,
   assert.equal(session(3, { routing_session_id: 's2' }), null, 'a version 3 record reads no older name');
 });
 
-test("a record decodes the five settings, the hold's figures, the cause, the factor, the demand and the pin's cycle, and a record without them reads null", () => {
+test("a record decodes the five settings, the hold's figures, the cause, the factor, the demand, the pin's cycle and a member's close, and a record without them reads null", () => {
   const body = fixture('decision');
   const until = 1_791_724_600_000;
   const [chosen, ...others] = body.candidates;
   const slowed = d.decodeDecisionRecord({
     ...body,
-    candidates: [{ ...chosen, factor: 0.5, windows: { ...chosen.windows, five_hour: { ...Object.values(chosen.windows)[0], demand: 0.17 } } }, ...others],
+    candidates: [
+      { ...chosen, closed: { figure: 0.32, line: 'fable_reserved', room: 0.28, since: until - 3_600_000, until, window: 'seven_day' }, factor: 0.5, windows: { ...chosen.windows, five_hour: { ...Object.values(chosen.windows)[0], demand: 0.17 } } },
+      ...others,
+    ],
     outcome: {
       ...body.outcome,
       cause: { reason: 'rate_limit', scope: 'account', window: 'five_hour' },
@@ -959,6 +964,11 @@ test("a record decodes the five settings, the hold's figures, the cause, the fac
   assert.deepEqual(slowed.outcome.hold, { accountId: 'business', boundMs: 120_000, cohort: null, cycleMs: 20_000, factor: 0.5, reason: 'slow_down', speed: 0.6, stretchMs: 2_520_000, thresholdMs: 1_800_000, until: new Date(until).toISOString(), waitsFor: null });
   assert.deepEqual(slowed.outcome.cause, { cause: null, reason: 'rate_limit', scope: 'account', state: null, window: 'five_hour' }, "a cooldown's cause names no state");
   assert.deepEqual([slowed.candidates[0].factor, slowed.candidates[0].windows.five_hour.demand], [0.5, 0.17]);
+  assert.deepEqual(
+    slowed.candidates[0].closed,
+    { ceiling: null, figure: 0.32, line: 'fable_reserved', prediction: null, room: 0.28, since: new Date(until - 3_600_000).toISOString(), until: new Date(until).toISOString(), window: 'seven_day' },
+    "the Fable line's close reads its room and figure, and the ceiling line's members none",
+  );
   assert.deepEqual([slowed.pin.cycleMs, slowed.pin.slowDownUntil], [20_000, new Date(until).toISOString()]);
   const marked = d.decodeDecisionRecord({ ...body, outcome: { ...body.outcome, cause: { cause: 'refresh_failed', state: 'reauth_required' } } }).outcome.cause;
   assert.deepEqual(marked, { cause: 'refresh_failed', reason: null, scope: null, state: 'reauth_required', window: null }, "a mark's cause names no scope");
@@ -967,6 +977,7 @@ test("a record decodes the five settings, the hold's figures, the cause, the fac
   const older = structuredClone(body);
   for (const key of ['return_to_plan', 'return_to_plan_dwell_seconds', 'slow_down', 'slow_down_hold_seconds', 'slow_down_stretch_seconds']) delete older.settings[key];
   for (const c of older.candidates) {
+    delete c.closed;
     delete c.factor;
     for (const w of Object.values(c.windows)) delete w.demand;
   }
@@ -978,7 +989,7 @@ test("a record decodes the five settings, the hold's figures, the cause, the fac
   assert.deepEqual(settings(before.settings), [null, null, null, null, null], 'the five settings read as not recorded');
   assert.deepEqual(before.outcome.hold, { accountId: 'business', boundMs: 60_000, cohort: null, cycleMs: null, factor: null, reason: 'cap', speed: null, stretchMs: null, thresholdMs: null, until: null, waitsFor: null });
   assert.equal(before.outcome.cause, null);
-  assert.ok(before.candidates.every((c) => c.factor === null && Object.values(c.windows).every((w) => w.demand === null)), 'no factor and no demand');
+  assert.ok(before.candidates.every((c) => c.closed === null && c.factor === null && Object.values(c.windows).every((w) => w.demand === null)), 'no close, no factor and no demand');
   assert.deepEqual([before.pin.cycleMs, before.pin.slowDownUntil], [null, null]);
   assert.equal(before.version, 3, 'the record stays version 3');
 });

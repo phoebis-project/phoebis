@@ -231,6 +231,7 @@ function settingsNow(pool: PoolSeed): RecordSettings {
     overagePolicy: pool.overagePolicy,
     poolUpdatedAt: pool.updatedAt,
     preferSubscription: pool.preferSubscription,
+    protectFableAllowance: null,
     retryInPlaceSeconds: pool.retryInPlaceSeconds,
     returnToPlan: pool.returnToPlan,
     returnToPlanDwellSeconds: pool.returnToPlanDwellSeconds,
@@ -592,6 +593,7 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
       binding: null,
       budget,
       burn,
+      closed: null,
       cooldowns,
       credits: fast ? creditsAt(a.id, at) : null,
       enabled: enabledAt(a, at),
@@ -3841,7 +3843,7 @@ const WIDE_BOOKING = bookingOf(WIDE_ACCOUNT, { five_hour: 0.00145, seven_day: 0.
 const WIDE_ANSWERED: Omit<DecisionRecord, 'raw'> = {
   candidates: [
     {
-      accountId: WIDE_ACCOUNT, allowanceKnown: true, budget: [], burn: WIDE_BURN, cooldowns: [], credits: null, enabled: true, factor: null, fit: 'fits', inFlight: 0, inFlightCap: 16,
+      accountId: WIDE_ACCOUNT, allowanceKnown: true, budget: [], burn: WIDE_BURN, closed: null, cooldowns: [], credits: null, enabled: true, factor: null, fit: 'fits', inFlight: 0, inFlightCap: 16,
       inOverage: false, incarnation: 1, kind: 'oauth', obstacle: null, overage: null,
       pace: { burn: WIDE_BURN.seven_day, deadline: iso(WIDE_END), end: iso(WIDE_END), fableReservation: null, hours: WIDE_HOURS, remaining: WIDE_ROOM, reset: iso(WIDE_WEEK_RESET), score: WIDE_SCORE, window: 'seven_day' },
       partition: null, planTier: 'max_20x', prefix: NO_PREFIX, priority: 0, rank: 1,
@@ -3881,7 +3883,7 @@ const WIDE_ANSWERED: Omit<DecisionRecord, 'raw'> = {
   seq: 1,
   settings: {
     affinityMode: 'always', affinityTtlSeconds: 600, burnAverageSeconds: 1_800, fableReservationShedding: false, fiveHourCeiling: 0.95, inFlightCap: 16, legacy: null, loadShedding: true, migrateWhenSpent: true,
-    minSharedPrefixTokens: 20_000, overageMoveGraceMinutes: 30, overagePolicy: 'prefer_plan', poolUpdatedAt: iso(WIDE_AT - 9 * DAY), preferSubscription: true, retryInPlaceSeconds: 60, returnToPlan: 'always',
+    minSharedPrefixTokens: 20_000, overageMoveGraceMinutes: 30, overagePolicy: 'prefer_plan', poolUpdatedAt: iso(WIDE_AT - 9 * DAY), preferSubscription: true, protectFableAllowance: null, retryInPlaceSeconds: 60, returnToPlan: 'always',
     returnToPlanDwellSeconds: 900, sessionPlacement: 'by_warm_prefix', shedCap: 0.2, shedDwellSeconds: 900, slowDown: false, slowDownHoldSeconds: 120, slowDownStretchSeconds: 9_000, strategy: 'pace',
     subagentPlacement: 'by_strategy', warmSessions: 'when_needed', weeklyCeiling: 1, windDownMinutes: 30,
   },

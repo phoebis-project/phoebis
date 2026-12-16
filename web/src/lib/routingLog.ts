@@ -1,8 +1,8 @@
 import { iso, list, numOrNull as num, oneOf, strings, strOrNull as str } from '@/api/decode';
 import { FACT_UNIT_VALUES, RESET_OUTCOME_VALUES } from '@/api/types';
-import type { CohortHold, DecisionKind, DecisionRecord, DecisionSummary, FactEntity, FactUnit, ModelTiers, PinReason, Placement, PrefixEntry, RecordCandidate, RecordCompletion, RecordOutcome, RecordSettings, Refusal, ResetOutcome, RoutingEvent, RoutingLogRow, WalkFact, WalkStep } from '@/api/types';
+import type { CohortHold, DecisionKind, DecisionRecord, DecisionSummary, FactEntity, FactUnit, ModelTiers, PinReason, Placement, PrefixEntry, RecordCandidate, RecordClosed, RecordCompletion, RecordOutcome, RecordSettings, Refusal, ResetOutcome, RoutingEvent, RoutingLogRow, WalkFact, WalkStep } from '@/api/types';
 import { accountHref, type LogFilters, requestHref, ROUTING_LOG_CODEC, type RangeValue, SESSIONS_CODEC } from './address';
-import { FAILOVER_MOVE_REASONS, moveLabel, releaseLabel, RULE_MOVE_REASONS, type WeekReading } from './analytics';
+import { FAILOVER_MOVE_REASONS, LINE_LABEL, moveLabel, releaseLabel, RULE_MOVE_REASONS, type WeekReading } from './analytics';
 import { tierOrder } from './costs';
 import { has, lookup } from './counts';
 import type { ChipText } from './filterBar';
@@ -255,12 +255,15 @@ const pair = (key: FactKey, value: number | string, unit: FactUnit | null, now: 
 
 const STRATEGY_WORD: Record<string, string> = { pace: 'Pace', priority: 'priority', round_robin: 'round robin' };
 const RUNG_WORD: Record<string, string> = { content: 'content rung', static: 'static rung', with_main: 'with main rung' };
-/** What a probe's pinned member could not get past. Any other name reads as sent. */
+/** What a probe's pinned member could not get past, and the line of a protected exhaustion. Any other name reads as
+ *  sent. */
 const OBSTACLE_WORD: Record<string, string> = {
+  at_ceiling: LINE_LABEL.at_ceiling,
   attempted: 'already tried',
   budget_unknown: INELIGIBLE_LABEL.budget_unknown,
   cooldown: INELIGIBLE_LABEL.cooldown,
   credits: 'credits unavailable',
+  fable_reserved: LINE_LABEL.fable_reserved,
   no_pin: 'no pin',
   operator: INELIGIBLE_LABEL.unavailable,
   overage: INELIGIBLE_LABEL.overage,
@@ -941,6 +944,7 @@ const WALK_KEY: Record<string, string> = {
   ahead_five_hour: '5h ahead',
   ahead_seven_day: '7d ahead',
   at_cap: 'at cap',
+  at_ceiling: LINE_LABEL.at_ceiling,
   attempt: 'attempt',
   binding: 'binding',
   bound_ms: 'bound',
@@ -973,6 +977,7 @@ const WALK_KEY: Record<string, string> = {
   excess: 'excess',
   expires_at: 'expires at',
   fable_reservation: 'Fable reservation',
+  fable_reserved: LINE_LABEL.fable_reserved,
   factor: 'speed',
   fast: 'fast',
   fired_by: 'fired by',
@@ -995,6 +1000,7 @@ const WALK_KEY: Record<string, string> = {
   ladder: 'ladder',
   lane: 'lane',
   last_shed_age_ms: 'last round',
+  line: 'line',
   marked: 'marked',
   marks: 'marks',
   migrate_when_spent: 'move when spent',
@@ -1089,6 +1095,8 @@ function textWord(key: string, value: string): string {
       return wordOf(LABELS, value);
     case 'fable_reservation':
       return wordOf(RESERVATION_WORD, value);
+    case 'line':
+      return wordOf(LINE_LABEL, value);
     case 'obstacle':
       return wordOf(OBSTACLE_WORD, value);
     case 'reason':
@@ -1140,9 +1148,9 @@ function laneChips(lane: string): Chip[] {
 /**
  * An exhausted line's obstacle, `account:name` as the engine weighs it, the account as the key. An operator obstacle
  * reads the member's own pause or state whatever obstacle the member's row carries. Any other obstacle reads the
- * member's row words and hover where the row's own obstacle carries the line's name, and otherwise the partition's
- * word or the obstacle's label: the selector names `spent` over a row with no obstacle where a plan window or a
- * model's week passed the member over, which is no spend cap.
+ * member's row words and hover where the row's own obstacle carries the line's name, a line's word reads the member's
+ * close, and otherwise the obstacle reads the partition's word or its label: the selector names `spent` over a row with
+ * no obstacle where a plan window or a model's week passed the member over, which is no spend cap.
  */
 function obstacleChip(text: string, record: DecisionRecord, now: number): Chip {
   const at = text.lastIndexOf(':');
@@ -1154,7 +1162,9 @@ function obstacleChip(text: string, record: DecisionRecord, now: number): Chip {
       ? operatorWords(member)
       : member !== undefined && member.obstacle !== null && member.obstacle.name === name
         ? rowObstacleChip(member, member.obstacle, now)
-        : obstacleNameChip(name);
+        : member?.closed?.line === name
+          ? closedChip(member.closed, now)
+          : obstacleNameChip(name);
   return id === '' ? { label: 'obstacle', title, value } : { label: id, labelEntity: accountEntity(id), title, value };
 }
 
@@ -1430,7 +1440,15 @@ export function verdictChips(record: DecisionRecord, row: DecisionSummary): Chip
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 const VERDICT_BADGE: Record<string, string> = { held_on: 'held on', not_needed: 'not needed' };
-const PARTITION_WORD: Record<string, string> = { above_ceiling: 'above the ceiling', at_cap: 'at its cap', floor: 'at the Pace floor', spent: 'window spent', winding_down: 'winding down' };
+const PARTITION_WORD: Record<string, string> = {
+  above_ceiling: 'above the ceiling',
+  at_cap: 'at its cap',
+  at_ceiling: LINE_LABEL.at_ceiling,
+  fable_reserved: LINE_LABEL.fable_reserved,
+  floor: 'at the Pace floor',
+  spent: 'window spent',
+  winding_down: 'winding down',
+};
 const obstacleNameChip = (name: string): Chip => ({ title: hintOf(name), value: lookup(PARTITION_WORD, name) ?? wordOf(OBSTACLE_WORD, name) });
 
 /**
@@ -1489,6 +1507,24 @@ const spentChip = (o: NonNullable<RecordCandidate['obstacle']>, now: number): { 
 };
 
 /**
+ * A closed member's chip: the line's word until the line's window resets, and on hover what the line read on that
+ * window, the room and the Fable room or the prediction and the ceiling, since the selection that first read the
+ * member there. While the close holds, a reading two points short of the line keeps it, so the figures name no side.
+ */
+function closedChip(closed: RecordClosed, now: number): Chip {
+  const until = closed.until === null ? '' : ` until ${formatFact(closed.until, 'time', now)}`;
+  const tag = windowTagWord(closed.window);
+  const read: [string, number | null][] = [
+    [`${tag} room`, closed.room],
+    ['Fable room', closed.figure],
+    [tag, closed.prediction],
+    ['ceiling', closed.ceiling],
+  ];
+  const figures = read.flatMap(([label, share]) => (share === null ? [] : [`${label} ${fmtPct(share)}`]));
+  return { title: `${[...figures, `closed since ${formatFact(closed.since, 'time', now)}`].join(', ')}${until}`, value: `${wordOf(LINE_LABEL, closed.line)}${until}` };
+}
+
+/**
  * A failover's cause in one spelling for the event card and the record card: a cooldown's reason and window as
  * `cooldownWords` spells them ("429 on 5h", "fast lane 429"), a mark as `<state> by <cause>` in the words the account
  * state card reads.
@@ -1539,22 +1575,33 @@ function rowObstacleChip(c: RecordCandidate, obstacle: NonNullable<RecordCandida
 
 /**
  * The chip of a member whose fit fell short, on a placement's own member and on a move's destination alike: rewrite
- * only and least bad warn, an ending account is neutral, and a member with no allowance left reads in the tone the
- * Pools card gives the word.
+ * only, least bad and a steering line's word warn, an ending account is neutral, and a member with no allowance left or
+ * at the ceiling line, which refuses, reads in the tone the Pools card gives the word.
  */
-const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = { ending: { tone: 'neutral', word: 'ending' }, least_bad: { tone: 'warning', word: LAST_RESORT_LABEL.least_bad }, rewrite_only: { tone: 'warning', word: LAST_RESORT_LABEL.rewrite_only }, spent: { tone: 'serious', word: LAST_RESORT_LABEL.spent } };
+const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = {
+  at_ceiling: { tone: 'serious', word: LAST_RESORT_LABEL.at_ceiling },
+  ending: { tone: 'neutral', word: 'ending' },
+  fable_reserved: { tone: 'warning', word: LAST_RESORT_LABEL.fable_reserved },
+  least_bad: { tone: 'warning', word: LAST_RESORT_LABEL.least_bad },
+  rewrite_only: { tone: 'warning', word: LAST_RESORT_LABEL.rewrite_only },
+  spent: { tone: 'serious', word: LAST_RESORT_LABEL.spent },
+};
 
-/** The verdict cell's one chip, and the tone it carries where it names a fit, on a placement's own member and on a
- *  move's destination alike. */
+/**
+ * The verdict cell's one chip, and the tone it carries where it names a fit, on a placement's own member and on a
+ * move's destination alike. A partition or a fit that names the member's line reads the close, and so does a member at
+ * a line that nothing else decided, such as a pin renewed under a steering line or a move's source.
+ */
 function verdictChipOf(c: RecordCandidate, now: number): { chip: Chip | null; tone: VerdictTone | null } {
   const untoned = (chip: Chip | null) => ({ chip, tone: null });
+  const closedAs = (word: string | null): Chip | null => (c.closed !== null && c.closed.line === word ? closedChip(c.closed, now) : null);
   if (c.obstacle !== null) return untoned(rowObstacleChip(c, c.obstacle, now));
-  if (c.partition !== null) return untoned({ title: hintOf(c.partition), value: wordOf(PARTITION_WORD, c.partition) });
+  if (c.partition !== null) return untoned(closedAs(c.partition) ?? { title: hintOf(c.partition), value: wordOf(PARTITION_WORD, c.partition) });
   // The cap held the request on its member whatever that member's fit, so the cap explains the hold.
   if (c.verdict === 'held_on' && c.inFlight >= c.inFlightCap) return untoned(plain('at its cap'));
   const fit = c.fit === null ? undefined : lookup(FIT_CHIP, c.fit);
-  if (fit !== undefined) return { chip: plain(fit.word), tone: fit.tone };
-  return untoned(placementChipOf(c));
+  if (fit !== undefined) return { chip: closedAs(c.fit) ?? plain(fit.word), tone: fit.tone };
+  return untoned(placementChipOf(c) ?? (c.closed === null ? null : closedChip(c.closed, now)));
 }
 
 function placementChipOf(c: RecordCandidate): Chip | null {
@@ -1669,10 +1716,12 @@ function projectionTitle(c: RecordCandidate, now: number): string | null {
 
 /**
  * The time a pin could stay before its window that binds reaches the ceiling, unbounded where nothing binds. A spent
- * member states no runway, and neither does a member inside its wind-down whose runway is null, so each reads null.
+ * member and one at a line state no runway, and neither does a member inside its wind-down whose runway is null, so
+ * each reads null.
  */
-const runwayText = (fit: string, ms: number | null): string | null => (fit === 'spent' || (fit === 'ending' && ms === null) ? null : ms === null ? 'unbounded' : ms === 0 ? 'none' : span(ms));
-/** A candidate's runway cell, a dash for a candidate with no fit, a spent one or an ending one with no runway. */
+const runwayText = (fit: string, ms: number | null): string | null => (fit === 'spent' || has(LINE_LABEL, fit) || (fit === 'ending' && ms === null) ? null : ms === null ? 'unbounded' : ms === 0 ? 'none' : span(ms));
+/** A candidate's runway cell, a dash for a candidate with no fit, a spent one, one at a line or an ending one with no
+ *  runway. */
 const runwayWord = (c: RecordCandidate) => (c.fit === null ? '-' : (runwayText(c.fit, c.runwayMs) ?? '-'));
 
 /** A spend window's lines: the share over the reset, and the estimate's word where no head has named the reset yet. */
@@ -1759,6 +1808,7 @@ const SETTINGS_ROWS: { key: SettingKey; label: string }[] = [
   { key: 'subagentPlacement', label: 'Subagents placed by' },
   { key: 'fiveHourCeiling', label: '5-hour ceiling' },
   { key: 'weeklyCeiling', label: 'Weekly ceiling' },
+  { key: 'protectFableAllowance', label: 'Protect Fable allowance' },
   { key: 'loadShedding', label: 'Load shedding' },
   { key: 'migrateWhenSpent', label: 'Move when spent' },
   { key: 'overageMoveGraceMinutes', label: 'Overage grace' },
@@ -1783,8 +1833,9 @@ const SHARES: readonly SettingKey[] = ['fiveHourCeiling', 'shedCap', 'weeklyCeil
 /** The settings a record from before carries no value for, since its pool had none of them when it was written. */
 const UNRECORDED: readonly SettingKey[] = ['fiveHourCeiling', 'loadShedding', 'returnToPlan', 'returnToPlanDwellSeconds', 'slowDown', 'slowDownHoldSeconds', 'slowDownStretchSeconds', 'weeklyCeiling'];
 /** The settings for which a record stored before the router wrote them draws no row, where `settingValue` would read
- *  the null as off. */
-const UNWRITTEN: readonly SettingKey[] = ['fableReservationShedding'];
+ *  the null as off. A record of a release up to 0.3.3 holds the Fable reservation's switch and no option to protect
+ *  the Fable allowance, and a later one the option alone. */
+const UNWRITTEN: readonly SettingKey[] = ['fableReservationShedding', 'protectFableAllowance'];
 
 /** One setting's value as the grid draws it: a span, a share, `on` or `off`, or the setting's word. */
 function settingValue(key: SettingKey, settings: RecordSettings): string {
@@ -1919,6 +1970,7 @@ export function outcomeRows(record: DecisionRecord, now: number, row?: DecisionS
       chips: [
         ...(x.status !== null ? [plain(String(x.status), 'status')] : []),
         ...(x.window !== null ? [plain(windowTagWord(storedFableKey(x.window)), 'window')] : []),
+        ...(x.kind === 'protected' && x.obstacle !== null ? [plain(wordOf(LINE_LABEL, x.obstacle), 'line')] : []),
         ...(x.reason !== null ? [plain(wordOf(CREDITS_WORD, x.reason), 'cause')] : []),
         plain(x.deadline === null ? 'none' : formatFact(x.deadline, 'time', at), x.deadline === null ? 'retry' : 'retry after'),
       ],
@@ -2180,7 +2232,9 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
         const cause = rec(d.cause);
         add('Cause', plain(causeWords({ cause: str(cause.cause), reason: str(cause.reason), scope: str(cause.scope), state: str(cause.state), window: str(cause.window) })));
       }
-      add('Moved by', plain(caused ? "the account's state" : RULE_MOVES.has(reason) ? `${words(reason)} rule` : FAILOVER_MOVES.has(reason) ? 'failover' : words(reason || 'move')));
+      // The spent rule moves a pin off an account at a line under the line's word.
+      const rule = has(LINE_LABEL, reason) ? 'spent' : reason;
+      add('Moved by', plain(caused ? "the account's state" : RULE_MOVES.has(reason) ? `${words(rule)} rule` : FAILOVER_MOVES.has(reason) ? 'failover' : words(reason || 'move')));
       // A move the gate read carries its verdict, and the detail carries a null runway where no window bounds it. A
       // landing on a spent member, or on one inside its wind-down, states no runway, so its null draws no line.
       const fit = str(d.fit);

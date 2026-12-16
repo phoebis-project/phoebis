@@ -53,7 +53,7 @@ const step = (name, verdict, facts = []) => ({ facts, step: name, verdict });
 const fact = (key, value, unit = null, accountId = null) => ({ accountId, key, unit, value });
 const RULES = ['move:spent', 'move:overage', 'move:return_to_plan', 'move:drain', 'move:shed'];
 const RUNGS_NONE = () => ['rung:content', 'rung:with_main', 'rung:static'].map((r) => step(r, 'none'));
-const PARTITIONS = ['Spent', 'At cap', 'No fit', 'Winding down'];
+const PARTITIONS = ['Spent', 'At ceiling', 'Fable reserved', 'At cap', 'No fit', 'Winding down'];
 const LEGACY_PARTITIONS = ['Spent', 'At cap', 'Above ceiling', 'Winding down', 'Floor'];
 const FRESH_LINE = (pin, eligible) => [`Pin: ${pin} (taken)`, `Eligible: ${eligible} (taken)`, ...PARTITIONS.map((w) => `${w} (taken)`)];
 const FIVE_RULES = (verdict, state) => ['spent', 'overage', 'return to plan', 'drain', 'shed'].map((w) => `${w}: ${verdict} (${state})`);
@@ -140,8 +140,12 @@ test("the story's records give their stations, states, host and termini", async 
   assert.deepEqual([fresh.shape, fresh.decisive, fresh.host, fresh.branch], ['fresh', 'pick', 'pick', null]);
   assert.deepEqual(terminiOf(fresh), THREE_TERMINI(['chosen', 'placed']));
   assert.deepEqual(stationOf(fresh, 'pick').second, ['Pace P0']);
-  assert.deepEqual(fresh.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.head, s.badge, s.tone]), [['Spent', 'off', 'neutral'], ['At cap', '0 out', 'good'], ['No fit', '1 out', 'warning'], ['Winding down', '0 out', 'good']]);
-  assert.deepEqual(fresh.brackets.map((b) => [b.word, b.level, b.stations.length]), [['Partitions', 'line', 4], ['Rungs', 'line', 3]]);
+  // The story's records hold no fact of either line, so those two stations read as the record not carrying them.
+  assert.deepEqual(
+    fresh.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.head, s.badge, s.tone]),
+    [['Spent', 'off', 'neutral'], ['At ceiling', 'not recorded', 'neutral'], ['Fable reserved', 'not recorded', 'neutral'], ['At cap', '0 out', 'good'], ['No fit', '1 out', 'warning'], ['Winding down', '0 out', 'good']],
+  );
+  assert.deepEqual(fresh.brackets.map((b) => [b.word, b.level, b.stations.length]), [['Partitions', 'line', 6], ['Rungs', 'line', 3]]);
   assert.deepEqual(fresh.stations.filter((s) => s.stub !== null).map((s) => `${s.id} ${s.stub}`), ['rung:content match', 'rung:with_main match', 'rung:static match']);
   assert.deepEqual(stationOf(fresh, 'rung:content').head, 'Rung: content');
   assert.equal(fresh.stations.filter((s) => s.decisive).length, 1);
@@ -252,7 +256,7 @@ test("the story's records give their stations, states, host and termini", async 
   assert.deepEqual(fresh.leaves.slice(0, 2).map(d.leafName), ['primary, chosen, rewrite only', `secondary, out, ${fresh.leaves[1].chip.value}`]);
 });
 
-test('a move draws Fit after Move and Reserve after its pick or its static rung, and a fresh line draws the four partition stations', async () => {
+test('a move draws Fit after Move and Reserve after its pick or its static rung, and a fresh line draws the six partition stations', async () => {
   const trackOf = (m) => m.stations.filter((s) => s.level === 'track').map((s) => s.id);
   // The shed rule and the least-bad move pick among their destinations, so Reserve stands after Pick on the track.
   for (const [id, fit, tone] of [['req_868264bc-611/1', 'fits', 'good'], ['req_5b2e8d47-c19/1', 'least bad', 'warning']]) {
@@ -271,9 +275,12 @@ test('a move draws Fit after Move and Reserve after its pick or its static rung,
   assert.deepEqual(trackOf(spent), ['move', 'fit', 'cap_filter', 'partitions', 'rung:content', 'rung:with_main', 'rung:static', 'reserve']);
   assert.deepEqual([stationOf(spent, 'fit').badge, stationOf(spent, 'fit').tone, spent.decisive, spent.host], ['rewrite only', 'warning', 'rung:static', 'rung:static']);
   assert.deepEqual(d.layoutStrip(spent, 958).paths.filter((p) => p.kind === 'track').map((p) => p.state), ['taken']);
-  // A fresh line draws the engine's four partitions, then Reserve after Pick before the termini.
+  // A fresh line draws the engine's six partitions, then Reserve after Pick before the termini.
   const fresh = modelOf(await recordOf('req_ef099b34-453/1'));
-  assert.deepEqual(fresh.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.word, s.badge]), [['Spent', 'off'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out']]);
+  assert.deepEqual(
+    fresh.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.word, s.badge]),
+    [['Spent', 'off'], ['At ceiling', 'not recorded'], ['Fable reserved', 'not recorded'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out']],
+  );
   assert.deepEqual(fresh.stations.slice(-2).map((s) => [s.id, s.badge, s.state]), [['pick', 'chosen', 'taken'], ['reserve', 'booked', 'taken']]);
   const layout = d.layoutStrip(fresh, 958);
   const taken = layout.paths.find((p) => p.kind === 'curve' && p.state === 'taken');
@@ -581,7 +588,7 @@ test('a record with no slot step expects the slot its outcome names after its la
   for (const s of m.stations.slice(2)) assert.ok(highestAt(curves[2].d, layout.stations[s.id].x) > layout.y0 + d.RADIUS, `the taken path to Refused passes under the idle ${s.id}`);
   assert.ok(curves[2].d.startsWith(`M${layout.stations.eligible.x} ${layout.y0 + d.RADIUS} `), 'the taken path drops from the decisive Eligible toward Refused');
   assert.equal(layout.labels.eligible.above, true);
-  assert.deepEqual(layout.paths.filter((p) => p.kind === 'edge').map((p) => p.state), ['taken', ...Array(8).fill('idle')]);
+  assert.deepEqual(layout.paths.filter((p) => p.kind === 'edge').map((p) => p.state), ['taken', ...Array(10).fill('idle')]);
 });
 
 test('a live pin that turned ineligible is decided by its recorded pick, never by a renewal', async () => {
@@ -677,7 +684,7 @@ test("at the strip's 640 px floor a version 1 placement with five partitions kee
 test("the layout spaces by weight and keeps the surface's height", async () => {
   const freshModel = modelOf(await recordOf('req_ef099b34-453/1'));
   const fresh = d.layoutStrip(freshModel, 958);
-  assert.ok(fresh.unit > 50 && fresh.unit < 60, `the unit is ${fresh.unit}`);
+  assert.ok(fresh.unit > 40 && fresh.unit < 50, `the unit is ${fresh.unit}`);
   assert.equal(fresh.width, 958);
   const xs = freshModel.stations.map((s) => fresh.stations[s.id].x);
   assert.ok(xs.every((x, i) => i === 0 || x > xs[i - 1]), 'every x increases');
@@ -691,7 +698,7 @@ test("the layout spaces by weight and keeps the surface's height", async () => {
   assert.deepEqual(Object.entries(fresh.labels).filter(([, l]) => l.above).map(([id]) => id), ['pick']);
   assert.deepEqual(fresh.leaves.map((p) => [p.x, p.y]), [0, 1, 2, 3].map((i) => [fresh.stations.pick.x - 16, 180 + i * 30]));
   const kinds = (layout) => layout.paths.reduce((n, p) => ({ ...n, [p.kind]: (n[p.kind] ?? 0) + 1 }), {});
-  assert.deepEqual(kinds(fresh), { curve: 3, edge: 10, fan: 1, stub: 3, tick: 4 });
+  assert.deepEqual(kinds(fresh), { curve: 3, edge: 12, fan: 1, stub: 3, tick: 4 });
   assert.deepEqual(fresh.paths.filter((p) => p.kind === 'curve').map((p) => p.state), ['taken', 'idle', 'idle']);
   assert.deepEqual(fresh.paths.filter((p) => p.kind === 'tick').map((p) => p.state), ['taken', 'idle', 'idle', 'idle']);
   assert.deepEqual(fresh.brackets.map((b) => b.word), ['Partitions', 'Rungs']);
@@ -719,12 +726,12 @@ test("the layout spaces by weight and keeps the surface's height", async () => {
   // The rung's track comes down into the Reserve it booked, which runs on into Chosen.
   assert.ok(staticLayout.paths.find((p) => p.kind === 'track').d.endsWith(`${staticLayout.stations.reserve.x} 128`), "the rung's track comes down into Reserve");
   assert.deepEqual(staticLayout.paths.filter((p) => p.kind === 'curve').map((p) => p.state), ['taken', 'idle', 'idle']);
-  assert.deepEqual(staticLayout.paths.filter((p) => p.kind === 'edge').map((p) => p.state), [...Array(8).fill('taken'), 'idle', 'idle']);
+  assert.deepEqual(staticLayout.paths.filter((p) => p.kind === 'edge').map((p) => p.state), [...Array(10).fill('taken'), 'idle', 'idle']);
 
   const freshRecord = await recordOf('req_ef099b34-453/1');
   const unpartitioned = modelOf({ ...freshRecord, walk: freshRecord.walk.filter((s) => s.step !== 'partitions') });
-  assert.deepEqual(unpartitioned.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => s.state), Array(4).fill('inferred'));
-  assert.deepEqual(d.layoutStrip(unpartitioned, 958).paths.filter((p) => p.kind === 'edge').map((p) => p.state), ['taken', ...Array(4).fill('inferred'), ...Array(5).fill('taken')]);
+  assert.deepEqual(unpartitioned.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => s.state), Array(6).fill('inferred'));
+  assert.deepEqual(d.layoutStrip(unpartitioned, 958).paths.filter((p) => p.kind === 'edge').map((p) => p.state), ['taken', ...Array(6).fill('inferred'), ...Array(5).fill('taken')]);
 
   const base = await recordOf('req_f8085653-422/1');
   const walk = [step('pin', 'match'), step('eligible', 'match'), step('move:spent', 'fired'), ...RULES.slice(1).map((r) => step(r, 'not_run')), step('cap_filter', 'dropped'), step('renew', 'renewed')];

@@ -515,8 +515,11 @@ export interface TrafficBucket {
 export const ELIGIBILITY_VALUES = ['budget', 'budget_unknown', 'cooldown', 'eligible', 'overage', 'spent', 'subscription_ended', 'unavailable', 'unknown'] as const;
 /** Why routing would refuse a pool member, or `eligible` when it would not. */
 export type MemberEligibility = (typeof ELIGIBILITY_VALUES)[number];
-/** A member's fit for a fresh session, from best to worst: a word's rank is its place in the list. */
-export const MEMBER_FIT_VALUES = ['fits', 'rewrite_only', 'least_bad', 'ending', 'spent'] as const;
+/**
+ * A member's fit for a fresh session, from best to worst: a word's rank is its place in the list. `fable_reserved` and
+ * `at_ceiling` name a member that a line closes, the Fable line and the weekly ceiling line.
+ */
+export const MEMBER_FIT_VALUES = ['fits', 'rewrite_only', 'least_bad', 'ending', 'fable_reserved', 'at_ceiling', 'spent'] as const;
 export type MemberFit = (typeof MEMBER_FIT_VALUES)[number];
 /** A fresh session's fit on a member under one regime of the cost model in force. */
 export interface RegimeFit {
@@ -526,7 +529,8 @@ export interface RegimeFit {
   /** The regime's name in the cost model, null for the base regime. */
   regime: string | null;
   /** The runway the router ranks the member by among the members of its fit, to the pool's ceiling under `fits` and
-   *  `rewrite_only` and to 1.0 under `least_bad`. Null for an unbounded runway and under `ending` and `spent`. */
+   *  `rewrite_only` and to 1.0 under `least_bad`. Null for an unbounded runway and under `ending`, `fable_reserved`,
+   *  `at_ceiling` and `spent`. */
   runwayMs: number | null;
 }
 
@@ -1113,11 +1117,12 @@ export interface CapturedBodies {
 
 /**
  * Why the router moved a session's pin: the reason string that a rule or a failover writes on a `pin_migrated` event
- * and a trace's `moved`. A move an account's state forced carries a cause word in its place, a `PinReleaseReason`,
- * beside the event's `reasons`.
+ * and a trace's `moved`. The spent rule writes a line's word, `at_ceiling` or `fable_reserved`, for a move off an
+ * account that the line closed. A move an account's state forced carries a cause word in its place, a
+ * `PinReleaseReason`, beside the event's `reasons`.
  */
 export type PinMigrationReason =
-  'cooldown' | 'drain' | 'fast_lane' | 'mark' | 'overage' | 'return_to_plan' | 'shed' | 'spent';
+  'at_ceiling' | 'cooldown' | 'drain' | 'fable_reserved' | 'fast_lane' | 'mark' | 'overage' | 'return_to_plan' | 'shed' | 'spent';
 
 /**
  * Why the router released a session's pin: the `reasons` of a `pin_expired` event, or of the `pin_migrated` event of a
@@ -1125,7 +1130,7 @@ export type PinMigrationReason =
  * that move. The drawer words any other name as sent.
  */
 export type PinReleaseReason =
-  'attempted' | 'budget' | 'budget_unknown' | 'client_error' | 'cooldown' | 'deleted' | 'disconnected' | 'expired' | 'fast_credits' | 'fast_rate_limit' | 'funding_required' | 'overage' | 'paused' | 'reauth_required' | 'released' | 'spent' | 'subscription_ended' | 'unpaired' | 'unserved';
+  'at_ceiling' | 'attempted' | 'budget' | 'budget_unknown' | 'client_error' | 'cooldown' | 'deleted' | 'disconnected' | 'expired' | 'fable_reserved' | 'fast_credits' | 'fast_rate_limit' | 'funding_required' | 'overage' | 'paused' | 'reauth_required' | 'released' | 'spent' | 'subscription_ended' | 'unpaired' | 'unserved';
 
 /** One event of a request's window, as `GET /admin/requests/{id}` lists them beside the summary. */
 export interface RequestEvent {
@@ -1317,6 +1322,10 @@ export interface Score {
   unit: string;
 }
 
+/**
+ * The exhaustion that answered the request. The kind `protected` is a refusing line's: `deadline` is the reset of
+ * `window`, the line's window, and `obstacle` the line's word, `at_ceiling` or `fable_reserved`.
+ */
 export interface Exhaustion { deadline: string | null; kind: string; obstacle: string | null; reason: string | null; status: number | null; window: string | null }
 /** The refusal's code (a key refusal's `revoked` and its siblings, a client's `drift` or `contract`) beside its
  *  sentence. */
@@ -1487,7 +1496,8 @@ export interface RecordPin {
 /**
  * The twenty-seven values that entered the decision, each named as the pool row names the field it was read from. A
  * version 1 record read the cap, the average and the dwell under their old names and carried neither the switch nor a
- * ceiling. The slow-down's three and the return-to-plan's two read null on a record from before them.
+ * ceiling. The slow-down's three and the return-to-plan's two read null on a record from before them. A record of a
+ * release up to 0.3.3 holds the Fable reservation's switch in the place of `protectFableAllowance`.
  */
 export interface RecordSettings {
   affinityMode: string;
@@ -1511,6 +1521,8 @@ export interface RecordSettings {
   overagePolicy: string;
   poolUpdatedAt: string;
   preferSubscription: boolean;
+  /** The pool's option `off`, `refuse` or `steer`. Null on a record of a release up to 0.3.3, which holds none. */
+  protectFableAllowance: string | null;
   retryInPlaceSeconds: number;
   returnToPlan: string | null;
   returnToPlanDwellSeconds: number | null;
@@ -1547,6 +1559,17 @@ export interface RecordCooldown {
   window: string;
 }
 
+export interface RecordClosed {
+  ceiling: number | null;
+  figure: number | null;
+  line: string;
+  prediction: number | null;
+  room: number | null;
+  since: string;
+  until: string | null;
+  window: string;
+}
+
 export interface RecordCredits {
   blocked: string | null;
   disabledReason: string | null;
@@ -1576,14 +1599,22 @@ export interface RecordCandidate {
   binding: string | null;
   /** The share of each plan window the sessions on the account burn per hour, empty on a version 1 record. */
   burn: Record<string, number>;
+  /**
+   * The line that closes the member to the request: the line's word, the line's window, that window's reset or null,
+   * and the instant a selection first read the member at the line. The Fable line reads the 7-day `room` and the
+   * `figure`, the whole Fable room, and the ceiling line the window's `prediction` and the pool's `ceiling`, the other
+   * shape's members null. Null for a member at no line and on a record of a release up to 0.3.3.
+   */
+  closed: RecordClosed | null;
   cooldowns: RecordCooldown[];
   credits: RecordCredits | null;
   enabled: boolean;
   /** The account's slow-down factor from its entry in force, null with none or on a record from before the member. */
   factor: number | null;
   /**
-   * `fits`, `rewrite_only`, `least_bad`, `ending` or `spent` where the gate or the no-fit partition read the candidate.
-   * `spent` stands on a placement's member that has no allowance left.
+   * `fits`, `rewrite_only`, `least_bad`, `ending` or `spent` where the gate or the no-fit partition read the candidate,
+   * and a line's word, `at_ceiling` or `fable_reserved`, for a member that the line closes. `spent` stands on a
+   * placement's member that has no allowance left.
    */
   fit: string | null;
   inFlight: number;

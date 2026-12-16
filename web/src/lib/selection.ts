@@ -1,6 +1,6 @@
 import type { Account, MemberEligibility, MemberFit, Pool, PoolMember, PoolStrategy, RegimeFit } from '@/api/types';
 import { MEMBER_FIT_VALUES } from '@/api/types';
-import { sentences } from './analytics';
+import { LINE_LABEL, sentences } from './analytics';
 import { fmtAbsolute, fmtDuration, fmtPct, fmtPeriodEnd, fmtRelative, fmtShortTime, instant, noun, sameLocalDay } from './format';
 import { endOf, isPaidSource, minuteSpan, planExtraUsage, planOverage, slowedOf, type SlowedDown } from './quota';
 import { MINUTE } from './time';
@@ -20,9 +20,19 @@ export const RULE_NOTE = 'A request for a Fable model is placed on the Fable win
 export type Ineligible = Exclude<MemberEligibility, 'eligible'>;
 export const INELIGIBLE_LABEL: Record<Ineligible, string> = { budget: 'at budget', budget_unknown: 'budget unknown', cooldown: 'in cooldown', overage: 'in overage', spent: 'spend cap reached', subscription_ended: 'subscription ended', unavailable: 'not available', unknown: 'unknown' };
 
-/** Why an eligible member takes a fresh session only once no better member can: the word of its fit. */
+/**
+ * Why an eligible member takes a fresh session only once no better member can, or none at a line that refuses one: the
+ * word of its fit.
+ */
 export type LastResort = Exclude<MemberFit, 'fits'>;
-export const LAST_RESORT_LABEL: Record<LastResort, string> = { ending: 'winding down', least_bad: 'least bad', rewrite_only: 'rewrite only', spent: 'window spent' };
+export const LAST_RESORT_LABEL: Record<LastResort, string> = {
+  at_ceiling: LINE_LABEL.at_ceiling,
+  ending: 'winding down',
+  fable_reserved: LINE_LABEL.fable_reserved,
+  least_bad: 'least bad',
+  rewrite_only: 'rewrite only',
+  spent: 'window spent',
+};
 
 /**
  * `deferred`: eligible but in overage under prefer_plan, so ranked after the plan-funded members of its tier. `end`:

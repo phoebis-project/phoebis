@@ -470,6 +470,7 @@ const candidate = (o) => ({
   allowanceKnown: true,
   budget: [],
   burn: {},
+  closed: null,
   cooldowns: [],
   credits: null,
   enabled: true,
@@ -498,7 +499,7 @@ const candidate = (o) => ({
 const completion = (o) => ({ cacheMapWritten: null, cacheReadTokens: null, cacheWriteTokens: null, completedAt: null, freed: false, heldMs: null, hit: null, inputTokens: null, inputTransformations: null, promisedTokens: null, status: null, ...o });
 const SETTINGS = {
   affinityMode: 'when_cached', affinityTtlSeconds: 600, burnAverageSeconds: 1_800, fableReservationShedding: true, fiveHourCeiling: 0.95, inFlightCap: 16, legacy: null, loadShedding: true, migrateWhenSpent: true, minSharedPrefixTokens: 20_000,
-  overageMoveGraceMinutes: 30, overagePolicy: 'prefer_plan', poolUpdatedAt: iso(ms(9, 5, 12)), preferSubscription: true, retryInPlaceSeconds: 60, returnToPlan: 'when_cold', returnToPlanDwellSeconds: 900,
+  overageMoveGraceMinutes: 30, overagePolicy: 'prefer_plan', poolUpdatedAt: iso(ms(9, 5, 12)), preferSubscription: true, protectFableAllowance: null, retryInPlaceSeconds: 60, returnToPlan: 'when_cold', returnToPlanDwellSeconds: 900,
   sessionPlacement: 'by_warm_prefix', shedCap: 0.5, shedDwellSeconds: 900, slowDown: true, slowDownHoldSeconds: 120, slowDownStretchSeconds: 1_800, strategy: 'pace', subagentPlacement: 'by_cohort', warmSessions: 'when_needed',
   weeklyCeiling: 1, windDownMinutes: 30,
 };

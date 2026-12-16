@@ -62,11 +62,13 @@ export const LEGACY_STATION_KINDS: Record<string, StationKind> = {
   selection: STATION_KINDS.selection,
 };
 export const GROUP_WORD: Record<StripGroup, string> = { moves: 'Moves', partitions: 'Partitions', rungs: 'Rungs' };
-export const PARTITION_FACTS = ['spent', 'at_cap', 'no_fit', 'winding_down'] as const; // the engine's order
+export const PARTITION_FACTS = ['spent', 'at_ceiling', 'fable_reserved', 'at_cap', 'no_fit', 'winding_down'] as const; // the engine's order
 export const LEGACY_PARTITION_FACTS = ['spent', 'at_cap', 'above_ceiling', 'winding_down', 'floor'] as const; // a version 1 record's
 export const PARTITION_STATION_WORD: Record<(typeof PARTITION_FACTS)[number] | (typeof LEGACY_PARTITION_FACTS)[number], string> = {
   above_ceiling: 'Above ceiling',
   at_cap: 'At cap',
+  at_ceiling: 'At ceiling',
+  fable_reserved: 'Fable reserved',
   floor: 'Floor',
   no_fit: 'No fit',
   spent: 'Spent',

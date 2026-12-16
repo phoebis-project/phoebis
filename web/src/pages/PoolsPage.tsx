@@ -994,7 +994,13 @@ function Eligibility({ verdict, account, now, periodEnd }: { account: Account | 
  * The wind-down's countdown carries its own title.
  */
 const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string | null; tone: 'serious' | 'warning' }> = {
+  at_ceiling: { taken: "its weekly windows read under the pool's weekly ceiling again", title: "A weekly window stands at the pool's weekly ceiling", tone: 'serious' },
   ending: { taken: 'no other account can take a fresh session', title: null, tone: 'warning' },
+  fable_reserved: {
+    taken: 'its 7-day room passes the room its Fable week left needs, or under Steer once no other account is open to the session',
+    title: 'Its 7-day room stands under the room its Fable week left needs, which the pool holds for Fable',
+    tone: 'warning',
+  },
   least_bad: { taken: 'no account fits a fresh session', title: 'A shared window stands at or past its ceiling', tone: 'warning' },
   rewrite_only: { taken: 'no account fits a fresh session', title: "A fresh session's burn would carry a shared window past its ceiling before it resets", tone: 'warning' },
   spent: { taken: 'no other account has allowance left', title: 'A shared window has no allowance left', tone: 'serious' },
@@ -1002,7 +1008,8 @@ const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string |
 
 /**
  * Why an eligible member waits for the rest, by the word of its fit: winding down with the time left to its end, the
- * two words that do not fit in the warning tone, and a spent window in the serious one.
+ * two words that do not fit and the Fable line in the warning tone, and a spent window and the ceiling line in the
+ * serious one.
  */
 function LastResort({ placement, now }: { now: number; placement: Placement }) {
   const word = placement.lastResort;
