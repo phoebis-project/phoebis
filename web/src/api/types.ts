@@ -569,9 +569,10 @@ export interface PoolMember {
    */
   fableLine: number | null;
   /**
-   * The share of the member's 7-day room Pace holds back for its expected Fable use, the reservation `paceScore`
-   * subtracts. Null on an API-key member, a usage-based seat and a member with no Fable reading, and while the router
-   * does not answer.
+   * The share of the member's 7-day room Pace holds back for Fable, the reservation `paceScore` subtracts: on a pool at
+   * `steer` or `refuse` the whole Fable room, `fableLine`, while the member is open to a request of another model, and
+   * the forecast of its Fable use on a member closed at its Fable line and on a pool at `off`. Null on an API-key
+   * member, a usage-based seat and a member with no Fable reading, and while the router does not answer.
    */
   fableReservation: number | null;
   /** The factor the pool's slow-down computed for the account, null where the account route answers no `slowDown`. */
@@ -1633,7 +1634,9 @@ export interface RecordCandidate {
     deadline: string | null;
     end: string | null;
     /**
-     * The share of the member's 7-day room the score holds back for its expected Fable use, null where none applies.
+     * The share of the member's 7-day room the score held back for Fable: on a pool at `steer` or `refuse` the whole
+     * Fable room, the figure of the Fable line, on a member open to the request, and the forecast of its Fable use until
+     * the deadline on a member closed to it and on a pool at `off`. Null where none applies.
      */
     fableReservation: number | null;
     hours: number | null;
