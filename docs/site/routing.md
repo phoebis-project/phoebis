@@ -67,13 +67,13 @@ outside its bound gets:
 | `session_placement` | `by_strategy` | `by_strategy` or `by_warm_prefix`: `session_placement must be by_strategy or by_warm_prefix`. See Selection |
 | `min_shared_prefix_tokens` | `20000` | a whole number, 0 or more. See Selection |
 | `five_hour_ceiling` | `0.95` | 0.5 to 1: `five_hour_ceiling is between 0.5 and 1.0`. The 5-hour window's ceiling. See The projection under Selection |
-| `weekly_ceiling` | `1.0` | 0.5 to 1: `weekly_ceiling is between 0.5 and 1.0`. The ceiling of the 7-day window and each model week. See The projection under Selection |
+| `weekly_ceiling` | `1.0` | 0.5 to 1: `weekly_ceiling is between 0.5 and 1.0`. The ceiling of the 7-day window and each model week, under 1.0 the ceiling line. See The projection under Selection, and The ceiling line and the Fable line |
+| `protect_fable_allowance` | `off` | `off`, `refuse` or `steer`: `protect_fable_allowance must be off, refuse, or steer`. The pool dialog's "Protect Fable allowance": under `steer` and `refuse` the Fable line closes an account whose 7-day room reads under its Fable room to the requests of the other models, and under `refuse` the pool also refuses such a request where no account is open to it. See The ceiling line and the Fable line |
 | `model_rules` | empty | an ordered list of `{pattern, not}`, at most 256: `model_rules holds at most 256 entries`. See Model rules |
-| `load_shedding` | `true` | a switch: off, no round runs. See Moves |
-| `fable_reservation_shedding` | `false` | a switch: on a `pace` pool with `load_shedding` on, a round also fires on an account whose 7-day room stands under its Fable reservation. See Moves |
-| `shed_cap` | `0.5` | 0.1 to 1: `shed_cap is between 0.1 and 1.0`. See Moves |
+| `load_shedding` | `true` | a switch, the pool dialog's "5-hour shedding": on, a shedding round moves sessions off an account whose 5-hour window would pass its ceiling, and off, no round runs. See Moves |
+| `shed_cap` | `0.5` | 0.1 to 1: `shed_cap is between 0.1 and 1.0`. The most of the burn of an account's pins that one 5-hour round removes, the pool dialog's "Shed cap". See Moves |
 | `burn_average_seconds` | `1800` | 600 to 7200: `burn_average_seconds is between 600 and 7200`. See Moves |
-| `shed_dwell_seconds` | `900` | 300 to 7200: `shed_dwell_seconds is between 300 and 7200`. See Moves |
+| `shed_dwell_seconds` | `900` | 300 to 7200: `shed_dwell_seconds is between 300 and 7200`. The least time between two 5-hour rounds on one account, and how long a shed session keeps off the account that shed it, the pool dialog's "Shed dwell". See Moves |
 | `migrate_when_spent` | `true` | `true` or `false`. See Moves |
 | `warm_sessions` | `when_needed` | `always`, `never` or `when_needed`: `warm_sessions must be always, never, or when_needed`. See Moves |
 | `slow_down` | `false` | a switch: off, no request is held. See Slow-down |
@@ -141,8 +141,11 @@ API-key member scores the room left in its worst bucket. An unsampled account co
 **`round_robin`**: Within the first priority tier that has an eligible account, each in turn. A restart starts the round
 again.
 
-On the 7-day window, Pace's allowance first loses the member's Fable reservation, the share its expected Fable use is to
-take of it ([Selection](#selection)).
+On the 7-day window of a pool whose `protect_fable_allowance` is `off`, Pace's allowance first loses the member's Fable
+reservation, the share its expected Fable use is to take of it. On a pool at `steer` or `refuse` it first loses the
+whole room the member's Fable week left needs in it, so the score falls to zero as the member nears its Fable line, and
+a member that the line closed to the request loses the share its expected Fable use is to take of it instead
+([Selection](#selection)).
 
 The console's pool dialog offers, in its expert view, `shed_cap`, `burn_average_seconds` and `shed_dwell_seconds`
 together as three presets beside custom: balanced (0.5, 1800 s, 900 s, the default), fast (0.5, 900 s, 600 s) and
@@ -343,24 +346,26 @@ accounts. The identity a pin is held under is the session header [Clients](#clie
 One read comes ahead of a live pin's renewal, the moves and the strategy: a body carrying a fallback credit token the
 relay remembers is placed on the account that issued it, where that account is eligible and under its cap, or already
 holds the session's live pin, and the record's `pin` step reads `match` with the fact `credit` naming it ([The
-relay](relay.md#admission)). A keepalive probe, a non-portable request, a request that follows a session's account state
-and a token count read no credit and keep their account. The relay keeps the token on a request to the account that
-issued it and cuts it from each other request unless the router knows both accounts to belong to one organization, and
-it answers `400 body_shape` on the leg that cannot cut it from a body that spells its key with an escape. A body that
-spells the token twice is answered `400 body_shape` at admission, whatever the leg's account ([The
-relay](relay.md#admission)). A Claude Code client's marked classifier call is the second such read: it goes to the
-account its judged turn's stream ended on, else to the account that turn's pin stands on now, where that account is
-eligible and, for a call that is not sent fast, holds allowance, the cap not read since the call belongs to a session
-already there, and the rungs and the pick name the reason `classifier` ([Clients](#clients)). The call holds no pin, so
-its `pin` step reads `none` with the reason `classifier` and the facts `judged_agent` and `judged_model` (the turn it
-judges), `judged` (the account that turn's stream ended on, or the one its pin stands on where no end is recorded,
-`none` with no turn to judge) and `direction` (`turn_account`, `pin_account` or `strategy`, where the call went). A call
-a fallback credit directs keeps `none`, reads the fact `credit` and no `direction`. The third such read binds a
-non-portable request that holds another reference than a web search result or an advisor result, once its session's pin
-expired for idleness or a client error released it: for 7 days after the pin's last use the request goes to the account
-that the pin stood on, where that account is eligible, the cap not read since no other account holds what the request
-references, and the rungs and the pick name the reason `account_bound`. The paragraph on a non-portable request, below,
-says what the request gets while that account cannot serve.
+relay](relay.md#admission)). The read takes no allowance, so the request goes to that account at a spent window and at a
+line alike ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)). A keepalive probe, a
+non-portable request, a request that follows a session's account state and a token count read no credit and keep their
+account. The relay keeps the token on a request to the account that issued it and cuts it from each other request unless
+the router knows both accounts to belong to one organization, and it answers `400 body_shape` on the leg that cannot cut
+it from a body that spells its key with an escape. A body that spells the token twice is answered `400 body_shape` at
+admission, whatever the leg's account ([The relay](relay.md#admission)). A Claude Code client's marked classifier call
+is the second such read: it goes to the account its judged turn's stream ended on, else to the account that turn's pin
+stands on now, where that account is eligible and, for a call that is not sent fast, holds allowance, the cap not read
+since the call belongs to a session already there, and the rungs and the pick name the reason `classifier`
+([Clients](#clients)). No line binds the call, there or at its placement. The call holds no pin, so its `pin` step reads
+`none` with the reason `classifier` and the facts `judged_agent` and `judged_model` (the turn it judges), `judged` (the
+account that turn's stream ended on, or the one its pin stands on where no end is recorded, `none` with no turn to
+judge) and `direction` (`turn_account`, `pin_account` or `strategy`, where the call went). A call a fallback credit
+directs keeps `none`, reads the fact `credit` and no `direction`. The third such read binds a non-portable request that
+holds another reference than a web search result or an advisor result, once its session's pin expired for idleness or a
+client error released it: for 7 days after the pin's last use the request goes to the account that the pin stood on,
+where that account is eligible, the cap not read since no other account holds what the request references, and the rungs
+and the pick name the reason `account_bound`. The paragraph on a non-portable request, below, says what the request gets
+while that account cannot serve.
 
 A fresh request with no live pin lands where its prefix is already warm. The deepest message boundary any account still
 holds wins first, for a main conversation and a subagent alike. A message entry places a request only where the
@@ -376,24 +381,25 @@ or its worst live rate-limit bucket is full for an API-key account, see [The win
 from](#the-windows-the-router-works-from)), or winding down. The threshold binds a main conversation alone: a subagent
 cohort lands together on any shared prefix above zero, and an entry with a zero estimate places nothing for either. A
 cooling account never reaches either rung, since the eligible set excludes it. A spent account is in the eligible set,
-and both rungs refuse it through the allowance check. A subagent under `with_main` lands its first request on its parent
-agent's pin in place of the static walk, where the parent's account passes the same check, and one under `by_strategy`
-skips the static walk. A request sent fast passes the allowance check of both rungs and of `with_main`, since it draws
-usage credits and no plan window. Every case that finds no live match lands by the strategy. A held request of a
-subagent cohort waits where its cohort already is rather than on the strategy's own pick, and a session already on an
-account, under any of its agents, is never held for a slot while that account can still serve. A token count is never
-placed and never held: it is bound to no cap and occupies no slot, so its pin or the strategy decides it. It creates no
-pin, since it touches no cache: a count with a pin follows it past the cap and the move rules, and one without lands by
-the strategy and leaves the agent's next message to be placed under the cap. An entry's warmth lasts the marker's TTL on
-its tier. When every marker of the request carried one TTL and the response reports its cache writes at the other alone,
-the reported TTL is the lifetime of the message boundaries that response wrote, and of the static boundaries only when
-the response read nothing from the cache, since the usage names no tier. A static tier the response read from and a tier
-it only read keep their marker's lifetime, and a request with markers at both TTLs keeps each marker's. The router keeps
-an entry until the pool's affinity TTL has passed since its last write, or until its account leaves. The routing log's
-`warm_prefix_expired` event marks the end of the entry's own cache lifetime, which can come well before that, or the
-entry's removal where the pool's affinity TTL or its account ends first. A warm entry that a report of another cache
-lane, key or account overwrites writes no such event. A message entry whose warmth ends at a request under other tools
-or another system prompt writes no `warm_prefix_expired` event.
+and so is an account at a line, and both rungs refuse each through the allowance check, the second for a request that
+the line binds ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)). A subagent under
+`with_main` lands its first request on its parent agent's pin in place of the static walk, where the parent's account
+passes the same check, and one under `by_strategy` skips the static walk. A request sent fast passes the allowance check
+of both rungs and of `with_main`, since it draws usage credits and no plan window. Every case that finds no live match
+lands by the strategy. A held request of a subagent cohort waits where its cohort already is rather than on the
+strategy's own pick, and a session already on an account, under any of its agents, is never held for a slot while that
+account can still serve. A token count is never placed and never held: it is bound to no cap and occupies no slot, so
+its pin or the strategy decides it. It creates no pin, since it touches no cache: a count with a pin follows it past the
+cap and the move rules, and one without lands by the strategy and leaves the agent's next message to be placed under the
+cap. An entry's warmth lasts the marker's TTL on its tier. When every marker of the request carried one TTL and the
+response reports its cache writes at the other alone, the reported TTL is the lifetime of the message boundaries that
+response wrote, and of the static boundaries only when the response read nothing from the cache, since the usage names
+no tier. A static tier the response read from and a tier it only read keep their marker's lifetime, and a request with
+markers at both TTLs keeps each marker's. The router keeps an entry until the pool's affinity TTL has passed since its
+last write, or until its account leaves. The routing log's `warm_prefix_expired` event marks the end of the entry's own
+cache lifetime, which can come well before that, or the entry's removal where the pool's affinity TTL or its account
+ends first. A warm entry that a report of another cache lane, key or account overwrites writes no such event. A message
+entry whose warmth ends at a request under other tools or another system prompt writes no `warm_prefix_expired` event.
 
 The eligible set starts from every account that can serve the canonical model: enabled, paired or keyed, `ready` or
 `funding_required` past its retry instant, off cooldown, and not already tried by this request. A request sent fast is
@@ -411,42 +417,51 @@ cache TTL less the lead ([The five states](keepalive.md#the-five-states)).
 Narrowing then trims what is left. For a model with a week of its own (a canonical id containing `fable`), an account
 whose week or either shared window reads at or above 1 drops outright, unless the pool's overage policy is `allow` and
 the poll has not read the account's extra usage as blocked, in which case it stays and orders behind every plan-funded
-account. A request sent fast keeps each such account and reads no such order, since it draws usage credits and no plan
-window. An account already at the pool's `in_flight_cap` takes no fresh placement, ahead of every preference below. With
-every account at its cap the request is held for a slot instead (see **In-flight caps**, below). The rest are
-preferences that fall back to the wider set rather than stranding the request. The request's fit walks one ladder for a
-fresh session, a failover's landing and a request that takes no pin alike, and the strategy picks among the first rung
-that holds an account: the accounts it fits, else those where its rewrite alone fits with the longest runway to the
-ceiling, else those past the ceiling that hold allowance with the longest runway to 1, else those inside their wind-down
-that hold allowance, else every account. For a standard request, an account holds no allowance where a shared window, or
-the model's own week on a request for such a model, reads at or above 1, so an account kept on extra usage under `allow`
-holds none. A request sent fast passes this allowance check on each account, since it draws usage credits and no plan
-window. The longest runway reads across priorities, so an account of a lower priority with the longer runway takes the
-landing, and an API-key account whose bucket is full ranks at zero on the third rung. Where the walk holds an account,
-the decision record names the rung in the partitions line's `ladder` fact (`fits`, `rewrite_only`, `least_bad`, `ending`
-or `every`), and an account that reads `least_bad` states its runway to 1 on its row. An account that holds no
-allowance, which stands on the last rung, reads `spent` on its row in place of `least_bad` or `ending` and states no
-runway. On a request sent fast, an account whose plan window is spent reads and ranks as `least_bad` or `ending`. An
-account winding down toward its subscription end (see **Subscription end**, below) is passed over while an account
-stands on a rung above it, and on the last rung while an account outside its wind-down stands beside it. A fresh
-session's fit reads the relay's estimate of the body's tokens as its rewrite and the median burn of the pool's warm
-sessions as its burn, each warm session's rate at the pace it would run unheld, and reads the account's own burn as the
-burn the sessions already on it would make unheld, so an account calm only because the slow-down holds its sessions
-reads as full (see **The demand**, below). A placement that replaces a live pin on an account that the pool still lists
-reads that pin's own decayed burn, at the pace the session would run unheld on that account, and a placement that
-replaces a pin left behind by its pool reads the median. Each reads as its rewrite the estimate less the static prefix
-that the account it lands on already holds, the write it books there ([What a move drops](#what-a-move-drops)). An agent
-whose pin expired for idleness returns with its own burn in place of the median. A session whose fresh pin a client
-error released returns the same way, with the burn that the released pin carried: a pin that a move, a failover's
-landing, an agent's return or a placement over a live pin released off its account wrote carries the session's burn, and
-one that a fresh session's placement or a placement over a pin left behind by its pool wrote carries none, so the
-session returns with the median. The router keeps the pin's burn average, as the pin's last answer with usage left it,
-for 7 days after the pin's last use. A placement of the agent inside those 7 days reads that average with no decay over
-the idle time, at the pace the agent ran unheld when the pin expired, and the new pin's burn decays from the placement
-on. The selection holds the same 7 days: a session that returns after its pin idled out and more than 7 days after its
-last request is placed as a new session, with no bind, also where the purge has not run yet. An agent whose pin never
-reported usage returns with the median. A window the account has not read counts as untouched, and an account inside
-`wind_down_minutes` of its subscription end never fits.
+account. Under `allow` such an account drops all the same where a line closes it to the request, since no policy lifts a
+line. A request sent fast keeps each such account and reads no such order, since it draws usage credits and no plan
+window. Then each line passes over the accounts it closes to the request ([The ceiling line and the Fable
+line](#the-ceiling-line-and-the-fable-line)), the ceiling line first and the Fable line second, each named by its word
+in the partitions line (`at_ceiling`, `fable_reserved`) with the count it passed over, `fell_through`, or `off` where
+the request reads no such line. A steering line falls back to the wider set where it would pass every account over, so
+the strategy then picks among the closed accounts. A refusing line drops its accounts outright, so the request lands on
+an open account or is held for a slot there, and where no account is left the selection answers the line ([When nothing
+can serve](#when-nothing-can-serve)). An account that a line passes over reads the line's word, or `spent` where it
+holds no allowance, as its row's partition and fit, with no runway. An account already at the pool's `in_flight_cap`
+takes no fresh placement, ahead of every preference below. With every account at its cap the request is held for a slot
+instead (see **In-flight caps**, below). The rest are preferences that fall back to the wider set rather than stranding
+the request. The request's fit walks one ladder for a fresh session, a failover's landing and a request that takes no
+pin alike, and the strategy picks among the first rung that holds an account: the accounts it fits, else those where its
+rewrite alone fits with the longest runway to the ceiling, else those past the ceiling that hold allowance with the
+longest runway to 1, else those inside their wind-down that hold allowance, else every account. For a standard request,
+an account holds no allowance where a shared window, or the model's own week on a request for such a model, reads at or
+above 1, so an account kept on extra usage under `allow` holds none. A request sent fast passes this allowance check on
+each account, since it draws usage credits and no plan window. The longest runway reads across priorities, so an account
+of a lower priority with the longer runway takes the landing, and an API-key account whose bucket is full ranks at zero
+on the third rung. Where the walk holds an account, the decision record names the rung in the partitions line's `ladder`
+fact (`fits`, `rewrite_only`, `least_bad`, `ending` or `every`), and an account that reads `least_bad` states its runway
+to 1 on its row. An account that holds no allowance, which stands on the last rung, reads `spent` on its row in place of
+`least_bad` or `ending` and states no runway. An account that a steering line let through takes none of the first four
+rungs either: it stands on the last rung and reads the line's word on its row with no runway. On a request sent fast, an
+account whose plan window is spent reads and ranks as `least_bad` or `ending`. An account winding down toward its
+subscription end (see **Subscription end**, below) is passed over while an account stands on a rung above it, and on the
+last rung while an account outside its wind-down stands beside it. A fresh session's fit reads the relay's estimate of
+the body's tokens as its rewrite and the median burn of the pool's warm sessions as its burn, each warm session's rate
+at the pace it would run unheld, and reads the account's own burn as the burn the sessions already on it would make
+unheld, so an account calm only because the slow-down holds its sessions reads as full (see **The demand**, below). A
+placement that replaces a live pin on an account that the pool still lists reads that pin's own decayed burn, at the
+pace the session would run unheld on that account, and a placement that replaces a pin left behind by its pool reads the
+median. Each reads as its rewrite the estimate less the static prefix that the account it lands on already holds, the
+write it books there ([What a move drops](#what-a-move-drops)). An agent whose pin expired for idleness returns with its
+own burn in place of the median. A session whose fresh pin a client error released returns the same way, with the burn
+that the released pin carried: a pin that a move, a failover's landing, an agent's return or a placement over a live pin
+released off its account wrote carries the session's burn, and one that a fresh session's placement or a placement over
+a pin left behind by its pool wrote carries none, so the session returns with the median. The router keeps the pin's
+burn average, as the pin's last answer with usage left it, for 7 days after the pin's last use. A placement of the agent
+inside those 7 days reads that average with no decay over the idle time, at the pace the agent ran unheld when the pin
+expired, and the new pin's burn decays from the placement on. The selection holds the same 7 days: a session that
+returns after its pin idled out and more than 7 days after its last request is placed as a new session, with no bind,
+also where the purge has not run yet. An agent whose pin never reported usage returns with the median. A window the
+account has not read counts as untouched, and an account inside `wind_down_minutes` of its subscription end never fits.
 
 What remains is ordered in tiers. With `prefer_subscription` on, the set splits into three kind groups walked in order,
 plan quota, overage, then API key. Within a group, or across the whole set with the flag off, tiers order by priority
@@ -461,22 +476,28 @@ in share per hour. The burn it subtracts is the burn those sessions would make u
 account calm only because the slow-down holds its sessions reads as full. An account at 0.3 used with two heavy sessions
 can thus rank below an idle one at 0.6, and the score reads negative where the account spends faster than its pace
 allows. On a request whose model draws the 7-day window alone, a subscription account's allowance first loses its Fable
-reservation, the share of that window its expected Fable use is to take before the deadline. The expected use is the
-stronger of two rates on the Fable week, each over the score's hours: the strongest clock hour of the router's own
-requests on the account's Fable week among the clock hours that ended within as many hours back as the score looks ahead
-(the hour still running counts at its sum so far), or the current burn of the account's Fable sessions. The Fable
-allowance left caps it, and the cost model's row for the Fable week (`model_windows.seven_day_fable`) turns it into a
-share of the 7-day window. The burn the score subtracts is then that of the account's other sessions, since the
-reservation holds the Fable ones. The reservation orders the accounts inside the first tier, applies to those that hold
-a Fable reading and refuses none, so an account whose reservation exceeds its allowance scores negative and still takes
-the request when no other can. The pick line names it in the fact `fable_reservation` for each of those accounts. A
-Fable request scores its own week with no reservation. An API-key account scores by one minus its worst live rate-limit
-bucket's utilization alone, with no division by hours and no burn, since a bucket refills within a minute and its own
-reset never enters the score. Either way a window nobody has read reads as untouched: remaining 1 over the full week. A
-subscription window read past its reset reads as the router's own use since it, while an API-key bucket past its reset
-is refunded and reads as untouched, with no share of the router's own. Ties are random. `priority` and `round_robin`
-read no sample at all. A usage-based seat is a paid source beside the API-key accounts: it sorts in their group with the
-flag on, and `pace` scores it as an API-key account, untouched since it reads no bucket.
+reservation, a share of that window held back for Fable. On a pool whose `protect_fable_allowance` is `steer` or
+`refuse`, the reservation of an account open to the request is the figure of its Fable line, the whole room its Fable
+week left needs in the 7-day window ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)), so
+the account's score falls to zero as its 7-day room nears the line and new sessions leave it ahead of the line. On an
+account closed to the request, at a line or at its wall, and on each account of a pool at `off`, the reservation is the
+forecast of its Fable use, the share of that window its expected Fable use is to take before the deadline, so where a
+steering line closed each account the strategy ranks them by that forecast. The expected use is the stronger of two
+rates on the Fable week, each over the score's hours: the strongest clock hour of the router's own requests on the
+account's Fable week among the clock hours that ended within as many hours back as the score looks ahead (the hour still
+running counts at its sum so far), or the current burn of the account's Fable sessions. The Fable allowance left caps
+it, and the cost model's row for the Fable week (`model_windows.seven_day_fable`) turns it into a share of the 7-day
+window. The burn the score subtracts is then that of the account's other sessions, since the reservation holds the Fable
+ones. The reservation orders the accounts inside the first tier, applies to those that hold a Fable reading and refuses
+none, so an account whose reservation exceeds its allowance scores negative and still takes the request when no other
+can. The pick line names it in the fact `fable_reservation` for each of those accounts. A Fable request scores its own
+week with no reservation. An API-key account scores by one minus its worst live rate-limit bucket's utilization alone,
+with no division by hours and no burn, since a bucket refills within a minute and its own reset never enters the score.
+Either way a window nobody has read reads as untouched: remaining 1 over the full week. A subscription window read past
+its reset reads as the router's own use since it, while an API-key bucket past its reset is refunded and reads as
+untouched, with no share of the router's own. Ties are random. `priority` and `round_robin` read no sample at all. A
+usage-based seat is a paid source beside the API-key accounts: it sorts in their group with the flag on, and `pace`
+scores it as an API-key account, untouched since it reads no bucket.
 
 A non-portable request, one whose body references account state, is bound to the account that its session's pin stands
 on. A body references account state where it carries a top-level `container`, or where a block of `messages` holds a
@@ -504,13 +525,26 @@ cannot serve, it is answered with that account's own exhaustion. A request of th
 of its own, on an account whose allowance for that model is spent in its week or in a shared window, is refused under
 the overage policies `never` and `prefer_plan`: with `429` `accounts_exhausted` and the reset of the spent window where
 that window names one, and with `503` `accounts_unavailable` where it names none. Under `allow` it goes to the account
-unless its extra usage reads as blocked. A token count and a probe of such a session keep their pin's account, and so
-does a request of the session sent fast, since the fast lane draws usage credits and no plan window. The router refuses
-on its own reading of the windows, so a window that was reset early stays refused until the next reading. A side request
-of the session that holds no reference is placed for itself meanwhile and leaves that binding. A non-portable request
-that nothing binds runs the normal selection instead, and the account-scoped reference it carries may then not resolve:
-with affinity off, for the first class with no live pin, and for the second class behind those 7 days, once its account
-has left the registry.
+unless its extra usage reads as blocked. With `migrate_when_spent` on, the lines ([The ceiling line and the Fable
+line](#the-ceiling-line-and-the-fable-line)) act on a bound request too. A request of the second class on an account at
+a refusing line is refused, whatever its model and whether its pin is live or the bind alone names the account, with the
+account's one obstacle ([When nothing can serve](#when-nothing-can-serve)): `429` `accounts_protected` where the line's
+window resets after each spent window of the account, `429` `accounts_exhausted` at the spent window's reset otherwise,
+and `503` `accounts_unavailable` where neither names a reset. Its row reads the line's word as its partition, or `spent`
+where the account holds no allowance. At a steering line it is served on its account. A request of the first class on an
+account that a line closes to it goes on with its pin to the move rules, so the spent rule can move it to an open
+account at the price of its results ([Moves](#moves)). A helper call of such a session, an auxiliary call that carries
+no conversation and follows the pin, is a side request that an account at the ceiling line cannot serve, so it is placed
+for itself on an open account with no pin and refused where none is open. At the Fable line it stays on its pin's
+account, since an auxiliary call passes that line's refusal. With `migrate_when_spent` off a line binds placements and
+the destinations of a move alone, so a bound request of either class, and a helper call that follows its pin, is served
+on its account at a line. A token count and a probe of such a session keep their pin's account, and so does a request of
+the session sent fast, since the fast lane draws usage credits and no plan window. The router refuses on its own reading
+of the windows, so a window that was reset early stays refused until the next reading. A side request of the session
+that holds no reference is placed for itself meanwhile and leaves that binding. A non-portable request that nothing
+binds runs the normal selection instead, and the account-scoped reference it carries may then not resolve: with affinity
+off, for the first class with no live pin, and for the second class behind those 7 days, once its account has left the
+registry.
 
 Every decision is recorded in full, with what the engine read in the order it read it, and read in the console's
 [routing log](console.md#routing-log). The log's words for the rules, the rungs, the partitions and the strategies are
@@ -528,27 +562,29 @@ Between readings the router predicts: a reading stands until its window's reset,
 router's own requests consumed since the reading (priced through the subscription cost model on the account's tier). A
 window the cost model cannot price for the request adds nothing and holds its reading, and a shared window the account's
 set lacks takes no charge, since the account has no such window to spend. A head reports a plan window cut to the whole
-percent, so inside one window and one reset a head refines the stored figure: where the router's own figure at the
-head's instant, the stored reading plus the charges since, lies inside the percent the head names, the router keeps it,
-and otherwise it takes the nearer edge of that percent. A poll, and a head that names another reset, land as read, so
-the prediction does not fall inside a window by the head's cut. A head that reads the stored figure or more, once that
-figure stands at the wall, lands as read too. At the reset it reads zero and counts the requests since, a weekly
-window's reset advanced by whole weeks, the 5-hour window's next reset named by the next reading. A reading that names
-no reset, taken before the reset of the reading it replaces, stands under that reset and reads zero at it. One taken at
-or past that reset opens the next window and stands until the next reading, as does one where the reading it replaces
-names no reset to stand under. An API-key account's rate-limit buckets stand until their reset or, without one, for a
-minute. The share is priced through the account's stored tier: a tier change is read at the next profile refresh, within
-a quarter hour or at once where a plan window's restart shows it, and applied when the router reloads, and a tier
-changed while the router was down is read at start. The newest reading per account and window is kept in the registry
-and loaded at startup, a window a clean poll dropped leaving the registry with its reading, so a restart, and an account
-whose first poll the endpoint refuses, route from the last known windows. A reading carries the plan and the tier the
-account held when it was taken, which the `window_reset` event names when its reset passes. The router never fetches
-usage at a selection: use of an account outside the router shows in the next head or poll, so a decision can lag it by
-up to five minutes plus any backoff, and by up to one more interval after a failed poll or a restart. The
-[Quota view](console.md#quota) shows when the poll last asked the endpoint for each OAuth account and how it answered,
-and while an account backs off, since when and when its next attempt comes. The `poll_backoff` condition of the
-[`phoebis_attention` gauge](statistics.md#conditions-and-gauges) holds once an account has backed off for thirty
-minutes.
+percent and a poll reports it rounded to the whole percent, so inside one window and one reset each reading refines the
+stored figure: where the router's own figure at the reading's instant, the stored reading plus the charges since, lies
+inside the span that the reading's percent names, the router keeps it, and otherwise it takes the nearer edge of that
+span. A head's span runs from its figure to a point over it, and a poll's runs half a point to each side of its figure.
+So a poll of 1.00 over an own figure of 0.98 lands at 0.995, and the window reads spent once the router's own count, a
+head of 1.0 or a poll over an own figure at the wall takes it there. A reading that names another reset lands as read,
+and so does a reading of the stored figure or more once that figure stands at the wall. At the reset it reads zero and
+counts the requests since, a weekly window's reset advanced by whole weeks, the 5-hour window's next reset named by the
+next reading. A reading that names no reset, taken before the reset of the reading it replaces, stands under that reset
+and reads zero at it. One taken at or past that reset opens the next window and stands until the next reading, as does
+one where the reading it replaces names no reset to stand under. An API-key account's rate-limit buckets stand until
+their reset or, without one, for a minute. The share is priced through the account's stored tier: a tier change is read
+at the next profile refresh, within a quarter hour or at once where a plan window's restart shows it, and applied when
+the router reloads, and a tier changed while the router was down is read at start. The newest reading per account and
+window is kept in the registry and loaded at startup, a window a clean poll dropped leaving the registry with its
+reading, so a restart, and an account whose first poll the endpoint refuses, route from the last known windows. A
+reading carries the plan and the tier the account held when it was taken, which the `window_reset` event names when its
+reset passes. The router never fetches usage at a selection: use of an account outside the router shows in the next head
+or poll, so a decision can lag it by up to five minutes plus any backoff, and by up to one more interval after a failed
+poll or a restart. The [Quota view](console.md#quota) shows when the poll last asked the endpoint for each OAuth account
+and how it answered, and while an account backs off, since when and when its next attempt comes. The `poll_backoff`
+condition of the [`phoebis_attention` gauge](statistics.md#conditions-and-gauges) holds once an account has backed off
+for thirty minutes.
 
 **The window set** An OAuth account's shared windows are its window set: both shared windows before its first clean
 poll, and from then on the shared windows the newest clean poll's body carried, so an approved Ultra account, whose poll
@@ -592,24 +628,34 @@ the earlier of its reset and the account's subscription end. A weekly window's, 
 week's, is the earliest of five hours from now, its reset and the end, so a weekly projection looks five hours ahead at
 most. A 5-hour reading past its reset with no new reset looks five hours ahead too, since the window opens with the next
 request. A 5-hour reading whose reset lies more than five hours ahead, which a host clock behind the upstream's can
-show, is read as resetting five hours from now. A shedding round and the heal of a standing mark test the projection at
-the horizon against the line the horizon sets: the wall, 1.0, where the horizon is the account's end or the window's own
-reset, since the quota left at either instant is lost, and the window's own ceiling where it is the five-hour bound,
-since no reset is known at that instant and the quota reads on. A pool holds a ceiling for each kind of window, since a
-margin costs differently on them. The 5-hour window meters a rate inside the week, so the share `five_hour_ceiling`
-(0.95 by default) leaves at a reset can be drawn in the next window from the same week, and the margin keeps the account
-off a wall that would send every session pinned to it to an account where its cache is cold. A weekly window meters the
-allowance the plan sells, so a share left under `weekly_ceiling` at its reset is never drawn, and the default is 1.0. A
-pool whose accounts have extra usage on or are used outside the router lowers it. The runways of moves and placements
-read the window's ceiling whatever the horizon. A projection's wall instant is the instant the burn it implies over the
-time to its horizon takes the prediction to the wall, past the horizon where the projection reads under the wall there,
-and a projection with no burn names none (see **Shed**, below). `burn_average_seconds` (default 1800) is the time
-constant of each session's burn average, the figure the projection carries forward (see **Burn**, below). A burn the
-cost model cannot price adds nothing, so an account whose plan the cost model does not price (a free organization, a
-Team or Enterprise organization whose tier the cost model does not hold, or a tier the profile has not named) projects
-its prediction alone. An API-key account has no plan window and no projection, and neither has a usage-based seat, so
-the plan readings a seat kept from before it converted project nothing. A pin whose agent ended (see **Shed**, below)
-adds no burn until its next request, since its agent sends no new turn, while the pin and its cache stay.
+show, is read as resetting five hours from now. A shedding round, which tests the 5-hour window alone, and the heal of a
+standing mark test the projection at the horizon against the line the horizon sets: the wall, 1.0, where the horizon is
+the account's end or the window's own reset, since the quota left at either instant is lost, and the window's own
+ceiling where it is the five-hour bound, since no reset is known at that instant and the quota reads on. A pool holds a
+ceiling for each kind of window, since a margin costs differently on them. The 5-hour window meters a rate inside the
+week, so the share `five_hour_ceiling` (0.95 by default) leaves at a reset can be drawn in the next window from the same
+week, and the margin keeps the account off a wall that would send every session pinned to it to an account where its
+cache is cold. A weekly window meters the allowance the plan sells, so a share left under `weekly_ceiling` at its reset
+is never drawn, and the default is 1.0, at which an account's week runs to its wall. Under 1.0 the weekly ceiling is the
+ceiling line ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)), which refuses: an account at
+it takes no new session, the pool refuses a request that no account under the ceiling can take, and with
+`migrate_when_spent` on the sessions on the account move to an account under the ceiling at their next request. With
+`migrate_when_spent` on, such an account thus reaches no weekly wall through the router and draws no extra usage behind
+one, whatever the overage policy, also where use outside the router took a weekly window to the wall, since a spent
+weekly window stands at the line too. With it off, a session already on the account stays and is served there. At the
+5-hour wall the pool's `overage_policy` decides as it does on each pool ([Overage](#overage)). A pool whose accounts
+have extra usage on lowers the ceiling where the router is to keep them out of the extra usage behind the weekly wall,
+at the price of a refusal at the ceiling, and a pool whose accounts are used outside the router lowers it to keep a
+margin for that use. The runways of moves and placements read the window's ceiling whatever the horizon. A projection's
+wall instant is the instant the burn it implies over the time to its horizon takes the prediction to the wall, past the
+horizon where the projection reads under the wall there, and a projection with no burn names none (see **Shed**, below).
+`burn_average_seconds` (default 1800) is the time constant of each session's burn average, the figure the projection
+carries forward (see **Burn**, below). A burn the cost model cannot price adds nothing, so an account whose plan the
+cost model does not price (a free organization, a Team or Enterprise organization whose tier the cost model does not
+hold, or a tier the profile has not named) projects its prediction alone. An API-key account has no plan window and no
+projection, and neither has a usage-based seat, so the plan readings a seat kept from before it converted project
+nothing. A pin whose agent ended (see **Shed**, below) adds no burn until its next request, since its agent sends no new
+turn, while the pin and its cache stay.
 
 **The demand** What the slow-down holds back is still wanted: a session held before each request burns less than it asks
 to, and the moment the hold lifts it burns at its own pace again, so the router keeps two readings of a session's burn.
@@ -619,12 +665,12 @@ averaged over `burn_average_seconds` as the burn is, so the two stay in step. Wh
 demand: the fit gate on every move and placement, the `no_fit` partition, Pace's spare rate, the stretch and the factor
 (see [Slow-down](#slow-down), below) and the 5-hour round under the slow-down, so an account under the slow-down takes
 no new session while another fits and no move lands on an account whose calm is the hold's work. Where the router
-reports a window, it reads the achieved burn: the prediction, the weekly windows' trigger and a weekly round's excess,
-which are what the upstream will see. The reservation a move or a placement books carries the demand-side burn the gate
-read, so the gate and the booking agree and the destination counts the session at the rate it will run at there,
-unslowed until the destination's own factor says otherwise. With no slow-down in force on the account the speed is 1 and
-the demand is the achieved burn. A placement's own read leaves the session's own standing row on the account it left out
-of the fit and the Pace score, while every other read keeps it.
+reports a window, it reads the achieved burn: the prediction, and the projection test and the excess of a 5-hour round
+on a pool whose `slow_down` is off, which are what the upstream will see. The reservation a move or a placement books
+carries the demand-side burn the gate read, so the gate and the booking agree and the destination counts the session at
+the rate it will run at there, unslowed until the destination's own factor says otherwise. With no slow-down in force on
+the account the speed is 1 and the demand is the achieved burn. A placement's own read leaves the session's own standing
+row on the account it left out of the fit and the Pace score, while every other read keeps it.
 
 A session's runway on an account is the time until that account's projection, with the session's cold rewrite (its last
 prompt as one cache write, sized for that account as [What a move drops](#what-a-move-drops) says) added now and its
@@ -653,61 +699,135 @@ begun, so a move pays its rewrite once where two requests of the pin are in flig
 first placement waits nowhere, a request that already waited for a slot, a reset or the slow-down is not held again, and
 the wait ends at once when the first request ends without a head.
 
+### The ceiling line and the Fable line
+
+A line is a state under an account's wall in which the router treats the account as at the wall for the requests that
+the line binds, a wall being a plan window whose prediction reads 1.0 or more. An account at a line is closed to those
+requests and open to each other one. A pool can hold two lines, each read off the predictions above: an account with no
+reading of a window that a line reads stands at no line, and neither does an API-key account or a usage-based seat.
+
+**The ceiling line** On a pool whose `weekly_ceiling` is under 1.0, an account stands at the ceiling line for a request
+while a weekly window that the request draws reads at or over the ceiling: the 7-day window for each request, and the
+model's own week for a request of a model that has one. An account whose Fable week alone stands at the ceiling is thus
+closed to Fable requests and open to the other models. A pool at a `weekly_ceiling` of 1.0 has no ceiling line. The
+ceiling line refuses.
+
+**The Fable line** On a pool whose `protect_fable_allowance` is `steer` or `refuse`, an account stands at the Fable line
+for a request of a model with no week of its own while its 7-day room, 1 less the 7-day window's prediction, reads under
+the line's figure, strictly. A Fable request draws its own week and a share of the 7-day window, so the figure is the
+room that the account's Fable week left needs in the 7-day window: the cost model's week factor for the Fable week
+(`model_windows.seven_day_fable`) times the Fable week left, 1 less that week's prediction and never under zero. At a
+week factor of 0.5, an account with half its Fable week left keeps a 7-day room of 0.25 for Fable. The line binds no
+Fable request, and no account whose 7-day window reads at the wall, where the rules of a spent window decide, so under
+`allow` a request of another model goes on into extra usage there. An account with no Fable reading, or under a cost
+model with no week factor for the Fable week, stands at no Fable line. The line steers under `steer` and refuses under
+`refuse`, and a pool at `off`, the default, holds no Fable line. On a pool at `steer` or `refuse`, Pace's score holds
+the figure back on an open account, so new sessions leave an account ahead of its line ([Selection](#selection)).
+
+**Steering and refusing** An account at a steering line takes no new session while an open account can take it, and with
+`migrate_when_spent` on its sessions move to an open account at their next request ([Moves](#moves)). Where the line
+closes each account, a fresh request is placed among them as at a wall, and a session stays and is served. An account at
+a refusing line takes no new session either. Where no open account can take a request that the line binds, the pool
+refuses it, and with `migrate_when_spent` on a request of a session already on the account too, answering `429`
+`accounts_protected` where the line's window dates the answer ([When nothing can serve](#when-nothing-can-serve)). An
+account at both lines stands at the ceiling line. An account that a request finds closed reads one word on each surface,
+the first that holds: `spent` where a window that the request draws stands at the wall, `at_ceiling` at the ceiling line
+and `fable_reserved` at the Fable line. Each candidate row of the routing log's record names the line in its member
+`closed`: the line's word, its window, that window's reset, the instant of the close (below), and the 7-day room with
+the figure at the Fable line or the prediction with the ceiling at the ceiling line.
+
+**Who passes a line** A request sent fast passes each line, since it draws usage credits and no plan window. A token
+count, a keepalive probe and a marked classifier call read the wall alone and pass each line, and the keepalive itself
+decides whether a probe goes to an account at a line ([Keepalive](keepalive.md)). A request whose body carries a
+fallback credit token goes to the account that issued it at a line as at the wall, and a live pin it holds there renews
+in place ([Selection](#selection)). An auxiliary call, one whose `x-claude-code-request-class` names a class outside
+`compaction`, `main` and `subagent`, is steered at the Fable line under `refuse` as under `steer` and is not refused
+there. The ceiling line binds it as it binds a turn.
+
+**The hold of a close** Once a selection reads an account at a line, the router keeps the instant of that close for the
+account, the line's window and the line. While it stands, a reading within two points under the line keeps the account
+closed: a weekly window at or over the ceiling less 0.02, or a 7-day room under the figure plus 0.02. A selection clears
+the close at a reading past those two points, after which the account closes at the line alone, so a window that wavers
+around the line does not open and close the account at each request. A selection of a request that the lines bind sets
+and clears the close, and each other reader, the projection and the keepalive among them, reads it as the last such
+selection left it. The router keeps the closes in memory, so after a restart an account within two points under a line
+reads open until it reaches the line again.
+
+**What a closed account does** The rungs of a placement refuse an account closed to the request as they refuse a spent
+one, and the narrowing passes it over ([Selection](#selection)). No rule's move and no shedding round's plan lands on
+it, and with `migrate_when_spent` on the spent rule moves its sessions to an open account (see **Spent** under
+[Moves](#moves)). With `migrate_when_spent` off a line binds placements and the destinations of a move alone, so a
+session already on the account stays there and is served. The pool's `overage_policy` lifts no line, since the upstream
+bills extra usage behind the wall alone and a request served under a line draws the plan share that the line holds back.
+An account whose weekly window reads spent on a pool whose `weekly_ceiling` is under 1.0 stands at the ceiling line too,
+where it reads `spent`, so the line holds it out whatever the policy (see **The projection**, above).
+
 ### Moves
 
 A live pin moves only when its session sends a portable request while the session holds no account state, or a request
-bound by web search results or advisor results alone that its account cannot serve in time, and only by one of five
-rules, checked in this order: spent, overage, return to plan, drain and shed. The first rule that finds a destination
-moves the pin and names the move after itself. A keepalive probe reaches none of the five rules, as a token count
-reaches none, and the move waits for the session's next real request. A pin on an account past its subscription end
-reaches none of them: the `subscription_ended` exclusion releases it, as a cooldown releases a cooled account's pin. A
-request sent fast takes neither the spent nor the overage rule, since it draws usage credits and no plan window. What a
-move drops of a session's thinking, and how a move and a shedding round weigh it, is under [What a move
-drops](#what-a-move-drops).
+bound by web search results or advisor results alone that its account cannot serve in time or, with `migrate_when_spent`
+on, that a line closes its account to ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)), and
+only by one of five rules, checked in this order: spent, overage, return to plan, drain and shed. The first rule that
+finds a destination moves the pin and names the move after itself. A keepalive probe reaches none of the five rules, as
+a token count reaches none, and the move waits for the session's next real request. A pin on an account past its
+subscription end reaches none of them: the `subscription_ended` exclusion releases it, as a cooldown releases a cooled
+account's pin. A request sent fast takes neither the spent nor the overage rule, since it draws usage credits and no
+plan window. What a move drops of a session's thinking, and how a move and a shedding round weigh it, is under [What a
+move drops](#what-a-move-drops).
 
 Every rule takes its destination through one gate, the destination gate. It leaves out the source, the siblings the
 rule's own test refuses and every sibling inside `wind_down_minutes` of its subscription end (see **Subscription end**,
-below). A sibling that holds no allowance is no destination of a move on the standard lane, and the move of a request
-sent fast passes that test, since the request draws usage credits and no plan window. The gate reads the moving
-session's fit on each sibling left (see **The projection**, above), its runway read to each window's ceiling less half
-its own burn over the time to the horizon, the margin a move keeps, and each sibling's burn read as its demand (see
-**The demand**, above), and sorts them into three orders: the siblings the session fits, else the siblings where its
-rewrite lands under each window's ceiling but its burn runs out before a horizon, those with the longest runway among
-them with every tie kept, else the rest, the least bad. The rule answers the first order that holds a sibling. Among the
-siblings the session fits, the pool's strategy ranks them and the one with the longest runway on the binding window
-takes it among the strategy's ties: under Pace the ties are the siblings at the best score, so the runway rarely speaks
-and the session moves to the fitting sibling with the most spare rate, under Priority the whole best tier, so the runway
-takes the place of the random draw inside it, and under round robin none, since the cursor picks the turn. Where none
-fits, the one rewrite-only sibling with the longest runway takes the move, a tie left to the strategy, and the least bad
-otherwise. A sibling at the pool's `in_flight_cap` stays out of the first two orders, so a move does not pick a full
-account while a free fitting one exists. A move's fit reads the windows the destination's window set holds, so a window
-the set lacks is no window. A sibling without a reading of a window the model draws that its set holds, or whose tier
-the profile has not named, reads least bad for a move, since its rewrite cannot be priced there. A placement reads such
-an account as untouched instead: an OAuth account without a tier fits with an unbounded runway, so of its windows only a
-spent one keeps a fresh session of the standard lane off it, however high its utilization reads. The shed rule moves a
-marked pin only to a destination it fits, the one the placement's rungs name, else in the same order, the strategy first
-and the longest runway among its ties, and keeps the mark otherwise. The decision record names the order the gate took,
-lists every sibling it read with its projection, rewrite, runway and verdict, and names the siblings the runway kept
-where it narrowed the strategy's tie.
+below). A sibling that holds no allowance, or that a line closes to the moving request, is no destination of a move on
+the standard lane, and the move of a request sent fast passes that test, since the request draws usage credits and no
+plan window. The gate reads the moving session's fit on each sibling left (see **The projection**, above), its runway
+read to each window's ceiling less half its own burn over the time to the horizon, the margin a move keeps, and each
+sibling's burn read as its demand (see **The demand**, above), and sorts them into three orders: the siblings the
+session fits, else the siblings where its rewrite lands under each window's ceiling but its burn runs out before a
+horizon, those with the longest runway among them with every tie kept, else the rest, the least bad. The rule answers
+the first order that holds a sibling. Among the siblings the session fits, the pool's strategy ranks them and the one
+with the longest runway on the binding window takes it among the strategy's ties: under Pace the ties are the siblings
+at the best score, so the runway rarely speaks and the session moves to the fitting sibling with the most spare rate,
+under Priority the whole best tier, so the runway takes the place of the random draw inside it, and under round robin
+none, since the cursor picks the turn. Where none fits, the one rewrite-only sibling with the longest runway takes the
+move, a tie left to the strategy, and the least bad otherwise. A sibling at the pool's `in_flight_cap` stays out of the
+first two orders, so a move does not pick a full account while a free fitting one exists. A move's fit reads the windows
+the destination's window set holds, so a window the set lacks is no window. A sibling without a reading of a window the
+model draws that its set holds, or whose tier the profile has not named, reads least bad for a move, since its rewrite
+cannot be priced there. A placement reads such an account as untouched instead: an OAuth account without a tier fits
+with an unbounded runway, so of its windows only a spent one keeps a fresh session of the standard lane off it, however
+high its utilization reads. The shed rule moves a marked pin only to a destination it fits, the one the placement's
+rungs name, else in the same order, the strategy first and the longest runway among its ties, and keeps the mark
+otherwise. The decision record names the order the gate took, lists every sibling it read with its projection, rewrite,
+runway and verdict, and names the siblings the runway kept where it narrowed the strategy's tie.
 
-**Spent** The pinned account's allowance for the session's model is spent: the model's own week and both shared windows
-for a model with a week of its own, the shared plan windows otherwise (any of those readings at or above 1.0), while
-that reading stands (until its reset, or for one that names none, until the reset of the reading it replaces when taken
-before that reset, else until the next reading). With `migrate_when_spent` on (the default), the pin moves on this
-request to a sibling that holds allowance in those windows, without waiting for the upstream's 429. The siblings that
-hold allowance pass the destination gate's three orders, so the session lands on one it fits when one exists, else on
-the one its rewrite fits with the longest runway, else on the least bad. When every spent window of the account names a
-reset within `retry_in_place_seconds`, the request waits in place for the reset instead of moving cold, once per
-account, and the decision reads held for the reset. The wait runs to the later of the reset and the end of any cooldown
-the 429 set, so the request does not select again on a cooling account, and it holds only when that later instant falls
-within the bound and the request's own deadline. It holds only where the pinned account can serve once that instant has
-passed. An account that is paused, not ready or deleted, one whose budget is unknown and one that another obstacle holds
-past that instant send the request to the move or to the pool's answer at once, and an overage of a pool under `never`
-that ends by that instant keeps the wait. The router has to know the sibling's allowance: an API-key account or a
-usage-based seat has no plan window to spend, and any other sibling needs a reading of each of those windows, from a
-head, the poll or the windows kept across restarts, carried forward as the windows passage says. A sibling with none
-stays out of the choice. Under `prefer_plan` a sibling in overage does not receive a spent pin, since the overage move
-would hand the session straight back. With the toggle off, or no sibling holding allowance, the session stays.
+**Spent** The pinned account is closed to the session's request: its allowance for the session's model is spent, the
+model's own week and both shared windows for a model with a week of its own, the shared plan windows otherwise (any of
+those readings at or above 1.0), while that reading stands (until its reset, or for one that names none, until the reset
+of the reading it replaces when taken before that reset, else until the next reading), or a line closes it to the
+request ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)). With `migrate_when_spent` on (the
+default), the pin moves on this request to a sibling open to the request, one that holds allowance in those windows and
+that no line closes to it, without waiting for the upstream's 429. The open siblings pass the destination gate's three
+orders, so the session lands on one it fits when one exists, else on the one its rewrite fits with the longest runway,
+else on the least bad. When every spent window of the account, and each window of the line that closes it, names a reset
+within `retry_in_place_seconds`, the request waits in place for the latest of those resets instead of moving cold, once
+per account, and the decision reads held for the reset. The wait runs to the later of that reset and the end of any
+cooldown the 429 set, so the request does not select again on a cooling account, and it holds only when that later
+instant falls within the bound and the request's own deadline. It holds only where the pinned account can serve once
+that instant has passed. An account that is paused, not ready or deleted, one whose budget is unknown and one that
+another obstacle holds past that instant send the request to the move or to the pool's answer at once, and an overage of
+a pool under `never` that ends by that instant keeps the wait. The router has to know the sibling's allowance: an
+API-key account or a usage-based seat has no plan window to spend, and any other sibling needs a reading of each of
+those windows, from a head, the poll or the windows kept across restarts, carried forward as the windows passage says. A
+sibling with none stays out of the choice. Under `prefer_plan` a sibling in overage does not receive a spent pin, since
+the overage move would hand the session straight back. With the toggle off the session stays, and a line then binds
+placements and the destinations of a move alone. With no open sibling, a session at a spent window stays, and one at a
+steering line stays and is served there. At a refusing line, with the toggle on, a pin that no rule moved is not
+renewed: its request is placed as a fresh one is, so an open account that the rule's gate left out or found at its cap
+still takes it, and with no open account the pool refuses the request ([When nothing can
+serve](#when-nothing-can-serve)). Where a line alone closed the account, the rule's `move:spent` line reads
+`holds_allowance` false with the fact `line` naming the line's word, and a move off the account reads that word,
+`at_ceiling` or `fable_reserved`, as the request's `moved` and as the reason of its `pin_migrated` event, while the
+decision's rule stays `spent`. A move off an account that a line closes and whose window is also spent reads `spent`.
 
 **Overage** Under `prefer_plan`, a pin on a subscription account in overage returns to plan quota: warm or cold, it
 moves to a subscription sibling that is not in overage, never to an API-key account. The sibling has to hold allowance
@@ -731,84 +851,47 @@ winding down. A warm one stays (see **Subscription end**, below). A cold pin of 
 such sibling holds allowance: the account serves its requests, and its end moves the pin later. A request sent fast
 needs no allowance on the sibling, so its cold pin moves.
 
-**Shed** With the pool's `load_shedding` on (the default), a request pinned to an account starts a shedding round there
-when one of the account's plan windows crosses its trigger. No round fires on a usage-based seat, whose old plan
-readings project nothing (see **The projection**, above). No round fires on a window that already reads spent, under the
-projection's test, the stretch's or the Fable reservation's, since a round has nothing left to save there. The spent
-rule decides each of the window's pins at the pin's next request. With `migrate_when_spent` off a session that carries
-no mark stays until the upstream refuses it, and a session that an earlier round marked can still move under the shed
-rule. The windows are tested in the order `five_hour`, `seven_day`, then each model week a pin of the pool on the
-account draws, and the first that crosses fires and is the round's window. A weekly window, and the 5-hour window of a
-pool whose `slow_down` is off, crosses when the account's projection on it at the window's horizon reads over the line
-that horizon sets (see **The projection**, above), the wall where the horizon is the account's end or the window's own
-reset and the window's own ceiling at the five-hour bound, which on a weekly window at the default `weekly_ceiling` of
-1.0 is the wall too, at a pinned selection and still reads over it at a pinned selection a wait later. The 5-hour
-window's horizon is its reset wherever its reading names one, so on a pool whose `slow_down` is off that window sheds
-only once its projection at the reset passes the wall. The wait is a quarter of the time from the first reading over the
-window's ceiling to the window's wall instant as that selection reads it, and at most twice `burn_average_seconds` (an
-hour at the default), the cap alone while the projection's burn reads nothing. A burst toward a near wall instant fires
-early and a slow climb waits, and one large turn's charge, which moves the prediction before the burn average has
-absorbed it, fires no round at the selection it lands on, since the wait starts there. Where the line is the wall, the
-time a window reads between the ceiling and the wall counts toward its wait, since the wait runs from the first reading
-over the ceiling, which holds for the 5-hour window and for a weekly window of a pool that sets `weekly_ceiling` under
-1.0. The routing log's record of the selection names each projected window's wall instant beside its horizon,
-`wall_seven_day` beside `horizon_seven_day` for the week, and none where the window's burn reads nothing. The wait's
-stamp, the first reading over the ceiling, belongs to the window whose reset it was set under, so a reading whose reset
-lies an hour or more from that one, earlier or later, opens a new window whose wait starts at that reading, while a
-smaller move is the upstream's drift inside one window. The wait holds the round back and nothing else: the request is
-served as before, a mark already standing moves at its pin's next real request, and a window inside its wait yields to
-the next in the order. The 5-hour window of a pool whose `slow_down` is on crosses when the stretch the slow-down reads
-has stood over `slow_down_stretch_seconds` for its safety wait, and the round's horizon moves earlier by the threshold
-(see [Slow-down](#slow-down), below). No 5-hour round fires while the window is younger than twice
-`burn_average_seconds` (an hour at the default), whatever fired the trigger, because each session's burn average still
-carries the previous window's last half hour over the reset and the projection would apply that rate to a horizon of up
-to five hours. While the hold runs, the routing log's record of the selection reads the shed rule `no` with the window's
-age (`age_five_hour`) against the hold (`hold_five_hour`), the stamp and the wait keep running, a weekly window past its
-wait fires in the 5-hour window's place, and a standing mark still moves. The weekly windows take no hold, since the
-same burst after a weekly reset is a small share of a week over a weekly horizon. A weekly window's horizon lies five
-hours ahead at most, so at the default `weekly_ceiling` of 1.0 a weekly round fires where the window would reach its
-wall inside the next five hours, near its reset or days from it, when the gate also stops placing new sessions there. A
-round runs on an account at most once per `shed_dwell_seconds`, and a selection runs one round at most. The excess is
-the burn that, removed now, lands the fired window's projection at its horizon on the line it crossed, the wall or the
-window's own ceiling, and under the slow-down the demand's projection at the moved horizon on `five_hour_ceiling`. The
-round's target is the lesser of the excess and `shed_cap` (default 0.5) of the burn of the round's pins on that window,
-so the excess sets the amount and the cap bounds it.
+**Shed** With the pool's `load_shedding` on (the default, the pool dialog's "5-hour shedding"), a request pinned to an
+account starts a shedding round there when the account's 5-hour window crosses its trigger. The weekly windows run no
+round: there a `weekly_ceiling` under 1.0 and the Fable line close an account, and the spent rule moves its sessions off
+it ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)). No round fires on a usage-based seat,
+whose old plan readings project nothing (see **The projection**, above). No round fires on a window that already reads
+spent, under the projection's test or the stretch's, since a round has nothing left to save there. The spent rule
+decides each of the window's pins at the pin's next request. With `migrate_when_spent` off a session that carries no
+mark stays until the upstream refuses it, and a session that an earlier round marked can still move under the shed rule.
+On a pool whose `slow_down` is off, the window crosses when the account's projection on it at the window's horizon reads
+over the line that horizon sets (see **The projection**, above), the wall where the horizon is the account's end or the
+window's own reset and `five_hour_ceiling` at the five-hour bound, at a pinned selection and still reads over it at a
+pinned selection a wait later. The window's horizon is its reset wherever its reading names one, so on such a pool the
+window sheds only once its projection at the reset passes the wall. The wait is a quarter of the time from the first
+reading over the window's ceiling to the window's wall instant as that selection reads it, and at most twice
+`burn_average_seconds` (an hour at the default), the cap alone while the projection's burn reads nothing. A burst toward
+a near wall instant fires early and a slow climb waits, and one large turn's charge, which moves the prediction before
+the burn average has absorbed it, fires no round at the selection it lands on, since the wait starts there. Where the
+line is the wall, the time the window reads between the ceiling and the wall counts toward its wait, since the wait runs
+from the first reading over the ceiling. The routing log's record of the selection names the window's wall instant
+beside its horizon, `wall_five_hour` beside `horizon_five_hour`, and none where the window's burn reads nothing. The
+wait's stamp, the first reading over the ceiling, belongs to the window whose reset it was set under, so a reading whose
+reset lies an hour or more from that one, earlier or later, opens a new window whose wait starts at that reading, while
+a smaller move is the upstream's drift inside one window. The wait holds the round back and nothing else: the request is
+served as before, and a mark already standing moves at its pin's next real request. On a pool whose `slow_down` is on,
+the window crosses when the stretch the slow-down reads has stood over `slow_down_stretch_seconds` for its safety wait,
+and the round's horizon moves earlier by the threshold (see [Slow-down](#slow-down), below). No round fires while the
+window is younger than twice `burn_average_seconds` (an hour at the default), whatever fired the trigger, because each
+session's burn average still carries the previous window's last half hour over the reset and the projection would apply
+that rate to a horizon of up to five hours. While the hold runs, the routing log's record of the selection reads the
+shed rule `no` with the window's age (`age_five_hour`) against the hold (`hold_five_hour`), the stamp and the wait keep
+running, and a standing mark still moves. A round runs on an account at most once per `shed_dwell_seconds` (the pool
+dialog's "Shed dwell"), and a selection runs one round at most. The excess is the burn that, removed now, lands the
+window's projection at its horizon on the line it crossed, the wall or `five_hour_ceiling`, and under the slow-down the
+demand's projection at the moved horizon on `five_hour_ceiling`. The round's target is the lesser of the excess and
+`shed_cap` (default 0.5, the pool dialog's "Shed cap") of the burn of the round's pins on the window, so the excess sets
+the amount and the cap bounds it.
 
 With `load_shedding` off no round runs and nothing is marked, and a mark already standing is released at the session's
-next request, which renews the pin in place. The destination gate, the reservations and the two ceilings on every move
-and placement stay in force. The spent move has its own toggle, `migrate_when_spent`, which the switch does not touch.
-
-With `load_shedding` and `fable_reservation_shedding` both on, on a pool whose `strategy` is `pace`, the shed rule runs
-one more test once no window fired: the Fable reservation, the share of the 7-day window Pace holds back for the
-account's expected Fable use (see `pace` under [Selection](#selection)). The test reads over where the account's 7-day
-room, the share of the window its prediction leaves, is smaller than its reservation, strictly, so a room equal to the
-reservation still holds all of it. An account no reservation applies to, an API-key account, a usage-based seat or an
-account with no Fable reading, never reads over. The test keeps a stamp of its own from its first reading over and fires
-once the room has read short for the projection's wait: a quarter of the time from the stamp to the 7-day reset, at most
-twice `burn_average_seconds`. The wait holds back the round alone, as a window's wait does, so a mark already standing
-moves at its pin's next real request. One dwell paces this round and a window's round alike on an account. The round's
-window is `seven_day`, and its record reads that window's prediction, projection, horizon and ceiling as a projection
-round's does, names its trigger `fable_reservation` and states the reservation as `fable_reservation`. The round walks
-the pins whose model draws no model week, since the account's Fable use is what the reservation keeps room for, so a
-Fable pin stays out of it as `fable_model`, though it draws the 7-day window. Every walked pin's burn spends the
-reserved room, so the round's target is `shed_cap` of their burn, and its record states that burn as the excess. The
-test fires no round on an account whose pins under the pool's keys are all Fable pins or pins that the round leaves out
-as `account_bound`, `ended` or `fast_lane`: such an account runs no round and stamps no dwell, so a window's round that
-fires right after still runs, and a mark already standing on the request's pin still moves at that request. The shed
-rule's line then reads `fable_reservation` as `no_other_model`. The test also fires no round where each pin that the
-round would walk holds no priced burn: a pin that no answer with usage has renewed, a pin whose last usage lies more
-than 30 times `burn_average_seconds` back, or a pin whose burn the cost model cannot price. The line then reads
-`no_priced_burn`, and here too no dwell is stamped and a mark already standing on the request's pin still moves. The
-order and the pick are the round's own. Its last-pin guard counts the burn of the live Fable pins that it leaves out as
-burn that stays on the account, so one pin of another model beside them can take a mark, and with no live Fable pin such
-a pin reads `last_pin` as in any round. Its destination gate leaves out a sibling whose own 7-day room reads under its
-reservation, where the round plans a mark and where the marked pin moves at its next request, so a pin with no other
-destination stays on its account with its cache and reads `no_runway`. The round counts the rewrites of its earlier
-marks against a sibling's room, so it marks no pin onto a sibling whose room those rewrites took under its reservation.
-Each mark carries the window `seven_day` and the test that fired its round. While the room reads short, the shed rule's
-line in the routing log's record of the selection names the reservation (`fable_reservation`), inside the wait the stamp
-and the wait (`over_since_fable_reservation`, `wait_fable_reservation`), and once the test fires `trigger` `seven_day`
-and `fired_by` `fable_reservation`, with no `excess`, which a window's trigger alone names.
+next request, which renews the pin in place. The destination gate, the reservations, the two ceilings and the lines on
+every move and placement stay in force. The spent move has its own toggle, `migrate_when_spent`, which the switch does
+not touch.
 
 The round orders the pool's pins on the account, cold ones first, those whose move drops no thinking by burn and then
 the others by burn over the thinking they drop at the weight of output, then warm ones by burn over their move's size. A
@@ -827,55 +910,52 @@ the round's pins add up to its excess. `warm_sessions` bounds the order: `never`
 or warm. A pin a former pool left on the account is outside the round until it ends. While the account runs on its plan,
 a pin whose last refreshing request was sent in fast mode is out of the round: fast mode draws usage credits and no plan
 window, so the pin has no share to shed. In dollars, on an API-key account or one in overage, it stays in the round. A
-session that returns to standard requests brings its pin back with the plan burn it still carries. A pin whose model
-does not draw the window that fired is out of the round too (`off_window`), so a 7-day Fable round walks the account's
-Fable sessions alone and an Opus session on the account is neither counted nor moved by it. A pin whose agent ended is
-out of the round as well and out of every figure the router reads an account's pins for (the burn, a fresh session's
-prior, the model weeks a round tests, a move's fit, the projection and the slow-down's shares), and the round's record
-keeps its row under `ended`. A subagent ends where its last answer stopped with `end_turn`, and each agent ends where
-the companion mod released it, where the mod reported the end of its session, or where a new instance of the mod took
-its session over from a silent one. Its pin, its account and its cache stay, since the agent can come back with its
-whole context, a subagent when its main session respawns it and a main agent when its session goes on or is resumed, and
-the agent's next request brings the pin back into the walk and into every figure, the projection that fires a round
-among them (see **The projection**, above). The mark is stored with the pin, so a restart keeps such a pin out of every
-figure until the agent's next request. A pin whose session holds account state is out of the round as well
-(`account_bound`), since no round plans its move. A pin with no priced burn on the fired window is out of the round too
-(`no_burn`), since it has nothing to shed. The round then walks the pins in that order while the burn it removed, each
-pin's burn on the fired window, is under the target. A pin with a standing mark counts its burn as removed and is
-skipped as `standing`, since its move is pending. The round never marks a pin whose mark would leave the account's other
-unmarked priced pins with less than a tenth of the round's burn sum on the window (`last_pin`), so a pool with one
-session burning there sheds nothing, no round takes all of an account's burn, and a pin with almost no burn does not
-make its heavy neighbor markable. A pin whose burn the cost model cannot price counts nothing and is never marked
-(`unpriced`), so a session is never shed on a guess, and while such a pin stands unmarked it is the pin that stays, so
-the round refuses no mark as `last_pin`. A pin the shed rule's gate finds no destination for is skipped as `no_runway`
-and counts nothing. Every other pin is marked with the destination the gate planned for it, and the walk counts that
-destination's planned rewrite and burn for the pins after it, so two marks do not take one sibling's headroom twice. The
-round plans each pin at the account its own next request would take, among the siblings that the pin fits: the one that
-holds the deepest live cache entry of the conversation, else for a subagent under `with_main` its parent agent's
-account, else for a subagent under `by_cohort` or a main conversation under `by_warm_prefix` the one that holds its
-static prefix, else the strategy's pick. For a pin other than the request's own it reads the conversation by the pin's
-last boundary alone. It reads such a pin among the accounts that can serve the pin's own model, so a sibling that is
-cooling for that model is no destination. A pin is indivisible, so the order serves a target larger than one pin's burn,
-and once the burn of a pin the walk has not reached covers what the target still asks, the walk picks instead: among the
-pins whose burn covers the rest and for which the gate finds a destination, it marks the one whose move costs the least,
-a warm pin its rewrite on that destination plus the share of the thinking its move drops, counted as output, each as the
-Pro share of the pin's model week, or of the 7-day window where the model has no week, the window the pick compares on,
-and a cold pin the dropped thinking's share alone, since its cache is rewritten wherever it runs next (under
-`warm_sessions` `always` every pin its rewrite and its drop, as the order ignores warmth there), the first in the order
-among equals, and the marking ends there with the target met. A move's cost is the share its rewrite and its dropped
-thinking spend on the scarce weekly windows, since the 5-hour window refills. The pin the pick marked carries the note
-`cheapest` in the round's record and event, every pin the pick read carries the runway the gate read for it, unbounded
-where it passes its window's reset, and its rewrite as the Pro-week figure, the share of the Pro 7-day window a Pro
-account would spend on it, with the window the pick compared on beside it, which the routing log reads in the chosen
-week, and a pick that finds no covering pin with a destination leaves the walk to the order, which marks a pin only
-where its burn covers at least a tenth of what the target still asks, warm or cold. A pin under that share stays as it
-is (`sliver`), since its move relieves too little of the rest, and the round's record names the share as `mark_share`. A
-pin whose burn carries the removed burn past the target stays marked, and the walk stops there. A round that marks
-nothing records why: `no_runway` when no priced pin had a destination, `sliver` when the order left a pin under a tenth
-of the rest, `off_window`, `ended`, `account_bound` or `no_burn` when it walked no pin and a pin it left out carried
-that word, `unpriced` when no burn was priced, `last_pin` when every pin the target asked for would have left too little
-burn unmarked, and `standing` when every pin walked was a pending move. Either way the round is recorded, so the dwell
-holds.
+session that returns to standard requests brings its pin back with the plan burn it still carries. A pin whose agent
+ended is out of the round as well and out of every figure the router reads an account's pins for (the burn, a fresh
+session's prior, a move's fit, the projection and the slow-down's shares), and the round's record keeps its row under
+`ended`. A subagent ends where its last answer stopped with `end_turn`, and each agent ends where the companion mod
+released it, where the mod reported the end of its session, or where a new instance of the mod took its session over
+from a silent one. Its pin, its account and its cache stay, since the agent can come back with its whole context, a
+subagent when its main session respawns it and a main agent when its session goes on or is resumed, and the agent's next
+request brings the pin back into the walk and into every figure, the projection that fires a round among them (see **The
+projection**, above). The mark is stored with the pin, so a restart keeps such a pin out of every figure until the
+agent's next request. A pin whose session holds account state is out of the round as well (`account_bound`), since no
+round plans its move. A pin with no priced burn on the fired window is out of the round too (`no_burn`), since it has
+nothing to shed. The round then walks the pins in that order while the burn it removed, each pin's burn on the fired
+window, is under the target. A pin with a standing mark counts its burn as removed and is skipped as `standing`, since
+its move is pending. The round never marks a pin whose mark would leave the account's other unmarked priced pins with
+less than a tenth of the round's burn sum on the window (`last_pin`), so a pool with one session burning there sheds
+nothing, no round takes all of an account's burn, and a pin with almost no burn does not make its heavy neighbor
+markable. A pin whose burn the cost model cannot price counts nothing and is never marked (`unpriced`), so a session is
+never shed on a guess, and while such a pin stands unmarked it is the pin that stays, so the round refuses no mark as
+`last_pin`. A pin the shed rule's gate finds no destination for is skipped as `no_runway` and counts nothing. Every
+other pin is marked with the destination the gate planned for it, and the walk counts that destination's planned rewrite
+and burn for the pins after it, so two marks do not take one sibling's headroom twice. The round plans each pin at the
+account its own next request would take, among the siblings that the pin fits: the one that holds the deepest live cache
+entry of the conversation, else for a subagent under `with_main` its parent agent's account, else for a subagent under
+`by_cohort` or a main conversation under `by_warm_prefix` the one that holds its static prefix, else the strategy's
+pick. For a pin other than the request's own it reads the conversation by the pin's last boundary alone. It reads such a
+pin among the accounts that can serve the pin's own model, so a sibling that is cooling for that model is no
+destination. A pin is indivisible, so the order serves a target larger than one pin's burn, and once the burn of a pin
+the walk has not reached covers what the target still asks, the walk picks instead: among the pins whose burn covers the
+rest and for which the gate finds a destination, it marks the one whose move costs the least, a warm pin its rewrite on
+that destination plus the share of the thinking its move drops, counted as output, each as the Pro share of the pin's
+model week, or of the 7-day window where the model has no week, the window the pick compares on, and a cold pin the
+dropped thinking's share alone, since its cache is rewritten wherever it runs next (under `warm_sessions` `always` every
+pin its rewrite and its drop, as the order ignores warmth there), the first in the order among equals, and the marking
+ends there with the target met. A move's cost is the share its rewrite and its dropped thinking spend on the scarce
+weekly windows, since the 5-hour window refills. The pin the pick marked carries the note `cheapest` in the round's
+record and event, every pin the pick read carries the runway the gate read for it, unbounded where it passes its
+window's reset, and its rewrite as the Pro-week figure, the share of the Pro 7-day window a Pro account would spend on
+it, with the window the pick compared on beside it, which the routing log reads in the chosen week, and a pick that
+finds no covering pin with a destination leaves the walk to the order, which marks a pin only where its burn covers at
+least a tenth of what the target still asks, warm or cold. A pin under that share stays as it is (`sliver`), since its
+move relieves too little of the rest, and the round's record names the share as `mark_share`. A pin whose burn carries
+the removed burn past the target stays marked, and the walk stops there. A round that marks nothing records why:
+`no_runway` when no priced pin had a destination, `sliver` when the order left a pin under a tenth of the rest, `ended`,
+`account_bound` or `no_burn` when it walked no pin and a pin it left out carried that word, `unpriced` when no burn was
+priced, `last_pin` when every pin the target asked for would have left too little burn unmarked, and `standing` when
+every pin walked was a pending move. Either way the round is recorded, so the dwell holds.
 
 A marked session moves at its next real request, the request that ran the round included, since the mark check follows
 the round. A mark on a pin whose session holds account state moves nothing until a portable turn of the conversation
@@ -892,17 +972,15 @@ account's projection on the marked window reads at or under the line its horizon
 the window's own reset, the window's own ceiling at the five-hour bound) at the pin's next request, or, for a mark the
 stretch made, when the stretch reads at or under `slow_down_stretch_seconds`, or when the window's reset, or the
 account's end where that comes first, lies at or within it, or the stretch test's projection reads at or under the
-window's ceiling, the mark clears and the pin stays. A mark also heals where no test reads its window on the account any
-more: the account holds no reading of the window, or it became a usage-based seat. A mark on a window that reads spent
-stands. The spent rule decides its pin, and where that rule moves no pin, the shed rule can still move the pin for its
-mark. On a pool that sheds on the Fable reservation, a `seven_day` mark on a pin whose model draws no model week heals
-only once the account's 7-day room also reads at or above its reservation, so a mark of the reservation's round stands
-while either test reads over and does not clear on the projection alone before its pin moves. A later round adds its
-marks beside the standing ones. `shed_dwell_seconds` (default 900) thus has two roles, the pause between two rounds on
-one account and the time a shed session keeps off the account that shed it. The marks live on the pins' rows in the
-registry, beside each account's last round, so a restart neither forgets a mark nor starts a fresh round inside the
-dwell. A held request does not survive one (the relay's open connection closes and the client retries), and the request
-log lists a request that the stop cut under `router_shutdown`.
+window's ceiling, the mark clears and the pin stays. A mark also heals where no test reads its window on the account: a
+mark on a weekly window, which no round tests, heals at the pin's next request and the pin renews in place, and so does
+a mark on an account that holds no reading of the window or that became a usage-based seat. A mark on a 5-hour window
+that reads spent stands. The spent rule decides its pin, and where that rule moves no pin, the shed rule can still move
+the pin for its mark. A later round adds its marks beside the standing ones. `shed_dwell_seconds` (default 900) thus has
+two roles, the pause between two rounds on one account and the time a shed session keeps off the account that shed it.
+The marks live on the pins' rows in the registry, beside each account's last round, so a restart neither forgets a mark
+nor starts a fresh round inside the dwell. A held request does not survive one (the relay's open connection closes and
+the client retries), and the request log lists a request that the stop cut under `router_shutdown`.
 
 **Warmth** A pin stays warm while its last refresh is younger than the cache TTL in force for it. A `main`, `subagent`
 or `compaction` request ([`x-claude-code-request-class`](client.md#claude_code_gateway_hint_headers)) refreshes it, and
@@ -947,50 +1025,53 @@ no capacity for, reads as none. Once the last usage a pin's average counted lies
 `burn_average_seconds` back (15 hours at the default), the pin reads a burn of exactly zero wherever the router reads
 one, so a shedding round leaves it out as `no_burn`.
 
-Any move records a `pin_migrated` event, a rule's or a failover's with reason `cooldown`, `drain`, `fast_lane`, `mark`,
-`overage`, `return_to_plan`, `shed` or `spent`, and a replaced live pin's with a reason of its own (below): `cooldown`
-and `mark` when a failover or a credential mark moved the session, `fast_lane` when a fast-mode rejection moved the
-session, the others after the rule above that moved it. A move a rule's gate read adds the destination's fit (`fits`,
-`rewrite_only` or `least_bad`), its runway, unbounded where it passes its window's reset, and the window that binds it,
-and a failover's move adds its `cause`: for a cooldown its `scope` (`account`, `fast`, `fast_credits` or `model:<id>`),
-its `reason` (the cooldown row's own word, such as `rate_limit`) and its `window`, and for a mark the account's `state`
-and the state's `cause`. A failover with neither, a 401 whose refresh failed with a transient error the request could
-not wait out, carries none. A mark that clears records `mark_cleared` with the reason `healed` (the account's projection
-on the marked window read at or under its line again, the wall at the window's reset or the account's end and the
-window's own ceiling at the five-hour bound, which the event names as `limit`, the window's ceiling too for a 5-hour
-mark of a pool that slows its pins, or, for a mark the stretch made, its stretch read at or under the threshold, or the
-window's reset, or the account's end where that comes first, came at or within the threshold, or no test read the window
-on the account any more), `moved` or `released`. A reservation that leaves without the usage that would have replaced it
-records `reservation_expired`, with the relay's word for a request that ended without usage (`canceled`, `exhausted`,
-`refused` or `transport_error`) or `timeout` for a booking an hour old. A pin released without a move records
-`pin_expired` with `reasons`, every fact the selection found against the account: `attempted`, `budget` (the pinned
-member has reached one of its spend budgets), `budget_unknown` (the ledger is degraded and the pinned member carries a
-budget), `cooldown`, `deleted`, `expired`, `fast_credits` (a fast request's pinned account whose `fast_credits` row
-stands or whose usage credits the poll reads as unavailable) and `fast_rate_limit` (one whose `fast` row is the blocking
-row that stands latest), `overage`, `paused`, `spent`, `subscription_ended`, `unserved`, the account's state when it
-cannot serve (`disconnected`, `funding_required` until its retry is admitted, `reauth_required`, `unpaired`), or
-`released` when the selection found nothing else against the account, as with a move whose destination emptied. A pin
-whose creating request was answered 400, 403 or 404, or was bound to its account and ended at an authentication failure
-that marked nothing, with no cooldown or mark on the account and no other turn of the session renewing it meanwhile,
-records the single reason `client_error`: it never served, so the session's next request is placed afresh rather than
-moved.
+Any move records a `pin_migrated` event, a rule's or a failover's with reason `at_ceiling`, `cooldown`, `drain`,
+`fable_reserved`, `fast_lane`, `mark`, `overage`, `return_to_plan`, `shed` or `spent`, and a replaced live pin's with a
+reason of its own (below): `cooldown` and `mark` when a failover or a credential mark moved the session, `fast_lane`
+when a fast-mode rejection moved the session, `at_ceiling` and `fable_reserved` when the spent rule moved it off an
+account that a line alone closed (see **Spent**, above), the others after the rule above that moved it. A move a rule's
+gate read adds the destination's fit (`fits`, `rewrite_only` or `least_bad`), its runway, unbounded where it passes its
+window's reset, and the window that binds it, and a failover's move adds its `cause`: for a cooldown its `scope`
+(`account`, `fast`, `fast_credits` or `model:<id>`), its `reason` (the cooldown row's own word, such as `rate_limit`)
+and its `window`, and for a mark the account's `state` and the state's `cause`. A failover with neither, a 401 whose
+refresh failed with a transient error the request could not wait out, carries none. A mark that clears records
+`mark_cleared` with the reason `healed` (the account's projection on the marked window read at or under its line again,
+the wall at the window's reset or the account's end and the window's own ceiling at the five-hour bound, which the event
+names as `limit`, the window's ceiling too for a 5-hour mark of a pool that slows its pins, or, for a mark the stretch
+made, its stretch read at or under the threshold, or the window's reset, or the account's end where that comes first,
+came at or within the threshold, or no test read the window on the account any more), `moved` or `released`. A
+reservation that leaves without the usage that would have replaced it records `reservation_expired`, with the relay's
+word for a request that ended without usage (`canceled`, `exhausted`, `refused` or `transport_error`) or `timeout` for a
+booking an hour old. A pin released without a move records `pin_expired` with `reasons`, every fact the selection found
+against the account: `at_ceiling` (the ceiling line closes the pinned account to the request, where the account still
+holds allowance), `attempted`, `budget` (the pinned member has reached one of its spend budgets), `budget_unknown` (the
+ledger is degraded and the pinned member carries a budget), `cooldown`, `deleted`, `expired`, `fable_reserved` (as
+`at_ceiling`, at the Fable line), `fast_credits` (a fast request's pinned account whose `fast_credits` row stands or
+whose usage credits the poll reads as unavailable) and `fast_rate_limit` (one whose `fast` row is the blocking row that
+stands latest), `overage`, `paused`, `spent`, `subscription_ended`, `unserved`, the account's state when it cannot serve
+(`disconnected`, `funding_required` until its retry is admitted, `reauth_required`, `unpaired`), or `released` when the
+selection found nothing else against the account, as with a move whose destination emptied. A pin whose creating request
+was answered 400, 403 or 404, or was bound to its account and ended at an authentication failure that marked nothing,
+with no cooldown or mark on the account and no other turn of the session renewing it meanwhile, records the single
+reason `client_error`: it never served, so the session's next request is placed afresh rather than moved.
 
 A placement that replaces a live pin and lands on another account is a move as well, recorded as `pin_migrated` with the
 reason the pin left its account for (`paused`, `disconnected`, `funding_required`, `reauth_required`, `unpaired`,
 `subscription_ended`, `unserved`, `cooldown`, `fast_rate_limit`, `fast_credits`, `budget_unknown`, `budget`, `overage`,
-`attempted`, `spent` or `released`, the first of that order the selection found) and with `reasons`, every fact it
-found. The request's `moved` and the decision's rule carry the same word, and the decision names the account the session
-left (`from_account_id`). The pin of a session idle past its TTL stays an expiry beside any other reason, and so does a
-pin replaced on its own account: each records `pin_expired` with `reasons` and `pin_created`, and its placement names no
-source. A deleted account's pins leave when the router reloads, and the session's next request that takes a pin moves
-the session as a failover's landing does: `pin_migrated` with the reason `deleted` and `reasons` `["deleted"]`, the
-request's `moved` and the decision's rule `deleted`, and the deleted account as `from_account_id`. That move stays open
-until the pool's affinity TTL has passed since the pin's last use, or until the key is replaced or an account is created
-again under the deleted account's id. Then the router records `pin_expired` with `deleted` at the next purge tick or
-reload, or at the session's next selection that lands a pin where that comes first, and the session is placed afresh.
-The router keeps that pin in memory only, so after a restart the session's next request is a fresh placement too. A pin
-whose key was replaced, or whose account was deleted and created again under its id, before the reload records
-`pin_expired` with `deleted` at the reload, and its session's next placement names no source.
+`attempted`, `spent`, `at_ceiling`, `fable_reserved` or `released`, the first of that order the selection found) and
+with `reasons`, every fact it found. The request's `moved` and the decision's rule carry the same word, and the decision
+names the account the session left (`from_account_id`). The pin of a session idle past its TTL stays an expiry beside
+any other reason, and so does a pin replaced on its own account: each records `pin_expired` with `reasons` and
+`pin_created`, and its placement names no source. A deleted account's pins leave when the router reloads, and the
+session's next request that takes a pin moves the session as a failover's landing does: `pin_migrated` with the reason
+`deleted` and `reasons` `["deleted"]`, the request's `moved` and the decision's rule `deleted`, and the deleted account
+as `from_account_id`. That move stays open until the pool's affinity TTL has passed since the pin's last use, or until
+the key is replaced or an account is created again under the deleted account's id. Then the router records `pin_expired`
+with `deleted` at the next purge tick or reload, or at the session's next selection that lands a pin where that comes
+first, and the session is placed afresh. The router keeps that pin in memory only, so after a restart the session's next
+request is a fresh placement too. A pin whose key was replaced, or whose account was deleted and created again under its
+id, before the reload records `pin_expired` with `deleted` at the reload, and its session's next placement names no
+source.
 
 #### What a move drops
 
@@ -1127,7 +1208,7 @@ the reset, so inside a window's last two and a half hours the slow-down alone ho
 threshold, one that moves sessions earlier, is a pool's own setting. A mark the stretch made heals when, at the pin's
 next request, the stretch reads at or under the threshold, or when the window's reset, or the account's end where that
 comes first, lies at or within the threshold, or the stretch test's projection reads at or under the ceiling. It stands
-while the window reads spent. The weekly windows keep the projection trigger on the achieved burn.
+while the window reads spent.
 
 The two switches are independent. With `slow_down` on and `load_shedding` off no round runs on any window and the
 slow-down holds the line to the cap, where the ceiling's margin absorbs what the cap cannot. The chain of last resorts
@@ -1294,10 +1375,12 @@ failure before the request was written, the one refresh replay, the one strip re
 their own bounds, as the paragraph after the steps says. Each attempt goes through these steps:
 
 1. Ask the router. `timed` answers `429` with `Retry-After: ceil(deadline - now)` and the three unified rate-limit
-   headers the client's automatic continue reads. `untimed` answers `503` with error code `accounts_unavailable` and no
-   `Retry-After`, since only an operator can clear it, unless the request reached it through holds alone with nothing
-   dialed: then every account is at its cap, and the answer is `429` with error code `accounts_at_cap`. Each carries an
-   Anthropic-shaped error body. `held` waits for a slot and asks again ([in-flight caps](#in-flight-caps)).
+   headers the client's automatic continue reads, and `protected` answers `429` `accounts_protected` with the same
+   headers ([When nothing can serve](#when-nothing-can-serve)). `untimed` answers `503` with error code
+   `accounts_unavailable` and no `Retry-After`, since only an operator can clear it, unless the request reached it
+   through holds alone with nothing dialed: then every account is at its cap, and the answer is `429` with error code
+   `accounts_at_cap`. Each carries an Anthropic-shaped error body. `held` waits for a slot and asks again ([in-flight
+   caps](#in-flight-caps)).
 2. Acquire the account's credential, apply its body edits, and send on its dispatch path.
 3. Classify the head. A short throttle on a portable request is waited out on the same account ([retry in
    place](#retry-in-place)). Any other failover row on a portable request records the cooldown, invalidates the matching
@@ -1394,26 +1477,45 @@ With every account in the pool rate limited, the answer is `429` `accounts_exhau
 `anthropic-ratelimit-unified-representative-claim` naming the window. A cooldown that came from a bare `Retry-After` is
 rendered as `five_hour`, because the client treats an unknown claim as no claim. A usage-based seat held out by its
 spend cap names the window `spend`, which the client arms no continue on, as suits a wait that can run to the month's
-end. With every account at its in-flight cap past the hold, the answer is `429` `accounts_at_cap` with a `Retry-After`
-of at most 19 seconds ([in-flight caps](#in-flight-caps)), since the pool frees on its own. For anything only an
-operator can clear, such as a pool whose accounts are all paused, the answer is `503` `accounts_unavailable` with no
-`retry-after`. A request whose key moved to another pool between its admission and its selection gets the same `503`
-with `Retry-After: 1` rather than being dispatched under the old pool's policy: the router logs a warning naming the
-key, both pools and the obstacle `pool_moved`, the request row reads rejected rather than exhausted, and the next
-request admits under the new pool. A request admitted under a key that was deleted, or deleted and created again under
-its id, before it was routed is refused with the `401` admission answers a key the registry does not hold ([What the
-proxy accepts](client.md#what-the-proxy-accepts)). A pool whose every member has reached its spend budget answers `429`
-with the `overage` claim, the same one an account in overage carries ([Pools](#pools)), and a probe pinned to a member
-at its budget is answered with the end of the latest period whose budget is reached as its reset, whatever its siblings
-hold. A probe whose pinned account is disabled, past its subscription's end, or a member with a budget while the ledger
-is degraded is answered `503` `accounts_unavailable` whatever its siblings hold, and so is one whose session holds no
-pin. So is a probe whose pin stands on another account than the one that last answered its recipe, or on that account
-created again under its id, under the obstacle `pin_moved`. While a sibling could take it, a probe that already tried
-its pinned account gets the same `503`, and so does one whose pinned account was deleted or is in a state other than
-ready, under the obstacle `operator`. A probe whose pinned account cools, is out of usage credits for a fast request, is
-in overage under `never` or is a usage-based seat at its spend cap is answered `429` `accounts_exhausted` while a
-sibling could take it, with the wait as its `retry-after` where the obstacle names one. Such a probe never moves the pin
-and creates none, and its request row reads rejected rather than exhausted, so the `pool_exhausted` condition of the
+end.
+
+Where each account that could take a request stands at a line that refuses it ([The ceiling line and the Fable
+line](#the-ceiling-line-and-the-fable-line)), the pool refuses the request itself. Each account held out at a refusing
+line carries one obstacle, dated by the latest reset among its spent windows and the line's windows, each weekly window
+at or over the ceiling at the ceiling line and the 7-day window at the Fable line. It is the line's obstacle where a
+line's window resets after each spent window, and the spent window's otherwise, a tie included. The answer takes the
+earliest end among the pool's obstacles, as `accounts_exhausted` does, and where that end is a line's the answer is
+`429` `accounts_protected` with the error type `rate_limit_error`, `retry-after` in whole seconds to that end, rounded
+up and at least 1, `anthropic-ratelimit-unified-status: rejected`, `anthropic-ratelimit-unified-reset` at that end in
+Unix seconds and `anthropic-ratelimit-unified-representative-claim` naming the line's window, the headers that the
+client's automatic continue reads. Its message names the line: `this pool refuses requests at its weekly ceiling` at the
+ceiling line, and `this pool holds its 7-day allowance for Fable` at the Fable line. Where the earliest end is a spent
+window's or a cooldown's, the answer is `accounts_exhausted` as above. A window that names no reset dates nothing, and a
+pool with no dated obstacle answers `503` `accounts_unavailable`. The request row of an `accounts_protected` answer
+reads `rejected` with no attempt and `failed` behind one, the ledger counts a row with no attempt as a refusal by
+policy, and the answer raises no `pool_exhausted` condition. The routing log's exhausted record reads the kind
+`protected` with the deadline, the window and the line's word as `obstacle`.
+
+With every account at its in-flight cap past the hold, the answer is `429` `accounts_at_cap` with a `Retry-After` of at
+most 19 seconds ([in-flight caps](#in-flight-caps)), since the pool frees on its own. For anything only an operator can
+clear, such as a pool whose accounts are all paused, the answer is `503` `accounts_unavailable` with no `retry-after`. A
+request whose key moved to another pool between its admission and its selection gets the same `503` with `Retry-After:
+1` rather than being dispatched under the old pool's policy: the router logs a warning naming the key, both pools and
+the obstacle `pool_moved`, the request row reads rejected rather than exhausted, and the next request admits under the
+new pool. A request admitted under a key that was deleted, or deleted and created again under its id, before it was
+routed is refused with the `401` admission answers a key the registry does not hold ([What the proxy
+accepts](client.md#what-the-proxy-accepts)). A pool whose every member has reached its spend budget answers `429` with
+the `overage` claim, the same one an account in overage carries ([Pools](#pools)), and a probe pinned to a member at its
+budget is answered with the end of the latest period whose budget is reached as its reset, whatever its siblings hold. A
+probe whose pinned account is disabled, past its subscription's end, or a member with a budget while the ledger is
+degraded is answered `503` `accounts_unavailable` whatever its siblings hold, and so is one whose session holds no pin.
+So is a probe whose pin stands on another account than the one that last answered its recipe, or on that account created
+again under its id, under the obstacle `pin_moved`. While a sibling could take it, a probe that already tried its pinned
+account gets the same `503`, and so does one whose pinned account was deleted or is in a state other than ready, under
+the obstacle `operator`. A probe whose pinned account cools, is out of usage credits for a fast request, is in overage
+under `never` or is a usage-based seat at its spend cap is answered `429` `accounts_exhausted` while a sibling could
+take it, with the wait as its `retry-after` where the obstacle names one. Such a probe never moves the pin and creates
+none, and its request row reads rejected rather than exhausted, so the `pool_exhausted` condition of the
 `phoebis_attention` gauge does not count it. With no sibling to take it, a probe that already tried its pinned account,
 one whose pinned account was deleted or is in a state other than ready, and one whose pinned account cools, is out of
 credits, is in overage or is at its spend cap get the pool's own answer above.
@@ -1499,7 +1601,9 @@ the account serves it. A credits state the poll has not read yet drops nothing. 
 the `429`, lifts the account's spent-window cooldowns (the account-wide rate limits that name a plan window and the
 model-scoped week rows) as it lifts the fast lane's credits refusal. Otherwise the rows end on their own at the window's
 reset, at `Retry-After` or after the fallback. Under `prefer_plan` and `never`, a model with a week of its own passes
-the account over until its spent window resets.
+the account over until its spent window resets. No policy lifts a line: on a pool whose `weekly_ceiling` is under 1.0, a
+spent 7-day window or model week stands at the ceiling line too, which holds the account out of the requests that draw
+that window under each policy ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)).
 
 An account is in overage when its latest quota evidence says so, and only newer evidence, by the upstream's own clock,
 takes its place. A response head sets the flag when `anthropic-ratelimit-unified-overage-in-use` is true, and clears it
