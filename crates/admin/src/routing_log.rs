@@ -484,11 +484,11 @@ pub(crate) struct DecisionRecord {
     /// `deadline`, `window`, `reason`, `obstacle` (on a `pinned` exhaustion the standing a probe was answered on:
     /// `attempted`, `budget_unknown`, `cooldown`, `credits`, `no_pin`, `operator`, `overage`, `pin_moved`, `spent` or
     /// `subscription_ended`, with `deadline` filled on `cooldown`, `overage` and `spent`, and on a `protected`
-    /// exhaustion, where a line that refuses the request held each member out and a line's window ends first, the
-    /// line's word, `at_ceiling` or `fable_reserved`, beside that window and its reset as `deadline`), `status` (the
-    /// HTTP status of the exhaustion's answer, absent on a record of an earlier build)), `refusal` (`kind`, `code`,
-    /// `reason`), `cohort_hold` (`waited_on`, `cohort`, `held_ms` (every wait summed), `waits` (each `reason`, `cap`,
-    /// `reset`, `slow_down` or `rewrite`, and its `held_ms`)), `shed_marks`, `mark_cleared` (`reason`, `marked_at`,
+    /// exhaustion, whose earliest end is that of a line that refuses the request, the line's word, `at_ceiling` or
+    /// `fable_reserved`, beside the line's window and its reset as `deadline`), `status` (the HTTP status of the
+    /// exhaustion's answer, absent on a record of an earlier build)), `refusal` (`kind`, `code`, `reason`),
+    /// `cohort_hold` (`waited_on`, `cohort`, `held_ms` (every wait summed), `waits` (each `reason`, `cap`, `reset`,
+    /// `slow_down` or `rewrite`, and its `held_ms`)), `shed_marks`, `mark_cleared` (`reason`, `marked_at`,
     /// `marked_on`, `marked_window`, `projection`, `stretch_ms` and `threshold_ms` (the stretch and the threshold the
     /// heal read where a 5-hour mark healed on its stretch), and `limit` (the line the healing projection read at or
     /// under: 1.0 at the wall, the pool's ceiling at the five-hour bound and where the stretch test's projection of a
