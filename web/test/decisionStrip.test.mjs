@@ -140,8 +140,9 @@ test("the story's records give their stations, states, host and termini", async 
   assert.deepEqual([fresh.shape, fresh.decisive, fresh.host, fresh.branch], ['fresh', 'pick', 'pick', null]);
   assert.deepEqual(terminiOf(fresh), THREE_TERMINI(['chosen', 'placed']));
   assert.deepEqual(stationOf(fresh, 'pick').second, ['Pace P0']);
-  // Both lines bind on all and close no member here, so their stations read none out. A record of a release up to
-  // 0.3.3 holds no fact of either line, so there those two stations read as the record not carrying them.
+  // Both lines bind on all and pass no member of the set over here: the ceiling line closes secondary, which its
+  // cooldown already holds out, so both stations read none out. A record of a release up to 0.3.3 holds no fact of
+  // either line, so there those two stations read as the record not carrying them.
   const partitionsOf = (m) => m.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.head, s.badge, s.tone]);
   assert.deepEqual(partitionsOf(fresh), [['Spent', 'off', 'neutral'], ['At ceiling', '0 out', 'good'], ['Fable reserved', '0 out', 'good'], ['At cap', '0 out', 'good'], ['No fit', '1 out', 'warning'], ['Winding down', '0 out', 'good']]);
   const record = await recordOf('req_ef099b34-453/1');
