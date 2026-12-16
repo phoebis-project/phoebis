@@ -3045,8 +3045,10 @@ async function poolDialogWalk(theme, mode) {
   measurements.push(`${theme} /pools ${mode} dialog frame ${JSON.stringify(frame)}`);
   if (frame.width !== 1040 || frame.height !== 752) sayIn(null, `the frame measures ${frame.width} by ${frame.height}, not 1040 by 752`);
   if (!frame.rail || frame.rail.scrollHeight > frame.rail.clientHeight) sayIn(null, `the rail scrolls: ${JSON.stringify(frame.rail)}`);
+  // The 5-hour window group keeps the ceiling, the slow-down with its Preview, 5-hour shedding with its preset and
+  // Warm sessions together, so in the expert view it runs about two windows of the body. It alone may reach 2.3.
   const check = async (group) => {
-    const { found, line, warning } = await groupGeometry(dialog, group, 1.7);
+    const { found, line, warning } = await groupGeometry(dialog, group, group === '5-hour window' ? 2.3 : 1.7);
     if (group === 'Identity') {
       const heights = await dialog.evaluate((el) => {
         const section = [...el.querySelectorAll('section.dialog-group')].find((s) => s.getAttribute('aria-label') === 'Identity');
