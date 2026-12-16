@@ -505,7 +505,7 @@ const responseOf = (v: unknown): AttemptResponse => { const r = rec(v); return {
  * `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`, `subscription_ended`) and the partitions (`at_cap`,
  * `no_fit`, `ranked`, `spent`, `winding_down`). The trace keeps any other name as sent.
  */
-export const SKIP_OBSTACLE_VALUES = ['at_cap', 'attempted', 'budget', 'budget_unknown', 'cooldown', 'credits', 'no_fit', 'operator', 'overage', 'ranked', 'spent', 'subscription_ended', 'winding_down'] as const;
+export const SKIP_OBSTACLE_VALUES = ['at_cap', 'at_ceiling', 'attempted', 'budget', 'budget_unknown', 'cooldown', 'credits', 'fable_reserved', 'no_fit', 'operator', 'overage', 'ranked', 'spent', 'subscription_ended', 'winding_down'] as const;
 const tierOf = (v: unknown): SelectionTrace['tier'] => {
   const t = list(v);
   return t.length === 3 && t.every((x) => numOrNull(x) !== null) ? [num(t[0]), num(t[1]), num(t[2])] : null;
