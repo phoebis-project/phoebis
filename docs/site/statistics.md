@@ -147,19 +147,21 @@ the request runtime, so a slow analytics query never delays proxy traffic.
 The ledger flags a request the router refused before any account was asked, for the client's or a policy's cause: a
 missing, malformed or doubled key header, a refused key, a client outside Claude Code, a client drift or a contract
 refusal, a guardrail block, a malformed, incomplete, late or oversized body, an unsupported encoding, an unknown route
-or method, and a model the key does not allow, one the body lacks or one that is not a usable model name, never a
-keepalive probe. The router's own refusals stay in the figures, `account_canceled`, `accounts_unavailable`,
-`body_budget_exhausted`, `key_body_reads`, `ledger_behind` and `router_unavailable`, and so does every outcome after an
-account was asked. The hourly row counts a flagged request in a map by error code and in no request, outcome, cache,
-latency or error figure, nor in the slow-down's held count or held time, so every reader of the rollups, the Dashboard,
-the Analytics views, the pool cards and the key usage, leaves them out without a rule of its own, and the scrape's
-request counter skips a flagged request by a rule of its own. The refused requests show on the Dashboard's Refused tile,
-the Analytics view's Refused column and "Refusals by code" card, the Guardrails card for a block, the Requests view and
-a session's request list, and in `phoebis_refusals_total` ([Metrics](#metrics)). A guardrail block (kind `guardrail`,
-code `guardrail_blocked`), a client drift, a contract refusal, and a key or model refusal the router makes at selection,
-for a request admitted under an older registry, each also write a `refused` decision row beside the request row, which
-the routing log lists ([Routing log](console.md#routing-log)), and every other refusal above stays on the request row
-alone, the relay's own `model_not_allowed` among them.
+or method, a model the key does not allow, one the body lacks or one that is not a usable model name, and a request that
+the pool refused at a line before any attempt (`accounts_protected`, [When nothing can
+serve](routing.md#when-nothing-can-serve)), never a keepalive probe. The router's own refusals stay in the figures,
+`account_canceled`, `accounts_unavailable`, `body_budget_exhausted`, `key_body_reads`, `ledger_behind` and
+`router_unavailable`, and so does every outcome after an account was asked. The hourly row counts a flagged request in a
+map by error code and in no request, outcome, cache, latency or error figure, nor in the slow-down's held count or held
+time, so every reader of the rollups, the Dashboard, the Analytics views, the pool cards and the key usage, leaves them
+out without a rule of its own, and the scrape's request counter skips a flagged request by a rule of its own. The
+refused requests show on the Dashboard's Refused tile, the Analytics view's Refused column and "Refusals by code" card,
+the Guardrails card for a block, the Requests view and a session's request list, and in `phoebis_refusals_total`
+([Metrics](#metrics)). A guardrail block (kind `guardrail`, code `guardrail_blocked`), a client drift, a contract
+refusal, and a key or model refusal the router makes at selection, for a request admitted under an older registry, each
+also write a `refused` decision row beside the request row, which the routing log lists ([Routing
+log](console.md#routing-log)), and every other refusal above stays on the request row alone, the relay's own
+`model_not_allowed` among them.
 
 An upstream's refusal is a served request: the serving attempt records the answer's `stop_reason` `refusal` with the
 `refusal_category` and the recommended model its `stop_details` named, the request's outcome stays `succeeded`, and the
@@ -983,19 +985,21 @@ the two points runs from the instant the wall was announced, from the stored ins
 from the reset's passing for a wall that goes on past its reset. The ledger folds the four routing conditions from its
 events once an hour and at start into one table, which the gauge and `GET /admin/attention` read, so a condition clears
 at the first fold whose trailing day holds none of its events. The subject is the account, and the item dates from the
-oldest wall of the day. The detail counts the walls, names their windows and the settings `shed_cap` and the ceiling of
-each listed window's kind, `five_hour_ceiling` for `five_hour` and `weekly_ceiling` for any other window, with the
-values of the pool the account sits in at the read, and names one figure by the trigger of the newest shedding round on
-the wall's window within that window's length before the wall: after a projection round the projection error, one less
-the round's projection, after a slow-down round the time the wall arrived before the reset (0 at or after it), and
-neither after a round the Fable reservation fired or with no round. The ledger also keeps each account's longest early
-wall of the hour under a slow-down round, so the figure outlives the trailing day. The item opens the [routing
+oldest wall of the day. The detail counts the walls, names their windows and the settings `shed_cap` and
+`five_hour_ceiling` where they list the 5-hour window and `weekly_ceiling` where they list a weekly one, with the values
+of the pool the account sits in at the read, so an item of weekly walls alone names `weekly_ceiling` alone. Where the
+newest wall is on the 5-hour window, the detail names one figure by the trigger of the newest shedding round on that
+window within five hours before the wall: after a projection round the projection error, one less the round's
+projection, which reads zero or less behind a round on a horizon at the wall, since such a round fires on a projection
+past the wall, after a slow-down round the time the wall arrived before the reset (0 at or after it), and neither with
+no round. A newest wall on a weekly window names neither, since rounds run on the 5-hour window alone, also where the
+ledger holds a weekly round of an earlier release. The ledger also keeps each account's longest early wall of the hour
+under a slow-down round, so the figure outlives the trailing day. The item opens the [routing
 log](console.md#routing-log) on the account's spent windows since the condition began. A holding wall's detail also
 carries `reset` (`clears`, `grant` and `label`) while the usage poll reads the account, a limit reset of the account is
 usable now and one of the windows it clears reads at its limit in the account's newest usage reading. The member is
 joined at each read and never folded, so it leaves at the read after the reset was used. The dashboard's line then adds
-`, a reset can clear it` and opens the account's card on the [Quota](console.md#quota) view in place of the routing
-log.
+`, a reset can clear it` and opens the account's card on the [Quota](console.md#quota) view in place of the routing log.
 
 **`destination_spent`** holds while a move landed on the account in the last 24 hours and a `window_spent` event of any
 source followed on it within the hour, until a `window_cleared` event on the same account and window follows that spent
