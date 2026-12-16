@@ -8222,7 +8222,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
             'Where a member stops short of the wall of a weekly window: at the weekly ceiling for each request, and where its 7-day room is held for Fable for the requests of the other models.' &&
           JSON.stringify(labelsOf('Weekly windows')) === '["Weekly ceiling (%)","Protect Fable allowance","Migrate when spent","Preview"]' &&
           hintOf('Weekly windows', 'Weekly ceiling (%)') ===
-            'At this share of the 7-day window or a model week a member takes no new session, its sessions move to a member under its ceiling, and the pool refuses a request where none is. At 100 a week is used up to its wall, where extra usage can take over. Under 100 a member never reaches its weekly wall or the extra usage behind it, and the overage policy still decides at the 5-hour wall.' &&
+            'At this share of the 7-day window or a model week a member takes no new session, its sessions move to a member under its ceiling, and the pool refuses a request where none is. At 100 a week is used up to its wall, where extra usage can take over. Under 100, with Migrate when spent on, a member never reaches its weekly wall or the extra usage behind it, and the overage policy still decides at the 5-hour wall.' &&
           hintOf('Weekly windows', 'Protect Fable allowance') === 'A Fable request draws its own week and half that share of the 7-day window, so the Fable week left needs half of itself in 7-day room.' &&
           JSON.stringify(choices) ===
             JSON.stringify([

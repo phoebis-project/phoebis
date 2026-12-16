@@ -2169,7 +2169,7 @@ function PoolDialog({
           <div className="cells">
             {ceilingField(
               'weeklyCeiling',
-              'At this share of the 7-day window or a model week a member takes no new session, its sessions move to a member under its ceiling, and the pool refuses a request where none is. At 100 a week is used up to its wall, where extra usage can take over. Under 100 a member never reaches its weekly wall or the extra usage behind it, and the overage policy still decides at the 5-hour wall.',
+              'At this share of the 7-day window or a model week a member takes no new session, its sessions move to a member under its ceiling, and the pool refuses a request where none is. At 100 a week is used up to its wall, where extra usage can take over. Under 100, with Migrate when spent on, a member never reaches its weekly wall or the extra usage behind it, and the overage policy still decides at the 5-hour wall.',
             )}
             <Field label="Protect Fable allowance" plain hint="A Fable request draws its own week and half that share of the 7-day window, so the Fable week left needs half of itself in 7-day room.">
               <ChoiceList choices={PROTECT_CHOICES} label="Protect Fable allowance" name={`protect-${pool?.id ?? 'new'}`} onChange={(v) => setEngine('protectFableAllowance', v)} value={form.engine.protectFableAllowance} />

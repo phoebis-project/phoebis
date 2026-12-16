@@ -782,19 +782,19 @@ Weekly windows opens on "Where a member stops short of the wall of a weekly wind
 request, and where its 7-day room is held for Fable for the requests of the other models." Its first row holds `Weekly
 ceiling (%)` in every view, from 50 to 100, with the hint "At this share of the 7-day window or a model week a member
 takes no new session, its sessions move to a member under its ceiling, and the pool refuses a request where none is. At
-100 a week is used up to its wall, where extra usage can take over. Under 100 a member never reaches its weekly wall or
-the extra usage behind it, and the overage policy still decides at the 5-hour wall." `Protect Fable allowance`, the
-pool's `protect_fable_allowance`, follows in every view, a radio as Return to plan is, with the choices Off ("nothing
-moves or is refused for Fable, and under Pace the score still prefers another member for the other models"), which a new
-pool starts at, Steer ("a member whose 7-day room is under half of its Fable week left takes no new session of another
-model, and its sessions of other models move where another member can take them") and Refuse ("as Steer, and a request
-of another model is refused where no member can take it"), and the hint "A Fable request draws its own week and half
-that share of the 7-day window, so the Fable week left needs half of itself in 7-day room." The expert view adds the
-`Migrate when spent` toggle, with the hint "Moves a session at its next request off a member whose window for its model
-is spent, that stands at the weekly ceiling or whose 7-day room is held for Fable. Off, the session stays until the
-upstream refuses it, and the ceiling and the Fable protection bind new sessions alone." The group closes in every view
-on a "Preview" line, the dry run of the two lines as the fields stand, which [The ceiling line and the Fable
-line](routing.md#the-ceiling-line-and-the-fable-line) explains.
+100 a week is used up to its wall, where extra usage can take over. Under 100, with Migrate when spent on, a member
+never reaches its weekly wall or the extra usage behind it, and the overage policy still decides at the 5-hour wall."
+`Protect Fable allowance`, the pool's `protect_fable_allowance`, follows in every view, a radio as Return to plan is,
+with the choices Off ("nothing moves or is refused for Fable, and under Pace the score still prefers another member for
+the other models"), which a new pool starts at, Steer ("a member whose 7-day room is under half of its Fable week left
+takes no new session of another model, and its sessions of other models move where another member can take them") and
+Refuse ("as Steer, and a request of another model is refused where no member can take it"), and the hint "A Fable
+request draws its own week and half that share of the 7-day window, so the Fable week left needs half of itself in 7-day
+room." The expert view adds the `Migrate when spent` toggle, with the hint "Moves a session at its next request off a
+member whose window for its model is spent, that stands at the weekly ceiling or whose 7-day room is held for Fable.
+Off, the session stays until the upstream refuses it, and the ceiling and the Fable protection bind new sessions alone."
+The group closes in every view on a "Preview" line, the dry run of the two lines as the fields stand, which [The ceiling
+line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line) explains.
 
 The weekly Preview reads each member's 7-day and Fable week utilization from the accounts route and the member's
 `fable_line` from the pools route, in the Members group's order, with the weekly ceiling, Protect Fable allowance and

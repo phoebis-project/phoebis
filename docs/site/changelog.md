@@ -33,9 +33,10 @@ the first release, 0.1.0.
   each such account keeps its 7-day room for Fable. Each answers `429` `accounts_protected` with a message that names
   the line, `Retry-After` and the `anthropic-ratelimit-unified-*` headers of the line's window
   ([Refusal codes](client.md#refusal-codes)). The ledger counts such a request as a refusal by policy, and it raises no
-  `pool_exhausted`. An account under such a ceiling never reaches its weekly wall through the router or the extra usage
-  behind it, also where its weekly window reads spent, and at the 5-hour wall the pool's `overage_policy` decides as it
-  does on each pool. The releases up to 0.3.3 send such a request to an account and let the upstream decide.
+  `pool_exhausted`. With `migrate_when_spent` on, an account under such a ceiling never reaches its weekly wall through
+  the router or the extra usage behind it, also where its weekly window reads spent, and with it off a session already
+  on the account stays and is served there. At the 5-hour wall the pool's `overage_policy` decides as it does on each
+  pool. The releases up to 0.3.3 send such a request to an account and let the upstream decide.
 - On a pool whose `protect_fable_allowance` is `steer` or `refuse`, Pace's score of a request of a model other than
   Fable holds back the whole Fable room on an account open to the request, so new sessions leave an account ahead of
   its Fable line, and the forecast of the account's Fable use until the score's deadline on a closed one
