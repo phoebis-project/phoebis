@@ -419,6 +419,18 @@ test('a spent window ranks behind the wind-down, and a pool of spent members sti
   assert.equal(read(spent, trio), 'Degraded: 1 of 2 members takes fresh sessions, and the next one goes to spent.', 'the sentence counts the spent member and names it');
 });
 
+test('a member at a refusing line is never next, a member at a steering line is, and a pool of one refused member names none', () => {
+  const pair = [account('ceiling'), account('fable')];
+  const members = [fitted('ceiling', 0, 'at_ceiling', null, 0.05), fitted('fable', 0, 'fable_reserved', null, 0.01)];
+  const refusing = at(pool('pace', 'allow', members, { protectFableAllowance: 'refuse' }), 'active');
+  assert.deepEqual(selectionOrder(refusing, pair, NOW, null)[0].next, [], 'the router refuses a fresh session at the ceiling line and at the Fable line under refuse');
+  assert.equal(read(refusing, pair), 'Active: no listed member takes fresh sessions.');
+  const steering = { ...refusing, protectFableAllowance: 'steer' };
+  assert.deepEqual(selectionOrder(steering, pair, NOW, null)[0].next, ['fable'], 'a steering line lets the session through where no member is open');
+  const single = at(pool('pace', 'allow', [fitted('ceiling', 0, 'at_ceiling', null)]), 'active');
+  assert.equal(read(single, pair), 'Active: no listed member takes fresh sessions.', 'the one member stands at its ceiling, so it takes none');
+});
+
 test('the status sentence reads one row of the table per pool state', () => {
   assert.equal(read(at(pool('pace', 'allow', [member('plan', 0)]), 'disabled')), 'Disabled: the pool accepts no requests, but its keys and members stay.');
   assert.equal(read(at(pool('pace', 'allow', []), 'disabled')), 'Disabled: the pool accepts no requests, but its keys and members stay.', 'a disabled pool with no member');
