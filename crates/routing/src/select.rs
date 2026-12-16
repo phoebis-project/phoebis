@@ -387,7 +387,8 @@ pub enum MigrateReason {
     ReturnToPlan,
     /// A shedding round marked the pin.
     Shed,
-    /// The pinned account's window for the request's model is spent while a sibling holds allowance in it.
+    /// The pinned account's window for the request's model is spent while a sibling holds allowance in it, or a line
+    /// closes the account to the request while a sibling is open to it.
     Spent,
 }
 
@@ -973,7 +974,9 @@ pub enum Obstacle {
     /// The operator paused the account.
     Paused,
     /// The account has no allowance left in `window` until `until`: the seat's spend cap under `spend`, or the
-    /// model's own week where the model-window partition passes the account over.
+    /// model's own week where the model-window partition passes the account over. An account that a refusing line
+    /// holds out carries it in place of `Line` where its spent window resets last, a tie with the line's window
+    /// included (`closed_obstacle`).
     Spent {
         until: i64,
         window: String,
