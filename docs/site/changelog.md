@@ -20,14 +20,17 @@ the first release, 0.1.0.
   session, and with `migrate_when_spent` on its sessions move to an account under the ceiling at their next request
   ([Moves](routing.md#moves)), where the releases up to 0.3.3 read the ceiling in the fit alone. The routing log names
   such an account `at_ceiling` as its row's fit and partition and as the reason of such a move, and each candidate row
-  gains the member `closed`, which names the line, its window, the window's reset, the prediction and the ceiling.
+  gains the member `closed`, which names the line, its window, the window's reset, the instant of the close, the
+  prediction and the ceiling. An account that a line closed stays closed while its reading stands within two points
+  under the line ([The ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)).
 - On a pool whose `protect_fable_allowance` is `steer` or `refuse`, an account whose 7-day room reads under its whole
   Fable room, the cost model's week factor for the Fable week times the Fable week left, takes no new session of a
   model other than Fable while an open account can take it, and under `refuse` none where no open account can, an
   auxiliary call aside. With `migrate_when_spent` on, its sessions of other models move to an open account at their next
   request ([Moves](routing.md#moves)), where the releases up to 0.3.3 close no account for Fable and hold its room back
   in Pace's score. The routing log names such an account `fable_reserved` as its row's fit and partition and as the
-  reason of such a move, and its member `closed` names the 7-day room and the figure.
+  reason of such a move, and its member `closed` names the 7-day room and the figure in place of the prediction and the
+  ceiling.
 - A pool at a `weekly_ceiling` under 1.0 refuses a request where each account that could take it stands at the
   ceiling, and a pool whose `protect_fable_allowance` is `refuse` refuses a request of a model other than Fable where
   each such account keeps its 7-day room for Fable. Each answers `429` `accounts_protected` with a message that names
