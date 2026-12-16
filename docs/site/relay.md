@@ -721,6 +721,7 @@ overage stay in, with the hold as their obstacle. Each entry:
 | `tier` | The rate-limit tier the router prices the account under, `null` where it has none |
 | `obstacle` | A hold on the whole account, what the selector holds against it for a request on no model in particular: `budget`, `budget_unknown`, `cooldown`, `overage` or `spent`, the last for a usage-based seat at its spend cap. `null` means no such hold, and each window's `fit` says whether new work lands on it |
 | `slow_down` | `null` without an entry in force, else `factor`, the target, `speed`, the realized speed the holds reached, and `since`, when the span the factor reads under 1 for began, or `null` outside a span ([Slow-down](routing.md#slow-down)) |
+| `fable_line` | The share of the 7-day window that the account keeps for Fable on a pool whose `protect_fable_allowance` is `steer` or `refuse`: the cost model's week factor for the Fable week times the Fable week left ([The ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)). The account stands at the Fable line while its 7-day room, 1 less the 7-day window's prediction, reads under it. `null` on a pool at `off`, for an API-key account and a usage-based seat, for an account with no Fable reading and under a cost model with no week factor for the Fable week |
 | `windows` | A map from the window id (`five_hour`, `seven_day`, a model's own week) to the window's figures, one entry per plan window the account has a reading of, empty for an account with no plan window |
 | `spend` | One row per spend budget the ledger has reported for the member, empty without one ([Pools](routing.md#pools)) |
 
@@ -734,11 +735,13 @@ Each window:
 | `demand_per_hour` | The share they would burn an hour with no slow-down holding them |
 | `projected_at_horizon` | The predicted share at the earlier of `horizon_at` and five hours from now |
 | `ceiling` | The share of the window the router fills an account to: the pool's `five_hour_ceiling` on `five_hour` and its `weekly_ceiling` on the 7-day window and each model week ([Pools](routing.md#pools)) |
-| `fit` | The fit a fresh placement reads on the window, for a request that prices no rewrite ([Selection](routing.md#selection)): `fits`, a fresh session at the pool's usual burn stays under the window's `ceiling` until the earlier of `horizon_at` and five hours from now. `rewrite_only`, a request still lands under the `ceiling`, and the usual burn after it reaches the `ceiling` before the earlier of `horizon_at` and five hours from now. `least_bad`, the window stands at or over its `ceiling`. `ending`, the window has allowance left and its account is inside its wind-down ([Subscription end](routing.md#subscription-end)). `spent`, the share stands at 1.0 or more, whatever the account's end, so the window holds no allowance until `horizon_at` |
+| `fit` | The fit a fresh placement reads on the window, for a request that prices no rewrite ([Selection](routing.md#selection)): `fits`, a fresh session at the pool's usual burn stays under the window's `ceiling` until the earlier of `horizon_at` and five hours from now. `rewrite_only`, a request still lands under the `ceiling`, and the usual burn after it reaches the `ceiling` before the earlier of `horizon_at` and five hours from now. `least_bad`, the window stands at or over its `ceiling`. `ending`, the window has allowance left and its account is inside its wind-down ([Subscription end](routing.md#subscription-end)). `fable_reserved`, on `seven_day` alone, the account stands at the Fable line, so it takes no new work of a model with no week of its own ([The ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)). `at_ceiling`, a weekly window stands at the ceiling line, its share at or over a `ceiling` under 1.0, so the account takes no new work that draws the window, and the pool refuses such work where no other account can take it. `spent`, the share stands at 1.0 or more, whatever the account's end, so the window holds no allowance until `horizon_at` |
 | `runway_minutes` | The whole minutes until the share reaches the window's `ceiling` at the account's burn, with the band's hours weighed as the projection weighs them ([The windows the router works from](routing.md#the-windows-the-router-works-from)): `0` at or above it, and `null` where nothing burns or where the window resets or the account's subscription ends before it is reached |
 
 A window's `fit` prices no rewrite, so a session with a large first prompt can land one word worse than the window
-reads. A model week's `fit` holds for the models that draw that week alone.
+reads. A model week's `fit` holds for the models that draw that week alone, and `fable_reserved` on `seven_day` for the
+models other than Fable alone. An account that a selection closed at a line reads the line's word while its reading
+stays within two points under the line.
 
 Each spend row:
 
@@ -774,7 +777,7 @@ Companion id ([Accounts](console.md#accounts)), and the admin API's account reso
 label, email, account id, key id or notes field appears anywhere in the body.
 
 The route's answer on the test rig, for a pool of one API-key account with a daily budget and one idle plan account the
-session's main agent is pinned to:
+session's main agent is pinned to, at the default `protect_fable_allowance` of `off`:
 
 ```json
 {
@@ -783,11 +786,13 @@ session's main agent is pinned to:
   "pool": { "pinning": "always", "strategy": "priority" },
   "accounts": [
     {
-      "id": "aaaaaaaa", "funding": "api_key", "tier": null, "obstacle": null, "slow_down": null, "windows": {},
+      "id": "aaaaaaaa", "funding": "api_key", "tier": null, "obstacle": null, "slow_down": null, "fable_line": null,
+      "windows": {},
       "spend": [{ "period": "day", "spent_usd": 2.5, "budget_usd": 10.0, "period_end": "1970-01-02T00:00:00Z" }]
     },
     {
       "id": "bbbbbbbb", "funding": "plan", "tier": "default_claude_max_20x", "obstacle": null, "slow_down": null,
+      "fable_line": null,
       "windows": {
         "five_hour": { "utilization": 0.25, "horizon_at": "1970-01-01T02:16:40Z", "burn_per_hour": 0.0,
                        "demand_per_hour": 0.0, "projected_at_horizon": 0.25, "ceiling": 0.95, "fit": "fits",
