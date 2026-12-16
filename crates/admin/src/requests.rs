@@ -321,16 +321,17 @@ pub(crate) struct Attempt {
     pub estimated_usd: Option<f64>,
     /// Null, or the trace behind the attempt's placement: `strategy`, `tier` (the three-element array `[group,
     /// priority, overage_bit]` the choice was made in, null for a renewed pin), `renewed`, `moved` (the reason a
-    /// fail-over or a move landed it here: a rule's `drain`, `overage`, `return_to_plan`, `shed` or `spent`, a
-    /// failover's `cooldown`, `fast_lane` or `mark`, or for a placement that replaced a live pin on another account the
-    /// first of `paused`, `disconnected`, `funding_required`, `reauth_required`, `unpaired`, `subscription_ended`,
-    /// `unserved`, `cooldown`, `fast_rate_limit`, `fast_credits`, `budget_unknown`, `budget`, `overage`, `attempted`,
-    /// `spent` and `released` the selection found against the account the pin left, or `deleted` where the router's
-    /// reload took the pin off a deleted account and the session lands again while that pin's trace stands, at the
-    /// longest the pool's affinity TTL after the pin's last use), `skipped` (array of `account_id`, `obstacle`, every
-    /// candidate the choice passed over), `placement` (null, or `rung` (`content`, `static`, or `with_main`), `depth`,
-    /// and `prefix_tokens` for a fresh placement with no pin of its own). The completion adds `cache_read`, the tokens
-    /// the answer read from the cache.
+    /// fail-over or a move landed it here: a rule's `drain`, `overage`, `return_to_plan`, `shed`, `spent`, `at_ceiling`
+    /// or `fable_reserved`, the last two where the spent rule moved the pin off an account at that line, a failover's
+    /// `cooldown`, `fast_lane` or `mark`, or for a placement that replaced a live pin on another account the first of
+    /// `paused`, `disconnected`, `funding_required`, `reauth_required`, `unpaired`, `subscription_ended`, `unserved`,
+    /// `cooldown`, `fast_rate_limit`, `fast_credits`, `budget_unknown`, `budget`, `overage`, `attempted`, `spent`,
+    /// `at_ceiling`, `fable_reserved` and `released` the selection found against the account the pin left, or `deleted`
+    /// where the router's reload took the pin off a deleted account and the session lands again while that pin's trace
+    /// stands, at the longest the pool's affinity TTL after the pin's last use), `skipped` (array of `account_id`,
+    /// `obstacle`, every candidate the choice passed over), `placement` (null, or `rung` (`content`, `static`, or
+    /// `with_main`), `depth`, and `prefix_tokens` for a fresh placement with no pin of its own). The completion adds
+    /// `cache_read`, the tokens the answer read from the cache.
     #[schema(value_type = Option<Object>)]
     pub selection: Option<Value>,
     pub response: AttemptResponse,

@@ -946,8 +946,8 @@ pub(crate) struct Pool {
     pub return_to_plan: String,
     pub return_to_plan_dwell_seconds: u32,
     /// Counts every move by reason over the last hour, scoped to the pool's own accounts, while the console's pool
-    /// tile sums the five rule reasons alone (`drain`, `overage`, `return_to_plan`, `shed`, `spent`) and lists
-    /// the failover reasons in its title.
+    /// tile sums the seven rule reasons alone (`at_ceiling`, `drain`, `fable_reserved`, `overage`, `return_to_plan`,
+    /// `shed`, `spent`) and lists the failover reasons in its title.
     pub moves_per_hour: BTreeMap<String, f64>,
     /// The policy's four fields, `enabled`, `max_idle_seconds`, `max_parked_seconds` and `scheduled_horizon_seconds`,
     /// a ceiling left at the recipe's break-even answered as null.
