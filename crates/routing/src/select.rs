@@ -1537,7 +1537,7 @@ pub enum Line {
     /// A weekly window that the request draws reads at or over the pool's `weekly_ceiling` under 1.0.
     Ceiling,
     /// On a pool whose `protect_fable_allowance` is `steer` or `refuse`, the 7-day room of a request judged in
-    /// `seven_day` reads under the figure of the Fable line (`fable_figure`).
+    /// `seven_day` reads under the figure of the Fable line (`fable_figure`) while the 7-day window reads under 1.0.
     Fable,
 }
 
