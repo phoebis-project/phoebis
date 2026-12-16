@@ -2118,7 +2118,7 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
 {
   // The accent mark stands on every row whose reset is the card's soonest. workshop's 7-day and Fable windows reset at
   // one instant and it carries no 5-hour window (`SEEDS` in `web/src/mock/accounts.ts`), so both its rows carry the
-  // mark, and primary's 5-hour reset comes before its tied 7-day and Fable resets, so its 5-hour row alone does. Each
+  // mark, and primary's 5-hour reset comes before its 7-day and Fable resets, so its 5-hour row alone does. Each
   // row is found by its chip's name.
   const marks = (label) => {
     const card = [...m.container.querySelectorAll('.qcard')].find((c) => c.querySelector('.qcard__name')?.textContent?.trim() === label);
@@ -8341,10 +8341,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       missing: [offRaised, offLine, JSON.stringify(afterPreset), JSON.stringify(customOff), String(shedSwitch()?.getAttribute('aria-checked'))],
     });
     {
-      // secondary's 7-day window reads 80.8 %, past all's weekly 78 %. primary reads 73 % of its 7-day window and 12 %
-      // of its Fable week, so its 7-day room of 27 points stands under its Fable line of 44, half of the 88 points left
-      // (mock/accounts.ts, the factor of the mock's cost model). all stands at Steer, so the line names primary held,
-      // and Off picked in the dialog names primary as the member Steer would hold.
+      // secondary's 7-day window reads 80.8 %, past all's weekly 78 %. primary reads 73 % of its 7-day window and 50 %
+      // of its Fable week, so its 7-day room of 27 points stands over its Fable line of 25, half of the 50 points left
+      // (mock/accounts.ts, the factor of the mock's cost model). The line therefore names no member held at Steer, all's
+      // option, and Off picked in the dialog names none that Steer would hold.
       const protect = (title) => [...(card('Weekly windows')?.querySelectorAll('[aria-label="Protect Fable allowance"] .radio-list__item') ?? [])].find((l) => l.querySelector('b')?.textContent === `${title}:`)?.querySelector('input');
       protect('Off')?.click();
       await m.settle(120);
@@ -8352,14 +8352,11 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       protect('Steer')?.click();
       await m.settle(120);
       results.push({
-        name: "/pools the weekly preview names secondary at the weekly ceiling and primary's 7-day room held for Fable, at all's values, at a weekly 100 and under Off",
+        name: "/pools the weekly preview names secondary at the weekly ceiling and no member's 7-day room held for Fable, at all's values, at a weekly 100 and under Off",
         ok:
-          weeklyStored ===
-            '1 member stands at the weekly ceiling: secondary (7d 81 %). 1 member holds its 7-day room for Fable: primary (7d 27 % left, 7-day Fable 88 % left). It takes no new session of another model, and its sessions of other models move where another member can take them.' &&
-          weeklyRaised ===
-            '1 member holds its 7-day room for Fable: primary (7d 27 % left, 7-day Fable 88 % left). It takes no new session of another model, and its sessions of other models move where another member can take them.' &&
-          off ===
-            '1 member stands at the weekly ceiling: secondary (7d 81 %). Protect Fable allowance is off: nothing moves or is refused for Fable. 1 member holds less 7-day room than half its Fable week left: primary.',
+          weeklyStored === '1 member stands at the weekly ceiling: secondary (7d 81 %). No member holds its 7-day room for Fable.' &&
+          weeklyRaised === 'No member holds its 7-day room for Fable.' &&
+          off === '1 member stands at the weekly ceiling: secondary (7d 81 %). Protect Fable allowance is off: nothing moves or is refused for Fable.',
         missing: [weeklyStored, weeklyRaised, off],
       });
     }
@@ -19735,8 +19732,8 @@ await forView('/routing-log', async () => {
       ['Pin', 'none'],
       ['Eligible', 'match'],
       ['Spent', 'off'],
-      ['At ceiling', 'not recorded'],
-      ['Fable reserved', 'not recorded'],
+      ['At ceiling', '0 out'],
+      ['Fable reserved', '0 out'],
       ['At cap', '0 out'],
       ['No fit', '1 out'],
       ['Winding down', '0 out'],
@@ -19762,7 +19759,7 @@ await forView('/routing-log', async () => {
   {
     // The story's cards for the gate and the reservation: each draws its stations in order and ends in its way out, the
     // spent move held for the reset in the fourth one.
-    const FRESH = (noFit) => [['Pin', 'none'], ['Eligible', 'match'], ['Spent', 'off'], ['At ceiling', 'not recorded'], ['Fable reserved', 'not recorded'], ['At cap', '0 out'], ['No fit', noFit], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']];
+    const FRESH = (noFit) => [['Pin', 'none'], ['Eligible', 'match'], ['Spent', 'off'], ['At ceiling', '0 out'], ['Fable reserved', '0 out'], ['At cap', '0 out'], ['No fit', noFit], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']];
     const cards = [
       {
         expected: [['Pin', 'match'], ['Eligible', 'match'], ['spent', 'held'], ['overage', 'not run'], ['return to plan', 'not run'], ['drain', 'not run'], ['shed', 'not run'], ['Renew', 'not run'], ['Reserve', 'none']],
@@ -19853,7 +19850,7 @@ await forView('/routing-log', async () => {
         what: 'round fired by the stretch',
       },
       {
-        expected: [['Pin', 'match'], ['Eligible', 'match'], ['Spent', 'off'], ['At ceiling', 'not recorded'], ['Fable reserved', 'not recorded'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']],
+        expected: [['Pin', 'match'], ['Eligible', 'match'], ['Spent', 'off'], ['At ceiling', '0 out'], ['Fable reserved', '0 out'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']],
         id: 'req_b8c3e9d4-e61',
         seq: 2,
         terminus: ['chosen', 'Chosen', 'placed'],
@@ -22227,19 +22224,20 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
 }
 {
   // The story's refusals by key: the earlier runner's two sends the gate refused on ci, the three guardrail blocks on
-  // desktop, and the drift and the contract refusals on laptop. The send after the revocation of ci names no key. Each
-  // key's Failed leaves them out, as the Traffic line does. Laptop's Failed and the line's errors count the two rows
-  // the router's own stop cut, `req_7a2c4e91-d03` and `req_c58d1f3a-e67`, and the line's requests the tie's failover
-  // `req_8c41f2d7-a93`, which answered on its second attempt, the contract seat's three rows on fleet, the approved
-  // Ultra's two rows on bench, the four turns of the desktop session the mod ended, story 4's Explore turn, the
-  // classifier call that ran on primary, `req_7c2e9f41-d03`, the held conversation's turn that replaced its expired
-  // row, `req_6f3e1b84-d29`, the three turns of the conversation whose pin the purge takes twice, `req_3a9d6e14-b72`,
-  // `req_8b2f4c71-e05` and `req_d5e17a39-c48`, the two turns of the conversation the Overflow workspace's lapse moved,
-  // `req_5f2a9c64-b18` and `req_c7e41d93-a26`, the two turns of the conversation that moved off the deleted retired
-  // workspace, `req_9e4b2d71-c35` and `req_d71c5a3e-f48`, the two subagent turns the laptop session's classifier
-  // calls judge, `req_a5e17c42-d19` and `req_d8f3b6e0-a74`, and the first turn of the subagent f2c8,
-  // `req_f2c8d417-a60`, each answered. Desktop's Failed and the line's errors count the turn the upstream answered 400,
-  // `req_c1e40a95-b28`.
+  // desktop, the drift and the contract refusals on laptop, and the Fable turn on bench that the workshop pool refused
+  // at its weekly ceiling. The send after the revocation of ci names no key. Each key's Failed leaves them out, as the
+  // Traffic line does. Laptop's Failed and the line's errors count the two rows the router's own stop cut,
+  // `req_7a2c4e91-d03` and `req_c58d1f3a-e67`, and the line's requests the tie's failover `req_8c41f2d7-a93`, which
+  // answered on its second attempt, the contract seat's three rows on fleet, the approved Ultra's two rows on bench,
+  // the four turns of the desktop session the mod ended, story 4's Explore turn, the classifier call that ran on
+  // primary, `req_7c2e9f41-d03`, the held conversation's turn that replaced its expired row, `req_6f3e1b84-d29`, the
+  // three turns of the conversation whose pin the purge takes twice, `req_3a9d6e14-b72`, `req_8b2f4c71-e05` and
+  // `req_d5e17a39-c48`, the two turns of the laptop session that all's Fable line moved off primary, `req_4f7a2c19-e58`
+  // and `req_8b3d6e51-a27`, the two turns of the conversation the Overflow workspace's lapse moved, `req_5f2a9c64-b18`
+  // and `req_c7e41d93-a26`, the two turns of the conversation that moved off the deleted retired workspace,
+  // `req_9e4b2d71-c35` and `req_d71c5a3e-f48`, the two subagent turns the laptop session's classifier calls judge,
+  // `req_a5e17c42-d19` and `req_d8f3b6e0-a74`, and the first turn of the subagent f2c8, `req_f2c8d417-a60`, each
+  // answered. Desktop's Failed and the line's errors count the turn the upstream answered 400, `req_c1e40a95-b28`.
   // Laptop's Failed and the line's errors count the bare 502 of the range's first hour, `req_8f5a2d16-c47`, and the
   // line's errors the rejection beside it, `req_4c1e8b27-d93`, which counts under Rejected. The line's requests count
   // the hour's request the relay sent once more on primary after a failed connect, `req_0e5a7c3b-f92`, which answered,
@@ -22260,8 +22258,8 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
     name: "/analytics the Refused and Failed cells by key, the Refusals by code card and the Traffic line read the story's refusals apart from the counts",
     ok:
       JSON.stringify(keys) === JSON.stringify([['desktop', '16', '3'], ['ci', '0', '2'], ['laptop', '7', '2']]) &&
-      JSON.stringify(codes) === JSON.stringify([['guardrail_blocked', '3'], ['client_not_allowed', '2'], ['auth_unknown', '1'], ['client_contract', '1'], ['client_drift', '1']]) &&
-      line === '275 requests, 14.2% errors',
+      JSON.stringify(codes) === JSON.stringify([['guardrail_blocked', '3'], ['client_not_allowed', '2'], ['accounts_protected', '1'], ['auth_unknown', '1'], ['client_contract', '1'], ['client_drift', '1']]) &&
+      line === '277 requests, 14.1% errors',
     missing: [JSON.stringify(keys), JSON.stringify(codes), line ?? 'no line'],
   });
 }
@@ -28154,11 +28152,13 @@ await forView('/keys', async () => {
   // `req_9e1b4c63-a52` add 2 on desktop. Desktop's 147 are the 150 requests other than probes that its key sent since
   // it was issued at 18:00 on Sep 15, less the 3 that a guardrail refused before any account was asked, which the
   // rollups do not count. The account-bound session's placement and auxiliary call (`ACCOUNT_BOUND_TURN_IDS` and
-  // `ACCOUNT_BOUND_CALL_ID`) add 2 on notebook.
-  const weeks = ['237 requests, 7d', '147 requests, 7d', '63 requests, 7d', '20 requests, 7d', '3 requests, 7d', '2 requests, 7d', '0 requests, 7d', '0 requests, 7d'];
+  // `ACCOUNT_BOUND_CALL_ID`) add 2 on notebook, and the two turns of the session that all's Fable line moved off
+  // primary (`FABLE_LINE_TURN_ID` and `FABLE_LINE_MOVE_ID`) 2 on laptop. Bench's Fable turn of 14:27:40, which the
+  // workshop pool refused at its ceiling, sets the key's last use after fleet's and counts in no week.
+  const weeks = ['239 requests, 7d', '147 requests, 7d', '63 requests, 7d', '20 requests, 7d', '3 requests, 7d', '2 requests, 7d', '0 requests, 7d', '0 requests, 7d'];
   const created = ['created Sep 16, 2026', 'created Sep 15, 2026', 'created Sep 13, 2026', 'created Aug 27, 2026', 'created Aug 17, 2026', 'created Aug 13, 2026', 'created Jul 20, 2026', 'created May 19, 2026'];
   const wantPicks = {
-    lastUsed: { ...shown('down', ['desktop', 'fleet', 'bench', 'ci', 'laptop', 'notebook', 'batch', 'from-pool'], '?sort=lastUsed', 'Last used', 'descending'), open: false },
+    lastUsed: { ...shown('down', ['desktop', 'bench', 'fleet', 'ci', 'laptop', 'notebook', 'batch', 'from-pool'], '?sort=lastUsed', 'Last used', 'descending'), open: false },
     requests: { ...shown('down', ['laptop', 'desktop', 'ci', 'notebook', 'fleet', 'bench', 'batch', 'from-pool'], '?sort=requests', 'Requests, 7d', 'descending', weeks, weeks[0]), open: false },
     created: { ...shown('down', ['from-pool', 'desktop', 'notebook', 'bench', 'fleet', 'laptop', 'batch', 'ci'], '?sort=created', 'Created', 'descending', created, fmtAbsolute(fromPool?.createdAt ?? null)), open: false },
     cost: { ...shown('down', ['desktop', 'laptop', 'notebook', 'ci', 'bench', 'fleet', 'batch', 'from-pool'], '?sort=cost', 'Cost, 7d', 'descending'), open: false },

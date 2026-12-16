@@ -1,6 +1,6 @@
 import { encodeMembers, encodeModelRules, encodeTtlRules, isoOrNull } from '@/api/decode';
 import type {
-  Account, AllowanceReset, Attempt, AttemptWindow, CohortHold, DecisionKind, DecisionRecord, DecisionSummary, Exhaustion, MoveCause, PinReason, Placement, PrefixEntry, RecordCandidate, RecordCompletion, RecordCooldown, RecordHold, RecordOutcome,
+  Account, AllowanceReset, Attempt, AttemptWindow, CohortHold, DecisionKind, DecisionRecord, DecisionSummary, Exhaustion, MoveCause, PinReason, Placement, PrefixEntry, RecordCandidate, RecordClosed, RecordCompletion, RecordCooldown, RecordHold, RecordOutcome,
   PoolKeepalive, RecordPin, RecordRequest, RecordSettings, Refusal, RequestEvent, RequestLog, ResetOutcome, RoutingEvent, RoutingLogPage, RoutingLogQuery, Score, Subscription, SummaryFact, WalkFact, WalkStep,
 } from '@/api/types';
 import { DECISION_KIND_VALUES } from '@/api/types';
@@ -15,12 +15,12 @@ import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { ACCOUNTS, LEGACY_FIVE_HOUR_SPENT_AT, LEGACY_LAPSED_AT, SHARED_WINDOWS, SUNSET_WEEK_RESETS_IN, accountById, lastReadingOf, rankTier } from './accounts';
 import { promptOf } from './catalog';
-import { PRIOR_BURN, bindingOf, ceilingOn, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type Runway } from './fit';
+import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableStandingOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type Runway } from './fit';
 import { GUARDRAILS } from './guardrails';
-import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
+import { leadOf, paceDeadline, paceHours, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -539,12 +539,24 @@ const SPEND_UNREAD: ReadonlySet<string> = new Set(['req_c94d1e07-b35']);
 
 /**
  * A candidate's Pace facts off the readings and the burns its record holds, with the Fable reservation where `reserve`
- * says the member stands in the pick's first tier.
+ * says the member stands in the pick's first tier, the figure of the Fable line where `figure` says the member is open
+ * on a pool that protects the Fable allowance.
  */
-function paceFactsOf(a: Account, at: number, model: string, c: Pick<RecordCandidate, 'burn' | 'windows'>, reserve: boolean): NonNullable<RecordCandidate['pace']> {
-  const p = paceOf(a, at, model, { burns: c.burn, readings: c.windows, reserve });
+function paceFactsOf(a: Account, at: number, model: string, c: Pick<RecordCandidate, 'burn' | 'windows'>, reserve: boolean, figure: boolean): NonNullable<RecordCandidate['pace']> {
+  const p = paceOf(a, at, model, { burns: c.burn, figure, readings: c.windows, reserve });
   return { burn: p.burn, deadline: isoOrNull(p.deadline), end: isoOrNull(p.end), fableReservation: p.fableReservation, hours: p.hours === null ? null : round(p.hours, 1), remaining: p.remaining, reset: isoOrNull(p.reset), score: p.score, window: p.window };
 }
+
+/**
+ * A member's Pace facts as the pick's first tier reads them, with the Fable reservation: the figure of the Fable line
+ * on a member open to a request of the lines on a pool that protects the Fable allowance, whatever the request reads,
+ * as the router's `pace_figures` reads `draws_allowance`, and the forecast on each other member.
+ */
+const firstTierPaceOf = (spec: Spec, pool: PoolSeed, c: RecordCandidate): NonNullable<RecordCandidate['pace']> => {
+  const model = spec.request.canonicalModel;
+  const figure = lineBinds('fable_reserved', pool, judgedWindowOf(model)) && holdsAllowance(c, model) && openAt(c);
+  return paceFactsOf(accountOf(c.accountId), spec.at, model, c, true, figure);
+};
 
 /** Every pool member's standing at the decision's time, eligible or not. */
 function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
@@ -620,7 +632,7 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
       obstacle,
       overage: overage ? { observedAt: iso(at - 40_000), reset: a.overage?.reset ?? null, since: iso(OVERAGE_FROM), source: 'head' } : null,
       // The first tier is known once the partitions have run, so the pick gives its members their reservation.
-      pace: pool.strategy === 'pace' ? paceFactsOf(a, at, r.canonicalModel, { burn, windows }, false) : null,
+      pace: pool.strategy === 'pace' ? paceFactsOf(a, at, r.canonicalModel, { burn, windows }, false, false) : null,
       partition: null,
       planTier: sub?.plan ?? null,
       prefix: { ...NO_PREFIX, ...spec.prefix?.[a.id] },
@@ -765,6 +777,121 @@ const holdsAllowance = (c: RecordCandidate, model: string) => {
   return drawnWindows(model).every((w) => (c.windows[w]?.utilization ?? 0) < 1);
 };
 
+/** The two lines by their words, in the order the router reads them. */
+const LINES = ['at_ceiling', 'fable_reserved'] as const;
+type LineWord = (typeof LINES)[number];
+const isLineWord = (word: string | null): word is LineWord => LINES.some((line) => line === word);
+
+/** The window the router judges a request of `model` in: the model's own week where it has one, else `seven_day`. */
+const judgedWindowOf = (model: string): string => modelWeeks(TABLES, model)[0] ?? 'seven_day';
+
+/**
+ * Whether the decision reads the lines, as the router's `Draw::of` names it: a request sent fast draws usage credits
+ * and no plan window, and a token count, a keepalive probe and a marked classifier call read the wall alone. An earlier
+ * build wrote no line.
+ */
+const readsLines = (spec: Pick<Spec, 'request' | 'seq'>): boolean => {
+  const r = spec.request;
+  return r.kind === 'inference' && r.shape.requestedSpeed !== 'fast' && r.classifier === null && !earlierBuild(spec);
+};
+
+/** Whether a line binds a request judged in `judged` on the pool: a ceiling under 1.0, or an option other than `off`. */
+const lineBinds = (line: LineWord, pool: PoolSeed, judged: string): boolean => (line === 'at_ceiling' ? pool.weeklyCeiling < 1 : pool.protectFableAllowance !== 'off' && judged === 'seven_day');
+
+/**
+ * Whether a line refuses the request where no account is open to it: the ceiling line refuses each request that reads
+ * it, and the Fable line refuses under `refuse` a request that carries the conversation, where it steers an auxiliary
+ * call.
+ */
+const lineRefuses = (line: LineWord, pool: PoolSeed, r: RequestLog): boolean => line === 'at_ceiling' || (pool.protectFableAllowance === 'refuse' && carriesConversation(r));
+
+/**
+ * The closes the day's selections noted, by account, window and line, each with the instant of the close, as the
+ * router's `line_closes` holds them in memory. `buildDecisions` walks the decisions in time order, so each selection
+ * reads the closes the ones before it left.
+ */
+const CLOSES = new Map<string, number>();
+const closeKey = (accountId: string, window: string, line: LineWord) => `${accountId}|${window}|${line}`;
+
+/** The weekly windows the ceiling line reads for a request judged in `judged`: the model's own week, then `seven_day`. */
+const weeklyWindowsOf = (judged: string): string[] => (judged === 'seven_day' ? ['seven_day'] : [judged, 'seven_day']);
+
+/** A window's prediction on a member, its reading with the live bookings on it, none where the record reads none. */
+const predictionOf = (c: RecordCandidate, window: string): number | null => {
+  const x = c.windows[window];
+  return x === undefined ? null : x.utilization + (x.reserved ?? 0);
+};
+
+/** Where the member stands against the Fable line, none where the record holds no 7-day or no Fable reading. */
+function fableReadOf(c: RecordCandidate): { figure: number; standing: LineStanding; week: number } | null {
+  const week = predictionOf(c, 'seven_day');
+  const fable = predictionOf(c, 'seven_day_fable');
+  const figure = fable === null ? null : fableFigureOf(fable);
+  const standing = week === null || figure === null ? null : fableStandingOf(week, figure);
+  return week === null || figure === null || standing === null ? null : { figure, standing, week };
+}
+
+/**
+ * Notes where a member stands against each line that binds the request, as the router's `note_lines` does at a
+ * selection that reads the lines: at a line it marks the close where none stands, within the margin it keeps what
+ * stands, and past the margin it clears the close. A paid source stands at no line.
+ */
+function noteLines(c: RecordCandidate, pool: PoolSeed, judged: string, at: number): void {
+  if (isPaidSource(accountOf(c.accountId))) return;
+  const note = (window: string, line: LineWord, standing: LineStanding) => {
+    const key = closeKey(c.accountId, window, line);
+    if (standing === 'at' && !CLOSES.has(key)) CLOSES.set(key, at);
+    else if (standing === 'past') CLOSES.delete(key);
+  };
+  if (lineBinds('at_ceiling', pool, judged)) {
+    for (const w of weeklyWindowsOf(judged)) {
+      const p = predictionOf(c, w);
+      if (p !== null) note(w, 'at_ceiling', ceilingStandingOf(p, pool.weeklyCeiling));
+    }
+  }
+  const fable = lineBinds('fable_reserved', pool, judged) ? fableReadOf(c) : null;
+  if (fable !== null) note('seven_day', 'fable_reserved', fable.standing);
+}
+
+/**
+ * The line that closes a member to a request judged in `judged`, as the router's `closed_at` reads it: the ceiling line
+ * first, on the closing weekly window that resets last, then the Fable line on `seven_day`. A reading closes at its line,
+ * and within the margin under it while a noted close stands, whose instant the record states as `since`. A paid source
+ * stands at no line, and a member with no reading of a window stands at no line on it.
+ */
+function closedOf(c: RecordCandidate, pool: PoolSeed, judged: string, at: number): RecordClosed | null {
+  if (isPaidSource(accountOf(c.accountId))) return null;
+  const closes = (window: string, line: LineWord, standing: LineStanding) => standing === 'at' || (standing === 'within' && CLOSES.has(closeKey(c.accountId, window, line)));
+  const since = (window: string, line: LineWord) => iso(CLOSES.get(closeKey(c.accountId, window, line)) ?? at);
+  if (lineBinds('at_ceiling', pool, judged)) {
+    const closing = weeklyWindowsOf(judged).flatMap((w) => {
+      const p = predictionOf(c, w);
+      return p !== null && closes(w, 'at_ceiling', ceilingStandingOf(p, pool.weeklyCeiling)) ? [{ prediction: p, reset: c.windows[w].reset, window: w }] : [];
+    });
+    // A closing window that names no reset adds nothing to the date, as `spent_until` dates a spent account.
+    const dated = closing.filter((x) => x.reset !== null).sort((x, y) => Date.parse(y.reset!) - Date.parse(x.reset!));
+    const last = dated[0] ?? closing[0];
+    if (last !== undefined) return { ceiling: pool.weeklyCeiling, figure: null, line: 'at_ceiling', prediction: last.prediction, room: null, since: since(last.window, 'at_ceiling'), until: last.reset, window: last.window };
+  }
+  const fable = lineBinds('fable_reserved', pool, judged) ? fableReadOf(c) : null;
+  if (fable === null || !closes('seven_day', 'fable_reserved', fable.standing)) return null;
+  return { ceiling: null, figure: fable.figure, line: 'fable_reserved', prediction: null, room: 1 - fable.week, since: since('seven_day', 'fable_reserved'), until: c.windows.seven_day.reset, window: 'seven_day' };
+}
+
+/**
+ * The line each member of a decision stands at by the routing state, whatever the request reads: the record states it
+ * as `closed` for a request that reads the lines alone, and Pace's figure reads it for every request. `build` sets it.
+ */
+const STANDING = new WeakMap<RecordCandidate, RecordClosed | null>();
+/** Whether no line closes the member by the routing state. */
+const openAt = (c: RecordCandidate): boolean => (STANDING.get(c) ?? null) === null;
+
+/**
+ * The word a closed member reads: the line's where the member holds allowance for the request, `spent` where it holds
+ * none, and none for a member at no line.
+ */
+const closedWordOf = (c: RecordCandidate, model: string): string | null => (c.closed === null ? null : holdsAllowance(c, model) ? c.closed.line : 'spent');
+
 /** The ladder's rungs from the best: the words of a landing's `ladder` fact. */
 const LADDER = ['fits', 'rewrite_only', 'least_bad', 'ending', 'every'];
 /** Whether a rung narrows its members to the longest runway. */
@@ -809,7 +936,8 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   const preferPlan = pool.overagePolicy === 'prefer_plan';
   const dwellMs = pool.returnToPlanDwellSeconds * 1_000;
   const windows = drawnWindows(r.canonicalModel);
-  const holds = (c: RecordCandidate) => holdsAllowance(c, r.canonicalModel);
+  // A request of the lines holds no allowance on an account a line closes, as the router's `draws_allowance` reads it.
+  const holds = (c: RecordCandidate) => holdsAllowance(c, r.canonicalModel) && c.closed === null;
   const allowanceKnown = (c: RecordCandidate) => isPaidSource(accountOf(c.accountId)) || windows.every((w) => c.windows[w] !== undefined);
   const siblings = candidates.filter((c) => c.obstacle === null && c.accountId !== source?.accountId);
   const lines: WalkStep[] = [];
@@ -879,7 +1007,9 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
     for (const later of RULES.slice(1)) lines.push(step(`move:${later}`, 'not_run'));
     return { ...none, held: true };
   } else {
-    const move = tryRule(0, [fact('holds_allowance', false)], (c) => allowanceKnown(c) && !(preferPlan && c.inOverage));
+    // Where the account holds allowance a line alone closed it, and the line names its word.
+    const line = source.closed !== null && holdsAllowance(source, r.canonicalModel) ? [fact('line', source.closed.line)] : [];
+    const move = tryRule(0, [fact('holds_allowance', false), ...line], (c) => allowanceKnown(c) && !(preferPlan && c.inOverage));
     if (move) return move;
   }
 
@@ -1218,8 +1348,9 @@ function tierBefore(x: [number, number, number], y: [number, number, number]): b
 function fillDrawnRivals(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed): void {
   const winner = candidates.find((c) => c.accountId === spec.accountId);
   if (!winner || spec.request.kind === 'count_tokens') return;
-  const top = pool.strategy === 'pace' ? winner.pace?.score : undefined;
-  const outscores = (c: RecordCandidate) => top !== undefined && c.pace !== null && c.pace.score > top;
+  // The pick ranks the chosen account's tier by the figures that hold the Fable reservation.
+  const top = pool.strategy === 'pace' ? firstTierPaceOf(spec, pool, winner).score : undefined;
+  const outscores = (c: RecordCandidate) => top !== undefined && c.pace !== null && firstTierPaceOf(spec, pool, c).score > top;
   // A move's gate reads its own fits later in the walk, so only a placement's choice is held to the ladder here. Each
   // member's step is its rung and the runway its read ranks by, which a rung compares only where it narrows.
   const stepOf = (c: RecordCandidate) => {
@@ -1262,7 +1393,12 @@ function readPlacementFits(spec: Spec, candidates: RecordCandidate[], pool: Pool
   if (!spec.story && (r.kind === 'count_tokens' || spec.kind === 'held')) return;
   const left = candidates.filter((c) => c.obstacle === null && keepsSpent(c, pool, r));
   const free = left.filter((c) => r.kind === 'count_tokens' || c.inFlight < c.inFlightCap);
-  for (const c of free.length > 0 ? free : left) {
+  // A line's partition runs ahead of the cap and words each member it closes, which takes no rung.
+  for (const c of left) {
+    const word = closedWordOf(c, r.canonicalModel);
+    if (word !== null) Object.assign(c, { binding: null, fit: word, runwayMs: null });
+  }
+  for (const c of (free.length > 0 ? free : left).filter((x) => x.closed === null)) {
     const read = freshFitOf(spec, c, pool);
     // The ladder refuses a `least_bad` or winding-down member with no allowance its rung, so its row reads `spent` with
     // no runway toward the rung it was refused. A `least_bad` row states the runway to 1.0 and each other row the one
@@ -1291,28 +1427,42 @@ const fundedBy = (pool: PoolSeed, credits: RecordCandidate['credits']) => pool.o
 const keepsSpent = (c: RecordCandidate, pool: PoolSeed, r: RequestLog) => !r.canonicalModel.includes('fable') || holdsAllowance(c, r.canonicalModel) || fundedBy(pool, c.credits);
 
 /**
- * The four partitions' facts in the engine's order, with the ladder's rung after the no-fit count on every landing that
+ * The six partitions' facts in the engine's order, with the ladder's rung after the no-fit count on every landing that
  * reaches the fit with a member, the members left after them, which the step's verdict reads, and each member a
- * partition dropped with that partition's label: `spent`, `at_cap`, `no_fit` or `winding_down`. A dropped member
- * leaves the set, so the first partition that drops it is the one that names it.
+ * partition dropped with that partition's label: `spent`, a line's word, `at_cap`, `no_fit` or `winding_down`. A
+ * dropped member leaves the set, so the first partition that drops it is the one that names it. A line's partition
+ * labels a member that holds no allowance `spent`, and reads `off` where the request reads no line (`lines`) or the
+ * line does not bind it. A refusing line drops its members as a bound, and a steering one falls through where it would
+ * empty the set.
  */
-function narrowed(set: RecordCandidate[], pool: PoolSeed, r: RequestLog, moving: boolean): { dropped: Map<RecordCandidate, string>; facts: WalkFact[]; left: RecordCandidate[] } {
+function narrowed(set: RecordCandidate[], pool: PoolSeed, r: RequestLog, moving: boolean, lines: boolean): { dropped: Map<RecordCandidate, string>; facts: WalkFact[]; left: RecordCandidate[] } {
   const facts: WalkFact[] = [];
   const dropped = new Map<RecordCandidate, string>();
   let left = set;
-  const drop = (key: string, kept: RecordCandidate[]) => {
-    for (const c of left) if (!kept.includes(c)) dropped.set(c, key);
+  const drop = (key: string, kept: RecordCandidate[], label: (c: RecordCandidate) => string = () => key) => {
+    for (const c of left) if (!kept.includes(c)) dropped.set(c, label(c));
     facts.push(fact(key, left.length - kept.length));
     left = kept;
   };
-  const narrow = (key: string, keep: (c: RecordCandidate) => boolean) => {
+  const narrow = (key: string, keep: (c: RecordCandidate) => boolean, label?: (c: RecordCandidate) => string) => {
     const kept = left.filter(keep);
-    if (kept.length > 0) drop(key, kept);
+    if (kept.length > 0) drop(key, kept, label);
     else facts.push(left.length > 0 ? fact(key, 'fell_through') : fact(key, 0));
   };
   // A spent member is out rather than passed over, so this partition never falls through.
   if (r.canonicalModel.includes('fable')) drop('spent', left.filter((c) => keepsSpent(c, pool, r)));
   else facts.push(fact('spent', 'off'));
+  const judged = judgedWindowOf(r.canonicalModel);
+  for (const line of LINES) {
+    if (!lines || !lineBinds(line, pool, judged)) {
+      facts.push(fact(line, 'off'));
+      continue;
+    }
+    const open = (c: RecordCandidate) => c.closed?.line !== line;
+    const word = (c: RecordCandidate) => closedWordOf(c, r.canonicalModel) ?? line;
+    if (lineRefuses(line, pool, r)) drop(line, left.filter(open), word);
+    else narrow(line, open, word);
+  }
   // A token count takes no slot, so no cap holds it. With every member at its cap the request is held for a slot and
   // the set stays whole for the pick to name the account it waits on.
   const underCap = left.filter((c) => r.kind === 'count_tokens' || c.inFlight < c.inFlightCap);
@@ -1615,7 +1765,7 @@ function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed
   const placing = walksPlacement(spec);
   if (placing) {
     const set = candidates.filter((c) => (movedAmong ? movedAmong.includes(c.accountId) : c.obstacle === null));
-    const partitions = narrowed(set, pool, r, movedAmong !== undefined);
+    const partitions = narrowed(set, pool, r, movedAmong !== undefined, readsLines(spec));
     // A row carries the label of the first partition that dropped its member, from the run the step's facts record.
     for (const [c, label] of partitions.dropped) c.partition = label;
     steps.push(step('partitions', partitions.left.length > 0 ? 'match' : 'none', partitions.facts));
@@ -1648,7 +1798,7 @@ function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed
     else if (!matched) {
       // A hold's pick ranks the members as a placement's does and names the account it waits on, while its row reads
       // the hold rather than a score.
-      const reserve = (c: RecordCandidate) => paceFactsOf(accountOf(c.accountId), spec.at, r.canonicalModel, c, true);
+      const reserve = (c: RecordCandidate) => firstTierPaceOf(spec, pool, c);
       const ranked = pickOf(candidates, partitions.left, spec.accountId, pool.strategy, spec.kind === 'moved' ? spec.from : undefined, reserve);
       if (spec.kind !== 'held') pick = ranked;
       tierSize = ranked.tierSize;
@@ -1772,6 +1922,16 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   const pool = poolById.get(r.poolId ?? '')!;
   const fast = r.shape.requestedSpeed === 'fast';
   const candidates = spec.kind === 'refused' ? [] : candidatesOf(spec, pool);
+  // A selection that reads the lines notes each member's standing ahead of every reader of the test, and its record
+  // states the line that closes a member.
+  const judged = judgedWindowOf(r.canonicalModel);
+  const lines = readsLines(spec);
+  if (lines) for (const c of candidates) noteLines(c, pool, judged, spec.at);
+  for (const c of candidates) {
+    const closed = closedOf(c, pool, judged, spec.at);
+    STANDING.set(c, closed);
+    c.closed = lines ? closed : null;
+  }
   const inPlace = inPlaceOf(spec);
   if (!spec.story && (spec.kind === 'placed' || spec.kind === 'moved')) fillDrawnRivals(spec, candidates, pool);
   if (spec.kind !== 'moved' && walksPlacement(spec)) readPlacementFits(spec, candidates, pool);
@@ -1811,10 +1971,13 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   if (spec.kind === 'held' && spec.hold && inPlace === null) {
     walk.push(step('hold', 'held', [fact('place', spec.hold.place), fact('account_id', spec.accountId, null, spec.accountId), fact('bound_ms', pool.retryInPlaceSeconds * 1_000, 'ms')]));
   }
-  const named = spec.kind === 'exhausted' ? (spec.exhaustion ?? exhaustionOf(candidates)) : null;
+  // A member that a refusing line dropped carries the line's one obstacle, dated by the reset of the line's window.
+  const held = candidates.map((c) => ({ obstacle: c.obstacle ?? (isLineWord(c.partition) && c.closed !== null ? { name: c.partition, reason: null, scope: null, until: c.closed.until, window: c.closed.window } : null) }));
+  const named = spec.kind === 'exhausted' ? (spec.exhaustion ?? exhaustionOf(held)) : null;
   const exhaustion = named && { ...named, status: exhaustionStatus(spec, named) };
   if (exhaustion && walksPlacement(spec)) {
-    walk.push(step('exhausted', 'exhausted', [fact('kind', exhaustion.kind), fact('deadline', exhaustion.deadline === null ? null : Date.parse(exhaustion.deadline), 'time'), fact('window', exhaustion.window), fact('obstacles', candidates.map((c) => c.obstacle?.name ?? 'eligible'))]));
+    const facts = [fact('kind', exhaustion.kind), fact('deadline', exhaustion.deadline === null ? null : Date.parse(exhaustion.deadline), 'time'), fact('window', exhaustion.window)];
+    walk.push(step('exhausted', 'exhausted', [...facts, ...(exhaustion.obstacle === null ? [] : [fact('obstacle', exhaustion.obstacle)]), fact('obstacles', held.map((c) => c.obstacle?.name ?? 'eligible'))]));
   }
   // Every walked selection ends at the reserve station: a booking where a placement or a move booked, else the
   // account it landed or waits on alone, and nothing on an exhaustion.
@@ -2361,15 +2524,20 @@ function storySpecs(): Spec[] {
   // Studio's morning pin holds one gap at 10:12:36, from its turn of 10:11:36 to 10:12: the placement before it and
   // the renewal that carries the hold fold nothing.
   const morningPace = { cycleMs: 24_000, gaps: 1 };
-  // The tie's failover picks before nightly's overage, where primary and nightly share the plan tier. Each account's
-  // sessions burn its 7-day window at what leaves both one spare rate, and the 5-hour burns leave both fitting a fresh
-  // session, primary to the longer runway.
+  // The tie's failover picks before nightly's overage, where primary and nightly share the plan tier and all's Fable
+  // line leaves both open, so the score of each holds back its whole Fable room. Each account's sessions burn its
+  // 7-day window at what leaves both one spare rate, and the 5-hour burns leave both fitting a fresh session, primary
+  // to the longer runway.
   const tieAt = t(8, 16, 21);
   const spareOf = (id: string): number => {
-    const week = oauthWindows(id, tieAt, () => OLDER_FACTOR).find((w) => w.id === '7d');
-    return leftPerHour(week?.utilization ?? 0, paceDeadline(accountById.get(id)!, week?.resetsAt ? Date.parse(week.resetsAt) : null, tieAt), tieAt);
+    const windows = oauthWindows(id, tieAt, () => OLDER_FACTOR);
+    const week = windows.find((w) => w.id === '7d');
+    const fable = windows.find((w) => w.id === '7d_fable')?.utilization ?? null;
+    const figure = fable === null ? 0 : (fableFigureOf(fable) ?? 0);
+    const deadline = paceDeadline(accountById.get(id)!, week?.resetsAt ? Date.parse(week.resetsAt) : null, tieAt);
+    return (Math.max(0, 1 - (week?.utilization ?? 0)) - figure) / paceHours(deadline, tieAt);
   };
-  const TIE_SCORE = 0.003;
+  const TIE_SCORE = 0.0002;
   const tieBurns = { nightly: { five_hour: 0.02, seven_day: spareOf('nightly') - TIE_SCORE }, primary: { five_hour: 0.03, seven_day: spareOf('primary') - TIE_SCORE } };
   const overflowStatic = (when: number) => entry(staticBoundary('main', 2), { at: when, depth: 2, prefixTokens: 31_200, ttlMs: SHORTEST_CACHE_LIFETIME, writtenAt: when - 2 * MINUTE });
   return [
@@ -2397,10 +2565,9 @@ function storySpecs(): Spec[] {
       prefix: { secondary: { content: message('c64358b5', 10, 72_000, t(11, 8, 30), t(11, 6, 2), SHORTEST_CACHE_LIFETIME), contentMatch: null } },
       rule: 'shed',
     }),
-    // The desktop Fable conversation's morning on primary, whose week leaves a room of about 0.31 all morning. While
-    // the conversation's pin draws the Fable week at 0.008 an hour, Pace holds back 0.32 of that room for it, so each
-    // of its renewals on primary reads the room under the reservation. The conversation's landing and the Sonnet 5.5
-    // session's one turn are placements, which run no shed rule.
+    // The desktop Fable conversation's morning on primary, whose week leaves a room of about 0.31 all morning, near the
+    // Fable line's figure of 0.305, so a pick for another model holds back about the whole room. The conversation's
+    // landing and the Sonnet 5.5 session's one turn are placements, which run no shed rule.
     at('req_2d8f6b14-a79', 1, 1, t(10, 4), 'placed', 'primary'),
     at('req_8e1d5a36-c92', 1, 1, t(10, 13, 30), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 570_000) }),
     at('req_3f8c1d94-b57', 1, 1, t(10, 23, 20), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 590_000) }),
@@ -2409,6 +2576,15 @@ function storySpecs(): Spec[] {
     at('req_71b5f2c8-e40', 1, 1, t(10, 52, 50), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 590_000) }),
     at('req_f15c7a28-d63', 1, 1, t(11, 2, 40), 'renewed', 'primary', { burns: reservationBurns, pin: live('continues_pin', 590_000) }),
     at('req_a96e3d52-b18', 1, 1, t(11, 5, 10), 'placed', 'primary'),
+    // A laptop session's first turn lands on primary while its siblings sit at their caps: primary's 7-day room of 0.31
+    // stands over the Fable line's figure of 0.305, so all's line leaves it open.
+    at(FABLE_LINE_TURN_ID, 1, 1, t(10, 44), 'placed', 'primary', { inFlight: { nightly: 16, overflow: 16, secondary: 16 } }),
+    // Its next turn finds primary at the Fable line, the room of 0.30 under the figure since the selection of 10:49:10
+    // noted the close, so the spent rule moves the pin to nightly, the one sibling with a free slot, and names the line.
+    at(FABLE_LINE_MOVE_ID, 1, 1, t(10, 50, 30), 'moved', 'nightly', { from: 'primary', inFlight: { overflow: 16, secondary: 16 }, pin: live('continues_pin', 390_000), rule: 'spent' }),
+    // The bench session's next Fable turn finds the seat's Fable week at the workshop pool's weekly ceiling, which
+    // refuses the request, as the pool holds no other member.
+    at(WORKSHOP_REFUSED_ID, 1, 1, t(14, 27, 40), 'exhausted', null),
     // The moved session's next turn renews its pin on primary, whose row carries the source the move left. Every window
     // reads under its line, so this renewal runs no round. The 7-day burn is the Sonnet 5.5 pin's and the Fable pin's,
     // its Fable week burn in the 7-day window's share, and the 5-hour burn the sessions' before the afternoon. The
@@ -2690,17 +2866,24 @@ function storySpecs(): Spec[] {
   ];
 }
 
-/** The members a decision's selection passed over, out under an obstacle or ranked by the pick, none on a renewal. */
+/**
+ * The members a decision's selection passed over, out under an obstacle, passed over by a line under its word or
+ * ranked by the pick, none on a renewal.
+ */
 const skippedOf = (record: DecisionRecord) =>
-  record.outcome.kind === 'renewed' ? [] : record.candidates.filter((c) => c.accountId !== record.outcome.accountId && (c.obstacle !== null || c.rank !== null)).map((c) => ({ accountId: c.accountId, obstacle: c.obstacle?.name ?? 'ranked' }));
+  record.outcome.kind === 'renewed'
+    ? []
+    : record.candidates.filter((c) => c.accountId !== record.outcome.accountId && (c.obstacle !== null || isLineWord(c.partition) || c.rank !== null)).map((c) => ({ accountId: c.accountId, obstacle: c.obstacle?.name ?? (isLineWord(c.partition) ? c.partition : 'ranked') }));
 
 /** A selection trace as the attempt row keeps it, read off the decision that dispatched the attempt. */
 function traceOf(record: DecisionRecord, summary: DecisionSummary, held: CohortHold | null): RequestLog['attempts'][number]['selection'] {
   const pinEvent = record.outcome.pinEvents.find((e) => e.kind === 'pin_migrated');
+  // A move of the spent rule off an account that a line alone closed names the line's word, as its pin's event does.
+  const line = record.walk.find((w) => w.step === 'move:spent' && w.verdict === 'fired')?.facts.find((f) => f.key === 'line')?.value;
   return {
     cacheRead: record.outcome.completion?.cacheReadTokens ?? null,
     cohortHold: held,
-    moved: record.outcome.rule ?? pinEvent?.reason ?? null,
+    moved: (typeof line === 'string' ? line : null) ?? record.outcome.rule ?? pinEvent?.reason ?? null,
     placement: record.outcome.rung,
     renewed: record.outcome.kind === 'renewed',
     skipped: skippedOf(record),

@@ -1014,7 +1014,7 @@ const HISTORIES: History[] = [
   // Legacy's credential lapsed two days back and its account served nothing for a week, so its history stopped there.
   { accountId: 'legacy', window: 'five_hour', newestEnd: NOW - 8 * DAY - HOUR, rise: [0.2, 0.55], requests: [20, 90], idle: [0.35, 6, 16] },
   { accountId: 'primary', window: 'seven_day', newestEnd: NOW - 3 * DAY - 18 * HOUR - 20 * MINUTE - WEEK, rise: [0.55, 0.8], requests: [1_900, 2_600] },
-  { accountId: 'primary', window: 'seven_day_fable', newestEnd: NOW - 3 * DAY - 18 * HOUR - 20 * MINUTE, rise: [0.08, 0.2], requests: [120, 340] },
+  { accountId: 'primary', window: 'seven_day_fable', newestEnd: NOW - 5 * DAY - 18 * HOUR, rise: [0.08, 0.2], requests: [120, 340] },
   { accountId: 'secondary', window: 'seven_day', newestEnd: NOW - DAY - 21 * HOUR - 55 * MINUTE, rise: [0.6, 0.9], requests: [700, 1_300], off: { 2: 1.31 } },
   { accountId: 'nightly', window: 'seven_day', newestEnd: NOW - 5 * DAY - 5 * HOUR - 48 * MINUTE - WEEK, rise: [0.6, 0.85], requests: [1_200, 1_700] },
   { accountId: 'nightly', window: 'seven_day_fable', newestEnd: NOW - 5 * DAY - 5 * HOUR - 48 * MINUTE, rise: [0.45, 0.7], requests: [300, 520] },

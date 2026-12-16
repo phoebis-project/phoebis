@@ -77,7 +77,8 @@ export const RESET_BLOCKS: Readonly<Record<string, MockBlock>> = {
       { ...PROMOTION, clears: ['seven_day_overage_included'], ends_at: ahead(118 * DAY), gives_back_weekly: true, id: 'rg-primary-1', resets_left: 1, resets_total: 1, usable_now: true },
       { ...PROMOTION, clears: ['seven_day_overage_included'], ends_at: ahead(118 * DAY), gives_back_weekly: true, id: 'rg-primary-2', resets_left: 1, resets_total: 1, usable_now: true },
     ],
-    used_percent_of_weekly: 6,
+    // The Fable week's half at the week factor of 0.5.
+    used_percent_of_weekly: 25,
   },
   reserve: { ...ELIGIBLE, eligible: false, grants: [], ineligible_reason: 'tier' },
   secondary: { ...ELIGIBLE, grants: [{ ...PROMOTION, clears: ['five_hour'], ends_at: ahead(20 * DAY), id: 'rg-secondary-1', resets_left: 1, resets_total: 1, type: 'session', usable_now: true }] },

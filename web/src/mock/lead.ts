@@ -28,11 +28,13 @@ interface PaceReading {
 
 /**
  * What a Pace read takes beside the account, the instant and the model: each window's reading and the burn per hour the
- * account's sessions spend on it, both by the window's wire key with `worst_bucket` for an API key, and whether the
- * read holds the reservation: a pick's first tier, or the pools route's ask.
+ * account's sessions spend on it, both by the window's wire key with `worst_bucket` for an API key, whether the read
+ * holds the reservation (a pick's first tier, or the pools route's ask), and whether that reservation is the figure of
+ * the Fable line: on a pool that protects the Fable allowance, for an account open to the request.
  */
 interface PaceReads {
   burns: Record<string, number>;
+  figure: boolean;
   readings: Record<string, PaceReading | undefined>;
   reserve: boolean;
 }
@@ -65,7 +67,10 @@ export function paceOf(
   // Fable hour and for its pins' current Fable burn, the two rates the router takes the larger of.
   const fableBurn = reads.burns.seven_day_fable ?? 0;
   const fable = reads.readings.seven_day_fable;
-  const fableReservation = !reads.reserve || window !== 'seven_day' || fable === undefined || factor === null ? null : factor * Math.min(Math.max(0, 1 - fable.utilization), fableBurn * hours);
+  // The whole Fable room takes an open account's score to zero as the account nears its line, and the forecast lets a
+  // closed account rank by its expected Fable use.
+  const room = fable === undefined ? 0 : Math.max(0, 1 - fable.utilization);
+  const fableReservation = !reads.reserve || window !== 'seven_day' || fable === undefined || factor === null ? null : factor * (reads.figure ? room : Math.min(room, fableBurn * hours));
   // Beside a reservation the score takes off only the burn of the pins whose model draws no Fable week. The mock keeps
   // one 7-day burn per account, so the Fable pins' part of it is their Fable week burn in the 7-day window's share.
   const burn = fableReservation === null ? whole : Math.max(0, whole - factor! * fableBurn);

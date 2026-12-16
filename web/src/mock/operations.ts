@@ -1330,13 +1330,13 @@ if (FLEET_PINS.length > 0) {
 }
 
 /**
- * The approved Ultra's session on bench, pinned on its newest turn, a Sonnet one inside the pool's affinity window:
- * its poll names no 5-hour window, so its burn is a share of the 7-day window. The workshop pool keeps no cache warm,
- * so no recipe warms it. Written after the recipes rather than rolled, so every drawn row and recipe keeps its rolls,
- * the burn and its dollars figures of their own.
+ * The approved Ultra's session on bench, pinned on its newest served turn, a Sonnet one inside the pool's affinity
+ * window, since the Fable turn the pool refused after it writes no pin: its poll names no 5-hour window, so its burn is
+ * a share of the 7-day window. The workshop pool keeps no cache warm, so no recipe warms it. Written after the recipes
+ * rather than rolled, so every drawn row and recipe keeps its rolls, the burn and its dollars figures of their own.
  */
 const workshopRows = REQUESTS.filter((r) => r.kind !== 'probe' && r.keyId === 'bench' && r.sessionId === WORKSHOP_SESSION_ID);
-const WORKSHOP_PIN = workshopRows[0];
+const WORKSHOP_PIN = workshopRows.find((r) => servingAttempt(r) !== null)!;
 const WORKSHOP_BURN = 0.0021;
 const WORKSHOP_BURN_USD = 0.19;
 {

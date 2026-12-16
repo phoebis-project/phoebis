@@ -196,7 +196,11 @@ const SEEDS = [
     // Its sessions burn the 5-hour window at the climb its heads read, 0.62 in the 2 h 46 min since the window opened,
     // so it projects past its wall at the reset.
     windows: [win('5h', 0.62, 2 * HOUR + 14 * MINUTE, 40_000, 0.224), win('7d', 0.73, 3 * DAY + 5 * HOUR + 40 * MINUTE, 40_000, 0.006), win('seven_day_opus', 0.08, 3 * DAY + 5 * HOUR + 40 * MINUTE)],
-    fableWindow: win('7d_fable', 0.12, 3 * DAY + 5 * HOUR + 40 * MINUTE),
+    // Half its Fable week used, so all's Fable line holds the other half's share of the 7-day window, 0.25, two points
+    // under the 7-day room. The story's readings in `requests.ts` climb to it. The week resets ahead of the 7-day
+    // window, so Pace spreads its Fable room over fewer hours than secondary's untouched Fable week, and a Fable
+    // request's pick keeps primary ahead of secondary as the morning's Fable conversation lands.
+    fableWindow: win('7d_fable', 0.5, 1 * DAY + 6 * HOUR),
     extraUsage: { credits: { limit: 5000, used: 1234 }, disabledReason: null, enabled: true, inUse: false },
     fastLane: fastLane(1, 0.64, 12 * MINUTE),
     credential: {
@@ -560,7 +564,8 @@ const SEEDS = [
     status: 'ready',
     routingEnabled: true,
     windows: [win('7d', 0.22, 4 * DAY + 2 * HOUR + 10 * MINUTE, WORKSHOP_CLEAN_AGO, 0.002), win('seven_day_opus', 0.05, 4 * DAY + 2 * HOUR + 10 * MINUTE, WORKSHOP_CLEAN_AGO)],
-    fableWindow: win('7d_fable', 0.09, 4 * DAY + 2 * HOUR + 10 * MINUTE, WORKSHOP_CLEAN_AGO),
+    // At the workshop pool's weekly ceiling since the bench session's Fable turn of 14:16:30.
+    fableWindow: win('7d_fable', 0.9, 4 * DAY + 2 * HOUR + 10 * MINUTE, WORKSHOP_CLEAN_AGO),
     extraUsage: null,
     fastLane: null,
     credential: {

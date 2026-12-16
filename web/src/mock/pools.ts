@@ -1,14 +1,14 @@
 import { CACHE_TTL_DEFAULTS, KEEPALIVE_DEFAULTS, POOL_AFFINITY_DEFAULTS, type PoolInput } from '@/api/client';
 import type { Account, AccountKind, ApiKey, BudgetPeriod, CacheTtl, MemberEligibility, MemberFit, Pool, PoolCacheTtl, PoolKeepalive, PoolMember, Range, RegimeFit, SubscriptionCosts } from '@/api/types';
 import { MEMBER_FIT_VALUES } from '@/api/types';
-import { inBand, pricedWindow, regimeNames, tierCapacity, withRegime, type CostWindow } from '@/lib/costs';
+import { inBand, regimeNames, tierCapacity, withRegime, type CostWindow } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { termEnded } from '@/lib/forms';
-import { endOf, flagOf } from '@/lib/quota';
+import { endOf, flagOf, isPaidSource } from '@/lib/quota';
 import { windingDown } from '@/lib/selection';
 import { windowKeyId } from '@/lib/windows';
 import { SHARED_WINDOWS, accountById, blankAccountRow, lastReadingOf } from './accounts';
-import { PRIOR_BURN, bindingOf, ceilingOn, runwaysOf, windowFitOf, type Runway } from './fit';
+import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableStandingOf, runwaysOf, windowFitOf, type Runway } from './fit';
 import { paceOf } from './lead';
 import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay } from './time';
@@ -44,16 +44,31 @@ const priorBurnOf = (key: CostWindow, account: Account, regime: string | null, p
 };
 
 /**
+ * The line that closes a subscription account to a fresh session of a model with no week of its own, as the router's
+ * `line_on` words the 7-day window: the ceiling line where the window reads at the pool's `weekly_ceiling` under 1.0,
+ * then the Fable line on a pool that protects the Fable allowance where the 7-day room reads under the figure.
+ */
+function lineWordOf(account: Account, pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>): MemberFit | null {
+  const week = account.windows.find((w) => w.id === '7d')?.utilization ?? null;
+  if (week === null) return null;
+  if (pool.weeklyCeiling < 1 && ceilingStandingOf(week, pool.weeklyCeiling) === 'at') return 'at_ceiling';
+  const fable = account.fableWindow?.utilization ?? null;
+  const figure = fable === null ? null : fableFigureOf(fable);
+  return pool.protectFableAllowance !== 'off' && figure !== null && fableStandingOf(week, figure) === 'at' ? 'fable_reserved' : null;
+}
+
+/**
  * A member's entry of `regimeFits` under `regime` as the pools route answers it, for a fresh session whose request
  * prices no rewrite. An API key fits while its worst bucket holds room and reads `least_bad` with a runway of 0 on a
  * full one, under every regime. Any other account reads `spent` where a shared window stands at 1 or more, whatever
- * its end, then `ending` inside the pool's wind-down, which `ending` answers, else the worst word of its shared
- * windows, `fits` where it holds none (a usage-based seat among them) and on a window with no projection. Each window
- * reads the account's burn, its demand on the 5-hour window, with a fresh session's prior under the regime on it,
- * priced on the regime's tables `priced` with the band that `inside` reads. The runway is the binding window's, to the
- * ceiling under `fits` and `rewrite_only` and to 1.0 under `least_bad`, and none under `ending` and `spent`.
+ * its end, then the word of a line that closes it (`line`), then `ending` inside the pool's wind-down, which `ending`
+ * answers, else the worst word of its shared windows, `fits` where it holds none (a usage-based seat among them) and
+ * on a window with no projection. Each window reads the account's burn, its demand on the 5-hour window, with a fresh
+ * session's prior under the regime on it, priced on the regime's tables `priced` with the band that `inside` reads. The
+ * runway is the binding window's, to the ceiling under `fits` and `rewrite_only` and to 1.0 under `least_bad`, and
+ * none under `ending`, a line's word and `spent`.
  */
-function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'>, regime: string | null, priced: SubscriptionCosts, inside: boolean, ending: boolean): RegimeFit {
+function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'>, regime: string | null, priced: SubscriptionCosts, inside: boolean, ending: boolean, line: MemberFit | null): RegimeFit {
   if (account.kind === 'api_key') return (lookup(WORST_BUCKET, account.id) ?? 0) < 1 ? { fit: 'fits', regime, runwayMs: null } : { fit: 'least_bad', regime, runwayMs: 0 };
   const shared = SHARED_WINDOWS.flatMap((key) => {
     const window = account.windows.find((w) => w.id === windowKeyId(key));
@@ -64,6 +79,7 @@ function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCe
     return [{ key, read: windowFitOf({ reserved: null, utilization: window.utilization }, ceilingOn(pool, key), 0, burn), window }];
   });
   if (shared.some(({ read }) => read.spent)) return { fit: 'spent', regime, runwayMs: null };
+  if (line !== null) return { fit: line, regime, runwayMs: null };
   if (ending) return { fit: 'ending', regime, runwayMs: null };
   const words: MemberFit[] = [];
   const bounded: Runway[] = [];
@@ -86,27 +102,32 @@ const NO_FIGURES: ServedFigures = { burn: null, fableLine: null, fableReservatio
  * A member's seven figures as the pools route serves them: the 7-day window's burn, the figure of its Fable line, the
  * cost model's week factor times its Fable week left whatever the pool's option and null with no Fable reading, the
  * router's Pace score, the spare rate on the 7-day window for an OAuth member (`paceOf` with no model, its Fable
- * reservation held whatever the member's tier, since the route reads the score with no tier) and the remaining worst
- * bucket for an API-key member, which burns no plan window, the Fable reservation that score holds back, null where
- * none applies, the factor of the account's slow-down where the member's pool has the switch on, with the realized
- * speed while the entry holds a span, as the pools route's member and the sessions route's row answer it, and
- * `regimeFits`, one call of `memberFitOf` for each regime of the cost model in force, the base first and the named ones
- * by name. A member the router has not loaded reads none of the seven.
+ * reservation held whatever the member's tier, since the route reads the score with no tier, the figure of the line on
+ * a member open to the request of a pool that protects the Fable allowance and the forecast on each other) and the
+ * remaining worst bucket for an API-key member, which burns no plan window, the Fable reservation that score holds
+ * back, null where none applies, the factor of the account's slow-down where the member's pool has the switch on, with
+ * the realized speed while the entry holds a span, as the pools route's member and the sessions route's row answer it,
+ * and `regimeFits`, one call of `memberFitOf` for each regime of the cost model in force, the base first and the named
+ * ones by name. A member the router has not loaded reads none of the seven.
  */
-export function servedFigures(accountId: string, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>): ServedFigures {
+export function servedFigures(accountId: string, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>): ServedFigures {
   const account = accountById.get(accountId);
   // The route answers every member the router has loaded a score, a paid source and an untouched one among them.
   if (account === undefined || UNLOADED_MEMBERS.has(accountId)) return NO_FIGURES;
   const inside = inBand(TABLES, now) === true;
   const ending = windingDown(pool, endOf(account, now), now);
-  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(account, now, pool, regime, withRegime(TABLES, regime), inside, ending));
+  const line = isPaidSource(account) ? null : lineWordOf(account, pool);
+  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(account, now, pool, regime, withRegime(TABLES, regime), inside, ending, line));
   // The router reads the readings it holds, which the answer withholds on a row that needs its pairing or a re-auth.
   const held = lastReadingOf(account);
   const week = held.windows.find((w) => w.id === '7d');
   const fable = held.fableWindow;
   const bucket = lookup(WORST_BUCKET, accountId);
+  // Open to a request of a model with no week of its own: allowance left in both shared windows and no line.
+  const spent = SHARED_WINDOWS.some((key) => (account.windows.find((w) => w.id === windowKeyId(key))?.utilization ?? 0) >= 1);
   const pace = paceOf(account, now, null, {
     burns: { seven_day: week?.burn ?? 0, seven_day_fable: fable?.burn ?? 0 },
+    figure: pool.protectFableAllowance !== 'off' && line === null && !spent,
     // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
     readings: {
       seven_day: week === undefined || week.utilization === null ? undefined : { reset: week.resetsAt, utilization: week.utilization },
@@ -116,8 +137,7 @@ export function servedFigures(accountId: string, now: number, pool: Pick<Pool, '
     reserve: true,
   });
   if (account.kind === 'api_key') return { ...NO_FIGURES, paceScore: pace.score, regimeFits };
-  const weekFactor = pricedWindow(TABLES, 'seven_day_fable')?.divisor ?? null;
-  const fableLine = fable === null || fable.utilization === null || weekFactor === null ? null : weekFactor * Math.max(0, 1 - fable.utilization);
+  const fableLine = fable === null || fable.utilization === null ? null : fableFigureOf(fable.utilization);
   const slowed = pool.slowDown ? account.slowDown : null;
   const factor = slowed?.factor ?? null;
   const speed = slowed !== null && slowed.since !== null ? slowed.speed : null;
@@ -500,6 +520,9 @@ const POOL_ROWS: PoolSeed[] = [
     strategy: 'pace',
     preferSubscription: true,
     overagePolicy: 'prefer_plan',
+    // The seat keeps a tenth of each week back, so its Fable week stands at the ceiling line and the pool refuses the
+    // next Fable turn.
+    weeklyCeiling: 0.9,
     loadShedding: false,
     slowDown: false,
     movesPerHour: {},

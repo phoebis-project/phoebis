@@ -85,9 +85,10 @@ const longestTtlOf = (s, r) => {
 /**
  * The story's refusals, each seed flagged as the ledger's landing would flag it: the earlier runner's two sends on ci
  * the gate refused, the runner's send after its key's revocation, which carries no key, the three guardrail blocks on
- * desktop, and the contract and the drift refusals on laptop.
+ * desktop, the contract and the drift refusals on laptop, and the bench Fable turn that the workshop pool refused at
+ * its weekly ceiling.
  */
-const REFUSED_IDS = ['req_0c4e7a91-b5d', 'req_2d8e5b13-f40', 'req_5d1b8e2f-c64', 'req_6c3a9e27-5b1', 'req_9b4f1c62-a07', 'req_a8f3c6d0-e17', 'req_e0a4c6f2-118', 'req_f1c8e3a5-29d'];
+const REFUSED_IDS = ['req_0c4e7a91-b5d', 'req_2d8e5b13-f40', 'req_5d1b8e2f-c64', 'req_6c3a9e27-5b1', 'req_6e2c9a47-d31', 'req_9b4f1c62-a07', 'req_a8f3c6d0-e17', 'req_e0a4c6f2-118', 'req_f1c8e3a5-29d'];
 
 /**
  * Whether the accounts answer withholds a row's windows, by `windows_withheld` in crates/admin/src/routes.rs: a
@@ -791,9 +792,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`the fresh placement's pick holds a Fable reservation for the one member its first tier ranks and for no other, at ${at}`, async () => {
     const s = await story;
     const record = (await decisionsOf(s)).find((r) => r.requestId === 'req_ef099b34-453' && r.seq === 1);
-    // Secondary and overflow are out and the no-fit partition drops nightly, so the pick ranks primary alone. Its seed
-    // burns none of its Fable week, which reserves 0, and the members the pick does not rank hold none.
-    assert.deepEqual(record?.candidates.map((c) => [c.accountId, c.pace?.fableReservation]), [['primary', 0], ['secondary', null], ['nightly', null], ['overflow', null]]);
+    // Secondary and overflow are out and the no-fit partition drops nightly, so the pick ranks primary alone. All's
+    // Fable line leaves primary open, so the pick holds back its whole Fable room, 0.5 of the Fable week left at the week
+    // factor of 0.5, and the members the pick does not rank hold none.
+    assert.deepEqual(record?.candidates.map((c) => [c.accountId, c.pace?.fableReservation]), [['primary', 0.25], ['secondary', null], ['nightly', null], ['overflow', null]]);
   });
 
   test(`every paid pace carries the whole shape the Pace hover reads, with or without the spend window, at ${at}`, async () => {
@@ -1683,9 +1685,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const studio = s.accounts.find((a) => a.id === 'studio');
     const studioRow = { observedAt: iso(s.now - 3 * HOUR + 300_000), plan: 'max_5x', resetAt: iso(Date.parse(studio.fableWindow.resetsAt)), shareLeft: 0.25, source: 'claim', tier: 'default_claude_max_5x' };
     assert.deepEqual(claimsOf(await s.api.getAnalyticsUnusedAllowance(span)), [['studio', 'seven_day_fable', studioRow]]);
-    // A use of primary's Fable reset clears its Fable week from 0.12 and gives the 7-day window back the week's six
-    // points, 0.73 to 0.67, and the usage poll five minutes behind the use writes both drops: a read at the use lists
-    // none, and one at the poll lists both. The claim names the Fable week alone, so the answer lists its row, 0.88
+    // A use of primary's Fable reset clears its Fable week from 0.50 and gives the 7-day window back the week's 25
+    // points, 0.73 to 0.48, and the usage poll five minutes behind the use writes both drops: a read at the use lists
+    // none, and one at the poll lists both. The claim names the Fable week alone, so the answer lists its row, 0.50
     // left, and none for the 7-day window. A fresh mock, so the use leaves the story the other cases read.
     const api = new s.lib.MockApi();
     await api.login('admin');
@@ -1698,8 +1700,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       assert.deepEqual(await dropsOf(), [], 'no drop before the poll behind the use');
       Date.now = () => s.now + 300_000;
       const drops = await dropsOf();
-      assert.deepEqual(drops.map((e) => [e.detail.window, e.detail.utilization_before, e.detail.utilization]).sort(), [['seven_day', 0.73, 0.67], ['seven_day_fable', 0.12, 0]]);
-      const primaryRow = { observedAt: iso(s.now + 300_000), plan: 'max_20x', resetAt: iso(Date.parse(primary.fableWindow.resetsAt)), shareLeft: 0.88, source: 'claim', tier: 'default_claude_max_20x' };
+      assert.deepEqual(drops.map((e) => [e.detail.window, e.detail.utilization_before, e.detail.utilization]).sort(), [['seven_day', 0.73, 0.48], ['seven_day_fable', 0.5, 0]]);
+      const primaryRow = { observedAt: iso(s.now + 300_000), plan: 'max_20x', resetAt: iso(Date.parse(primary.fableWindow.resetsAt)), shareLeft: 0.5, source: 'claim', tier: 'default_claude_max_20x' };
       assert.deepEqual(claimsOf(await api.getAnalyticsUnusedAllowance(span, { accountIds: ['primary'] })), [['primary', 'seven_day_fable', primaryRow]]);
     } finally {
       Date.now = wall;
@@ -2480,10 +2482,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       for (const w of r.walk.filter((x) => x.step === 'partitions')) {
         seen += 1;
         // A landing that is no move's destination set names the rung of the ladder its no-fit partition reached, after
-        // the no-fit count, unless the spent partition left no member to reach it.
-        const spent = w.facts.find((f) => f.key === 'spent')?.value;
-        const laddered = !moving(r) && set.length - (typeof spent === 'number' ? spent : 0) > 0;
-        assert.deepEqual(w.facts.map((f) => f.key), laddered ? ['spent', 'at_cap', 'no_fit', 'ladder', 'winding_down'] : ['spent', 'at_cap', 'no_fit', 'winding_down'], `${r.requestId}/${r.seq}`);
+        // the no-fit count, unless the spent partition or a refusing line's left no member to reach it.
+        const dropped = w.facts.filter((f) => ['spent', 'at_ceiling', 'fable_reserved'].includes(f.key) && typeof f.value === 'number').reduce((n, f) => n + f.value, 0);
+        const laddered = !moving(r) && set.length - dropped > 0;
+        const keys = ['spent', 'at_ceiling', 'fable_reserved', 'at_cap', 'no_fit', ...(laddered ? ['ladder'] : []), 'winding_down'];
+        assert.deepEqual(w.facts.map((f) => f.key), keys, `${r.requestId}/${r.seq}`);
         if (laddered) ladders += 1;
         // The engine writes a partition's count bare, as it writes its words.
         assert.ok(w.facts.every((f) => f.unit === null), `${r.requestId}/${r.seq}: ${w.facts.map((f) => f.unit).join(', ')}`);
@@ -2561,13 +2564,13 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok(labels.at_cap > 0 && labels.no_fit > 0, JSON.stringify(labels));
     return records;
   };
-  test(`every partitions step reads its four facts bare and within the record's own set, a landing's ladder after its no-fit count, at ${at}`, async () => readPartitions(await story));
+  test(`every partitions step reads its six facts bare and within the record's own set, a landing's ladder after its no-fit count, at ${at}`, async () => readPartitions(await story));
 
   // Noon's story, loaded once beside the first instant. Its draws place req_ba0f39bd-fc9/1 on nightly on the least-bad
   // rung beside secondary, which outlasts it, and neither suite instant draws such a record.
   if (at === '2026-09-16T14:30:00Z') {
     const noon = (loading = loading.then(() => storyAt('2026-09-16T12:00:00Z')));
-    test('every partitions step reads its four facts bare and within its own set, and a drawn least-bad landing keeps its account, at 2026-09-16T12:00:00Z', async () => {
+    test('every partitions step reads its six facts bare and within its own set, and a drawn least-bad landing keeps its account, at 2026-09-16T12:00:00Z', async () => {
       const records = await readPartitions(await noon);
       const facts = records.find((r) => r.requestId === 'req_ba0f39bd-fc9' && r.seq === 1)?.walk.find((w) => w.step === 'partitions')?.facts ?? [];
       // The rewrite of 0.01151 takes nightly's 5-hour window from 0.99 past 1, a wall of 0, and leaves secondary's 0.8
@@ -2610,6 +2613,26 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // the request. Its read over the ceiling is least bad, and the ladder refuses a member with no allowance that rung,
     // so its row states no runway toward it and no window.
     assert.deepEqual(rowOf(records, 'req_7a2d4c18-e95/1', 'secondary'), ['spent', null, null]);
+  });
+
+  test(`a member that a line closes reads the line's word or spent as the fit its selection read, with no runway and no window, at ${at}`, async () => {
+    const records = await decisionsOf(await story);
+    // A member with an obstacle and every member of a renewal hold the line with no fit, so the rule reads the rows
+    // whose selection read a fit.
+    const read = records.flatMap((r) => r.candidates.filter((c) => c.closed !== null && c.fit !== null).map((c) => [`${r.requestId}/${r.seq} ${c.accountId}`, c]));
+    assert.ok(read.length > 0, 'the story reads a fit on a member that a line closes');
+    for (const [id, c] of read) assert.deepEqual([[c.closed.line, 'spent'].includes(c.fit), c.runwayMs, c.binding], [true, null, null], `${id} reads ${c.fit} at ${c.closed.line}`);
+  });
+
+  test(`an exhaustion of the kind protected belongs to a request answered accounts_protected, rejected with no attempt and failed behind one, at ${at}`, async () => {
+    const s = await story;
+    const records = (await decisionsOf(s)).filter((r) => r.outcome.exhaustion?.kind === 'protected');
+    assert.ok(records.length > 0, 'the story refuses a request at a line');
+    for (const r of records) {
+      const row = s.requests.find((x) => x.id === r.requestId);
+      const outcome = row?.attempts.length === 0 ? 'rejected' : 'failed';
+      assert.deepEqual([row?.errorCode, row?.status, row?.outcome], ['accounts_protected', 429, outcome], `${r.requestId}/${r.seq}`);
+    }
   });
 
   test(`the member a placement, a move or a hold names is one the partitions kept, at ${at}`, async () => {
@@ -4317,7 +4340,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
         map[code] = (map[code] ?? 0) + n;
       }
     }
-    assert.deepEqual(byKey, { '-': { auth_unknown: 1 }, ci: { client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } });
+    assert.deepEqual(byKey, { '-': { auth_unknown: 1 }, bench: { accounts_protected: 1 }, ci: { client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } });
   });
 
   test(`the_breakdowns_refused_column_agrees_with_the_map_and_the_guardrails_cards_blocked_count_on_desktop at ${at}`, async () => {
@@ -4335,7 +4358,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const map = (want[r.keyId === null ? '-' : live.get(r.keyId) === r.keyGeneration ? r.keyId : `${r.keyId}@${r.keyGeneration}`] ??= {});
       map[r.errorCode] = (map[r.errorCode] ?? 0) + 1;
     }
-    assert.deepEqual(want, { '-': { auth_unknown: 1 }, ci: { client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } }, "the day's refused rows by key");
+    assert.deepEqual(want, { '-': { auth_unknown: 1 }, bench: { accounts_protected: 1 }, ci: { client_not_allowed: 2 }, desktop: { guardrail_blocked: 3 }, laptop: { client_contract: 1, client_drift: 1 } }, "the day's refused rows by key");
     for (const g of groups) {
       const map = want[g.key] ?? {};
       assert.deepEqual([g.refused, { ...g.refusals }], [sum(Object.values(map), (n) => n), map], `${g.key}'s Refused and its map read its refused rows`);

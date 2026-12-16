@@ -470,10 +470,10 @@ const holdsReading = (a: Account): boolean => readWindows(a).length > 0 || ledge
 
 /**
  * A written member as the route answers it: the kind, the burn, the Pace score, the speed and the fit read off the
- * account under the saved pool's settings, and no spend, since the mock keeps no ledger to price one from. A member
- * sent without a budget field has no budget over that period.
+ * account under the saved pool's settings, its line's word among them, and no spend, since the mock keeps no ledger to
+ * price one from. A member sent without a budget field has no budget over that period.
  */
-const writtenMember = (m: PoolInput['members'][number], account: Account | undefined, pool: Pick<PoolInput, 'fiveHourCeiling' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>, eligible: (member: Omit<PoolMember, 'activePins' | 'eligible'>) => MemberEligibility): Omit<PoolMember, 'activePins'> => {
+const writtenMember = (m: PoolInput['members'][number], account: Account | undefined, pool: Pick<PoolInput, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>, eligible: (member: Omit<PoolMember, 'activePins' | 'eligible'>) => MemberEligibility): Omit<PoolMember, 'activePins'> => {
   const member = { accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd ?? null, budgetMonthlyUsd: m.budgetMonthlyUsd ?? null, budgetUntil: null, kind: account?.kind ?? 'oauth', priority: m.priority, spends: [], ...servedFigures(m.accountId, Date.now(), pool) };
   return { ...member, eligible: eligible(member) };
 };

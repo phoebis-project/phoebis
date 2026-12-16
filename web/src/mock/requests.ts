@@ -19,7 +19,8 @@ import { WINDOW_KEY } from '@/lib/windows';
 import { ACCOUNTS, QUOTA_HISTORY, SAMPLED_WINDOWS, SHARED_WINDOWS, accountById, lastReadingOf, rankTier, sharedWindowsOf } from './accounts';
 import type { HourlyRollup } from './analytics';
 import { cellsFor, promptOf } from './catalog';
-import { leadOf, leftPerHour, paceDeadline } from './lead';
+import { fableFigureOf, fableStandingOf } from './fit';
+import { leadOf, leftPerHour, paceDeadline, paceHours } from './lead';
 import { DELETED_ACCOUNTS, RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { createRng, type Rng } from './rng';
 import { round } from './round';
@@ -399,9 +400,18 @@ function diagnosed(attempts: Attempt[], kind: RequestKind): Attempt[] {
   });
 }
 
-/** The instant the story's reading of secondary's 7-day window first reads over all's ceiling, inside the hour before
- *  the renewal of 14:02:10. */
-const SECONDARY_WEEK_OVER_AT = clock(13, 3);
+/** The instant the story's reading of secondary's 7-day window reaches all's weekly ceiling: past the failover of
+ *  14:07:51, the last request that secondary takes, behind which the account cools until 14:55. */
+const SECONDARY_WEEK_OVER_AT = clock(14, 8);
+
+/** The instant primary's 7-day Fable window opened, a week before its reset. */
+const PRIMARY_FABLE_WEEK_FROM = Date.parse(accountById.get('primary')!.fableWindow!.resetsAt!) - 7 * DAY;
+
+/**
+ * The head that reads primary's Fable week past the Fable line's figure again: the answer of the desktop Fable
+ * conversation's turn of 10:52:50 on primary.
+ */
+const PRIMARY_FABLE_RISE_AT = clock(10, 53);
 
 /**
  * The story's own readings of a window where the walk back's even climb would not tell it, per account and window.
@@ -410,8 +420,19 @@ const SECONDARY_WEEK_OVER_AT = clock(13, 3);
  * 09:55 and reads 70% from the 640k-token conversation's placement at 10:52:30, too far along for its rewrite but with
  * room for the two sessions placed just before 11:00, then runs hot, so it leads its pace by the pool's 0.9 margin
  * through the 11:00 shedding round and the shed move after it, and reads spent from the head of 14:02:11. Its 7-day
- * window holds all's ceiling of 0.75 from the walk back's last reading there at 11:46:20 until
- * `SECONDARY_WEEK_OVER_AT`, and reads the walk back's figures from then on.
+ * window holds 0.75 from the walk back's last reading there at 11:46:20, more than the hold's two points under all's
+ * weekly ceiling of 0.78, so every request secondary takes finds it open, and reads 0.80 from
+ * `SECONDARY_WEEK_OVER_AT`, at the ceiling line, while the account cools.
+ *
+ * Primary's Fable week climbs from its opening to 0.39 at 09:00 and holds there through the desktop Fable
+ * conversation's turns until the answer of 10:52:50 reads it at 0.45. Its 7-day window's walk back reaches 0.70 at
+ * 10:47:18, where the room of 0.30 stands under the Fable line's figure of 0.305, so all's `steer` closes primary to
+ * the other models until that answer, and the laptop's Sonnet 5.5 session moves off it there (`FABLE_LINE_MOVE_ID`).
+ * From the answer on, the room stands at least two points over the figure, so the next selection clears the close, and
+ * the week climbs to the 0.50 primary reads now.
+ *
+ * Workshop's Fable week reads the walk back's 0.89 at the bench session's Fable turn of 14:16:30 and 0.90 from that
+ * turn's answer, at the workshop pool's weekly ceiling, so the ceiling line refuses the session's next Fable turn.
  */
 const STORY_READINGS: Record<string, Partial<Record<WindowId, { at: number; utilization: number }[]>>> = {
   nightly: {
@@ -431,16 +452,23 @@ const STORY_READINGS: Record<string, Partial<Record<WindowId, { at: number; util
       { at: clock(14, 2, 10), utilization: 0.99 },
       { at: clock(14, 2, 11), utilization: 1 },
     ],
-    // The walk back reads 0.78 from 12:54:32, 0.79 from 13:28:38 and 0.80 from 14:02:44.
     '7d': [
       { at: clock(11, 46, 20), utilization: 0.75 },
       { at: SECONDARY_WEEK_OVER_AT - 1_000, utilization: 0.75 },
-      { at: SECONDARY_WEEK_OVER_AT, utilization: 0.78 },
-      { at: clock(13, 28, 37), utilization: 0.78 },
-      { at: clock(13, 28, 38), utilization: 0.79 },
-      { at: clock(14, 2, 43), utilization: 0.79 },
-      { at: clock(14, 2, 44), utilization: 0.8 },
+      { at: SECONDARY_WEEK_OVER_AT, utilization: 0.8 },
     ],
+  },
+  primary: {
+    '7d_fable': [
+      { at: PRIMARY_FABLE_WEEK_FROM, utilization: 0 },
+      { at: clock(9, 0), utilization: 0.39 },
+      { at: PRIMARY_FABLE_RISE_AT - 1_000, utilization: 0.39 },
+      { at: PRIMARY_FABLE_RISE_AT, utilization: 0.45 },
+      { at: NOW, utilization: 0.5 },
+    ],
+  },
+  workshop: {
+    '7d_fable': [{ at: clock(14, 16, 40), utilization: 0.9 }],
   },
 };
 
@@ -552,7 +580,8 @@ const onAccount = (a: Attempt, accountId: string, at: number): Attempt => {
  * engine picks another. Nightly reads in overage from its spend cap's raise: `OVERAGE_FROM` is built from the attempts
  * this order places, and no token count starts between the two instants, so both read nightly's overage alike. An API
  * key shares its tier with no other member here, so it keeps the pool's order, and outside Pace the drawn account
- * leads its tier.
+ * leads its tier. On a pool that protects the Fable allowance, the score of a 7-day request holds back the whole Fable
+ * room of a member that the Fable line leaves open, and the forecast of a closed one, which reads no Fable burn here.
  */
 function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string): string[] {
   const pool = poolById.get(poolId);
@@ -565,9 +594,14 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
   const scoreOf = (id: string): number => {
     if (pool.strategy !== 'pace') return id === drawn ? 1 : 0;
     if (kindOf(id) === 'api_key') return 0;
-    const reading = oauthWindows(id, atMs, () => SERVED_FACTOR).find((w) => w.id === windowId && w.utilization !== null);
+    const windows = oauthWindows(id, atMs, () => SERVED_FACTOR);
+    const reading = windows.find((w) => w.id === windowId && w.utilization !== null);
     const reset = reading?.resetsAt ? Date.parse(reading.resetsAt) : null;
-    return leftPerHour(reading?.utilization ?? 0, paceDeadline(accountById.get(id)!, reset, atMs), atMs);
+    const deadline = paceDeadline(accountById.get(id)!, reset, atMs);
+    const fable = windows.find((w) => w.id === '7d_fable')?.utilization ?? null;
+    const figure = pool.protectFableAllowance === 'off' || windowId !== '7d' || fable === null ? null : fableFigureOf(fable);
+    const open = figure !== null && reading?.utilization != null && fableStandingOf(reading.utilization, figure) !== 'at';
+    return leftPerHour(reading?.utilization ?? 0, deadline, atMs) - (open ? figure / paceHours(deadline, atMs) : 0);
   };
   const ranked = ids.map((id) => ({ id, score: scoreOf(id), tier: tierOf(id) }));
   ranked.sort((x, y) => {
@@ -632,8 +666,9 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     const upstreamStatus = last ? finalStatus : rng.weighted([{ value: 429, weight: 6 }, { value: 529, weight: 2 }, { value: 502, weight: 1 }]);
     const outcome: AttemptOutcome = upstreamStatus === 200 ? 'succeeded' : upstreamStatus === 429 ? 'rate_limited' : 'upstream_error';
     // Secondary serves Sonnet 4.5 alone, so it takes a request only as its last attempt, where the request is the
-    // Sonnet 4.5 turn it serves rather than the model the lane drew.
-    const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && id === UNPRICED_ACCOUNT);
+    // Sonnet 4.5 turn it serves rather than the model the lane drew. A token count goes where the engine's order puts
+    // it at any attempt, since the pick that order follows reads secondary beside the others.
+    const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
     const handedTo = count ? countOrder(lane.accountIds.filter(untried), lane.poolId, cursor, model, drawnId)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
     if (handedTo === undefined) ended = true;
     // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
@@ -763,7 +798,9 @@ function buildRequests(): RequestLog[] {
     const { attempts: tried, chainFrom, drawnHead, whole } = buildAttempts(lane, atMs, finalStatus, attemptsWanted, drawn, fastTurn(lane.keyId, drawn, kind), kind === 'count_tokens');
     // A request no account could serve still draws its answer below, so every later row keeps its draws.
     const head = tried[tried.length - 1] as Attempt | undefined;
-    const model = modelOf(tried, drawn);
+    // A token count keeps the model it asks about on secondary, so each of its selections reads the one model that the
+    // engine's order placed it by.
+    const model = kind === 'count_tokens' ? drawn : modelOf(tried, drawn);
     // The usage draws take the size of the model the draws end on, so every later row keeps its draws. A model that
     // is not asked to think reads none. The router stores no usage for a token count, so its usage reads zeros, while
     // its one draw is still taken where the usage would be and stands for the relay's estimate of the body.
@@ -1339,6 +1376,12 @@ export const FINISHED_AGENTS = [
 export const FLEET_SESSION_ID = '8b1f4c2e-6a93-4d07-b5e2-3c9a7f1d4e68';
 /** The approved Ultra's session on bench, on the 7-day window and the Fable week alone. */
 export const WORKSHOP_SESSION_ID = '4a7c2e9b-1d58-4f36-b0e3-7c5a9d2f1e84';
+/** The bench session's Fable turn that the workshop pool refuses at its weekly ceiling. */
+export const WORKSHOP_REFUSED_ID = 'req_6e2c9a47-d31';
+/** The laptop's Sonnet 5.5 session that the Fable line moves off primary: its first turn and the turn that moves. */
+const FABLE_LINE_SESSION_ID = '7b3e9c51-2d84-4f6a-b1e7-9c4d2a8f5e63';
+export const FABLE_LINE_TURN_ID = 'req_4f7a2c19-e58';
+export const FABLE_LINE_MOVE_ID = 'req_8b3d6e51-a27';
 /** The sessions whose pins' cache entries live for an hour: five of studio's notebook sessions and the workshop's. */
 const HOUR_ENTRY_SESSION_IDS: ReadonlySet<string> = new Set([ACCOUNT_BOUND_SESSION_ID, MARKED_SESSION_IDS[0], MARKED_SESSION_IDS[1], OPENING_SESSION_IDS[1], SLOWED_SESSION_ID, WORKSHOP_SESSION_ID]);
 /**
@@ -1903,6 +1946,13 @@ function storySeeds(): StorySeed[] {
     // week alone, since its poll names no 5-hour window.
     answered('workshop', t(14, 16, 30), 9_800, { agentId: 'main', id: 'req_1c7e4a9d-f52', keyId: 'bench', model: 'claude-fable-5-1', requestClass: 'main', session: WORKSHOP_SESSION_ID, unseeded: true, usage: { cacheWrite1h: 42_600, input: 2_100, output: 1_380 } }),
     answered('workshop', t(14, 24, 10), 6_300, { agentId: 'main', id: 'req_9d3b6f2a-c81', keyId: 'bench', model: 'claude-sonnet-5-5', requestClass: 'main', session: WORKSHOP_SESSION_ID, unseeded: true, usage: { cacheRead: 44_000, cacheWrite1h: 1_900, input: 1_600, output: 720 } }),
+    // The session's next Fable turn finds the seat's Fable week at the pool's weekly ceiling, so the router refuses it
+    // with no attempt.
+    { agentId: 'main', at: t(14, 27, 40), attempts: [], errorCode: 'accounts_protected', handWritten: true, id: WORKSHOP_REFUSED_ID, keyId: 'bench', model: 'claude-fable-5-1', outcome: 'rejected', refused: true, requestClass: 'main', session: WORKSHOP_SESSION_ID, status: 429, unseeded: true },
+    // A laptop session's first turn lands on primary with its siblings at their caps, and its next turn finds primary
+    // at all's Fable line, so the spent rule moves its pin to nightly.
+    answered('primary', t(10, 44), 6_200, { agentId: 'main', handWritten: true, id: FABLE_LINE_TURN_ID, keyId: 'laptop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FABLE_LINE_SESSION_ID, unseeded: true, usage: { cacheWrite1h: 38_400, input: 2_200, output: 910 } }),
+    answered('nightly', t(10, 50, 30), 7_100, { agentId: 'main', handWritten: true, id: FABLE_LINE_MOVE_ID, keyId: 'laptop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FABLE_LINE_SESSION_ID, unseeded: true, usage: { cacheWrite1h: 41_300, input: 1_800, output: 1_050 } }),
     // The last turns of the desktop session the mod ended, on nightly at the minutes its written figures date main's
     // and its subagents' last requests, and the one turn of a subagent the mod never pinned there, before the others.
     // Each reads a cached prefix, so none counts as a miss between turns.
@@ -2580,6 +2630,7 @@ function storyEvents(): Map<string, RequestEvent[]> {
   moved('req_2e7c90a1-6d4', clock(14, 24, 10), 'primary', 'nightly', 'cooldown');
   moved(MOVED_PIN_CALL_ID, clock(14, 29, 1), 'primary', 'nightly', 'cooldown');
   moved('req_da52d141-a5a', clock(14, 5, 12), 'secondary', 'primary', 'spent');
+  moved(FABLE_LINE_MOVE_ID, clock(10, 50, 30), 'primary', 'nightly', 'fable_reserved');
   moved('req_b8c3e9d4-e61', clock(14, 7, 51), 'secondary', 'primary', 'cooldown');
   moved('req_1d9c3e55-0b2', clock(14, 2, 11), 'secondary', 'primary', 'cooldown');
   moved(TIE_STORY_ID, clock(8, 16, 21), 'overflow', 'primary', 'cooldown');
@@ -3285,10 +3336,14 @@ export const membersAt = (pool: PoolSeed, at: number) => [
   ...DELETED_ACCOUNTS.filter((d) => d.poolId === pool.id && d.createdAt <= at && at < d.deletedAt),
 ];
 
+/** The words of the two lines, which name the obstacle of an account that a refusing line holds out. */
+const LINE_OBSTACLES: readonly string[] = ['at_ceiling', 'fable_reserved'];
+
 /**
  * The router's answer when no member is left, read off the members' obstacles in the engine's precedence: the fast
- * lane's soonest reset, the usage credits where every obstacle is theirs, the soonest dated cooldown or budget, a model
- * refusal alone, or nothing dated.
+ * lane's soonest reset, the usage credits where every obstacle is theirs, the soonest dated cooldown, budget or line,
+ * the last answered as `protected` with the line's word, a model refusal alone, or nothing dated. A line's obstacle is
+ * the one that a refusing line gives an account it holds out, named by the line's word and dated by its window's reset.
  */
 export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacle'>[]): Omit<Exhaustion, 'status'> {
   const answer = (kind: string, o: Partial<Omit<Exhaustion, 'status'>> = {}) => ({ deadline: null, kind, obstacle: null, reason: null, window: null, ...o });
@@ -3296,10 +3351,20 @@ export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacl
   const untilOf = (until: string | null) => (until === null ? Number.POSITIVE_INFINITY : Date.parse(until));
   const fastLane = obstacles.filter((o) => o.name === 'cooldown' && o.reason === 'fast_rate_limit').map((o) => untilOf(o.until));
   if (fastLane.length) return answer('fast_lane', { deadline: iso(Math.min(...fastLane)) });
-  const credits = obstacles.flatMap((o) => (o.name === 'credits' ? [o.reason] : o.name === 'budget' ? [null] : o.name === 'cooldown' ? [o.reason === 'fast_credits' ? o.window : null] : []));
+  const lineOf = (name: string) => (LINE_OBSTACLES.includes(name) ? name : null);
+  const credits = obstacles.flatMap((o) => (o.name === 'credits' ? [o.reason] : o.name === 'budget' || lineOf(o.name) !== null ? [null] : o.name === 'cooldown' ? [o.reason === 'fast_credits' ? o.window : null] : []));
   if (credits.length && credits.every((x) => x !== null)) return answer('fast_credits', { reason: credits[0] });
-  const dated = obstacles.flatMap((o) => (o.name === 'budget' ? [{ reason: 'budget', until: untilOf(o.until), window: 'overage' }] : o.name === 'cooldown' ? [{ reason: o.reason, until: untilOf(o.until), window: o.reason === 'fast_credits' ? 'overage' : o.window }] : []));
+  const dated = obstacles.flatMap((o): { line: string | null; reason: string | null; until: number; window: string | null }[] =>
+    o.name === 'budget'
+      ? [{ line: null, reason: 'budget', until: untilOf(o.until), window: 'overage' }]
+      : o.name === 'cooldown'
+        ? [{ line: null, reason: o.reason, until: untilOf(o.until), window: o.reason === 'fast_credits' ? 'overage' : o.window }]
+        : lineOf(o.name) !== null && o.until !== null
+          ? [{ line: o.name, reason: o.name, until: untilOf(o.until), window: o.window }]
+          : [],
+  );
   const timed = dated.filter((d) => d.reason !== 'model_rejected').sort((x, y) => x.until - y.until)[0];
+  if (timed?.line) return answer('protected', { deadline: iso(timed.until), obstacle: timed.line, window: timed.window });
   if (timed) return answer('timed', { deadline: iso(timed.until), window: timed.window });
   return answer(dated.length ? 'model_rejected' : 'untimed');
 }
@@ -3317,12 +3382,13 @@ export const ranOutBeforeAttempts = (r: RequestLog): boolean => r.attempts.lengt
 
 /** What the relay answers an exhaustion with, by kind: `exhaustion_code`, `exhaustion_status` and the outcome of
  *  `exhaustion_class` at an attempt past 0, as the run-out behind a dialed leg reads it. The run-out with no attempt
- *  reads the outcome at attempt 0, where the refused class of the fast credits and the fast lane reads `rejected` in
- *  place of `failed`. */
+ *  reads the outcome at attempt 0, where the refused class of the fast credits, the fast lane and a line reads
+ *  `rejected` in place of `failed`. */
 export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | 'outcome'> & { status: number }> = {
   fast_credits: { errorCode: 'fast_credits_unavailable', outcome: 'failed', status: 429 },
   fast_lane: { errorCode: 'fast_lane_exhausted', outcome: 'failed', status: 429 },
   model_rejected: { errorCode: 'model_rejected', outcome: 'rejected', status: 404 },
+  protected: { errorCode: 'accounts_protected', outcome: 'failed', status: 429 },
   timed: { errorCode: 'accounts_exhausted', outcome: 'exhausted', status: 429 },
   untimed: { errorCode: 'accounts_unavailable', outcome: 'exhausted', status: 503 },
 };

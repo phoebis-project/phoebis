@@ -1,6 +1,8 @@
 // The window test that the routing log's records and the pools route's members share. It stands below both modules,
 // since the routing log imports the pools.
 import type { Pool } from '@/api/types';
+import { pricedWindow } from '@/lib/costs';
+import { TABLES } from './samples';
 import { HOUR } from './time';
 
 /**
@@ -16,6 +18,34 @@ const CEILING_FIELD = { five_hour_ceiling: 'fiveHourCeiling', weekly_ceiling: 'w
 
 /** A window's own ceiling on a pool by its wire key. */
 export const ceilingOn = (pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'>, window: string): number => pool[CEILING_FIELD[ceilingSettingOf(window)]];
+
+/** How far under a line a reading keeps a close that a selection noted, the router's `SPENT_MARGIN`. */
+export const LINE_MARGIN = 0.02;
+
+/** Where a reading stands against a line: at it, under it by the margin or less, or under it by more. */
+export type LineStanding = 'at' | 'within' | 'past';
+
+/** Where a weekly window's prediction stands against the pool's `weekly_ceiling`, as the router's `ceiling_standing`. */
+export const ceilingStandingOf = (prediction: number, ceiling: number): LineStanding => (prediction >= ceiling ? 'at' : prediction >= ceiling - LINE_MARGIN ? 'within' : 'past');
+
+/**
+ * The figure of the Fable line, as the router's `fable_figure`: the cost model's week factor of the Fable week times
+ * the Fable week left, and none under a cost model with no factor.
+ */
+export const fableFigureOf = (fableUtilization: number): number | null => {
+  const factor = pricedWindow(TABLES, 'seven_day_fable')?.divisor ?? null;
+  return factor === null ? null : factor * Math.max(0, 1 - fableUtilization);
+};
+
+/**
+ * Where the 7-day prediction stands against the Fable line's figure, as the router's `fable_standing`: at the line
+ * where the room is under the figure, strictly, and none at the 7-day wall, where the rules of a spent window decide.
+ */
+export function fableStandingOf(week: number, figure: number): LineStanding | null {
+  const room = 1 - week;
+  if (week >= 1) return null;
+  return room < figure ? 'at' : room < figure + LINE_MARGIN ? 'within' : 'past';
+}
 
 /** A bounded runway on a window, and whether it ends short of the window's horizon. */
 export interface Runway {

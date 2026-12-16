@@ -140,11 +140,13 @@ test("the story's records give their stations, states, host and termini", async 
   assert.deepEqual([fresh.shape, fresh.decisive, fresh.host, fresh.branch], ['fresh', 'pick', 'pick', null]);
   assert.deepEqual(terminiOf(fresh), THREE_TERMINI(['chosen', 'placed']));
   assert.deepEqual(stationOf(fresh, 'pick').second, ['Pace P0']);
-  // The story's records hold no fact of either line, so those two stations read as the record not carrying them.
-  assert.deepEqual(
-    fresh.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.head, s.badge, s.tone]),
-    [['Spent', 'off', 'neutral'], ['At ceiling', 'not recorded', 'neutral'], ['Fable reserved', 'not recorded', 'neutral'], ['At cap', '0 out', 'good'], ['No fit', '1 out', 'warning'], ['Winding down', '0 out', 'good']],
-  );
+  // Both lines bind on all and close no member here, so their stations read none out. A record of a release up to
+  // 0.3.3 holds no fact of either line, so there those two stations read as the record not carrying them.
+  const partitionsOf = (m) => m.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.head, s.badge, s.tone]);
+  assert.deepEqual(partitionsOf(fresh), [['Spent', 'off', 'neutral'], ['At ceiling', '0 out', 'good'], ['Fable reserved', '0 out', 'good'], ['At cap', '0 out', 'good'], ['No fit', '1 out', 'warning'], ['Winding down', '0 out', 'good']]);
+  const record = await recordOf('req_ef099b34-453/1');
+  const earlier = { ...record, walk: record.walk.map((w) => (w.step === 'partitions' ? { ...w, facts: w.facts.filter((f) => !['at_ceiling', 'fable_reserved'].includes(f.key)) } : w)) };
+  assert.deepEqual(partitionsOf(modelOf(earlier)).slice(1, 3), [['At ceiling', 'not recorded', 'neutral'], ['Fable reserved', 'not recorded', 'neutral']]);
   assert.deepEqual(fresh.brackets.map((b) => [b.word, b.level, b.stations.length]), [['Partitions', 'line', 6], ['Rungs', 'line', 3]]);
   assert.deepEqual(fresh.stations.filter((s) => s.stub !== null).map((s) => `${s.id} ${s.stub}`), ['rung:content match', 'rung:with_main match', 'rung:static match']);
   assert.deepEqual(stationOf(fresh, 'rung:content').head, 'Rung: content');
@@ -279,7 +281,7 @@ test('a move draws Fit after Move and Reserve after its pick or its static rung,
   const fresh = modelOf(await recordOf('req_ef099b34-453/1'));
   assert.deepEqual(
     fresh.stations.filter((s) => s.id.startsWith('partitions:')).map((s) => [s.word, s.badge]),
-    [['Spent', 'off'], ['At ceiling', 'not recorded'], ['Fable reserved', 'not recorded'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out']],
+    [['Spent', 'off'], ['At ceiling', '0 out'], ['Fable reserved', '0 out'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out']],
   );
   assert.deepEqual(fresh.stations.slice(-2).map((s) => [s.id, s.badge, s.state]), [['pick', 'chosen', 'taken'], ['reserve', 'booked', 'taken']]);
   const layout = d.layoutStrip(fresh, 958);
