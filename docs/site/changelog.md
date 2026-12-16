@@ -52,9 +52,9 @@ the first release, 0.1.0.
 - A usage poll's figure of a plan window under the reset of the window's last reading takes the router's own figure,
   that reading plus the charges booked since, where that figure lies within half a point of the poll's, and the nearer
   end of that span otherwise. So a poll that reads a window at 100 % over a figure of the router's own under 100 % lands
-  at 99.5 %, and the spent rule moves no session off an account that the upstream still serves
-  ([Moves](routing.md#moves)), where the releases up to 0.3.3 store the poll's figure as read and read the window spent
-  on the poll.
+  under 100 %, at 99.5 % or at the router's own figure where that is higher, and the spent rule moves no session off an
+  account that the upstream still serves ([Moves](routing.md#moves)), where the releases up to 0.3.3 store the poll's
+  figure as read and read the window spent on the poll.
 - The `wall_reached` item of an account whose walls in the last 24 hours lie on weekly windows alone names
   `weekly_ceiling` alone among its settings, and one whose newest wall lies on a weekly window reads `projection_error`
   and `early_ms` as null ([Conditions and gauges](statistics.md#conditions-and-gauges)), where the releases up to 0.3.3
