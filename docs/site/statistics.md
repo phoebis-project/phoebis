@@ -160,8 +160,9 @@ the Guardrails card for a block, the Requests view and a session's request list,
 ([Metrics](#metrics)). A guardrail block (kind `guardrail`, code `guardrail_blocked`), a client drift, a contract
 refusal, and a key or model refusal the router makes at selection, for a request admitted under an older registry, each
 also write a `refused` decision row beside the request row, which the routing log lists ([Routing
-log](console.md#routing-log)), and every other refusal above stays on the request row alone, the relay's own
-`model_not_allowed` among them.
+log](console.md#routing-log)), a refusal at a line writes an exhausted decision row of the kind `protected`, which the
+routing log lists too, and every other refusal above stays on the request row alone, the relay's own `model_not_allowed`
+among them.
 
 An upstream's refusal is a served request: the serving attempt records the answer's `stop_reason` `refusal` with the
 `refusal_category` and the recommended model its `stop_details` named, the request's outcome stays `succeeded`, and the
