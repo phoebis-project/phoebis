@@ -5165,6 +5165,34 @@ fn a_close_at_the_ceiling_holds_through_a_fall_of_two_points_and_opens_past_it()
     );
 }
 
+#[test]
+fn a_close_at_the_fable_line_holds_through_a_rise_of_two_points_in_room_and_opens_past_it() {
+    let s = snapshot(fable_pool(ProtectFableAllowance::Steer));
+    // a's Fable week at 0.20 gives a figure of 0.40, and b's room of 0.50 leaves b open.
+    let mut st = fable_line_state(&[("b", 0.50, 0.20)]);
+    let mut placed = |week: f64, now: i64| {
+        st.record_sample("a", with_fable(sample(0.1, week, now - 500), 0.20, None), 0);
+        let req = request(&s, None, "claude-sonnet-5", true, &[], now);
+        let d = decide(&mut st, &s, &req, &mut rng());
+        (picked(&d.result).to_string(), candidate(&d.record, "a").fit)
+    };
+    assert_eq!(
+        placed(0.61, 1_000),
+        ("b".into(), Some("fable_reserved")),
+        "a's room of 0.39 reads under its figure"
+    );
+    assert_eq!(
+        placed(0.59, 2_000),
+        ("b".into(), Some("fable_reserved")),
+        "the close holds a's room of 0.41, a point over the figure"
+    );
+    assert_eq!(
+        placed(0.57, 3_000).0,
+        "a",
+        "a's room of 0.43 stands more than two points over the figure"
+    );
+}
+
 /// The pool of the Fable line's cases: `a` ahead of `b` under `protect`.
 fn fable_pool(protect: ProtectFableAllowance) -> Pool {
     Pool {
