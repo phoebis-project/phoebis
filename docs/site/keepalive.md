@@ -54,7 +54,16 @@ is held only while the spent rule would move its session to a sibling, or while 
 usage](routing.md#overage) reads as blocked: where neither holds, the account can serve the next turn in overage, so the
 probe keeps its cache. That instant is the latest of these that stand: the idle limit's end, the end of a background
 park's parked limit or its command's deadline where that comes first, and the wakeup of a scheduled park inside the
-horizon. A busy subagent of an attended session has none of them, so only a window that names no reset holds it.
+horizon. A busy subagent of an attended session has none of them, so only a window that names no reset holds it. In a
+pool whose `migrate_when_spent` is on, a standard recipe is held as `spent` as well while its pinned account stands at a
+line of the pool that binds the recipe's model ([The ceiling line and the Fable
+line](routing.md#the-ceiling-line-and-the-fable-line)), the ceiling line on a weekly window that the model draws or the
+Fable line for a model with no week of its own, and the line's window resets only after the same instant or names no
+reset. No overage policy lifts a line. At a refusing line, the ceiling line or the Fable line of a pool whose
+`protect_fable_allowance` is `refuse`, the hold reads the window alone, since the next turn leaves the account or is
+refused. At the Fable line of a pool at `steer` the recipe is held only while the spent rule would move its session to
+an open sibling: where none is open, the session stays and is served on its account, so the probe keeps its cache. A
+recipe of a Fable model is held at no Fable line, since the line binds no Fable request.
 
 A usage-based Enterprise seat's probes hold under its member budget as an API-key member's do, and never for overage:
 the router reads no overage on such a seat ([Overage](routing.md#overage)).
