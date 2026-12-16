@@ -19735,6 +19735,8 @@ await forView('/routing-log', async () => {
       ['Pin', 'none'],
       ['Eligible', 'match'],
       ['Spent', 'off'],
+      ['At ceiling', 'not recorded'],
+      ['Fable reserved', 'not recorded'],
       ['At cap', '0 out'],
       ['No fit', '1 out'],
       ['Winding down', '0 out'],
@@ -19760,7 +19762,7 @@ await forView('/routing-log', async () => {
   {
     // The story's cards for the gate and the reservation: each draws its stations in order and ends in its way out, the
     // spent move held for the reset in the fourth one.
-    const FRESH = (noFit) => [['Pin', 'none'], ['Eligible', 'match'], ['Spent', 'off'], ['At cap', '0 out'], ['No fit', noFit], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']];
+    const FRESH = (noFit) => [['Pin', 'none'], ['Eligible', 'match'], ['Spent', 'off'], ['At ceiling', 'not recorded'], ['Fable reserved', 'not recorded'], ['At cap', '0 out'], ['No fit', noFit], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']];
     const cards = [
       {
         expected: [['Pin', 'match'], ['Eligible', 'match'], ['spent', 'held'], ['overage', 'not run'], ['return to plan', 'not run'], ['drain', 'not run'], ['shed', 'not run'], ['Renew', 'not run'], ['Reserve', 'none']],
@@ -19851,7 +19853,7 @@ await forView('/routing-log', async () => {
         what: 'round fired by the stretch',
       },
       {
-        expected: [['Pin', 'match'], ['Eligible', 'match'], ['Spent', 'off'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']],
+        expected: [['Pin', 'match'], ['Eligible', 'match'], ['Spent', 'off'], ['At ceiling', 'not recorded'], ['Fable reserved', 'not recorded'], ['At cap', '0 out'], ['No fit', '1 out'], ['Winding down', '0 out'], ['content', 'none'], ['with main', 'none'], ['static', 'none'], ['Pick', 'chosen'], ['Reserve', 'booked']],
         id: 'req_b8c3e9d4-e61',
         seq: 2,
         terminus: ['chosen', 'Chosen', 'placed'],
