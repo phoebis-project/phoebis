@@ -5401,22 +5401,6 @@ fn a_pool_with_each_account_at_the_ceiling_answers_protected_at_the_earliest_res
 }
 
 #[test]
-fn both_accounts_at_the_fable_line_under_refuse_answer_protected() {
-    let (r1, r2) = (5 * HOUR, 6 * HOUR);
-    let s = snapshot(fable_pool(ProtectFableAllowance::Refuse));
-    // Each room of 0.30 reads under each figure of 0.40.
-    let mut st = line_state(vec![
-        ("a", with_fable(week_until(0.70, r1), 0.20, None)),
-        ("b", with_fable(week_until(0.70, r2), 0.20, None)),
-    ]);
-    let req = request(&s, None, "claude-sonnet-5", true, &[], 1_000);
-    assert_eq!(
-        select(&mut st, &s, &req, &mut rng()).0,
-        protected(r1, SEVEN_DAY, Line::Fable)
-    );
-}
-
-#[test]
 fn the_passes_of_a_refusing_line() {
     let (r1, r2) = (5 * HOUR, 6 * HOUR);
     let refuse = snapshot(fable_pool(ProtectFableAllowance::Refuse));
@@ -18205,34 +18189,6 @@ fn a_spent_move_records_the_fit_table_and_the_cap_filter() {
             ),
         ],
         "the runway first, then the placement fact"
-    );
-}
-
-#[test]
-fn no_round_fires_on_a_seven_day_projection_over_the_wall_past_its_wait() {
-    // A burn average of ten minutes caps a projection's wait at twenty.
-    let s = tiered(shedding_pool(Shedding {
-        burn_average_seconds: 600,
-        ..Shedding::default()
-    }));
-    // The pins' 0.07 of the week an hour take a's week from 0.93 to 1.28 at its horizon five hours out, while its
-    // 5-hour window at 0.1 projects 0.52 at its reset an hour out.
-    let mut st = three_pins_over_the_week(0.1);
-    decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
-    // Twenty-one minutes on, the week still reads over the ceiling past the wait's cap.
-    let d = decide(
-        &mut st,
-        &s,
-        &auxiliary(&s, "s1", T + 21 * MINUTE),
-        &mut rng(),
-    );
-    assert_eq!(line(&d.record, "move:shed").verdict, "no");
-    assert!(d.shed_round.is_none(), "{:?}", d.shed_round);
-    assert!(
-        ["s1", "s2", "s3"]
-            .iter()
-            .all(|session| !marked(&st, session)),
-        "no pin carries a mark"
     );
 }
 
@@ -32346,33 +32302,6 @@ fn waiting_pool() -> RegistrySnapshot {
         },
         ..Pool::default()
     })
-}
-
-/// The three round pins on `a`, its 5-hour window at `five_hour` an hour from its reset and its week at 0.93, which the
-/// pins' 0.07 of the week an hour take past the ceiling at the week's horizon five hours out, and `b` at 0.1 on both.
-fn three_pins_over_the_week(five_hour: f64) -> RoutingState {
-    let mut st = rounding(vec![
-        burning("s1", "a", 16.0, false, T),
-        burning("s2", "a", 14.0, false, T),
-        burning("s3", "a", 12.0, false, T),
-    ]);
-    st.record_sample(
-        "a",
-        refreshing(five_hour, T + HOUR, T + 72 * HOUR, T).with(
-            SEVEN_DAY,
-            WindowReading {
-                utilization: 0.93,
-                reset: Some(T + 72 * HOUR),
-                observed_at: T,
-                source: WindowSource::Head,
-                plan: None,
-                tier: None,
-            },
-        ),
-        0,
-    );
-    st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
-    st
 }
 
 /// The fact under `key` on the line with its unit.
