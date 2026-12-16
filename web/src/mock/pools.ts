@@ -476,6 +476,9 @@ const POOL_ROWS: PoolSeed[] = [
     overagePolicy: 'prefer_plan',
     loadShedding: false,
     slowDown: false,
+    // One request in flight at a time on the seat, under the fleet session's cohort of two agents, so the route warns
+    // that its subagents wait for the slot they share.
+    inFlightCap: 1,
     movesPerHour: {},
     // Off, since every write on the seat costs dollars. A usage-based member keeps the metered set, so the figures are
     // the dollar rows' on both TTLs, as a policy that leaves the markers as sent brings them.

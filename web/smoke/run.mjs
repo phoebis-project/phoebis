@@ -11112,6 +11112,24 @@ await forView(['/keys', '/pools'], async () => {
   await p.settle(200);
   p.unmount();
 
+  // contract's in-flight cap of one stands under its fleet session's cohort, whose warning links to Failover, a group
+  // the expert view alone draws, so the link turns the mode on before it opens the group.
+  localStorage.removeItem('phoebis.expertView');
+  p = await mount('/pools');
+  dlg = await open('contract');
+  const failoverLink = [...(dlg?.querySelectorAll('.pool-warnings button') ?? [])].find((b) => b.textContent?.trim() === 'Failover');
+  failoverLink?.click();
+  await p.settle(150);
+  const failover = group(dlg, 'Failover');
+  results.push({
+    name: "/pools with the mode off a warning's link to Failover turns the mode on, then opens the group and focuses its heading",
+    ok: !!failoverLink && localStorage.getItem('phoebis.expertView') === 'on' && rail(dlg, 'failover')?.getAttribute('aria-current') === 'true' && failover?.hidden === false && document.activeElement === failover.querySelector('h3'),
+    missing: [failoverLink ? 'the link drawn' : 'no Failover link in the warnings', localStorage.getItem('phoebis.expertView') ?? 'unset', dlg?.querySelector('section.dialog-group:not([hidden])')?.getAttribute('aria-label') ?? 'no group shown', `focus ${document.activeElement?.outerHTML.slice(0, 80) ?? 'nothing'}`],
+  });
+  foot(dlg, 'Cancel')?.click();
+  await p.settle(200);
+  p.unmount();
+
   localStorage.removeItem('phoebis.expertView');
   const k = await mount('/keys');
   [...k.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Create key')?.click();
