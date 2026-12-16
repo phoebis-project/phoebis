@@ -2019,28 +2019,29 @@ after Pick, or after the last step where no pick ran, and lists the booking (the
 burn on each window, the expiry and the attempt), or reads "Nothing was booked: the pin renewed in place." on a renewal
 and "Nothing was booked." on any other decision that booked nothing. A fresh placement's partitions draw as the stations
 Spent, At ceiling, Fable reserved, At cap, No fit and Winding down, each reading the count of members it passed over,
-such as `2 out`, and At ceiling and Fable reserved also reading `fell through` where a steering line closed each member
-and the strategy picked among them, or `off` where the line does not bind the request ([The ceiling line and the Fable
-line](routing.md#the-ceiling-line-and-the-fable-line)). A click or a hover on a station, a candidate or a terminus opens
-its facts in a popover, and Tab, Enter, Space and Escape walk them from the keyboard. The Shed station's Windows group
-reads the slow-down's `speed`, the share of it the holds apply as `ramp`, and the speed the holds `realized`, in the
-order the engine applies them. Its Round group reads, beside the trigger's facts, the 5-hour window's wall (`wall 5h`),
-the instant the burn the projection carries reaches the window's whole share, absent while the window burns nothing. A
-record of a release up to 0.3.3 reads the wall of each window its round tested, `wall 7d` and `wall Fable` among them,
-and on a member whose 7-day room stood under its Fable reservation also `Fable reservation`, the reserved share, and
-while the reservation's round still waited, `under since Fable reservation` and `wait Fable reservation`. Where the
-reservation fired no round, such a record says why: `no session of another model to move` where each session there was a
-Fable session or one that a round leaves out as `account_bound`, `ended` or `fast_lane`, and `no session with a priced
-burn to move` where each session that a round would walk held no priced burn. A pin step's `credit issuer` chip names
-the account that issued the fallback credit token the body carries, on which the request is placed ahead of the pin's
-renewal and the moves, under the credit rule of [Routing](routing.md#selection). A classifier call's pin step draws no
-pin and names the turn the call judges, that turn's account and where the call went, under the classifier rule there. A
-keepalive probe's walk carries a Probe station. It reads the pinned member's `obstacle` where one stands, in the words
-`already tried`, `budget`, `budget unknown`, `credits unavailable`, `in cooldown`, `in overage`, `not available`, `pin
-moved`, `spend cap reached` or `subscription ended`, or `no pin` where the probe found no live pin, and `tried yes` or
-`tried no` for whether the probe had tried that member. A station under `no pin` or `pin moved` reads no `tried`. Where
-the probe is answered on that standing, the Outcome's Answer row reads `status 429` for an obstacle a wait clears, a
-budget, a cooldown, missing credits, overage or a spend cap, and `status 503` for any other.
+such as `2 out`, At ceiling and Fable reserved also reading `off` where the line does not bind the request, and Fable
+reserved `fell through` where its line steers, closed each member and the strategy picked among them ([The ceiling line
+and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)). A click or a hover on a station, a candidate or a
+terminus opens its facts in a popover, and Tab, Enter, Space and Escape walk them from the keyboard. The Shed station's
+Windows group reads the slow-down's `speed`, the share of it the holds apply as `ramp`, and the speed the holds
+`realized`, in the order the engine applies them. Its Round group reads, beside the trigger's facts, the 5-hour window's
+wall (`wall 5h`), the instant the burn the projection carries reaches the window's whole share, absent while the window
+burns nothing. A record of a release up to 0.3.3 reads the wall of each window its round tested, `wall 7d` and `wall
+Fable` among them, and on a member whose 7-day room stood under its Fable reservation also `Fable reservation`, the
+reserved share, and while the reservation's round still waited, `under since Fable reservation` and `wait Fable
+reservation`. Where the reservation fired no round, such a record says why: `no session of another model to move` where
+each session there was a Fable session or one that a round leaves out as `account_bound`, `ended` or `fast_lane`, and
+`no session with a priced burn to move` where each session that a round would walk held no priced burn. A pin step's
+`credit issuer` chip names the account that issued the fallback credit token the body carries, on which the request is
+placed ahead of the pin's renewal and the moves, under the credit rule of [Routing](routing.md#selection). A classifier
+call's pin step draws no pin and names the turn the call judges, that turn's account and where the call went, under the
+classifier rule there. A keepalive probe's walk carries a Probe station. It reads the pinned member's `obstacle` where
+one stands, in the words `already tried`, `budget`, `budget unknown`, `credits unavailable`, `in cooldown`, `in
+overage`, `not available`, `pin moved`, `spend cap reached` or `subscription ended`, or `no pin` where the probe found
+no live pin, and `tried yes` or `tried no` for whether the probe had tried that member. A station under `no pin` or `pin
+moved` reads no `tried`. Where the probe is answered on that standing, the Outcome's Answer row reads `status 429` for
+an obstacle a wait clears, a budget, a cooldown, missing credits, overage or a spend cap, and `status 503` for any
+other.
 
 "Candidates, by rank" lists every pool member with the chosen or held-on member tinted: Account with its plan beneath
 (the plan the router resolved from the organization type and the tier, "Free" among its words, or the tier word of a
