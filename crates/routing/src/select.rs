@@ -1658,7 +1658,8 @@ fn weekly_windows(window: &str) -> impl Iterator<Item = &'static str> + '_ {
 /// Whether the pool holds 7-day room for Fable against a request judged in `window`. A Fable request is judged in its
 /// own week, so the line binds the requests of the other models alone.
 fn fable_line(pool: &PoolRow, window: &str) -> bool {
-    pool.protect_fable_allowance != ProtectFableAllowance::Off && window == SEVEN_DAY
+    pool.protect_fable_allowance != ProtectFableAllowance::Off
+        && Line::Fable.binds(SEVEN_DAY, window)
 }
 
 /// The figure of the Fable line on `account_id`: the cost model's week factor of the Fable week times the Fable week

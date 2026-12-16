@@ -850,6 +850,35 @@ revisions:
         );
     }
 
+    #[test]
+    fn a_ceiling_line_on_the_fable_week_holds_a_fable_probe_and_leaves_an_opus_probe() {
+        let end = 1_800_000;
+        let view = RouterView {
+            line_windows: vec![LineWindow {
+                pool_id: "main".into(),
+                account_id: "o".into(),
+                window: "seven_day_fable".into(),
+                reset: Some(end + 1),
+                line: Line::Ceiling,
+                refuses: true,
+            }],
+            ..pool_view(false)
+        };
+        let on_o = |model: &str| {
+            let mut warming = holding(Some(holder("o", 1)));
+            warming.canonical_model = model.into();
+            warming
+        };
+        assert_eq!(
+            (
+                gate_until(&view, &mut on_o("claude-fable-5-1"), Some(end)),
+                gate_until(&view, &mut on_o("claude-opus-5-5"), Some(end))
+            ),
+            (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1))),
+            "the Fable model draws the Fable week, and the Opus model draws no Fable week"
+        );
+    }
+
     const MINUTE: i64 = 60_000;
     const HOUR: i64 = 60 * MINUTE;
     /// The instant the parked agents were last active at.
