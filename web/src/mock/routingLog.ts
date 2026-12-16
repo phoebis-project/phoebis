@@ -194,21 +194,21 @@ function stampAt(pool: PoolSeed, at: number): string {
 
 /**
  * The decisions an earlier build of the router recorded, keyed `${requestId}/${seq}`. One build wrote a decision's
- * record and its round, so both lack each member that build did not write: the record's settings hold no Fable
- * reservation option, and `roundEvent` names what the round lacks.
+ * record and its round, so both lack each member that build did not write: the record's settings hold neither the Fable
+ * reservation's switch nor the option to protect the Fable allowance, and `roundEvent` names what the round lacks.
  */
 const EARLIER_BUILD: ReadonlySet<string> = new Set(['req_1eaa9bc1-a18/1', 'req_3e7a5c19-f84/1']);
 
 /**
  * The pool's settings as the record decided at `at` names them, by the pool fields they are read from, under the stamp
  * the pool held then: a record decided before the pool's edit carries the values the edit moved, and a record of the
- * earlier build no Fable reservation option.
+ * earlier build no option to protect the Fable allowance.
  */
 function settingsOf(pool: PoolSeed, at: number, decision: string): RecordSettings {
   const edit = BEFORE_EDIT[pool.id];
   return {
     ...settingsNow(pool),
-    ...(EARLIER_BUILD.has(decision) ? { fableReservationShedding: null } : {}),
+    ...(EARLIER_BUILD.has(decision) ? { protectFableAllowance: null } : {}),
     poolUpdatedAt: stampAt(pool, at),
     ...(edit !== undefined && at < edit.at ? edit.settings : {}),
   };
@@ -219,7 +219,7 @@ function settingsNow(pool: PoolSeed): RecordSettings {
     affinityMode: pool.affinityMode,
     affinityTtlSeconds: pool.affinityTtlSeconds,
     burnAverageSeconds: pool.burnAverageSeconds,
-    // This build writes `protect_fable_allowance` in the switch's place, which the console reads as no such setting.
+    // This build writes the option to protect the Fable allowance in the switch's place.
     fableReservationShedding: null,
     fiveHourCeiling: pool.fiveHourCeiling,
     inFlightCap: pool.inFlightCap,
@@ -231,7 +231,7 @@ function settingsNow(pool: PoolSeed): RecordSettings {
     overagePolicy: pool.overagePolicy,
     poolUpdatedAt: pool.updatedAt,
     preferSubscription: pool.preferSubscription,
-    protectFableAllowance: null,
+    protectFableAllowance: pool.protectFableAllowance,
     retryInPlaceSeconds: pool.retryInPlaceSeconds,
     returnToPlan: pool.returnToPlan,
     returnToPlanDwellSeconds: pool.returnToPlanDwellSeconds,

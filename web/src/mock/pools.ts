@@ -297,6 +297,8 @@ const POOL_ROWS: PoolSeed[] = [
     // preset: primary, secondary and nightly all project past their lines, and the route warns on each ceiling.
     fiveHourCeiling: 0.75,
     weeklyCeiling: 0.78,
+    // At steer, as the registry's step 18 sets a Pace pool whose Fable reservation round ran.
+    protectFableAllowance: 'steer',
     loadShedding: true,
     shedCap: 0.5,
     burnAverageSeconds: 1_800,

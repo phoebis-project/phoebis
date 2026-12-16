@@ -8216,7 +8216,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       const choices = [...(protect()?.querySelectorAll('.radio-list__item') ?? [])].map((l) => l.textContent?.replace(/\s+/g, ' ').trim());
       const chosen = [...(protect()?.querySelectorAll('.radio-list__item.is-active') ?? [])].map((l) => l.querySelector('b')?.textContent);
       results.push({
-        name: '/pools the Weekly windows group opens with its intro and draws its ceiling from 50 to 100 with its hint, Protect Fable allowance at the pool\'s Off, Migrate when spent with its hint and the Preview',
+        name: '/pools the Weekly windows group opens with its intro and draws its ceiling from 50 to 100 with its hint, Protect Fable allowance at the pool\'s Steer, Migrate when spent with its hint and the Preview',
         ok:
           introOf('Weekly windows') ===
             'Where a member stops short of the wall of a weekly window: at the weekly ceiling for each request, and where its 7-day room is held for Fable for the requests of the other models.' &&
@@ -8230,7 +8230,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
               'Steer: a member whose 7-day room is under half of its Fable week left takes no new session of another model, and its sessions of other models move where another member can take them',
               'Refuse: as Steer, and a request of another model is refused where no member can take it',
             ]) &&
-          JSON.stringify(chosen) === '["Off:"]' &&
+          // all's seed, Steer (mock/pools.ts).
+          JSON.stringify(chosen) === '["Steer:"]' &&
           hintOf('Weekly windows', 'Migrate when spent') ===
             'Moves a session at its next request off a member whose window for its model is spent, that stands at the weekly ceiling or whose 7-day room is held for Fable. Off, the session stays until the upstream refuses it, and the ceiling and the Fable protection bind new sessions alone.' &&
           // all's seed, 78 % (mock/pools.ts).
@@ -8342,23 +8343,24 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     {
       // secondary's 7-day window reads 80.8 %, past all's weekly 78 %. primary reads 73 % of its 7-day window and 12 %
       // of its Fable week, so its 7-day room of 27 points stands under its Fable line of 44, half of the 88 points left
-      // (mock/accounts.ts, the factor of the mock's cost model). all stands at Off, so the line names primary as the
-      // member Steer would hold, and Steer picked in the dialog names it held.
+      // (mock/accounts.ts, the factor of the mock's cost model). all stands at Steer, so the line names primary held,
+      // and Off picked in the dialog names primary as the member Steer would hold.
       const protect = (title) => [...(card('Weekly windows')?.querySelectorAll('[aria-label="Protect Fable allowance"] .radio-list__item') ?? [])].find((l) => l.querySelector('b')?.textContent === `${title}:`)?.querySelector('input');
-      protect('Steer')?.click();
-      await m.settle(120);
-      const steered = weeklyPreview();
       protect('Off')?.click();
       await m.settle(120);
+      const off = weeklyPreview();
+      protect('Steer')?.click();
+      await m.settle(120);
       results.push({
-        name: "/pools the weekly preview names secondary at the weekly ceiling and primary's 7-day room held for Fable, at all's values, at a weekly 100 and under Steer",
+        name: "/pools the weekly preview names secondary at the weekly ceiling and primary's 7-day room held for Fable, at all's values, at a weekly 100 and under Off",
         ok:
           weeklyStored ===
-            '1 member stands at the weekly ceiling: secondary (7d 81 %). Protect Fable allowance is off: nothing moves or is refused for Fable. 1 member holds less 7-day room than half its Fable week left: primary.' &&
-          weeklyRaised === 'Protect Fable allowance is off: nothing moves or is refused for Fable. 1 member holds less 7-day room than half its Fable week left: primary.' &&
-          steered ===
-            '1 member stands at the weekly ceiling: secondary (7d 81 %). 1 member holds its 7-day room for Fable: primary (7d 27 % left, 7-day Fable 88 % left). It takes no new session of another model, and its sessions of other models move where another member can take them.',
-        missing: [weeklyStored, weeklyRaised, steered],
+            '1 member stands at the weekly ceiling: secondary (7d 81 %). 1 member holds its 7-day room for Fable: primary (7d 27 % left, 7-day Fable 88 % left). It takes no new session of another model, and its sessions of other models move where another member can take them.' &&
+          weeklyRaised ===
+            '1 member holds its 7-day room for Fable: primary (7d 27 % left, 7-day Fable 88 % left). It takes no new session of another model, and its sessions of other models move where another member can take them.' &&
+          off ===
+            '1 member stands at the weekly ceiling: secondary (7d 81 %). Protect Fable allowance is off: nothing moves or is refused for Fable. 1 member holds less 7-day room than half its Fable week left: primary.',
+        missing: [weeklyStored, weeklyRaised, off],
       });
     }
     {

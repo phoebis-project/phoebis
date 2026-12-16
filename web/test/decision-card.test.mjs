@@ -527,21 +527,23 @@ test("a story card's candidate table leads with the member the decision placed, 
   assert.notEqual(record.candidates[0].accountId, record.outcome.accountId, "the fast failover's record leads with another member");
 });
 
-test('the settings fold lists the twenty-five settings with Load shedding on or off, and a version 1 record its three removed after them', async () => {
+test('the settings fold lists the twenty-six settings with Load shedding on or off, and a version 1 record its three removed after them', async () => {
   const { record, row } = await storyRecord('req_ef099b34-453', 1);
   const fold = async (settings) => {
     const container = await cardOf({ ...record, settings }, row);
     return rowsOf(container, '.decision-card__settings');
   };
-  // The story's record holds no switch on the Fable reservation, which draws no row.
+  // The story's record holds the option to protect the Fable allowance and no switch on the Fable reservation, which
+  // draws no row.
   const on = await fold({ ...record.settings, fiveHourCeiling: 0.75, loadShedding: true, weeklyCeiling: 0.78 });
-  assert.equal(on.length, 25);
-  assert.deepEqual([on[8], on[9], on[10]], [['5-hour ceiling', '75%'], ['Weekly ceiling', '78%'], ['Load shedding', 'on']]);
-  assert.deepEqual((await fold({ ...record.settings, loadShedding: false }))[10], ['Load shedding', 'off']);
-  // A version 1 record carried neither the switch and the ceilings nor the slow-down's and the return mode's five.
-  const before = { returnToPlan: null, returnToPlanDwellSeconds: null, slowDown: null, slowDownHoldSeconds: null, slowDownStretchSeconds: null };
+  assert.equal(on.length, 26);
+  assert.deepEqual([on[8], on[9], on[10], on[11]], [['5-hour ceiling', '75%'], ['Weekly ceiling', '78%'], ['Protect Fable allowance', 'steer'], ['Load shedding', 'on']]);
+  assert.deepEqual((await fold({ ...record.settings, loadShedding: false }))[11], ['Load shedding', 'off']);
+  // A version 1 record carried neither the switch and the ceilings nor the slow-down's and the return mode's five, and
+  // the option comes in the place of the switch.
+  const before = { protectFableAllowance: null, returnToPlan: null, returnToPlanDwellSeconds: null, slowDown: null, slowDownHoldSeconds: null, slowDownStretchSeconds: null };
   const legacy = await fold({ ...record.settings, ...before, fiveHourCeiling: null, legacy: { paceFloor: 0.05, selectBelowUtilization: 0.6, shedAheadOfPace: null }, loadShedding: null, weeklyCeiling: null });
-  assert.deepEqual(legacy.map(([label]) => label), [...on.map(([label]) => label), 'Shed above (then)', 'Select below (then)', 'Pace floor (then)']);
+  assert.deepEqual(legacy.map(([label]) => label), [...on.filter(([label]) => label !== 'Protect Fable allowance').map(([label]) => label), 'Shed above (then)', 'Select below (then)', 'Pace floor (then)']);
   assert.deepEqual(
     [legacy[8], legacy[9], legacy[10], ...legacy.slice(-3)],
     [['5-hour ceiling', 'not recorded'], ['Weekly ceiling', 'not recorded'], ['Load shedding', 'not recorded'], ['Shed above (then)', 'off'], ['Select below (then)', '60%'], ['Pace floor (then)', '5%']],
