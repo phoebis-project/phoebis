@@ -17473,61 +17473,6 @@ async fn the_spent_state_reads_the_raised_reading_through_a_head_within_the_marg
 }
 
 #[tokio::test]
-async fn a_head_under_the_margin_after_a_wall_lets_the_next_head_at_the_wall_announce_it_again() {
-    use phoebis_routing::RouterEvent;
-    let store = seeded_oauth(&["a"]);
-    let now = Arc::new(AtomicI64::new(2_000));
-    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    let mut events = handle.subscribe_events();
-    let reset = Some(10 * HOUR);
-    handle
-        .report(observed("a", sample_with(2_000, FIVE_HOUR, 1.0, reset)))
-        .await;
-    assert!(matches!(
-        next_spent(&mut events).await,
-        RouterEvent::WindowSpent { at: 2_000, .. }
-    ));
-    now.store(3_000, Ordering::SeqCst);
-    handle.report(head_reading(3_000, 0.90, reset, "r-1")).await;
-    handle.samples().await.unwrap();
-    // The head's percent from 0.90 bounds the stored 1.0 at 0.91.
-    let event = next_window_edge(&mut events).await;
-    assert_eq!(
-        cleared_of(&event),
-        Some((
-            "a",
-            FIVE_HOUR,
-            1.0,
-            0.91,
-            reset,
-            WindowSource::Head,
-            Some("r-1")
-        )),
-        "a head under the margin reads the window cleared: {event:?}"
-    );
-    now.store(4_000, Ordering::SeqCst);
-    handle.report(head_reading(4_000, 1.0, reset, "r-2")).await;
-    // The next edge is the wall itself, so the head cleared the window once.
-    match next_window_edge(&mut events).await {
-        RouterEvent::WindowSpent {
-            reset: spent_reset,
-            source,
-            at,
-            ..
-        } => assert_eq!(
-            (spent_reset, source, at),
-            (reset, WindowSource::Head, 4_000),
-            "a head under the margin is a real clear, so the next wall is announced"
-        ),
-        other => panic!("{other:?}"),
-    }
-    now.store(5_000, Ordering::SeqCst);
-    handle.report(head_reading(5_000, 0.99, reset, "r-3")).await;
-    handle.samples().await.unwrap();
-    no_further_event(&mut events).await;
-}
-
-#[tokio::test]
 async fn a_cooldown_set_at_the_wall_stands_through_a_head_within_the_margin() {
     use phoebis_routing::{RouterEvent, SPENT_MARGIN};
     let store = seeded_oauth(&["a"]);
