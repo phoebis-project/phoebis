@@ -251,8 +251,8 @@ pub fn plan_windows(canonical_model: &str) -> impl Iterator<Item = &'static str>
         .chain(model_week(canonical_model))
 }
 
-/// Every plan window an account can hold a reading of, in the trigger's order: both shared windows, then each model
-/// week `MODEL_WINDOWS` names. The projections, the member facts, the projected windows of every answer that asks the
+/// Every plan window an account can hold a reading of: both shared windows, then each model week `MODEL_WINDOWS`
+/// names. The projections, the member facts, the projected windows of every answer that asks the
 /// router for a pool's projections and the hours of `GET /admin/analytics/accounts` iterate this one list, so a week
 /// added to the table is read wherever the others are.
 pub fn all_plan_windows() -> impl Iterator<Item = &'static str> {

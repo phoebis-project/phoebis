@@ -6935,8 +6935,9 @@ struct Round {
     skipped: Vec<String>,
 }
 
-/// Whether the projection test reads `window` on `pool`: every window but the 5-hour one on a pool that slows its pins,
-/// whose test there is the stretch.
+/// Whether the projection test reads `window` on `pool`, which picks the limit `projections_of` reads for each window:
+/// the horizon's bound, else the ceiling on the 5-hour window of a pool that slows its pins, whose test there is the
+/// stretch.
 fn projection_tested(pool: &PoolRow, window: &str) -> bool {
     !(window == FIVE_HOUR && slow_down(pool))
 }
@@ -10758,8 +10759,8 @@ impl Readings<'_> {
     }
 
     /// A probe's renewal names the pin's epoch. Any other names the warmth's cause when the pin was cold, else the
-    /// utilization of the first plan window, in the trigger's order, whose projection at the horizon reads over its
-    /// round's limit, else the pin's idle age.
+    /// utilization of the 5-hour window, the one window a round tests, where its projection at the horizon reads over
+    /// its round's limit, else the pin's idle age.
     fn renewal_fact(&self) -> Vec<SummaryFact> {
         let Some(renewal) = self.renewal else {
             return Vec::new();
@@ -10784,9 +10785,9 @@ impl Readings<'_> {
             .as_deref()
             .and_then(|id| self.member(id));
         if let Some(member) = member {
-            // The windows the round's trigger read, in its order, the first whose projection reads over its round's
-            // limit named by its utilization: the comparison of the trigger's projection test, strict. A window that
-            // reads spent can stand in the row though no round fires on it, and its utilization says so.
+            // The 5-hour window, the one window the round tests, named by its utilization where its projection reads
+            // over its round's limit: the comparison of the trigger's projection test, strict. A window that reads
+            // spent can stand in the row though no round fires on it, and its utilization says so.
             let limits = self
                 .candidates
                 .iter()
