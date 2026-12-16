@@ -5966,8 +5966,8 @@ fn move_of<'a>(
                 )
             })
             .flatten();
-        // Where the account holds allowance a line alone closed it, and each `move:spent` record names that line's word.
-        // At a spent window the record reads as it does with no line.
+        // Where the account holds allowance a line alone closed it, and each `move:spent` record names that line's
+        // word. At a spent window the record reads as it does with no line.
         let line = closed
             .as_ref()
             .filter(|_| holds_allowance(ctx.state, ctx.snapshot, &current.account_id, window, now))
