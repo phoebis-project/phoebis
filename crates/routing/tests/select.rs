@@ -2,10 +2,10 @@ mod common;
 
 use common::select;
 use phoebis_routing::{
-    all_plan_windows, burn_average_ms, cohort_hold, decide, feature_ready, lane_key, resolve,
-    shed_dwell_ms, warm, warmth_of, AccountTicket, AffinityChain, AffinityMap, AffinityReport,
-    AffinityRow, BandSegment, Banded, BudgetFacts, BurnRates, BurnUnit, CandidateFacts, ChainFacts,
-    ClientClass, ClosedReading, CohortHold, CreditAccount, CreditsState, Decided, DecisionRecord,
+    burn_average_ms, cohort_hold, decide, feature_ready, lane_key, resolve, shed_dwell_ms, warm,
+    warmth_of, AccountTicket, AffinityChain, AffinityMap, AffinityReport, AffinityRow, BandSegment,
+    Banded, BudgetFacts, BurnRates, BurnUnit, CandidateFacts, ChainFacts, ClientClass,
+    ClosedReading, CohortHold, CreditAccount, CreditsState, Decided, DecisionRecord,
     EvidenceSource, Exhaustion, FactEntity, FactValue, FailedOver, HeadMark, HoldFacts,
     HoldOutcome, HoldReason, HoldWait, Holder, LaneFacts, Line, LongContextRates, MemberSpend,
     MigrateReason, MoveCause, Obstacle, OverageEvidence, PinRef, PinShed, PinUsage, PinnedObstacle,
@@ -25034,9 +25034,9 @@ fn projection_pool(members: Vec<(&'static str, u32)>) -> RegistrySnapshot {
     })
 }
 
-/// Stamps every window the projection test can read on `account` under `pool_id` as over the ceiling since two burn
-/// averages of that pool before `now`, the wait's cap, so a selection at `now` finds each window past its wait whatever
-/// its wall and a round case reads its round at its first selection over the ceiling.
+/// Stamps the 5-hour window, the one window the projection test reads, on `account` under `pool_id` as over the ceiling
+/// since two burn averages of that pool before `now`, the wait's cap, so a selection at `now` finds the window past its
+/// wait whatever its wall and a round case reads its round at its first selection over the ceiling.
 fn past_the_wait(
     st: &mut RoutingState,
     s: &RegistrySnapshot,
@@ -25045,11 +25045,9 @@ fn past_the_wait(
     now: i64,
 ) {
     let cap = 2 * burn_average_ms(s.pool(pool_id).expect("the case's pool"));
-    for window in all_plan_windows() {
-        // Cleared first, since a note over a stamp that the state holds already can keep that stamp's instant.
-        st.note_projection(pool_id, account, window, false, None, now - cap);
-        st.note_projection(pool_id, account, window, true, None, now - cap);
-    }
+    // Cleared first, since a note over a stamp that the state holds already can keep that stamp's instant.
+    st.note_projection(pool_id, account, FIVE_HOUR, false, None, now - cap);
+    st.note_projection(pool_id, account, FIVE_HOUR, true, None, now - cap);
 }
 
 #[test]
