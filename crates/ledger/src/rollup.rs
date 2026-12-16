@@ -1794,8 +1794,8 @@ type Conditions = BTreeMap<(RoutingKind, String), Held>;
 /// oldest span counted, which a span open from before the cutoff dates before the day. An account whose newest wall is
 /// on the 5-hour window reads the newest round on that window within five hours before the wall: after a projection
 /// round its `projection_error` is one less the round's projection, zero or less behind a round on a horizon at the
-/// wall, after a stretch round its `early_ms` is the reset the wall's `window_spent` names less the wall's instant, 0 at
-/// or after the reset, and with no round both are null. An account whose newest wall is on a weekly window reads no
+/// wall, after a stretch round its `early_ms` is the reset the wall's `window_spent` names less the wall's instant, 0
+/// at or after the reset, and with no round both are null. An account whose newest wall is on a weekly window reads no
 /// round, so both are null. The fifth, `meter_drift`, reads the reconciled windows that ended inside
 /// `DRIFT_HOLD_MS` of `now`, the stored ones beside `tick`, the rows the same tick reconciled ahead of their write: per
 /// account, the newest row of each window with a rise of at least `MIN_RISE`, held while any reads outside `RATIO_LOW`
