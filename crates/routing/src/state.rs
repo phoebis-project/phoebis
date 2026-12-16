@@ -1611,10 +1611,11 @@ pub struct RoutingState {
     /// that key's dated form once a resolution moved it. A placement of the agent reads the record in place of a fresh
     /// session's figures. Written through and loaded at the start.
     lapsed_agents: HashMap<PinKey, LapsedAgentRow>,
-    /// The instant a selection first read each account at a line on a window, by account id, window and line, for as
-    /// long as the close stands (`note_close`). Memory only: a restart starts with none, which costs at most one close
-    /// and open inside the margin before the next close.
-    line_closes: HashMap<(String, &'static str, Line), i64>,
+    /// The instant a selection first read each account at a line on a window, by account id, then by window and line,
+    /// for as long as the close stands (`note_close`). An account whose map holds no close reads as one with no entry.
+    /// Memory only: a restart starts with none, which costs at most one close and open inside the margin before the
+    /// next close.
+    line_closes: HashMap<String, HashMap<(&'static str, Line), i64>>,
     /// The ledger's last-answered spend per pool member and budgeted period, by `(pool_id, account_id, period)`;
     /// memory only.
     member_spend: HashMap<(String, String, BudgetPeriod), MemberSpend>,
@@ -3366,7 +3367,7 @@ impl RoutingState {
         self.credits.remove(account_id);
         self.spend_heads.remove(account_id);
         self.spend_shares.remove(account_id);
-        self.line_closes.retain(|(id, _, _), _| id != account_id);
+        self.line_closes.remove(account_id);
     }
 
     /// When a selection first read `account_id` at `line` on `window`, while that close stands.
@@ -3377,7 +3378,8 @@ impl RoutingState {
         line: Line,
     ) -> Option<i64> {
         self.line_closes
-            .get(&(account_id.to_string(), window, line))
+            .get(account_id)?
+            .get(&(window, line))
             .copied()
     }
 
@@ -3392,15 +3394,24 @@ impl RoutingState {
         now: i64,
     ) {
         match standing {
-            LineStanding::At => {
-                self.line_closes
-                    .entry((account_id.to_string(), window, line))
-                    .or_insert(now);
-            }
+            // A note runs for each candidate of each selection that reads the lines, so the account's key is
+            // allocated only where none stands.
+            LineStanding::At => match self.line_closes.get_mut(account_id) {
+                Some(closes) => {
+                    closes.entry((window, line)).or_insert(now);
+                }
+                None => {
+                    self.line_closes.insert(
+                        account_id.to_string(),
+                        HashMap::from([((window, line), now)]),
+                    );
+                }
+            },
             LineStanding::Within => {}
             LineStanding::Past => {
-                self.line_closes
-                    .remove(&(account_id.to_string(), window, line));
+                if let Some(closes) = self.line_closes.get_mut(account_id) {
+                    closes.remove(&(window, line));
+                }
             }
         }
     }
@@ -4859,8 +4870,7 @@ impl RoutingState {
             });
         }
         self.charges.retain(|account_id, _| !absent(account_id));
-        self.line_closes
-            .retain(|(account_id, _, _), _| !absent(account_id));
+        self.line_closes.retain(|account_id, _| !absent(account_id));
         self.round_robin.retain(|(pool_id, _, cohort), _| {
             snapshot.pool(pool_id).is_some() && cohort.split(',').all(|id| !absent(id))
         });
@@ -4961,16 +4971,14 @@ impl RoutingState {
         snapshot: &RegistrySnapshot,
         pinned: &HashMap<String, HashSet<String>>,
     ) {
-        let pinned = |pool_id: &str, account_id: &str| {
-            pinned
-                .get(pool_id)
-                .is_some_and(|accounts| accounts.contains(account_id))
-        };
         self.projection_over.retain(|(pool_id, account_id, _), _| {
             let Some(pool) = snapshot.pool(pool_id).filter(|pool| load_shedding(pool)) else {
                 return false;
             };
-            !slow_down(pool) && pinned(pool_id, account_id)
+            !slow_down(pool)
+                && pinned
+                    .get(pool_id)
+                    .is_some_and(|accounts| accounts.contains(account_id))
         });
     }
 }

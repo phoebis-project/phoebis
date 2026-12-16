@@ -1553,7 +1553,7 @@ impl Line {
 
 /// The line that closes an account to a request, the closing window that resets last with its reset, and the reading
 /// the record states.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Closed {
     pub line: Line,
     pub window: &'static str,
@@ -1562,13 +1562,7 @@ pub(crate) struct Closed {
     pub since: i64,
     /// Whether a closing window names no reset, so a wait in place would end with the account still closed.
     pub undated: bool,
-    pub reading: LineReading,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum LineReading {
-    Ceiling { prediction: f64, ceiling: f64 },
-    Fable { room: f64, figure: f64 },
+    pub reading: ClosedReading,
 }
 
 /// Where a reading of a window stands against a line.
@@ -1639,11 +1633,7 @@ fn ceiling_line(pool: &PoolRow) -> bool {
 /// The weekly windows a request judged in `window` draws, the ones the ceiling line reads: the model's own week where
 /// `window` is one, then `seven_day`.
 fn weekly_windows(window: &str) -> impl Iterator<Item = &'static str> + '_ {
-    MODEL_WINDOWS
-        .iter()
-        .map(|(_, week)| *week)
-        .filter(move |week| *week == window)
-        .chain([SEVEN_DAY])
+    allowance_windows(window).filter(|name| *name != FIVE_HOUR)
 }
 
 /// Whether the pool holds 7-day room for Fable against a request judged in `window`. A Fable request is judged in its
@@ -1664,9 +1654,16 @@ pub(crate) fn fable_figure(
     if paid_source(snapshot, account_id) {
         return None;
     }
+    let (factor, room) = fable_week(state, account_id, now)?;
+    Some(factor * room)
+}
+
+/// The cost model's week factor of the Fable week and the Fable week left on `account_id`, floored at zero, `None` with
+/// no Fable reading or with no factor.
+fn fable_week(state: &RoutingState, account_id: &str, now: i64) -> Option<(f64, f64)> {
     let reading = state.predicted(account_id, SEVEN_DAY_FABLE, now)?;
     let factor = state.share().week_factor(SEVEN_DAY_FABLE, now)?;
-    Some(factor * (1.0 - reading.utilization).max(0.0))
+    Some((factor, (1.0 - reading.utilization).max(0.0)))
 }
 
 /// Whether a reading of `window` that stands at `standing` against `line` closes `account_id`: at the line, or within
@@ -1685,34 +1682,56 @@ fn closes(
     }
 }
 
-/// The prediction of the weekly window `window` where it closes `account_id` against the pool's `weekly_ceiling`. The
-/// caller tests that the pool holds the ceiling line, a `weekly_ceiling` under 1.0 (`ceiling_line`).
-fn ceiling_closes(
-    state: &RoutingState,
+/// Each line that binds a request judged in `judged` on `account_id`, with the plan window it reads, in `closed_at`'s
+/// order: the ceiling line on each weekly window the request draws, then the Fable line on `seven_day`. Nothing for a
+/// paid source, which draws no plan window.
+fn line_pairs<'a>(
+    snapshot: &RegistrySnapshot,
     pool: &PoolRow,
     account_id: &str,
-    window: &'static str,
-    now: i64,
-) -> Option<WindowReading> {
-    state.predicted(account_id, window, now).filter(|reading| {
-        let standing = ceiling_standing(reading.utilization, pool.weekly_ceiling);
-        closes(state, account_id, window, Line::Ceiling, standing)
-    })
+    judged: &'a str,
+) -> impl Iterator<Item = (Line, &'static str)> + 'a {
+    let drawn = !paid_source(snapshot, account_id);
+    let ceiling = drawn && ceiling_line(pool);
+    let fable = drawn && fable_line(pool, judged);
+    weekly_windows(judged)
+        .filter(move |_| ceiling)
+        .map(|window| (Line::Ceiling, window))
+        .chain(fable.then_some((Line::Fable, SEVEN_DAY)))
 }
 
-/// The prediction of `seven_day` and the figure where they close `account_id` against the figure of the Fable line.
-/// The caller tests that the pool's option holds the Fable line for the request (`fable_line`).
-fn fable_line_closes(
+/// Where the prediction of `window` on `account_id` stands against `line`, with that prediction and what the line
+/// read. `None` where the account holds no prediction of the window, where the Fable line has no figure, and at the
+/// 7-day wall for the Fable line (`fable_standing`).
+fn line_standing(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
     account_id: &str,
+    line: Line,
+    window: &'static str,
     now: i64,
-) -> Option<(WindowReading, f64)> {
-    let week = state.predicted(account_id, SEVEN_DAY, now)?;
-    let figure = fable_figure(state, snapshot, account_id, now)?;
-    fable_standing(week.utilization, figure)
-        .is_some_and(|standing| closes(state, account_id, SEVEN_DAY, Line::Fable, standing))
-        .then_some((week, figure))
+) -> Option<(LineStanding, WindowReading, ClosedReading)> {
+    let reading = state.predicted(account_id, window, now)?;
+    let (standing, read) = match line {
+        Line::Ceiling => {
+            let ceiling = pool.weekly_ceiling;
+            let read = ClosedReading::Ceiling {
+                prediction: reading.utilization,
+                ceiling,
+            };
+            (ceiling_standing(reading.utilization, ceiling), read)
+        }
+        Line::Fable => {
+            let figure = fable_figure(state, snapshot, account_id, now)?;
+            let read = ClosedReading::Fable {
+                room: 1.0 - reading.utilization,
+                figure,
+            };
+            (fable_standing(reading.utilization, figure)?, read)
+        }
+    };
+    Some((standing, reading, read))
 }
 
 /// The line that closes `account_id` to a request judged in `window`, `None` for an account open to it. The ceiling
@@ -1728,53 +1747,34 @@ pub(crate) fn closed_at(
     window: &str,
     now: i64,
 ) -> Option<Closed> {
-    if paid_source(snapshot, account_id) {
-        return None;
-    }
-    let since =
-        |name: &'static str, line: Line| state.close_since(account_id, name, line).unwrap_or(now);
-    if ceiling_line(pool) {
-        let ceiling = pool.weekly_ceiling;
-        let closing: Vec<(&'static str, f64, Option<i64>)> = weekly_windows(window)
-            .filter_map(|name| {
-                ceiling_closes(state, pool, account_id, name, now)
-                    .map(|reading| (name, reading.utilization, reading.reset))
+    let closing: Vec<(Line, &'static str, Option<i64>, ClosedReading)> =
+        line_pairs(snapshot, pool, account_id, window)
+            .filter_map(|(line, name)| {
+                let (standing, reading, read) =
+                    line_standing(state, snapshot, pool, account_id, line, name, now)?;
+                closes(state, account_id, name, line, standing).then_some((
+                    line,
+                    name,
+                    reading.reset,
+                    read,
+                ))
             })
             .collect();
-        // As `spent_until` dates a spent account: a closing window that names no reset adds nothing to the date.
-        let last = closing
-            .iter()
-            .filter(|(_, _, reset)| reset.is_some())
-            .max_by_key(|(_, _, reset)| *reset)
-            .or(closing.first());
-        if let Some(&(name, prediction, until)) = last {
-            return Some(Closed {
-                line: Line::Ceiling,
-                window: name,
-                until,
-                since: since(name, Line::Ceiling),
-                undated: closing.iter().any(|(_, _, reset)| reset.is_none()),
-                reading: LineReading::Ceiling {
-                    prediction,
-                    ceiling,
-                },
-            });
-        }
-    }
-    if !fable_line(pool, window) {
-        return None;
-    }
-    let (week, figure) = fable_line_closes(state, snapshot, account_id, now)?;
+    let line = closing.first()?.0;
+    let closing: Vec<_> = closing.into_iter().filter(|(at, ..)| *at == line).collect();
+    // As `spent_until` dates a spent account: a closing window that names no reset adds nothing to the date.
+    let &(_, name, until, reading) = closing
+        .iter()
+        .filter(|(_, _, reset, _)| reset.is_some())
+        .max_by_key(|(_, _, reset, _)| *reset)
+        .or(closing.first())?;
     Some(Closed {
-        line: Line::Fable,
-        window: SEVEN_DAY,
-        until: week.reset,
-        since: since(SEVEN_DAY, Line::Fable),
-        undated: week.reset.is_none(),
-        reading: LineReading::Fable {
-            room: 1.0 - week.utilization,
-            figure,
-        },
+        line,
+        window: name,
+        until,
+        since: state.close_since(account_id, name, line).unwrap_or(now),
+        undated: closing.iter().any(|(_, _, reset, _)| reset.is_none()),
+        reading,
     })
 }
 
@@ -1790,19 +1790,13 @@ pub(crate) fn line_on(
     window: &'static str,
     now: i64,
 ) -> Option<Line> {
-    if paid_source(snapshot, account_id) {
-        return None;
-    }
-    let ceiling = ceiling_line(pool)
-        && weekly_windows(judged).any(|name| name == window)
-        && ceiling_closes(state, pool, account_id, window, now).is_some();
-    if ceiling {
-        return Some(Line::Ceiling);
-    }
-    (window == SEVEN_DAY
-        && fable_line(pool, judged)
-        && fable_line_closes(state, snapshot, account_id, now).is_some())
-    .then_some(Line::Fable)
+    line_pairs(snapshot, pool, account_id, judged)
+        .filter(|&(_, name)| name == window)
+        .find(|&(line, name)| {
+            line_standing(state, snapshot, pool, account_id, line, name, now)
+                .is_some_and(|(standing, ..)| closes(state, account_id, name, line, standing))
+        })
+        .map(|(line, _)| line)
 }
 
 /// Notes where each window of `account_id` stands against each line that binds a request judged in `window`, the close
@@ -1816,27 +1810,48 @@ fn note_lines(
     window: &str,
     now: i64,
 ) {
-    if paid_source(snapshot, account_id) {
-        return;
-    }
-    if ceiling_line(pool) {
-        for name in weekly_windows(window) {
-            if let Some(reading) = state.predicted(account_id, name, now) {
-                let standing = ceiling_standing(reading.utilization, pool.weekly_ceiling);
-                state.note_close(account_id, name, Line::Ceiling, standing, now);
-            }
+    for (line, name) in line_pairs(snapshot, pool, account_id, window) {
+        if let Some((standing, ..)) =
+            line_standing(state, snapshot, pool, account_id, line, name, now)
+        {
+            state.note_close(account_id, name, line, standing, now);
         }
     }
-    if !fable_line(pool, window) {
-        return;
+}
+
+/// `closed_at` for a request of `draw` that reads the lines, `None` for one that reads the wall alone or no plan
+/// window.
+fn closed_to(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    account_id: &str,
+    window: &str,
+    draw: Draw,
+    now: i64,
+) -> Option<Closed> {
+    if draw != Draw::Lines {
+        return None;
     }
-    let standing = state
-        .predicted(account_id, SEVEN_DAY, now)
-        .zip(fable_figure(state, snapshot, account_id, now))
-        .and_then(|(week, figure)| fable_standing(week.utilization, figure));
-    if let Some(standing) = standing {
-        state.note_close(account_id, SEVEN_DAY, Line::Fable, standing, now);
-    }
+    closed_at(state, snapshot, pool, account_id, window, now)
+}
+
+/// The close of `account_id` for a request of `draw` judged in `window`: the read `closes` holds, which a selection
+/// takes once per candidate right behind its note (`note_lines`), else `closed_to`'s own read, for an account outside
+/// the candidates and for a request that reads no line, whose list is empty.
+#[allow(clippy::too_many_arguments)]
+fn close_of(
+    closes: &[(&str, Option<Closed>)],
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    account_id: &str,
+    window: &str,
+    draw: Draw,
+    now: i64,
+) -> Option<Closed> {
+    read_of(closes, account_id)
+        .unwrap_or_else(|| closed_to(state, snapshot, pool, account_id, window, draw, now))
 }
 
 /// Whether a request of `draw` judged in `window` can go to `account_id`: a request sent fast passes, a request that
@@ -1853,10 +1868,9 @@ fn draws_allowance(
 ) -> bool {
     match draw {
         Draw::Credits => true,
-        Draw::Wall => holds_allowance(state, snapshot, account_id, window, now),
-        Draw::Lines => {
+        Draw::Wall | Draw::Lines => {
             holds_allowance(state, snapshot, account_id, window, now)
-                && closed_at(state, snapshot, pool, account_id, window, now).is_none()
+                && closed_to(state, snapshot, pool, account_id, window, draw, now).is_none()
         }
     }
 }
@@ -1873,52 +1887,55 @@ fn refuses(line: Line, pool: &PoolRow, request: &SelectRequest) -> bool {
     }
 }
 
-/// The line that closes `account_id` to `request` judged in `window` where that line refuses the request, `None` for
-/// an account open to it, one at a steering line and a request that reads no line.
-fn refused_at(
+/// The instant an account serves a request judged in `window` again once each spent window and the closing windows of
+/// the line `closed` names have reset, with the key of the window that resets last and, where that window is the
+/// line's, the line: the latest of the spent windows' resets (`spent_until`) and the line's dated end, the spent
+/// window's where both reset at one instant. `None` where no spent window and no line names a reset.
+fn last_end<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
-    pool: &PoolRow,
-    request: &SelectRequest,
     account_id: &str,
-    window: &str,
-) -> Option<Closed> {
-    if Draw::of(request) != Draw::Lines {
-        return None;
-    }
-    closed_at(state, snapshot, pool, account_id, window, request.now)
-        .filter(|closed| refuses(closed.line, pool, request))
+    window: &'a str,
+    closed: Option<&Closed>,
+    now: i64,
+) -> Option<(i64, &'a str, Option<Line>)> {
+    let line = closed.and_then(|closed| {
+        closed
+            .until
+            .map(|until| (until, closed.window, Some(closed.line)))
+    });
+    let spent = spent_until(state, snapshot, account_id, window, now)
+        .map(|(until, name)| (until, name, None));
+    // `max_by_key` answers the last of equal keys, so the spent window, chained behind, wins a tie.
+    line.into_iter()
+        .chain(spent)
+        .max_by_key(|(until, ..)| *until)
 }
 
 /// The one obstacle of an account that the refusing line `closed` holds out of a request judged in `window`, dated as
-/// the account serves again: by the latest reset among its spent windows (`spent_until`) and the line's window. The
+/// the account serves again (`last_end`): by the latest reset among its spent windows and the line's window. The
 /// line's where its window resets after each spent window, the spent window's otherwise, a tie included, so an account
-/// whose weekly window reads spent under a ceiling below 1.0 answers on that window. `None` where no window names a
-/// reset.
+/// whose weekly window reads spent under a ceiling below 1.0 answers on that window. With no line, the spent obstacle
+/// that `spent_until` dates. `None` where no window names a reset.
 fn closed_obstacle(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     account_id: &str,
     window: &str,
-    closed: &Closed,
+    closed: Option<&Closed>,
     now: i64,
 ) -> Option<Obstacle> {
-    let spent = spent_obstacle(state, snapshot, account_id, window, now);
-    match closed.until {
-        Some(until)
-            if spent
-                .as_ref()
-                .and_then(Obstacle::until)
-                .is_none_or(|reset| until > reset) =>
-        {
-            Some(Obstacle::Line {
-                line: closed.line,
+    last_end(state, snapshot, account_id, window, closed, now).map(|(until, name, line)| {
+        let window = name.to_string();
+        match line {
+            Some(line) => Obstacle::Line {
+                line,
                 until,
-                window: closed.window.to_string(),
-            })
+                window,
+            },
+            None => Obstacle::Spent { until, window },
         }
-        _ => spent,
-    }
+    })
 }
 
 /// Whether an account with no allowance in the request's window still takes a request of `draw` judged in `window`:
@@ -1939,8 +1956,7 @@ fn overage_funds(
     // that the line holds back. A weekly window spent under a ceiling below 1.0 stands at the ceiling line too.
     pool.overage_policy == OveragePolicy::Allow
         && state.credits_blocked(snapshot, account_id, now).is_none()
-        && (draw != Draw::Lines
-            || closed_at(state, snapshot, pool, account_id, window, now).is_none())
+        && closed_to(state, snapshot, pool, account_id, window, draw, now).is_none()
 }
 
 /// What a request bound to `account_id` answers where a line that refuses it closes the account, with
@@ -1952,7 +1968,9 @@ fn overage_funds(
 /// and at the wall alone one judged in `seven_day`, whose allowance step 6 tests for no account either. A count books
 /// nothing against the allowance, a probe answered here would read as exhausted while a sibling serves, and a fast
 /// request draws usage credits and no plan window, so each keeps its pin's account. With `migrate_when_spent` off a
-/// line binds placements and moves alone, so the bound request goes on to its account at a line.
+/// line binds placements and moves alone, so the bound request goes on to its account at a line. `closed` is the
+/// account's close as the selection read it (`close_of`).
+#[allow(clippy::too_many_arguments)]
 fn spent_fence(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1960,34 +1978,42 @@ fn spent_fence(
     request: &SelectRequest,
     account_id: &str,
     window: &str,
+    closed: Option<Closed>,
     rec: &mut Recorder,
 ) -> Option<Exhaustion> {
     if pool.shedding.migrate_when_spent && request.portability == Portability::Hold {
-        if let Some(closed) = refused_at(state, snapshot, pool, request, account_id, window) {
-            let held = closed_obstacle(state, snapshot, account_id, window, &closed, request.now);
+        if let Some(closed) = closed.filter(|closed| refuses(closed.line, pool, request)) {
+            let held = closed_obstacle(
+                state,
+                snapshot,
+                account_id,
+                window,
+                Some(&closed),
+                request.now,
+            );
             // As step 6's partition of the line words an account it drops.
-            let word = if holds_allowance(state, snapshot, account_id, window, request.now) {
-                closed.line.as_str()
-            } else {
-                "spent"
-            };
+            let holds = holds_allowance(state, snapshot, account_id, window, request.now);
             if let Some(member) = rec.candidate_mut(account_id) {
-                member.partition = Some(word);
+                member.partition = Some(closed_word(closed.line, holds).as_str());
             }
             return Some(fenced(request, account_id, held, rec));
         }
     }
-    let draw = if request.fast {
-        Draw::Credits
-    } else {
-        Draw::Wall
-    };
     let goes_on = request.portability != Portability::Hold
         || request.count
         || request.probe.is_some()
         || window == SEVEN_DAY
-        || draws_allowance(state, snapshot, pool, account_id, window, draw, request.now)
-        || overage_funds(state, snapshot, pool, account_id, window, draw, request.now);
+        || request.fast
+        || holds_allowance(state, snapshot, account_id, window, request.now)
+        || overage_funds(
+            state,
+            snapshot,
+            pool,
+            account_id,
+            window,
+            Draw::Wall,
+            request.now,
+        );
     if goes_on {
         return None;
     }
@@ -2021,10 +2047,11 @@ pub(crate) fn reads_spent(utilization: f64) -> bool {
 
 /// The plan windows `holds_allowance` reads for a request judged in `window`: the model's own week where `window` is
 /// one, then both shared windows.
-fn allowance_windows(window: &str) -> impl Iterator<Item = &str> {
-    (window != SEVEN_DAY)
-        .then_some(window)
-        .into_iter()
+fn allowance_windows(window: &str) -> impl Iterator<Item = &'static str> + '_ {
+    MODEL_WINDOWS
+        .iter()
+        .map(|(_, week)| *week)
+        .filter(move |week| *week == window)
         .chain([FIVE_HOUR, SEVEN_DAY])
 }
 
@@ -2094,8 +2121,8 @@ fn spent_until<'a>(
         .max_by_key(|(reset, _)| *reset)
 }
 
-/// The spent obstacle `spent_until` dates, which step 6's partition keeps for an account it passes over and
-/// `spent_fence` answers for a bound request, so the two name one deadline and one window.
+/// The spent obstacle `spent_until` dates, which `spent_fence` answers for a bound request and step 6's partition keeps
+/// through `closed_obstacle` for an account it passes over, so the two name one deadline and one window.
 fn spent_obstacle(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -2128,11 +2155,7 @@ fn refunded_at<'a>(
     {
         return None;
     }
-    let line = closed.and_then(|closed| closed.until.map(|until| (until, closed.window)));
-    // `max_by_key` answers the last of equal keys, so the spent window, chained behind, wins a tie.
-    line.into_iter()
-        .chain(spent_until(state, snapshot, account_id, window, now))
-        .max_by_key(|(reset, _)| *reset)
+    last_end(state, snapshot, account_id, window, closed, now).map(|(reset, name, _)| (reset, name))
 }
 
 /// The pool's affinity in milliseconds, saturating for a value no clock reaches.
@@ -2245,10 +2268,17 @@ fn release_reasons(
     if draw != Draw::Credits {
         if !holds_allowance(state, snapshot, &pin.account_id, window, request.now) {
             reasons.push("spent");
-        } else if let Some(closed) = pool
-            .filter(|_| draw == Draw::Lines)
-            .and_then(|pool| closed_at(state, snapshot, pool, &pin.account_id, window, request.now))
-        {
+        } else if let Some(closed) = pool.and_then(|pool| {
+            closed_to(
+                state,
+                snapshot,
+                pool,
+                &pin.account_id,
+                window,
+                draw,
+                request.now,
+            )
+        }) {
             reasons.push(closed.line.as_str());
         }
     }
@@ -2476,11 +2506,9 @@ struct Recorder {
     pin_written: Option<PinWritten>,
     hold_place: Option<&'static str>,
     shed_round: Option<ShedRoundRecord>,
-    /// The plan windows a round on the renewed pin's account tests, the 5-hour window alone, for the renewal fact.
-    trigger_windows: Vec<&'static str>,
-    /// Each projected window's round limit by window, index `i` for `candidates[i]`, beside the projection the
-    /// member's facts carry, so the renewal fact tests that projection against its round's limit.
-    horizon_bounds: Vec<BTreeMap<&'static str, f64>>,
+    /// The 5-hour window's round limit, index `i` for `candidates[i]`, beside the projection the member's facts carry,
+    /// so the renewal fact tests that projection against its round's limit.
+    horizon_bounds: Vec<Option<f64>>,
     /// The mark step 1's heal check or step 4's move cleared, for the outcome and the task's event.
     mark_cleared: Option<MarkClearedFacts>,
     pick: Option<Pick>,
@@ -2663,6 +2691,7 @@ fn run(
     let verdict = warmth.map_or(Warmth::Untouched, |(verdict, _)| verdict);
 
     let window = window_for(&request.canonical_model);
+    let draw = Draw::of(request);
 
     // Step 2: the eligible set and the obstacle of everything outside it, each kept with its account id for
     // the release event and the trace.
@@ -2675,19 +2704,29 @@ fn run(
     let placing_own = own_key.as_ref().filter(|_| pin.is_none());
     // A request that reads the lines writes their closes, here ahead of each reader of `closed_at` below, so each
     // reader of this selection reads one hold. A standing read, the projection and the probe holds write none and
-    // read the closes as the last such selection left them.
-    if Draw::of(request) == Draw::Lines {
+    // read the closes as the last such selection left them. Nothing below writes what `closed_at` reads ahead of the
+    // booking, so each candidate's close is read once, right behind its note, and each reader takes it from `closes`.
+    let mut closes: Vec<(&str, Option<Closed>)> = Vec::new();
+    if draw == Draw::Lines {
         for candidate in &request.candidates {
-            note_lines(
-                state,
-                snapshot,
-                pool,
-                &candidate.account_id,
-                window,
-                request.now,
-            );
+            let account_id = candidate.account_id.as_str();
+            note_lines(state, snapshot, pool, account_id, window, request.now);
+            let closed = closed_at(state, snapshot, pool, account_id, window, request.now);
+            closes.push((account_id, closed));
         }
     }
+    let closed_of = |state: &RoutingState, account_id: &str| {
+        close_of(
+            &closes,
+            state,
+            snapshot,
+            pool,
+            account_id,
+            window,
+            draw,
+            request.now,
+        )
+    };
     for candidate in &request.candidates {
         let blocking = state.blocking_cooldown(
             &candidate.account_id,
@@ -2706,7 +2745,7 @@ fn run(
             request.fallback_ms,
             request.fast,
         );
-        let (facts, limits) = candidate_facts(
+        let (facts, limit) = candidate_facts(
             state,
             snapshot,
             pool,
@@ -2715,10 +2754,11 @@ fn run(
             window,
             blocking,
             found.as_ref(),
+            closed_of(state, &candidate.account_id),
             placing_own,
         );
         rec.candidates.push(facts);
-        rec.horizon_bounds.push(limits);
+        rec.horizon_bounds.push(limit);
         standing.push(
             Fact::text(
                 "standing",
@@ -2872,6 +2912,7 @@ fn run(
         (request.portability.is_portable(), pin.as_ref().zip(warmth))
     {
         if let Some(candidate) = candidate_in(&eligible, &current.account_id) {
+            let pinned_close = closed_of(state, &current.account_id);
             // Ahead of the read below, which writes the account's entry, so a refused turn writes no entry of the
             // account.
             if let Some(exhaustion) = spent_fence(
@@ -2881,6 +2922,7 @@ fn run(
                 request,
                 &current.account_id,
                 window,
+                pinned_close,
                 rec,
             ) {
                 return (SelectResult::Exhausted(exhaustion), writes);
@@ -2891,19 +2933,8 @@ fn run(
             // drain and shed rules, which skip a count, a probe and a bound follower alone.
             let closed = request.portability == Portability::Release
                 && pool.shedding.migrate_when_spent
-                && Draw::of(request) == Draw::Lines
-                && closed_at(
-                    state,
-                    snapshot,
-                    pool,
-                    &current.account_id,
-                    window,
-                    request.now,
-                )
-                .is_some();
-            if closed {
-                rec.step("bound", "passed", vec![account_fact(&current.account_id)]);
-            } else {
+                && pinned_close.is_some();
+            if !closed {
                 // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read
                 // writes the account's entry and can open its slowed span.
                 if !(request.count || request.probe.is_some() || follows_bound) {
@@ -2935,6 +2966,7 @@ fn run(
                     writes,
                 );
             }
+            rec.step("bound", "passed", vec![account_fact(&current.account_id)]);
         } else {
             let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
             // An account that the request's candidates no longer hold serves no request of this key when its cooldown
@@ -2977,7 +3009,10 @@ fn run(
             let own = own_obstacle(state, snapshot, pool, request, account_id);
             Some(fenced(request, account_id, own, rec))
         } else {
-            spent_fence(state, snapshot, pool, request, account_id, window, rec)
+            let closed = closed_of(state, account_id);
+            spent_fence(
+                state, snapshot, pool, request, account_id, window, closed, rec,
+            )
         };
         if let Some(exhaustion) = exhaustion {
             return (SelectResult::Exhausted(exhaustion), writes);
@@ -3054,6 +3089,7 @@ fn run(
             } else {
                 request.fast
             };
+            let closed = closed_of(state, &current.account_id);
             let moved = move_of(
                 state,
                 snapshot,
@@ -3064,6 +3100,7 @@ fn run(
                 &current_key,
                 &eligible,
                 window,
+                closed,
                 cold,
                 fast,
                 slowed.as_ref(),
@@ -3171,7 +3208,8 @@ fn run(
         rec.restamp_slow_down(state, current_key, request.now);
         let refused = directed.is_none()
             && pool.shedding.migrate_when_spent
-            && refused_at(state, snapshot, pool, request, &current.account_id, window).is_some();
+            && closed_of(state, &current.account_id)
+                .is_some_and(|closed| refuses(closed.line, pool, request));
         if let Some(candidate) = candidate_in(&eligible, &current.account_id).filter(|_| !refused) {
             if let Some(hold) =
                 renewal_hold(state, snapshot, pool, request, current, current_key, rec)
@@ -3234,7 +3272,6 @@ fn run(
     let mut partitions = Vec::with_capacity(6);
     if reads_allowance {
         let mut left: Vec<&Candidate> = Vec::new();
-        let mut dropped = 0;
         for (c, &(_, holds)) in selection_set.iter().copied().zip(&allowances) {
             if holds {
                 left.push(c);
@@ -3242,12 +3279,16 @@ fn run(
             }
             // An account that a refusing line closes too is dropped here alone, since `overage_funds` keeps it out,
             // with its one obstacle in place of the spent one.
-            let held = match refused_at(state, snapshot, pool, request, &c.account_id, window) {
-                Some(closed) => {
-                    closed_obstacle(state, snapshot, &c.account_id, window, &closed, request.now)
-                }
-                None => spent_obstacle(state, snapshot, &c.account_id, window, request.now),
-            };
+            let refused = closed_of(state, &c.account_id)
+                .filter(|closed| refuses(closed.line, pool, request));
+            let held = closed_obstacle(
+                state,
+                snapshot,
+                &c.account_id,
+                window,
+                refused.as_ref(),
+                request.now,
+            );
             if let Some(held) = held {
                 spent_deadlines.push((c.account_id.clone(), held));
             }
@@ -3257,24 +3298,20 @@ fn run(
                 pool,
                 &c.account_id,
                 window,
-                Draw::of(request),
+                draw,
                 request.now,
             ) {
                 spent_model.push(c.account_id.clone());
                 left.push(c);
-            } else {
-                skipped.push(Skipped {
-                    account_id: c.account_id.clone(),
-                    obstacle: "spent",
-                });
-                if let Some(member) = rec.candidate_mut(&c.account_id) {
-                    member.partition = Some("spent");
-                }
-                dropped += 1;
             }
         }
-        selection_set = left;
-        partitions.push(Fact::int("spent", dropped));
+        partitions.push(keep_only(
+            &mut selection_set,
+            &mut skipped,
+            left,
+            "spent",
+            rec,
+        ));
         // The tier `choose` orders a member by reads the partition's extra-usage list, which step 2 could not
         // know yet.
         for c in &selection_set {
@@ -3301,23 +3338,18 @@ fn run(
     // keeps that word as its fit, with no runway, and one it let through stands on the fit ladder's last rung alone.
     // `closed_at` names one line per account, so an account at both lines meets the ceiling line's partition alone.
     let mut closed_words: Vec<(&str, FitWord)> = Vec::new();
-    for (line, line_word, binds) in [
-        (Line::Ceiling, FitWord::AtCeiling, ceiling_line(pool)),
-        (
-            Line::Fable,
-            FitWord::FableReserved,
-            fable_line(pool, window),
-        ),
+    for (line, binds) in [
+        (Line::Ceiling, ceiling_line(pool)),
+        (Line::Fable, fable_line(pool, window)),
     ] {
-        if Draw::of(request) != Draw::Lines || !binds {
+        if draw != Draw::Lines || !binds {
             partitions.push(Fact::text(line.as_str(), "off"));
             continue;
         }
         let refusing = refuses(line, pool, request);
         let mut open: Vec<&Candidate> = Vec::new();
         for c in selection_set.iter().copied() {
-            let Some(closed) = closed_at(state, snapshot, pool, &c.account_id, window, request.now)
-                .filter(|closed| closed.line == line)
+            let Some(closed) = closed_of(state, &c.account_id).filter(|closed| closed.line == line)
             else {
                 open.push(c);
                 continue;
@@ -3325,11 +3357,16 @@ fn run(
             let holds = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
                 holds_allowance(state, snapshot, &c.account_id, window, request.now)
             });
-            let word = if holds { line_word } else { FitWord::Spent };
-            closed_words.push((c.account_id.as_str(), word));
+            closed_words.push((c.account_id.as_str(), closed_word(line, holds)));
             if refusing {
-                let held =
-                    closed_obstacle(state, snapshot, &c.account_id, window, &closed, request.now);
+                let held = closed_obstacle(
+                    state,
+                    snapshot,
+                    &c.account_id,
+                    window,
+                    Some(&closed),
+                    request.now,
+                );
                 if let Some(held) = held {
                     spent_deadlines.push((c.account_id.clone(), held));
                 }
@@ -3444,15 +3481,14 @@ fn run(
             let closed = read_of(&closed_words, &c.account_id);
             let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
                 && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                    draws_allowance(
-                        ctx.state,
-                        ctx.snapshot,
-                        pool,
-                        &c.account_id,
-                        window,
-                        Draw::of(request),
-                        request.now,
-                    )
+                    draw == Draw::Credits
+                        || (holds_allowance(
+                            ctx.state,
+                            ctx.snapshot,
+                            &c.account_id,
+                            window,
+                            request.now,
+                        ) && closed_of(ctx.state, &c.account_id).is_none())
                 });
             let (fit, runway_ms, binding) = if let Some(word) = closed {
                 (word, None, None)
@@ -3554,6 +3590,7 @@ fn run(
             window,
             own_key.as_ref(),
             &allowances,
+            &closes,
             &verdicts,
             rec,
         ),
@@ -5088,6 +5125,24 @@ impl FitWord {
     }
 }
 
+impl From<Line> for FitWord {
+    fn from(line: Line) -> Self {
+        match line {
+            Line::Ceiling => FitWord::AtCeiling,
+            Line::Fable => FitWord::FableReserved,
+        }
+    }
+}
+
+/// The word of an account that `line` closes: `spent` where it holds no allowance, the line's word otherwise.
+fn closed_word(line: Line, holds: bool) -> FitWord {
+    if holds {
+        FitWord::from(line)
+    } else {
+        FitWord::Spent
+    }
+}
+
 /// What the gate read for one candidate: the verdict and the figures the `fit` step and the candidate table state.
 pub(crate) struct FitRead {
     /// `Ending`, `Fits`, `LeastBad` or `RewriteOnly`.
@@ -5209,7 +5264,7 @@ fn fit_read(
         if spent_reading(ctx.state, candidate, window, now).is_some() {
             return FitWord::Spent;
         }
-        match line_on(
+        line_on(
             ctx.state,
             ctx.snapshot,
             pool,
@@ -5217,11 +5272,8 @@ fn fit_read(
             judged,
             window,
             now,
-        ) {
-            Some(Line::Ceiling) => FitWord::AtCeiling,
-            Some(Line::Fable) => FitWord::FableReserved,
-            None => word,
-        }
+        )
+        .map_or(word, FitWord::from)
     };
     let every = |word: FitWord| -> BTreeMap<String, FitWord> {
         held().map(|window| (window.to_string(), word)).collect()
@@ -5887,7 +5939,8 @@ fn spent_gate<'a>(
 /// Step 4's rules in their order: spent, overage, return to plan, drain, shed. Each yields the siblings it
 /// would move the pin to, and the first with any moves it under its own reason. Each rule appends its line: `no`
 /// with the fact that kept it, or `fired` with its destinations and `not_run` for every rule after it. The spent
-/// rule alone can answer `held`, for a reset inside the retry bound.
+/// rule alone can answer `held`, for a reset inside the retry bound. `closed` is the close of the pin's account as the
+/// selection read it (`close_of`).
 #[allow(clippy::too_many_arguments)]
 fn move_of<'a>(
     state: &mut RoutingState,
@@ -5899,13 +5952,13 @@ fn move_of<'a>(
     key: &PinKey,
     eligible: &[&'a Candidate],
     window: &'a str,
+    closed: Option<Closed>,
     cold: bool,
     fast: bool,
     slowed: Option<&SlowDownRead>,
     rec: &mut Recorder,
 ) -> MoveVerdict<'a> {
     let (now, fallback_ms) = (request.now, request.fallback_ms);
-    let draw = Draw::of(request);
     // Every shed line below carries the account's pace whichever rule answered.
     let slow_down_facts = slow_down_facts(state, pool, &current.account_id, slowed);
     let prefer_plan = pool.overage_policy == OveragePolicy::PreferPlan;
@@ -5939,120 +5992,101 @@ fn move_of<'a>(
             vec![Fact::bool("migrate_when_spent", false)],
             &slow_down_facts,
         );
-    } else if draws_allowance(
-        ctx.state,
-        ctx.snapshot,
-        pool,
-        &current.account_id,
-        window,
-        draw,
-        now,
-    ) {
-        rule_line(
-            rec,
-            MigrateReason::Spent,
-            "no",
-            vec![Fact::bool("holds_allowance", true)],
-            &slow_down_facts,
-        );
     } else {
-        let closed = (draw == Draw::Lines)
-            .then(|| {
-                closed_at(
-                    ctx.state,
-                    ctx.snapshot,
-                    pool,
+        let holds = holds_allowance(ctx.state, ctx.snapshot, &current.account_id, window, now);
+        if holds && closed.is_none() {
+            rule_line(
+                rec,
+                MigrateReason::Spent,
+                "no",
+                vec![Fact::bool("holds_allowance", true)],
+                &slow_down_facts,
+            );
+        } else {
+            // Where the account holds allowance a line alone closed it, and each `move:spent` record names that
+            // line's word. At a spent window the record reads as it does with no line.
+            let line = closed.filter(|_| holds).map(|closed| closed.line);
+            let mut facts = vec![Fact::bool("holds_allowance", false)];
+            facts.extend(line.map(|line| Fact::text("line", line.as_str())));
+            // A reset inside the retry bound costs less than a cold rewrite: the request waits for it in place and
+            // the pin renews once the window has refunded. The 429 that spent the window cools the account a margin
+            // past the reset, so the wait runs to the later of the two, else the request would select again on a
+            // cooled account and be placed afresh.
+            let bound = now.saturating_add(seconds_ms(pool.failover.retry_in_place_seconds));
+            let cooled_until = ctx
+                .state
+                .blocking_cooldown(
                     &current.account_id,
-                    window,
+                    &request.canonical_model,
                     now,
-                )
-            })
-            .flatten();
-        // Where the account holds allowance a line alone closed it, and each `move:spent` record names that line's
-        // word. At a spent window the record reads as it does with no line.
-        let line = closed
-            .as_ref()
-            .filter(|_| holds_allowance(ctx.state, ctx.snapshot, &current.account_id, window, now))
-            .map(|closed| closed.line);
-        let mut facts = vec![Fact::bool("holds_allowance", false)];
-        facts.extend(line.map(|line| Fact::text("line", line.as_str())));
-        // A reset inside the retry bound costs less than a cold rewrite: the request waits for it in place and the
-        // pin renews once the window has refunded. The 429 that spent the window cools the account a margin past the
-        // reset, so the wait runs to the later of the two, else the request would select again on a cooled account
-        // and be placed afresh.
-        let bound = now.saturating_add(seconds_ms(pool.failover.retry_in_place_seconds));
-        let cooled_until = ctx
-            .state
-            .blocking_cooldown(
-                &current.account_id,
-                &request.canonical_model,
-                now,
-                request.fast,
-            )
-            .map(|row| row.until);
-        // Once per source: a sample read during the wait can move the reset past the hold's end, and a second hold
-        // on the account the request held on or attempted would repeat until the request's deadline, so the rule
-        // continues to the move or the exhaustion instead. A slow-down hold is its own stage and spends no such wait:
-        // a window spent after it still waits for its reset.
-        let held_on = request.attempted.contains(&current.account_id)
-            || request.holds.iter().any(|hold| {
-                hold.account_id == current.account_id
-                    && matches!(hold.reason, HoldReason::Cap | HoldReason::Reset)
-            });
-        let refunded = refunded_at(
-            ctx.state,
-            ctx.snapshot,
-            &current.account_id,
-            window,
-            closed.as_ref(),
-            now,
-        );
-        if let Some((reset, spent_window, until)) = refunded
-            .filter(|_| !held_on)
-            .map(|(reset, spent_window)| {
-                (
-                    reset,
-                    spent_window,
-                    cooled_until.map_or(reset, |end| end.max(reset)),
-                )
-            })
-            .filter(|(_, _, until)| *until <= bound)
-            // The wait is worth its time only where the account can serve behind it: no obstacle of its own, or
-            // one that ends no later than the wait. A paused, unready or deleted account and an unknown budget
-            // name no end, so the rule goes on to its move or to the exhaustion at once. The cooldown is left out
-            // of the read, since the wait's end holds it already.
-            .filter(|(_, _, until)| {
-                obstacle(
-                    ctx.state,
-                    ctx.snapshot,
-                    pool,
-                    &current.account_id,
-                    None,
-                    &[],
-                    now,
-                    request.fallback_ms,
                     request.fast,
                 )
-                .is_none_or(|obstacle| obstacle.until().is_some_and(|end| end <= *until))
-            })
-        {
-            let wait_ms = until - now;
-            facts.extend([
-                Fact::int("reset", reset).unit("time"),
-                Fact::text("window", spent_window),
-                Fact::int("wait_ms", wait_ms).unit("ms"),
-            ]);
-            rec.step(MigrateReason::Spent.step(), "held", facts);
-            not_run_after(rec, MigrateReason::Spent, &slow_down_facts);
-            return MoveVerdict::Wait {
-                until,
-                window: spent_window,
-            };
-        }
-        let gate = spent_gate(ctx, pool, request, current, eligible, window, rec);
-        if let Some(moved) = concluded(rec, MigrateReason::Spent, facts, gate, &slow_down_facts) {
-            rec.spent_line = line;
-            return moved;
+                .map(|row| row.until);
+            // Once per source: a sample read during the wait can move the reset past the hold's end, and a second
+            // hold on the account the request held on or attempted would repeat until the request's deadline, so the
+            // rule continues to the move or the exhaustion instead. A slow-down hold is its own stage and spends no
+            // such wait: a window spent after it still waits for its reset.
+            let held_on = request.attempted.contains(&current.account_id)
+                || request.holds.iter().any(|hold| {
+                    hold.account_id == current.account_id
+                        && matches!(hold.reason, HoldReason::Cap | HoldReason::Reset)
+                });
+            let refunded = refunded_at(
+                ctx.state,
+                ctx.snapshot,
+                &current.account_id,
+                window,
+                closed.as_ref(),
+                now,
+            );
+            if let Some((reset, spent_window, until)) = refunded
+                .filter(|_| !held_on)
+                .map(|(reset, spent_window)| {
+                    (
+                        reset,
+                        spent_window,
+                        cooled_until.map_or(reset, |end| end.max(reset)),
+                    )
+                })
+                .filter(|(_, _, until)| *until <= bound)
+                // The wait is worth its time only where the account can serve behind it: no obstacle of its own,
+                // or one that ends no later than the wait. A paused, unready or deleted account and an unknown
+                // budget name no end, so the rule goes on to its move or to the exhaustion at once. The cooldown is
+                // left out of the read, since the wait's end holds it already.
+                .filter(|(_, _, until)| {
+                    obstacle(
+                        ctx.state,
+                        ctx.snapshot,
+                        pool,
+                        &current.account_id,
+                        None,
+                        &[],
+                        now,
+                        request.fallback_ms,
+                        request.fast,
+                    )
+                    .is_none_or(|obstacle| obstacle.until().is_some_and(|end| end <= *until))
+                })
+            {
+                let wait_ms = until - now;
+                facts.extend([
+                    Fact::int("reset", reset).unit("time"),
+                    Fact::text("window", spent_window),
+                    Fact::int("wait_ms", wait_ms).unit("ms"),
+                ]);
+                rec.step(MigrateReason::Spent.step(), "held", facts);
+                not_run_after(rec, MigrateReason::Spent, &slow_down_facts);
+                return MoveVerdict::Wait {
+                    until,
+                    window: spent_window,
+                };
+            }
+            let gate = spent_gate(ctx, pool, request, current, eligible, window, rec);
+            if let Some(moved) = concluded(rec, MigrateReason::Spent, facts, gate, &slow_down_facts)
+            {
+                rec.spent_line = line;
+                return moved;
+            }
         }
     }
 
@@ -6250,19 +6284,21 @@ fn move_of<'a>(
     // the wait inside the wait, and the window's age and hold inside the hold.
     let source = current.account_id.as_str();
     let tier = snapshot.priced_tier(source).unwrap_or_default();
-    let projections = projections_of(
+    let projection = projection_of(
         state,
         snapshot,
         pool,
         source,
         tier,
+        FIVE_HOUR,
         now,
         BurnRead::Achieved,
-        None,
     );
-    let projection = projections.get(FIVE_HOUR);
     // A window with no reading this selection says nothing of its projection, so its stamp stands.
-    if let Some(projection) = projection.filter(|_| projection_tested(pool, FIVE_HOUR)) {
+    if let Some(projection) = projection
+        .as_ref()
+        .filter(|_| projection_tested(pool, FIVE_HOUR))
+    {
         state.note_projection(
             &pool.id,
             source,
@@ -6292,7 +6328,7 @@ fn move_of<'a>(
         waiting,
     } = trigger_of(
         pool,
-        projection,
+        projection.as_ref(),
         slowed,
         over_since,
         young,
@@ -6300,7 +6336,7 @@ fn move_of<'a>(
         now,
     );
     let mut facts = Vec::new();
-    if let Some(projection) = projection {
+    if let Some(projection) = &projection {
         facts.push(Fact::number("projection_five_hour", projection.at_horizon).unit("percent"));
         facts.push(Fact::int("horizon_five_hour", projection.horizon).unit("time"));
         if let Some(wall) = wall_of(projection, now) {
@@ -6321,9 +6357,8 @@ fn move_of<'a>(
     if let Some(since) = stretch_waits {
         facts.push(Fact::int("over_ms", now - since).unit("ms"));
     }
-    rec.trigger_windows = vec![FIVE_HOUR];
     if let Some(trigger) = trigger {
-        facts.push(Fact::text("trigger", trigger.window));
+        facts.push(Fact::text("trigger", FIVE_HOUR));
         facts.push(Fact::text("fired_by", trigger.source.as_str()));
         facts.push(
             Fact::number("excess", trigger.source.excess() * 3_600.0).unit("percent_per_hour"),
@@ -6357,7 +6392,7 @@ fn move_of<'a>(
             ));
             facts.push(Fact::list("skipped", round.skipped));
             for mark in &round.marks {
-                state.mark_pin(&mark.key, now, trigger.window, trigger.source.mark_source());
+                state.mark_pin(&mark.key, now, FIVE_HOUR, trigger.source.mark_source());
             }
             rec.shed_round = Some(ShedRoundRecord {
                 account_id: source.to_string(),
@@ -6852,7 +6887,6 @@ pub(crate) fn burn_unit(
 
 /// What fired a round: the 5-hour window's test, read over past its wait.
 pub(crate) struct Trigger {
-    pub window: &'static str,
     /// The prediction at the round's instant.
     pub utilization: f64,
     pub projection: f64,
@@ -6996,52 +7030,64 @@ fn trigger_of(
     stamp: Option<i64>,
     now: i64,
 ) -> TriggerRead {
-    let mut waiting = None;
-    let mut test = || -> Option<Trigger> {
-        if slow_down(pool) {
-            let limit = ceiling(pool, FIVE_HOUR);
-            let read = read?;
-            if reads_spent(read.utilization) {
-                return None;
-            }
-            over_since.filter(|since| now - since >= SLOW_DOWN_WAIT_MS)?;
-            let projection = read.stretch_projection(now)?;
-            let horizon = read.stretch_horizon();
-            let to_horizon = seconds(horizon - now);
-            // A burn of nothing at the ceiling reads a stretch of the whole time to the read's horizon with nothing to
-            // remove.
-            return (projection > limit).then_some(Trigger {
-                window: FIVE_HOUR,
-                utilization: read.utilization,
-                projection,
-                horizon,
-                ceiling: limit,
-                source: TriggerSource::SlowDown {
-                    excess: (projection - limit) / to_horizon.max(1.0),
-                    stretch_ms: read.stretch_ms,
-                    threshold_ms: read.threshold_ms,
-                },
-                factor: Some(read.factor),
-                speed: Some(read.speed),
-            });
-        }
-        let projection = projection
-            .filter(|projection| !reads_spent(projection.predicted))
-            .filter(|projection| projection.at_horizon > projection.limit)?;
-        if let Some(waits) = inside_wait(pool, stamp, wall_of(projection, now), now) {
-            waiting = Some(waits);
-            return None;
-        }
-        let source = TriggerSource::Projection {
-            // A horizon at `now` would divide by nothing: the excess then reads the whole overrun as one second's.
-            excess: (projection.at_horizon - projection.limit)
-                / seconds(projection.horizon - now).max(1.0),
-        };
-        Some(projection_trigger(FIVE_HOUR, projection, source, read))
+    let over = projection
+        .filter(|projection| !reads_spent(projection.predicted))
+        .filter(|projection| projection.at_horizon > projection.limit);
+    let waiting = over
+        .filter(|_| !slow_down(pool))
+        .and_then(|projection| inside_wait(pool, stamp, wall_of(projection, now), now));
+    let fired = if slow_down(pool) {
+        stretch_trigger(pool, read, over_since, now)
+    } else if waiting.is_some() {
+        None
+    } else {
+        over.map(|projection| {
+            let source = TriggerSource::Projection {
+                // A horizon at `now` would divide by nothing: the excess then reads the whole overrun as one second's.
+                excess: (projection.at_horizon - projection.limit)
+                    / seconds(projection.horizon - now).max(1.0),
+            };
+            projection_trigger(projection, source, read)
+        })
     };
     // The hold on the round sits after the window's test so the line names the wait beside the age where both hold.
-    let fired = test().filter(|_| young.is_none());
-    TriggerRead { fired, waiting }
+    TriggerRead {
+        fired: fired.filter(|_| young.is_none()),
+        waiting,
+    }
+}
+
+/// The stretch test's trigger on a pool that slows its pins, as `trigger_of` reads it: `None` with no read, at a spent
+/// window, inside the safety wait after `over_since`, and at a stretch's projection at or under the ceiling.
+fn stretch_trigger(
+    pool: &PoolRow,
+    read: Option<&SlowDownRead>,
+    over_since: Option<i64>,
+    now: i64,
+) -> Option<Trigger> {
+    let limit = ceiling(pool, FIVE_HOUR);
+    let read = read?;
+    if reads_spent(read.utilization) {
+        return None;
+    }
+    over_since.filter(|since| now - since >= SLOW_DOWN_WAIT_MS)?;
+    let projection = read.stretch_projection(now)?;
+    let horizon = read.stretch_horizon();
+    let to_horizon = seconds(horizon - now);
+    // A burn of nothing at the ceiling reads a stretch of the whole time to the read's horizon with nothing to remove.
+    (projection > limit).then_some(Trigger {
+        utilization: read.utilization,
+        projection,
+        horizon,
+        ceiling: limit,
+        source: TriggerSource::SlowDown {
+            excess: (projection - limit) / to_horizon.max(1.0),
+            stretch_ms: read.stretch_ms,
+            threshold_ms: read.threshold_ms,
+        },
+        factor: Some(read.factor),
+        speed: Some(read.speed),
+    })
 }
 
 /// The wait of a test that has read over since `stamp`, `min((wall - stamp) / 4, 2 * burn_average_ms)`, the cap alone
@@ -7057,16 +7103,14 @@ fn inside_wait(pool: &PoolRow, stamp: Option<i64>, wall: Option<i64>, now: i64) 
     })
 }
 
-/// The round `source` fires on `window`, its figures read off the window's projection and the slow-down's factor and
-/// speed where the account has a read.
+/// The round `source` fires on the 5-hour window, its figures read off the window's projection and the slow-down's
+/// factor and speed where the account has a read.
 fn projection_trigger(
-    window: &'static str,
     projection: &Projection,
     source: TriggerSource,
     slowed: Option<&SlowDownRead>,
 ) -> Trigger {
     Trigger {
-        window,
         utilization: projection.predicted,
         projection: projection.at_horizon,
         horizon: projection.horizon,
@@ -7594,6 +7638,7 @@ fn rung_destination<'a>(
         None,
         &[],
         &[],
+        &[],
         &mut Recorder::default(),
     )
     .map(|(candidate, _)| candidate)
@@ -7811,7 +7856,7 @@ fn round_share(
     state
         .share()
         .rate(
-            trigger.window,
+            FIVE_HOUR,
             pin.entrypoint.as_deref(),
             tier,
             &pin.model,
@@ -7819,12 +7864,10 @@ fn round_share(
             now,
         )
         .map(|rate| {
-            let segments = state.share().band_segments(
-                trigger.window,
-                pin.entrypoint.as_deref(),
-                now,
-                horizon,
-            );
+            let segments =
+                state
+                    .share()
+                    .band_segments(FIVE_HOUR, pin.entrypoint.as_deref(), now, horizon);
             Banded::of(burn_decayed(rate, pin.burn_at, now, average_ms), &segments)
                 .divided(speed)
                 .increase()
@@ -7880,7 +7923,7 @@ fn shed_round(
             .collect(),
         BurnUnit::Usd => {
             ctx.state
-                .burn_of(account_id, &in_pool, unit, trigger.window, now, average_ms)
+                .burn_of(account_id, &in_pool, unit, FIVE_HOUR, now, average_ms)
                 .0
         }
     };
@@ -8328,7 +8371,7 @@ fn shed_round(
     // The record echoes the two settings in their own unit, seconds.
     let whole_seconds = |ms: i64| u64::try_from(ms / 1_000).unwrap_or(u64::MAX);
     let facts = ShedRoundFacts {
-        window: trigger.window.to_string(),
+        window: FIVE_HOUR.to_string(),
         utilization: trigger.utilization,
         projection: trigger.projection,
         horizon: trigger.horizon,
@@ -8624,11 +8667,6 @@ fn renew(
     });
     state.mark_renewed(key);
     writes.push(StateWrite::UpsertPin(renewed));
-    // A bound or a count request, a portable one whose move found every destination at its cap, and one on a pool
-    // with load shedding off, renew without the shed rule's read.
-    if rec.trigger_windows.is_empty() {
-        rec.trigger_windows = vec![FIVE_HOUR];
-    }
     let row_handed = handed_row(current, request, cause);
     Selection {
         account: selected_row(snapshot, &current.account_id),
@@ -8951,8 +8989,9 @@ struct JudgedTurn {
 /// as step 6 reads them, which the blocker's fit reads: the pin a move takes off its source, a returning agent's, or
 /// the fresh prior step 6 built. A token count is never placed: it reads no cache, so a warm prefix would only lift it
 /// past the cap and promise its trace a read it can never make. `own` is the request's pin key, whose row the blocker's
-/// fit leaves out. `allowances` and `verdicts` are step 6's allowance and fit reads by account, which the rungs reuse
-/// where they hold the account: the state is the same, and step 6 reads the fit of a fresh placement alone.
+/// fit leaves out. `allowances`, `closes` and `verdicts` are step 6's allowance, close and fit reads by account, which
+/// the rungs reuse where they hold the account: the state is the same, and step 6 reads the fit of a fresh placement
+/// alone.
 #[allow(clippy::too_many_arguments)]
 fn placement_of<'a>(
     ctx: ReadContext<'_>,
@@ -8963,6 +9002,7 @@ fn placement_of<'a>(
     window: &str,
     own: Option<&PinKey>,
     allowances: &[(&str, bool)],
+    closes: &[(&str, Option<Closed>)],
     verdicts: &[(&str, FitWord)],
     rec: &mut Recorder,
 ) -> Option<(&'a Candidate, Placement)> {
@@ -8981,17 +9021,28 @@ fn placement_of<'a>(
     let index_of = |account_id: &str| allowed.iter().position(|c| c.account_id == account_id);
     let draw = Draw::of(request);
     let admitted_at: Vec<OnceCell<bool>> = allowed.iter().map(|_| OnceCell::new()).collect();
+    let open = |account_id: &str| {
+        close_of(
+            closes,
+            ctx.state,
+            ctx.snapshot,
+            pool,
+            account_id,
+            window,
+            draw,
+            now,
+        )
+        .is_none()
+    };
     let admitted = |account_id: &str| {
         index_of(account_id).is_some_and(|i| {
             *admitted_at[i].get_or_init(|| match read_of(allowances, account_id) {
                 // Step 6's reads are the wall's, so a request that reads the lines reads them beside it.
-                Some(wall) => {
-                    wall && (draw != Draw::Lines
-                        || closed_at(ctx.state, ctx.snapshot, pool, account_id, window, now)
-                            .is_none())
-                }
+                Some(wall) => wall && open(account_id),
                 None => {
-                    draws_allowance(ctx.state, ctx.snapshot, pool, account_id, window, draw, now)
+                    draw == Draw::Credits
+                        || (holds_allowance(ctx.state, ctx.snapshot, account_id, window, now)
+                            && open(account_id))
                 }
             })
         })
@@ -9447,9 +9498,7 @@ fn fable_reservation_of(
     if window != SEVEN_DAY {
         return None;
     }
-    let reading = state.predicted(id, SEVEN_DAY_FABLE, now)?;
-    let factor = state.share().week_factor(SEVEN_DAY_FABLE, now)?;
-    let room = (1.0 - reading.utilization).max(0.0);
+    let (factor, room) = fable_week(state, id, now)?;
     let since = now as f64 - hours * HOUR_MS as f64;
     let peak = state.week_peak(id, incarnation, SEVEN_DAY_FABLE, since);
     Some(factor * room.min(peak.max(live) * hours))
@@ -10119,23 +10168,15 @@ fn closed_facts(closed: Closed) -> ClosedFacts {
         window: closed.window,
         until: closed.until,
         since: closed.since,
-        reading: match closed.reading {
-            LineReading::Ceiling {
-                prediction,
-                ceiling,
-            } => ClosedReading::Ceiling {
-                prediction,
-                ceiling,
-            },
-            LineReading::Fable { room, figure } => ClosedReading::Fable { room, figure },
-        },
+        reading: closed.reading,
     }
 }
 
 /// A member's standing as step 2 reads it, eligible or not: the readings the rules and the pick below weigh. The
 /// tier is the one step 2 can know, with no member kept on extra usage yet. The partition corrects it. `own` is the
 /// request's pin key where its Pace figures are the placement's own, as `choose` reads them, and `None` otherwise.
-/// Beside the facts, the round's limit on each window they carry a projection of.
+/// `closed` is the member's close as the selection read it (`close_of`). Beside the facts, the round's limit on the
+/// 5-hour window where they carry its projection.
 #[allow(clippy::too_many_arguments)]
 fn candidate_facts(
     state: &RoutingState,
@@ -10146,14 +10187,15 @@ fn candidate_facts(
     window: &str,
     blocking: Option<&CooldownRow>,
     obstacle: Option<&Obstacle>,
+    closed: Option<Closed>,
     own: Option<&PinKey>,
-) -> (CandidateFacts, BTreeMap<&'static str, f64>) {
+) -> (CandidateFacts, Option<f64>) {
     let (now, id) = (request.now, candidate.account_id.as_str());
     let account = snapshot.account(id);
     let kind = account.map(|a| a.kind);
     let sample = state.sample(id);
     let mut windows = BTreeMap::new();
-    let mut limits = BTreeMap::new();
+    let mut limit = None;
     let mut burn = BTreeMap::new();
     // A usage-based seat draws no plan window, so its facts list none, its spend window drawn below.
     if kind != Some(AccountKind::ApiKey) && !snapshot.usage_based(id) {
@@ -10167,6 +10209,9 @@ fn candidate_facts(
             BurnRead::Achieved,
             None,
         );
+        limit = projections
+            .get(FIVE_HOUR)
+            .map(|projection| projection.limit);
         if let Some(tier) = snapshot.priced_tier(id) {
             burn = state
                 .burn_shares(
@@ -10197,9 +10242,6 @@ fn candidate_facts(
                     facts.demand = Some(five_hour_demand(state, snapshot, pool, id, &burn, now));
                 }
                 windows.insert(name, facts);
-                if let Some(projection) = projections.get(name) {
-                    limits.insert(name, projection.limit);
-                }
             }
         }
     }
@@ -10326,10 +10368,7 @@ fn candidate_facts(
             with_main: false,
         },
         obstacle: obstacle.map(obstacle_facts),
-        closed: (Draw::of(request) == Draw::Lines)
-            .then(|| closed_at(state, snapshot, pool, id, window, now))
-            .flatten()
-            .map(closed_facts),
+        closed: closed.map(closed_facts),
         partition: None,
         rank: None,
         score: None,
@@ -10346,7 +10385,7 @@ fn candidate_facts(
             .slow_down_in_force(pool, id, now)
             .map(|entry| entry.factor),
     };
-    (facts, limits)
+    (facts, limit)
 }
 
 /// A subscription member's demand on the 5-hour window, share per hour, from the entry standing at step 2: the achieved
@@ -10409,7 +10448,6 @@ fn finish(
         pin_written,
         hold_place,
         shed_round,
-        trigger_windows,
         horizon_bounds,
         mark_cleared,
         pick,
@@ -10551,7 +10589,6 @@ fn finish(
         hold_place,
         pick: pick.as_ref(),
         directed,
-        trigger_windows: &trigger_windows,
         horizon_bounds: &horizon_bounds,
     };
     let (by, fact) = read.by_and_fact();
@@ -10604,8 +10641,7 @@ struct Readings<'r> {
     hold_place: Option<&'static str>,
     pick: Option<&'r Pick>,
     directed: Option<&'static str>,
-    trigger_windows: &'r [&'static str],
-    horizon_bounds: &'r [BTreeMap<&'static str, f64>],
+    horizon_bounds: &'r [Option<f64>],
 }
 
 fn summary_fact(key: &'static str, value: FactValue, unit: &'static str) -> SummaryFact {
@@ -10790,24 +10826,21 @@ impl Readings<'_> {
             // The 5-hour window, the one window the round tests, named by its utilization where its projection reads
             // over its round's limit: the comparison of the trigger's projection test, strict. A window that reads
             // spent can stand in the row though no round fires on it, and its utilization says so.
-            let limits = self
+            let limit = self
                 .candidates
                 .iter()
                 .position(|c| c.account_id == member.account_id)
-                .and_then(|i| self.horizon_bounds.get(i));
-            for name in self.trigger_windows.iter().copied() {
-                let limit = limits.and_then(|limits| limits.get(name)).copied();
-                if let Some(window) = member.windows.get(name).filter(|w| {
-                    w.projection
-                        .zip(limit)
-                        .is_some_and(|(projection, limit)| projection > limit)
-                }) {
-                    return vec![summary_fact(
-                        name,
-                        FactValue::Number(window.utilization),
-                        "percent",
-                    )];
-                }
+                .and_then(|i| self.horizon_bounds.get(i).copied().flatten());
+            if let Some(window) = member.windows.get(FIVE_HOUR).filter(|w| {
+                w.projection
+                    .zip(limit)
+                    .is_some_and(|(projection, limit)| projection > limit)
+            }) {
+                return vec![summary_fact(
+                    FIVE_HOUR,
+                    FactValue::Number(window.utilization),
+                    "percent",
+                )];
             }
         }
         self.pin
