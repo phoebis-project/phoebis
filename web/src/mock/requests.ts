@@ -1343,9 +1343,9 @@ export const OPUS_MORNING_SESSION_ID = 'e3b8d1f6-4a29-4c71-9d05-6b2a8f3c7e14';
 /** The laptop conversation on secondary that stamps its 5-hour window ahead of the 11:00 round, which walks its pin. */
 export const CLIMB_SESSION_ID = '5c9e7a31-8d24-4f60-b3a7-1e6d9c2f4b85';
 /** The desktop Fable conversation on primary whose demand puts primary's 7-day room under its Fable reservation. */
-export const RESERVATION_FABLE_SESSION_ID = 'd3a86b1f-7e42-4c95-a8d0-2b5f9e1c6a73';
+const RESERVATION_FABLE_SESSION_ID = 'd3a86b1f-7e42-4c95-a8d0-2b5f9e1c6a73';
 /** The desktop session whose one Sonnet 5.5 turn lands on primary beside the desktop Fable conversation. */
-export const RESERVATION_MARKED_SESSION_ID = 'f6c2a8d4-3b71-4e95-8a0c-5d9e1b7f2c63';
+const SONNET_BESIDE_FABLE_SESSION_ID = 'f6c2a8d4-3b71-4e95-8a0c-5d9e1b7f2c63';
 /**
  * The desktop session the mod released whole, its main agent after one turn, written out as its row lists past the
  * drawn ids.
@@ -1899,7 +1899,7 @@ function storySeeds(): StorySeed[] {
     reservationFable(t(10, 43), 10_200, 'req_d06a4e73-c29', { cacheRead: 47_200, cacheWrite1h: 900, input: 700, output: 1_230, thinking: 460 }),
     reservationFable(t(10, 52, 50), 9_000, 'req_71b5f2c8-e40', { cacheRead: 48_800, cacheWrite1h: 900, input: 700, output: 1_150, thinking: 430 }),
     reservationFable(t(11, 2, 40), 90_000, 'req_f15c7a28-d63', { cacheRead: 50_400, cacheWrite1h: 900, input: 700, output: 6_800, thinking: 5_200 }),
-    answered('primary', t(11, 5, 10), 7_400, { agentId: 'main', handWritten: true, id: 'req_a96e3d52-b18', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: RESERVATION_MARKED_SESSION_ID, unseeded: true, usage: { cacheWrite5m: 34_000, input: 2_000, output: 980 } }),
+    answered('primary', t(11, 5, 10), 7_400, { agentId: 'main', handWritten: true, id: 'req_a96e3d52-b18', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: SONNET_BESIDE_FABLE_SESSION_ID, unseeded: true, usage: { cacheWrite5m: 34_000, input: 2_000, output: 980 } }),
     // The shed session's next turn inside all's affinity window, which renews the pin the round's move wrote on primary
     // and reads the source the move left on it.
     answered('primary', t(11, 13, 40), 5_600, { agentId: 'e90b', handWritten: true, id: 'req_5d1f8c3a-b27', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheRead: 75_000, cacheWrite5m: 1_900, input: 1_400, output: 820 } }),
