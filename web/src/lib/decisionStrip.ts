@@ -541,6 +541,12 @@ const END_FRESH = 1.9;
 // which stands past the label's edges, so two partitions stand at least this far apart to keep the pill clear of a
 // neighbor's 58 px label.
 const PARTITION_GAP = 61;
+// A rung's `match` pill (54 px) stands past its label too, so two rungs stand at least this far apart to keep it clear
+// of the widest word a neighboring rung draws, the `content` word or the `none` pill (46 px each).
+const RUNG_GAP = 50;
+// The `exhausted` pill (79 px) stands past its station's label on both sides, so the station's neighbors stand at least
+// this far off to keep it clear of their 58 px labels.
+const EXHAUSTED_GAP = 69;
 // The shortest run from a line's last station to the termini, in units, so the termini stand past the last station at
 // any width.
 const END_MIN = 1;
@@ -609,6 +615,14 @@ const BRACKET_CLEAR = 3;
 
 const sum = (weights: number[]) => weights.reduce((n, w) => n + w, 0);
 const sameGroup = (a: Station, b: Station) => a.group !== null && a.group === b.group;
+/**
+ * The least room between two neighbors on a line, whatever the unit. The host's label stands above the line, clear of
+ * its neighbors' labels below it, so a gap beside the host takes no floor for the `exhausted` pill.
+ */
+const floorOf = (a: Station, b: Station, host: string | null): number => {
+  if (sameGroup(a, b)) return a.group === 'partitions' ? PARTITION_GAP : a.group === 'rungs' ? RUNG_GAP : 0;
+  return (a.step === 'exhausted' || b.step === 'exhausted') && a.id !== host && b.id !== host ? EXHAUSTED_GAP : 0;
+};
 const labelWidth = (unit: number) => Math.max(LABEL_MIN, Math.min(unit * 1.02, LABEL_MAX));
 
 /** The way on from a point to a terminus: straight when they share a level, else down through the knee. */
@@ -750,16 +764,23 @@ function layoutLine(model: StripModel, width: number, measured: LabelHeights | u
   const weights = line.slice(1).map((s, i) => (sameGroup(line[i], s) ? IN_GROUP : BETWEEN));
   const end = model.shape === 'pinned' ? END_PINNED : END_FRESH;
   const available = width - LEFT - RIGHT;
-  const partition = line.slice(1).map((s, i) => s.group === 'partitions' && sameGroup(line[i], s));
-  const floored = partition.filter(Boolean).length;
+  const floors = line.slice(1).map((s, i) => floorOf(line[i], s, model.host));
   const free = Math.min(UNIT_MAX, available / (sum(weights) + end));
-  // The room the partitions' floor takes past their unit comes out of the run to the termini while that run keeps a
-  // unit, so the gaps between groups keep their width: a tight card's widest pill (an exhausted decision's 79 px
-  // `exhausted`) needs every pixel of them. Past that, the floor comes out of the unit inside the width with the run
-  // held at a unit, so every station stays left of the termini at any width.
-  const extra = (u: number) => floored * Math.max(0, PARTITION_GAP - IN_GROUP * u);
-  const unit = extra(free) <= (end - END_MIN) * free ? free : (available - floored * PARTITION_GAP) / (sum(weights) - floored * IN_GROUP + END_MIN);
-  const gaps = weights.map((w, i) => (partition[i] ? Math.max(w * unit, PARTITION_GAP) : w * unit));
+  // The room the floors take past the unit comes out of the run to the termini while that run keeps a unit, so the
+  // gaps between groups keep their width. Past that, the floors come out of the unit inside the width with the run held
+  // at a unit, so every station stays left of the termini while the floors fit the width.
+  const extra = (u: number) => sum(weights.map((w, i) => Math.max(0, floors[i] - w * u)));
+  let unit = free;
+  if (extra(free) > (end - END_MIN) * free) {
+    // A floor that binds at one unit binds at each narrower unit too, so each pass narrows the unit by the floors the
+    // last one bound, and the unit settles once a pass binds no further floor.
+    for (let wider = Infinity; unit < wider; ) {
+      wider = unit;
+      const binds = floors.map((f, i) => f > weights[i] * wider);
+      unit = (available - sum(floors.filter((_, i) => binds[i]))) / (sum(weights.filter((_, i) => !binds[i])) + END_MIN);
+    }
+  }
+  const gaps = weights.map((w, i) => Math.max(w * unit, floors[i]));
   const run = Math.max(END_MIN * unit, end * unit - extra(unit));
   const y0 = (model.branch?.kind === 'rung' ? Y0_RUNG : Y0) + dy;
   const yu = YU + dy;

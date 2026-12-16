@@ -660,6 +660,20 @@ test("two partitions sit far enough apart that a badge pill wider than its label
   assert.ok(noFit - atCap >= 60.5 && windingDown - noFit >= 60.5, `the partitions sit ${noFit - atCap} and ${windingDown - noFit} px apart`);
 });
 
+test('an exhausted line whose Reserve floor binds only once the rungs and partitions narrow the unit keeps the termini their 150 px', async () => {
+  // The router's exhaustion of a pool whose one member cools: every partition, rung and the pick recorded, the pick
+  // hosting the cooling member. At a 1030 px strip the unit the strip's width gives leaves Exhausted and Reserve 69.5 px
+  // apart, and the unit the partitions' and the rungs' floors leave brings them under 69 px.
+  const base = await recordOf('req_ef099b34-453/1');
+  const partitions = step('partitions', 'none', d.PARTITION_FACTS.map((key) => fact(key, 'off')));
+  const walk = [step('pin', 'none'), step('eligible', 'none'), partitions, ...RUNGS_NONE(), step('pick', 'none', [fact('strategy', 'pace')]), step('exhausted', 'exhausted', [fact('kind', 'timed')]), step('reserve', 'none')];
+  const m = modelOf(built(base, walk, 'exhausted'));
+  assert.equal(m.host, 'pick');
+  const layout = d.layoutStrip(m, 1030);
+  assert.ok(layout.stations.reserve.x - layout.stations.exhausted.x >= 69 - 1e-9, `Reserve stands ${layout.stations.reserve.x - layout.stations.exhausted.x} px past Exhausted`);
+  assert.ok(layout.termini.chosen.x <= 1030 - 150 + 1e-9, `Chosen at ${layout.termini.chosen.x} px keeps the 150 px the termini take at the right`);
+});
+
 /** The chosen terminus's lead over the line's last station, and the unit it is read against. */
 const terminiLead = (m, layout) => ({ lead: layout.termini.chosen.x - Math.max(...m.stations.map((s) => layout.stations[s.id].x)), unit: layout.unit });
 
