@@ -1,6 +1,7 @@
 import type { DecisionKind, DecisionRecord, WalkStep } from '@/api/types';
+import { LINE_LABEL } from '@/lib/analytics';
 import { lookup } from '@/lib/counts';
-import { joinPresent } from '@/lib/format';
+import { joinPresent, upperFirst } from '@/lib/format';
 import { candidateVerdict, DECISION_KIND_LABEL, DECISION_KIND_TONE, formatFact, isMoveRule, PLACE_WORD, STEP_NAME, strategyWord, tierOf, verdictTone, verdictWord, WAIT_REASON_WORD, wordOf, words } from '@/lib/routingLog';
 import type { Chip, VerdictTone } from '@/lib/routingLog';
 
@@ -67,8 +68,8 @@ export const LEGACY_PARTITION_FACTS = ['spent', 'at_cap', 'above_ceiling', 'wind
 export const PARTITION_STATION_WORD: Record<(typeof PARTITION_FACTS)[number] | (typeof LEGACY_PARTITION_FACTS)[number], string> = {
   above_ceiling: 'Above ceiling',
   at_cap: 'At cap',
-  at_ceiling: 'At ceiling',
-  fable_reserved: 'Fable reserved',
+  at_ceiling: upperFirst(LINE_LABEL.at_ceiling),
+  fable_reserved: upperFirst(LINE_LABEL.fable_reserved),
   floor: 'Floor',
   no_fit: 'No fit',
   spent: 'Spent',

@@ -4,11 +4,11 @@ import { MEMBER_FIT_VALUES } from '@/api/types';
 import { inBand, regimeNames, tierCapacity, withRegime, type CostWindow } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { termEnded } from '@/lib/forms';
-import { endOf, flagOf, isPaidSource } from '@/lib/quota';
+import { endOf, flagOf, isPaidSource, windowOf } from '@/lib/quota';
 import { windingDown } from '@/lib/selection';
 import { windowKeyId } from '@/lib/windows';
 import { SHARED_WINDOWS, accountById, blankAccountRow, lastReadingOf } from './accounts';
-import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableStandingOf, runwaysOf, windowFitOf, type Runway } from './fit';
+import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, lineBinds, runwaysOf, windowFitOf, type Runway } from './fit';
 import { paceOf } from './lead';
 import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay } from './time';
@@ -49,12 +49,12 @@ const priorBurnOf = (key: CostWindow, account: Account, regime: string | null, p
  * then the Fable line on a pool that protects the Fable allowance where the 7-day room reads under the figure.
  */
 function lineWordOf(account: Account, pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>): MemberFit | null {
-  const week = account.windows.find((w) => w.id === '7d')?.utilization ?? null;
+  const week = windowOf(account, '7d')?.utilization ?? null;
   if (week === null) return null;
-  if (pool.weeklyCeiling < 1 && ceilingStandingOf(week, pool.weeklyCeiling) === 'at') return 'at_ceiling';
-  const fable = account.fableWindow?.utilization ?? null;
-  const figure = fable === null ? null : fableFigureOf(fable);
-  return pool.protectFableAllowance !== 'off' && figure !== null && fableStandingOf(week, figure) === 'at' ? 'fable_reserved' : null;
+  if (lineBinds('at_ceiling', pool, 'seven_day') && ceilingStandingOf(week, pool.weeklyCeiling) === 'at') return 'at_ceiling';
+  const fable = windowOf(account, '7d_fable')?.utilization ?? null;
+  const line = fable === null || !lineBinds('fable_reserved', pool, 'seven_day') ? null : fableLineOf(week, fable);
+  return line?.standing === 'at' ? 'fable_reserved' : null;
 }
 
 /**
@@ -123,11 +123,12 @@ export function servedFigures(accountId: string, now: number, pool: Pick<Pool, '
   const week = held.windows.find((w) => w.id === '7d');
   const fable = held.fableWindow;
   const bucket = lookup(WORST_BUCKET, accountId);
-  // Open to a request of a model with no week of its own: allowance left in both shared windows and no line.
-  const spent = SHARED_WINDOWS.some((key) => (account.windows.find((w) => w.id === windowKeyId(key))?.utilization ?? 0) >= 1);
+  // Open to a request of a model with no week of its own: allowance left in both shared windows and no line. Each
+  // regime's fit reads a spent shared window alike, so the base regime's serves.
+  const spent = regimeFits[0].fit === 'spent';
   const pace = paceOf(account, now, null, {
     burns: { seven_day: week?.burn ?? 0, seven_day_fable: fable?.burn ?? 0 },
-    figure: pool.protectFableAllowance !== 'off' && line === null && !spent,
+    figure: lineBinds('fable_reserved', pool, 'seven_day') && line === null && !spent,
     // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
     readings: {
       seven_day: week === undefined || week.utilization === null ? undefined : { reset: week.resetsAt, utilization: week.utilization },

@@ -10,7 +10,7 @@ import { fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtShare, fmtTime, fmtUsd, ins
 import { accountBound, transformationLabel, transformationOrder } from './inputTransformations';
 import { DECISION_KIND_LABEL, EVENT_KIND_LABEL } from './kinds';
 import { isFastScope, MODEL_SCOPE_PREFIX, PLAN_WORD_LABEL, planLabel, POLL_OUTCOME_LABEL, scopeLabel, scopeModel, shareLeft } from './quota';
-import { INELIGIBLE_LABEL, LAST_RESORT_LABEL, RESERVATION_SUBJECT, speedWord } from './selection';
+import { INELIGIBLE_LABEL, LAST_RESORT_LABEL, LAST_RESORT_TONE, type LastResort, speedWord } from './selection';
 import { ageWord, HOUR, MINUTE, span } from './time';
 import { knownWindowsFirst, storedFableKey, WINDOW_KEYS, WINDOW_LABEL, windowEntry, windowLabelOf, windowTag, windowTagOf } from './windows';
 
@@ -1074,7 +1074,7 @@ const SELF_NAMED = new Set(['score', 'standing']);
 const WARMTH_CAUSE_WORD: Record<string, string> = { chainless: 'no chain', class_auxiliary: 'auxiliary class', class_refreshes: 'refreshing class', continues_pin: 'continues the pin', count: 'token count' };
 const WARMTH_WORD: Record<string, string> = { refresh: 'warm' };
 /** Why the reservation's test fired no round, in the console's words. */
-const RESERVATION_WORD: Record<string, string> = Object.fromEntries(Object.entries(RESERVATION_SUBJECT).map(([reason, subject]) => [reason, `${subject} to move`]));
+const RESERVATION_WORD: Record<string, string> = { no_other_model: 'no session of another model to move', no_priced_burn: 'no session with a priced burn to move' };
 const SNAKE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/;
 const unitOf = (unit: string | null): FactUnit | null => FACT_UNIT_VALUES.find((u) => u === unit) ?? null;
 
@@ -1162,9 +1162,7 @@ function obstacleChip(text: string, record: DecisionRecord, now: number): Chip {
       ? operatorWords(member)
       : member !== undefined && member.obstacle !== null && member.obstacle.name === name
         ? rowObstacleChip(member, member.obstacle, now)
-        : member?.closed?.line === name
-          ? closedChip(member.closed, now)
-          : obstacleNameChip(name);
+        : (closedAs(member?.closed ?? null, name, now) ?? obstacleNameChip(name));
   return id === '' ? { label: 'obstacle', title, value } : { label: id, labelEntity: accountEntity(id), title, value };
 }
 
@@ -1481,7 +1479,7 @@ function cooledWords(reason: string | null, window: string | null): string {
   return words(r || 'cooldown');
 }
 
-const untilWords = (o: NonNullable<RecordCandidate['obstacle']>, now: number): string => (o.until === null ? '' : ` until ${formatFact(o.until, 'time', now)}`);
+const untilWords = (o: { until: string | null }, now: number): string => (o.until === null ? '' : ` until ${formatFact(o.until, 'time', now)}`);
 
 /**
  * The scope a cooldown's words leave out, as the account page spells it: the model a cooldown holds. It follows `for`,
@@ -1512,7 +1510,7 @@ const spentChip = (o: NonNullable<RecordCandidate['obstacle']>, now: number): { 
  * member there. While the close holds, a reading two points short of the line keeps it, so the figures name no side.
  */
 function closedChip(closed: RecordClosed, now: number): Chip {
-  const until = closed.until === null ? '' : ` until ${formatFact(closed.until, 'time', now)}`;
+  const until = untilWords(closed, now);
   const tag = windowTagWord(closed.window);
   const read: [string, number | null][] = [
     [`${tag} room`, closed.room],
@@ -1523,6 +1521,9 @@ function closedChip(closed: RecordClosed, now: number): Chip {
   const figures = read.flatMap(([label, share]) => (share === null ? [] : [`${label} ${fmtPct(share)}`]));
   return { title: `${[...figures, `closed since ${formatFact(closed.since, 'time', now)}`].join(', ')}${until}`, value: `${wordOf(LINE_LABEL, closed.line)}${until}` };
 }
+
+/** A member's close as its chip where the close names the line `word`, none otherwise. */
+const closedAs = (closed: RecordClosed | null, word: string | null, now: number): Chip | null => (closed !== null && closed.line === word ? closedChip(closed, now) : null);
 
 /**
  * A failover's cause in one spelling for the event card and the record card: a cooldown's reason and window as
@@ -1574,17 +1575,12 @@ function rowObstacleChip(c: RecordCandidate, obstacle: NonNullable<RecordCandida
 }
 
 /**
- * The chip of a member whose fit fell short, on a placement's own member and on a move's destination alike: rewrite
- * only, least bad and the Fable line's word warn, an ending account is neutral, and a member with no allowance left or
- * at the ceiling line reads in the tone the Pools card gives the word.
+ * The chip of a member whose fit fell short, on a placement's own member and on a move's destination alike: each word
+ * in the tone the Pools card gives it, but an ending account, which is neutral here.
  */
 const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = {
-  at_ceiling: { tone: 'serious', word: LAST_RESORT_LABEL.at_ceiling },
+  ...Object.fromEntries((Object.keys(LAST_RESORT_TONE) as LastResort[]).map((fit) => [fit, { tone: LAST_RESORT_TONE[fit], word: LAST_RESORT_LABEL[fit] }])),
   ending: { tone: 'neutral', word: 'ending' },
-  fable_reserved: { tone: 'warning', word: LAST_RESORT_LABEL.fable_reserved },
-  least_bad: { tone: 'warning', word: LAST_RESORT_LABEL.least_bad },
-  rewrite_only: { tone: 'warning', word: LAST_RESORT_LABEL.rewrite_only },
-  spent: { tone: 'serious', word: LAST_RESORT_LABEL.spent },
 };
 
 /**
@@ -1594,13 +1590,12 @@ const FIT_CHIP: Record<string, { tone: VerdictTone; word: string }> = {
  */
 function verdictChipOf(c: RecordCandidate, now: number): { chip: Chip | null; tone: VerdictTone | null } {
   const untoned = (chip: Chip | null) => ({ chip, tone: null });
-  const closedAs = (word: string | null): Chip | null => (c.closed !== null && c.closed.line === word ? closedChip(c.closed, now) : null);
   if (c.obstacle !== null) return untoned(rowObstacleChip(c, c.obstacle, now));
-  if (c.partition !== null) return untoned(closedAs(c.partition) ?? { title: hintOf(c.partition), value: wordOf(PARTITION_WORD, c.partition) });
+  if (c.partition !== null) return untoned(closedAs(c.closed, c.partition, now) ?? { title: hintOf(c.partition), value: wordOf(PARTITION_WORD, c.partition) });
   // The cap held the request on its member whatever that member's fit, so the cap explains the hold.
   if (c.verdict === 'held_on' && c.inFlight >= c.inFlightCap) return untoned(plain('at its cap'));
   const fit = c.fit === null ? undefined : lookup(FIT_CHIP, c.fit);
-  if (fit !== undefined) return { chip: closedAs(c.fit) ?? plain(fit.word), tone: fit.tone };
+  if (fit !== undefined) return { chip: closedAs(c.closed, c.fit, now) ?? plain(fit.word), tone: fit.tone };
   return untoned(placementChipOf(c) ?? (c.closed === null ? null : closedChip(c.closed, now)));
 }
 

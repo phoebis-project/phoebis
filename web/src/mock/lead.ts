@@ -2,6 +2,7 @@ import type { Account } from '@/api/types';
 import { modelWeeks, pricedWindow } from '@/lib/costs';
 import { endOf, isPaidSource } from '@/lib/quota';
 import { HOUR } from '@/lib/time';
+import { fableFigureOf } from './fit';
 import { round } from './round';
 import { TABLES } from './samples';
 
@@ -70,7 +71,7 @@ export function paceOf(
   // The whole Fable room takes an open account's score to zero as the account nears its line, and the forecast lets a
   // closed account rank by its expected Fable use.
   const room = fable === undefined ? 0 : Math.max(0, 1 - fable.utilization);
-  const fableReservation = !reads.reserve || window !== 'seven_day' || fable === undefined || factor === null ? null : factor * (reads.figure ? room : Math.min(room, fableBurn * hours));
+  const fableReservation = !reads.reserve || window !== 'seven_day' || fable === undefined || factor === null ? null : reads.figure ? fableFigureOf(fable.utilization) : factor * Math.min(room, fableBurn * hours);
   // Beside a reservation the score takes off only the burn of the pins whose model draws no Fable week. The mock keeps
   // one 7-day burn per account, so the Fable pins' part of it is their Fable week burn in the 7-day window's share.
   const burn = fableReservation === null ? whole : Math.max(0, whole - factor! * fableBurn);

@@ -42,7 +42,7 @@ import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf,
 import { minuteSpan } from '@/lib/quota';
 import { aroundSubject, logHref, words } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
-import { GROUP_LABEL, INELIGIBLE_LABEL, LAST_RESORT_LABEL, RULE_NOTE, STRATEGY_LABEL, cooldownBadge, kindOrdered, memberSpeed, overageBadge, poolRegimes, poolStatusSentence, selectionOrder, spentBadge, type LastResort as LastResortWord, type Placement, type StandingBadge, windingDownBadge } from '@/lib/selection';
+import { GROUP_LABEL, INELIGIBLE_LABEL, LAST_RESORT_LABEL, LAST_RESORT_TONE, RULE_NOTE, STRATEGY_LABEL, cooldownBadge, kindOrdered, memberSpeed, overageBadge, poolRegimes, poolStatusSentence, selectionOrder, spentBadge, type LastResort as LastResortWord, type Placement, type StandingBadge, windingDownBadge } from '@/lib/selection';
 
 const POOL_STATUS_TONE = { active: 'good', degraded: 'warning', disabled: 'neutral', exhausted: 'critical' } as const;
 // Every field of these groups belongs to the expert view, so with the mode off a group has nothing to show and leaves
@@ -997,20 +997,19 @@ function Eligibility({ verdict, account, now, periodEnd }: { account: Account | 
 }
 
 /**
- * Each word of a fit: the clause that closes the row's hover, the sentence its chip's title draws and the chip's tone.
- * The wind-down's countdown carries its own title.
+ * Each word of a fit: the clause that closes the row's hover and the sentence its chip's title draws. The wind-down's
+ * countdown carries its own title.
  */
-const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string | null; tone: 'serious' | 'warning' }> = {
-  at_ceiling: { taken: "its weekly windows read under the pool's weekly ceiling again", title: "A weekly window stands at the pool's weekly ceiling", tone: 'serious' },
-  ending: { taken: 'no other account can take a fresh session', title: null, tone: 'warning' },
+const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string | null }> = {
+  at_ceiling: { taken: "its weekly windows read under the pool's weekly ceiling again", title: "A weekly window stands at the pool's weekly ceiling" },
+  ending: { taken: 'no other account can take a fresh session', title: null },
   fable_reserved: {
     taken: 'its 7-day room passes the room its Fable week left needs, or under Steer once no other account is open to the session',
     title: 'Its 7-day room stands under the room its Fable week left needs, which the pool holds for Fable',
-    tone: 'warning',
   },
-  least_bad: { taken: 'no account fits a fresh session', title: 'A shared window stands at or past its ceiling', tone: 'warning' },
-  rewrite_only: { taken: 'no account fits a fresh session', title: "A fresh session's burn would carry a shared window past its ceiling before it resets", tone: 'warning' },
-  spent: { taken: 'no other account has allowance left', title: 'A shared window has no allowance left', tone: 'serious' },
+  least_bad: { taken: 'no account fits a fresh session', title: 'A shared window stands at or past its ceiling' },
+  rewrite_only: { taken: 'no account fits a fresh session', title: "A fresh session's burn would carry a shared window past its ceiling before it resets" },
+  spent: { taken: 'no other account has allowance left', title: 'A shared window has no allowance left' },
 };
 
 /**
@@ -1021,7 +1020,8 @@ const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string |
 function LastResort({ placement, now }: { now: number; placement: Placement }) {
   const word = placement.lastResort;
   if (word === null) return null;
-  const { title, tone } = LAST_RESORT_WORDS[word];
+  const { title } = LAST_RESORT_WORDS[word];
+  const tone = LAST_RESORT_TONE[word];
   if (word === 'ending') return placement.end === null ? <Badge tone={tone}>{LAST_RESORT_LABEL[word]}</Badge> : <WordedBadge tone={tone} badge={windingDownBadge(placement.end, now)} />;
   return (
     <Badge tone={tone} title={title ?? undefined}>
@@ -1556,18 +1556,13 @@ function PoolDialog({
     // Fable line.
     const stored = new Map((pool?.members ?? []).map((m) => [m.accountId, m]));
     const previewed = previewInput(input, form, opened);
-    const preview = shedPreview(
-      {
-        ...previewed,
-        members: previewed.members.map((m) => ({ ...m, eligible: stored.get(m.accountId)?.eligible })),
-      },
-      accounts,
-      pinsRead.current ?? [],
-      now,
-      pool?.slowDown ?? false,
-    );
-    const slowPreview = slowDownPreview({ ...previewed, members: previewed.members.map((m) => ({ ...m, factor: stored.get(m.accountId)?.factor ?? null })) }, accounts);
-    const weekly = weeklyPreview({ ...previewed, members: previewed.members.map((m) => ({ ...m, fableLine: stored.get(m.accountId)?.fableLine ?? null })) }, accounts);
+    const members = previewed.members.map((m) => {
+      const saved = stored.get(m.accountId);
+      return { ...m, eligible: saved?.eligible, fableLine: saved?.fableLine ?? null, factor: saved?.factor ?? null };
+    });
+    const preview = shedPreview({ ...previewed, members }, accounts, pinsRead.current ?? [], now, pool?.slowDown ?? false);
+    const slowPreview = slowDownPreview({ ...previewed, members }, accounts);
+    const weekly = weeklyPreview({ ...previewed, members }, accounts);
     // Each ceiling stands alone in its group, so it takes a row of its own.
     const ceilingField = (key: 'fiveHourCeiling' | 'weeklyCeiling', hint: string) => (
       <Field label={SHARE_FIELD_LABELS[key]} hint={hint}>

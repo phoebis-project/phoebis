@@ -10,8 +10,11 @@ import { HOUR } from './time';
 
 /** The plan windows a model draws: both shared windows, and a Fable model its week as well. */
 export const drawnWindows = (model: string): string[] => [...SHARED_WINDOWS, ...modelWeeks(TABLES, model)];
-/** The weekly window the pick prices a pin's rewrite in: the model's week where it draws one, else the 7-day window. */
-export const rewriteWindowOf = (model: string): string => modelWeeks(TABLES, model)[0] ?? 'seven_day';
+/**
+ * The weekly window of `model`: its own week where it draws one, else the 7-day window. The router judges a request of
+ * the model at the lines in it, and the pick prices a pin's rewrite in it.
+ */
+export const weekWindowOf = (model: string): string => modelWeeks(TABLES, model)[0] ?? 'seven_day';
 const proWeekOf = (usage: Usage, model: string, client: string | null): number | null => equivalentIn(tablesFor(client), model, usage, false);
 /** A cache write of `tokens` at the TTL `ttlMs`, on the row the router books for that TTL. */
 const cacheWriteOf = (tokens: number, ttlMs: number): Usage => ({ cacheRead: 0, cacheWrite1h: ttlMs >= HOUR ? tokens : 0, cacheWrite5m: ttlMs >= HOUR ? 0 : tokens, input: 0, output: 0 });
@@ -23,12 +26,12 @@ const cacheWriteOf = (tokens: number, ttlMs: number): Usage => ({ cacheRead: 0, 
 export const proWeekRewriteOf = (tokens: number, model: string, client: string | null, ttlMs: number): number | null =>
   proWeekOf(cacheWriteOf(tokens, ttlMs), model, client);
 /**
- * The same rewrite as the Pro share it spends of the week the pin's model draws (`rewriteWindowOf`), the Fable week for
+ * The same rewrite as the Pro share it spends of the week the pin's model draws (`weekWindowOf`), the Fable week for
  * a Fable model, where the router prices a pin's move. Null for a model without a weight on that week.
  */
 export const modelWeekRewriteOf = (tokens: number, model: string, client: string | null, ttlMs: number): number | null => {
   const costs = tablesFor(client);
-  return shareIn(costs, rewriteWindowOf(model), anchorTier(costs), model, cacheWriteOf(tokens, ttlMs), false);
+  return shareIn(costs, weekWindowOf(model), anchorTier(costs), model, cacheWriteOf(tokens, ttlMs), false);
 };
 /** The same Pro-week figure of `tokens` as output, which the session pays again for the thinking a move drops. */
 const proWeekOutputOf = (tokens: number, model: string, client: string | null): number | null =>

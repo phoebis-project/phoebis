@@ -19,7 +19,7 @@ import { WINDOW_KEY } from '@/lib/windows';
 import { ACCOUNTS, QUOTA_HISTORY, SAMPLED_WINDOWS, SHARED_WINDOWS, accountById, lastReadingOf, rankTier, sharedWindowsOf } from './accounts';
 import type { HourlyRollup } from './analytics';
 import { cellsFor, promptOf } from './catalog';
-import { fableFigureOf, fableStandingOf } from './fit';
+import { fableLineOf, isLineWord, lineBinds } from './fit';
 import { leadOf, leftPerHour, paceDeadline, paceHours } from './lead';
 import { DELETED_ACCOUNTS, RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { createRng, type Rng } from './rng';
@@ -599,9 +599,9 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
     const reset = reading?.resetsAt ? Date.parse(reading.resetsAt) : null;
     const deadline = paceDeadline(accountById.get(id)!, reset, atMs);
     const fable = windows.find((w) => w.id === '7d_fable')?.utilization ?? null;
-    const figure = pool.protectFableAllowance === 'off' || windowId !== '7d' || fable === null ? null : fableFigureOf(fable);
-    const open = figure !== null && reading?.utilization != null && fableStandingOf(reading.utilization, figure) !== 'at';
-    return leftPerHour(reading?.utilization ?? 0, deadline, atMs) - (open ? figure / paceHours(deadline, atMs) : 0);
+    const week = reading?.utilization ?? null;
+    const line = !lineBinds('fable_reserved', pool, WINDOW_KEY[windowId]) || fable === null || week === null ? null : fableLineOf(week, fable);
+    return leftPerHour(reading?.utilization ?? 0, deadline, atMs) - (line !== null && line.standing !== 'at' ? line.figure / paceHours(deadline, atMs) : 0);
   };
   const ranked = ids.map((id) => ({ id, score: scoreOf(id), tier: tierOf(id) }));
   ranked.sort((x, y) => {
@@ -3336,9 +3336,6 @@ export const membersAt = (pool: PoolSeed, at: number) => [
   ...DELETED_ACCOUNTS.filter((d) => d.poolId === pool.id && d.createdAt <= at && at < d.deletedAt),
 ];
 
-/** The words of the two lines, which name the obstacle of an account that a refusing line holds out. */
-const LINE_OBSTACLES: readonly string[] = ['at_ceiling', 'fable_reserved'];
-
 /**
  * The router's answer when no member is left, read off the members' obstacles in the engine's precedence: the fast
  * lane's soonest reset, the usage credits where every obstacle is theirs, the soonest dated cooldown, budget or line,
@@ -3351,15 +3348,14 @@ export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacl
   const untilOf = (until: string | null) => (until === null ? Number.POSITIVE_INFINITY : Date.parse(until));
   const fastLane = obstacles.filter((o) => o.name === 'cooldown' && o.reason === 'fast_rate_limit').map((o) => untilOf(o.until));
   if (fastLane.length) return answer('fast_lane', { deadline: iso(Math.min(...fastLane)) });
-  const lineOf = (name: string) => (LINE_OBSTACLES.includes(name) ? name : null);
-  const credits = obstacles.flatMap((o) => (o.name === 'credits' ? [o.reason] : o.name === 'budget' || lineOf(o.name) !== null ? [null] : o.name === 'cooldown' ? [o.reason === 'fast_credits' ? o.window : null] : []));
+  const credits = obstacles.flatMap((o) => (o.name === 'credits' ? [o.reason] : o.name === 'budget' || isLineWord(o.name) ? [null] : o.name === 'cooldown' ? [o.reason === 'fast_credits' ? o.window : null] : []));
   if (credits.length && credits.every((x) => x !== null)) return answer('fast_credits', { reason: credits[0] });
   const dated = obstacles.flatMap((o): { line: string | null; reason: string | null; until: number; window: string | null }[] =>
     o.name === 'budget'
       ? [{ line: null, reason: 'budget', until: untilOf(o.until), window: 'overage' }]
       : o.name === 'cooldown'
         ? [{ line: null, reason: o.reason, until: untilOf(o.until), window: o.reason === 'fast_credits' ? 'overage' : o.window }]
-        : lineOf(o.name) !== null && o.until !== null
+        : isLineWord(o.name) && o.until !== null
           ? [{ line: o.name, reason: o.name, until: untilOf(o.until), window: o.window }]
           : [],
   );

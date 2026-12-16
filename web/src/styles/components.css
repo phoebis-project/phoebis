@@ -1521,7 +1521,8 @@ textarea.input {
   container-type: inline-size;
 }
 
-.dialog-group__title {
+.dialog-group__title,
+.dialog-group__part {
   font-size: var(--body-size);
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -1547,9 +1548,6 @@ textarea.input {
 .dialog-group__part {
   margin: 6px 0 -4px;
   padding-top: 16px;
-  font-size: var(--body-size);
-  font-weight: 600;
-  letter-spacing: -0.01em;
   border-top: 1px solid var(--hairline);
 }
 

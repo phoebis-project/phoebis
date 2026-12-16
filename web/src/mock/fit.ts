@@ -19,6 +19,17 @@ const CEILING_FIELD = { five_hour_ceiling: 'fiveHourCeiling', weekly_ceiling: 'w
 /** A window's own ceiling on a pool by its wire key. */
 export const ceilingOn = (pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'>, window: string): number => pool[CEILING_FIELD[ceilingSettingOf(window)]];
 
+/** The two lines by their words, in the order the router reads them. */
+export const LINES = ['at_ceiling', 'fable_reserved'] as const;
+export type LineWord = (typeof LINES)[number];
+export const isLineWord = (word: string | null): word is LineWord => LINES.some((line) => line === word);
+
+/**
+ * Whether a line binds a request judged in `judged` on the pool: a ceiling under 1.0, or an option other than `off`.
+ */
+export const lineBinds = (line: LineWord, pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, judged: string): boolean =>
+  line === 'at_ceiling' ? pool.weeklyCeiling < 1 : pool.protectFableAllowance !== 'off' && judged === 'seven_day';
+
 /** How far under a line a reading keeps a close that a selection noted, the router's `SPENT_MARGIN`. */
 export const LINE_MARGIN = 0.02;
 
@@ -47,6 +58,15 @@ export function fableStandingOf(week: number, figure: number): LineStanding | nu
   return room < figure ? 'at' : room < figure + LINE_MARGIN ? 'within' : 'past';
 }
 
+/**
+ * The Fable line off a Fable week's reading, and where the 7-day prediction `week` stands against it, none where
+ * `fableFigureOf` answers no figure. The standing is none at the 7-day wall, as `fableStandingOf` answers it.
+ */
+export function fableLineOf(week: number, fableUtilization: number): { figure: number; standing: LineStanding | null } | null {
+  const figure = fableFigureOf(fableUtilization);
+  return figure === null ? null : { figure, standing: fableStandingOf(week, figure) };
+}
+
 /** A bounded runway on a window, and whether it ends short of the window's horizon. */
 export interface Runway {
   /** Whether the runway ends past its window's reset, which takes the line away first. False with no reset. */
@@ -65,12 +85,15 @@ interface WindowFit {
   wallRunwayMs: number | null;
 }
 
+/** A window's prediction: its reading with the bookings on it. */
+export const predictedOf = (reading: { reserved: number | null; utilization: number }): number => reading.utilization + (reading.reserved ?? 0);
+
 /**
  * Each runway is the time until the prediction with the rewrite, rising at `burn`, reaches its line: zero where it
  * stands there already and unbounded with no burn, as the router's `time_to` reads it.
  */
 export function windowFitOf(reading: { reserved: number | null; utilization: number }, ceiling: number, rewrite: number, burn: number): WindowFit {
-  const predicted = reading.utilization + (reading.reserved ?? 0);
+  const predicted = predictedOf(reading);
   const runwayTo = (line: number) => (predicted + rewrite >= line ? 0 : burn <= 0 ? null : Math.round(((line - predicted - rewrite) / burn) * HOUR));
   return { lands: predicted + rewrite < ceiling, runwayMs: runwayTo(ceiling), spent: reading.utilization >= 1, wallRunwayMs: runwayTo(1) };
 }

@@ -12,8 +12,6 @@ export const GROUP_LABEL = ['plan', 'overage', 'metered'] as const;
 
 /** Whether selection walks the kind tiers for this pool: the operator's answer alone. */
 export const kindOrdered = (pool: Pool) => pool.preferSubscription;
-/** What each reason the router cancelled a reservation round for found missing, as the routing log words it. */
-export const RESERVATION_SUBJECT = { no_other_model: 'no session of another model', no_priced_burn: 'no session with a priced burn' } as const;
 export const RULE_NOTE = 'A request for a Fable model is placed on the Fable window instead, which this card does not draw.';
 
 /** Why the router skips a member: its own verdict, as the pool view reports it. */
@@ -33,6 +31,24 @@ export const LAST_RESORT_LABEL: Record<LastResort, string> = {
   rewrite_only: 'rewrite only',
   spent: 'window spent',
 };
+/** The tone a word's chip reads in: the serious one with no allowance left and at the ceiling line, else a warning. */
+export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
+  at_ceiling: 'serious',
+  ending: 'warning',
+  fable_reserved: 'warning',
+  least_bad: 'warning',
+  rewrite_only: 'warning',
+  spent: 'serious',
+};
+
+/** Whether a weekly reading stands at the weekly ceiling line: a ceiling under 1 and the reading at or over it. */
+export const atWeeklyCeiling = (used: number, ceiling: number): boolean => ceiling < 1 && used >= ceiling;
+
+/**
+ * Whether a 7-day reading stands at the Fable line that the pools route serves: a line at all, the reading under 1,
+ * since at the 7-day wall the rules of a spent window decide, and the 7-day room under the line.
+ */
+export const atFableLine = (week: number, fableLine: number | null): boolean => fableLine !== null && week < 1 && 1 - week < fableLine;
 
 /**
  * Whether the router refuses a fresh session on an eligible member of this fit: at the ceiling line, at the Fable line
@@ -44,7 +60,7 @@ const refusedAt = (pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, 
   if (fit !== 'spent') return fit === 'at_ceiling' || (fit === 'fable_reserved' && refusesFable);
   const week = windowOf(account, '7d')?.utilization ?? null;
   if (week === null) return false;
-  return (pool.weeklyCeiling < 1 && week >= pool.weeklyCeiling) || (refusesFable && member.fableLine !== null && week < 1 && 1 - week < member.fableLine);
+  return atWeeklyCeiling(week, pool.weeklyCeiling) || (refusesFable && atFableLine(week, member.fableLine));
 };
 
 /**

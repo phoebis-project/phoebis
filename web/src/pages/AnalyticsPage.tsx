@@ -26,7 +26,7 @@ import { SectionBar, sectionPanel } from '@/components/SectionBar';
 import { SortControl } from '@/components/SortControl';
 import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, type AnalyticsAddress, type SortDir } from '@/lib/address';
 import { NO_RESET_IN_RANGE, allowanceRows, fleetFigures, rangeAllowanceSpan, resetInstant, weeklyKeys, weeklyResetsKey, type AllowanceFigure, type AllowanceRow, type FleetFigure } from '@/lib/allowance';
-import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, bucketsCover, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, moveFitLabel, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedFromCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
+import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, bucketsCover, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, LINE_LABEL, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedFromCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
 import { ignoredNote, type AnalyticsControl } from '@/lib/analyticsControls';
 import { bucketSizeFor } from '@/lib/buckets';
 import { CACHE_MISS_REASONS, WASTED_PROBE_LABEL, WASTED_PROBE_REASONS, missLabel, missReasonOrder, missShort, relayReason } from '@/lib/cache';
@@ -42,6 +42,7 @@ import { useAsync, useHashSection, useQueryFilters, useRangeTakenAt, useResizeOb
 import { accountBound, transformationLabel, transformationOrder } from '@/lib/inputTransformations';
 import { rateKind, REFUSED_TITLE } from '@/lib/requests';
 import { CLIENT_PATTERNS_PLAIN, linkedKeyIds, refusalLink, requestsLink, type RequestsLinkInput, type RequestsLinkTarget } from '@/lib/requestsLink';
+import { wordOf } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
 import { HOUR } from '@/lib/time';
 import { DOLLAR_PARTS, partsOf, plainOutputOf } from '@/lib/tokenBar';
@@ -2427,7 +2428,7 @@ function RewritesCard({ answer, axis, error, inForce, partial }: { answer: Rewri
               drawn.map((fit) => (
                 <li key={fit}>
                   <span className="legend__swatch legend__swatch--rect" style={{ background: fitColor(ink, fit) }} />
-                  {moveFitLabel(fit)}
+                  {wordOf(LINE_LABEL, fit)}
                 </li>
               ))
             )}
@@ -2441,9 +2442,9 @@ function RewritesCard({ answer, axis, error, inForce, partial }: { answer: Rewri
                   <li key={reason}>
                     <span className="hbars__label">{label}</span>
                     <div className="hbars__track">
-                      <span className="hbars__stack" role="img" aria-label={`${label}: ${fits.map(([fit, k]) => `${moveFitLabel(fit)} ${fmtInt(k)}`).join(', ')}`} style={{ width: `${(n / longest) * 100}%` }}>
+                      <span className="hbars__stack" role="img" aria-label={`${label}: ${fits.map(([fit, k]) => `${wordOf(LINE_LABEL, fit)} ${fmtInt(k)}`).join(', ')}`} style={{ width: `${(n / longest) * 100}%` }}>
                         {fits.map(([fit, k]) => (
-                          <span key={fit} className="hbars__seg" title={`${moveFitLabel(fit)} ${fmtInt(k)}`} style={{ background: fitColor(ink, fit), flexGrow: k }} />
+                          <span key={fit} className="hbars__seg" title={`${wordOf(LINE_LABEL, fit)} ${fmtInt(k)}`} style={{ background: fitColor(ink, fit), flexGrow: k }} />
                         ))}
                       </span>
                     </div>

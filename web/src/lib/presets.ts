@@ -3,7 +3,7 @@ import { groupInto } from './counts';
 import { byteOrder, instant, noun, percentText, plural } from './format';
 import { openMark, pinTtlMs } from './keepalive';
 import { endOf, flagOf, isPaidSource, largestShare, minuteSpan, windowOf } from './quota';
-import { speedWord, windingDown } from './selection';
+import { atFableLine, atWeeklyCeiling, speedWord, windingDown } from './selection';
 import { compareFigures } from './sort';
 import { HOUR } from './time';
 import { WINDOW_SHORT } from './windows';
@@ -184,7 +184,7 @@ const windowStart = (w: RateLimitWindow, now: number): number | null => {
 };
 
 /** A plan window a session draws: the shared windows, then the week. The round's trigger reads the 5-hour one alone. */
-export type ShedWindow = '5h' | '7d' | '7d_fable';
+type ShedWindow = '5h' | '7d' | '7d_fable';
 const PLAN_WINDOWS: ShedWindow[] = ['5h', '7d', '7d_fable'];
 const SHARED_WINDOWS: ShedWindow[] = PLAN_WINDOWS.slice(0, 2);
 
@@ -220,7 +220,6 @@ export interface ShedHot {
   id: string;
   label: string;
   projection: number;
-  window: ShedWindow;
 }
 
 /** A member whose 5-hour window is under the round's age hold: the window's age and the hold, both in milliseconds. */
@@ -234,7 +233,7 @@ export interface ShedPreview {
    * equals. Null with none to read. A 5-hour window under the hold is out of the reading, so the nearest is among the
    * windows a round would read.
    */
-  closest: { horizon: number; label: string; projection: number; window: ShedWindow } | null;
+  closest: { horizon: number; label: string; projection: number } | null;
   /** The excess the marks take off, in share an hour, each member's in the share of the window that fired it. */
   covered: number;
   /** The members whose 5-hour window projects over the round's line under the hold and is not spent, in the members'
@@ -281,7 +280,7 @@ export interface ShedPreview {
 type RoundPin = PoolPin & { standing: boolean };
 /** A window as the trigger tests it: its projection against the line at the horizon, and the speed a round there
  *  divides each pin's burn by. */
-type WindowRead = { horizon: number; id: ShedWindow; line: number; projection: number; speed: number };
+type WindowRead = { horizon: number; line: number; projection: number; speed: number };
 /** The words the router's predicates leave a pin out of a round under, in the order it tests them. */
 type LeftOut = 'account_bound' | 'ended' | 'fast_lane';
 /**
@@ -293,6 +292,18 @@ const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast'>): LeftOut
   if (p.ended) return 'ended';
   return p.accountBound ? 'account_bound' : null;
 };
+
+/** Each member whose account loaded, with that account, in the order the Members group lists them: by priority, then
+ *  by label. */
+function loadedMembers<M extends { accountId: string; priority: number }>(members: M[], accounts: Account[]): { account: Account; member: M }[] {
+  const byId = new Map(accounts.map((a) => [a.id, a]));
+  return members
+    .flatMap((member) => {
+      const account = byId.get(member.accountId);
+      return account === undefined ? [] : [{ account, member }];
+    })
+    .sort((a, b) => a.member.priority - b.member.priority || a.account.label.localeCompare(b.account.label));
+}
 
 /**
  * The shedding round's dry run on the 5-hour window, replayed from the data the routes serve. Each member's served
@@ -350,17 +361,12 @@ export function shedPreview(
   now: number,
   savedSlowDown: boolean,
 ): ShedPreview {
-  const byId = new Map(accounts.map((a) => [a.id, a]));
-  const listed = pool.members
-    .flatMap((m) => {
-      const account = byId.get(m.accountId);
-      if (account === undefined) return [];
-      // A member the form adds holds no stored verdict, so its account's own row stands in for the router's obstacles,
-      // which leave a paused or a flagged account out ahead of each fit.
-      const eligible = m.eligible === undefined ? account.routingEnabled && flagOf(account.status) === null : m.eligible === 'eligible';
-      return [{ account, eligible, end: endOf(account, now), priority: m.priority }];
-    })
-    .sort((a, b) => a.priority - b.priority || a.account.label.localeCompare(b.account.label));
+  const listed = loadedMembers(pool.members, accounts).map(({ account, member }) => {
+    // A member the form adds holds no stored verdict, so its account's own row stands in for the router's obstacles,
+    // which leave a paused or a flagged account out ahead of each fit.
+    const eligible = member.eligible === undefined ? account.routingEnabled && flagOf(account.status) === null : member.eligible === 'eligible';
+    return { account, eligible, end: endOf(account, now) };
+  });
   // The preview's reading of the gate: a sibling has runway for a pin while its served projection sits under the
   // window's own ceiling on every window the pin's model draws. The router also adds the pin's rewrite and burn and
   // counts the round's planned reservations, which the served figures cannot replay, so this is an approximation of its
@@ -414,13 +420,13 @@ export function shedPreview(
     (p) => p.accountId,
   );
   /**
-   * One round's walk on `account` over its pins on the 5-hour window, toward the target `targetOf` reads off the walked
+   * One round's walk on `account` over its pins on the 5-hour window, toward `excess` capped at `shedCap` of the walked
    * burn. The served burn is a pin's share of the window its `burnWindow` names, the 5-hour window on each account a
    * round runs on, and a pin served in dollars has no share, so it reads unpriced, unless its dollars decay to 0, where
    * it leaves under `no_burn`. Each burn reads over the round's `speed`, which reads other than 1 in the stretch round
    * alone, whose excess the router reads off the unslowed demand.
    */
-  const walkOn = (account: Account, onAccount: RoundPin[], speed: number, targetOf: (total: number) => number) => {
+  const walkOn = (account: Account, onAccount: RoundPin[], speed: number, excess: number) => {
     const burnOf = (p: RoundPin) => {
       const served = p.burn === null || p.burnUnit !== 'window_share' ? null : burnDecayed(p.burn, p.burnAt, now, windowMs);
       return { burn: served === null ? null : served / speed, served };
@@ -477,7 +483,7 @@ export function shedPreview(
     // cold pins, so a warm pin stays in the order, where the guard still counts its burn, and is never marked.
     const walk = shedMarks(
       ordered.map((p) => ({ burn: p.burn, cost: pool.warmSessions === 'always' || p.warm ? (p.moveCost ?? 0) : (p.dropCost ?? 0), id: p.id, pastCold: pool.warmSessions === 'never' && p.warm, runway: p.runway, standing: p.standing })),
-      targetOf(total),
+      Math.min(excess, pool.shedCap * total),
     );
     const marks = new Set(walk.marks);
     return { label: account.label, left, quiet: walk.quiet, taken: walked.filter((p) => marks.has(p.id)), walked };
@@ -510,10 +516,6 @@ export function shedPreview(
   for (const { account, end } of listed) {
     if (account.kind === 'api_key') continue;
     reached += 1;
-    const onAccount = [...(byAccount.get(account.id) ?? [])]
-      // The router walks an account's pins in key, session, agent and model order as bytes, which settles ties in the
-      // sorts below.
-      .sort((a, b) => byteOrder(a.keyId, b.keyId) || byteOrder(a.sessionId, b.sessionId) || byteOrder(a.agentId, b.agentId) || byteOrder(a.model, b.model));
     const five = windowOf(account, '5h');
     const entry = account.slowDown;
     const start = five === null ? null : windowStart(five, now);
@@ -551,10 +553,10 @@ export function shedPreview(
         // neither the trigger nor `held` takes the read there.
         if (entry === null || entry.stretchProjection === null || horizon - thresholdMs <= now) return null;
         // The router divides by the realized speed only where it is above 0, so a speed of 0 reads the served burn.
-        return { horizon: horizon - thresholdMs, id: '5h', line: pool.fiveHourCeiling, projection: entry.stretchProjection, speed: entry.speed > 0 ? entry.speed : 1 };
+        return { horizon: horizon - thresholdMs, line: pool.fiveHourCeiling, projection: entry.stretchProjection, speed: entry.speed > 0 ? entry.speed : 1 };
       }
       if (five.projection === null) return null;
-      return { horizon, id: '5h', line: lineOf(pool, five.resetsAt === null ? null : Date.parse(five.resetsAt), end, horizon, now), projection: five.projection, speed: 1 };
+      return { horizon, line: lineOf(pool, five.resetsAt === null ? null : Date.parse(five.resetsAt), end, horizon, now), projection: five.projection, speed: 1 };
     };
     // One 5-hour read feeds the trigger and the hold's test, so a slowed member under the hold is named by its stretch
     // figure as well.
@@ -570,14 +572,18 @@ export function shedPreview(
     }
     if (read === null) continue;
     if (read.projection <= read.line) {
-      if (closest === null || read.projection > closest.projection) closest = { horizon: read.horizon, label: account.label, projection: read.projection, window: read.id };
+      if (closest === null || read.projection > closest.projection) closest = { horizon: read.horizon, label: account.label, projection: read.projection };
       continue;
     }
     // The router floors the time to the horizon at one second, so a horizon at or behind `now` keeps the excess finite.
     const excess = (read.projection - read.line) / (Math.max(read.horizon - now, 1_000) / HOUR);
-    hot.push({ excess, horizon: read.horizon, id: account.id, label: account.label, projection: read.projection, window: read.id });
+    hot.push({ excess, horizon: read.horizon, id: account.id, label: account.label, projection: read.projection });
     if (!pool.loadShedding) continue;
-    const round = walkOn(account, onAccount, read.speed, (total) => Math.min(excess, pool.shedCap * total));
+    const onAccount = [...(byAccount.get(account.id) ?? [])]
+      // The router walks an account's pins in key, session, agent and model order as bytes, which settles ties in the
+      // sorts below.
+      .sort((a, b) => byteOrder(a.keyId, b.keyId) || byteOrder(a.sessionId, b.sessionId) || byteOrder(a.agentId, b.agentId) || byteOrder(a.model, b.model));
+    const round = walkOn(account, onAccount, read.speed, excess);
     covered += Math.min(round.taken.reduce((sum, p) => sum + (p.burn ?? 0), 0), excess);
     windowRounds.push(round);
   }
@@ -618,17 +624,17 @@ const STRETCH_UNKNOWN = (label: string): string =>
 const SLOW_DOWN_UNSAVED = (label: string): string =>
   `${label}'s stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.`;
 
-/** A kind of round's sentence: that no sibling has runway, why a round would mark no `noun`, or `marks` where its
- *  rounds mark a session. */
-const roundLine = (quiet: ShedPreview['quiet'], noun: string, marks: string): string =>
-  quiet === 'no_runway' ? 'No sibling has runway for them, so nothing would be marked.' : quiet !== null ? `A round there would mark no ${noun}: ${QUIET_REASON[quiet]}` : marks;
+/** The rounds' sentence: that no sibling has runway, why a round would mark no session, or `marks` where its rounds
+ *  mark a session. */
+const roundLine = (quiet: ShedPreview['quiet'], marks: string): string =>
+  quiet === 'no_runway' ? 'No sibling has runway for them, so nothing would be marked.' : quiet !== null ? `A round there would mark no session: ${QUIET_REASON[quiet]}` : marks;
 
 /** One member's sentence where the rounds' reasons differ: that no sibling has runway, or why its round would mark no
- *  `noun`. */
-const memberLine = (r: RoundReason, noun: string): string =>
-  r.quiet === 'no_runway' ? `No sibling has runway for ${r.label}'s ${noun}s, so nothing would be marked.` : `A round on ${r.label} would mark no ${noun}: ${QUIET_REASON[r.quiet]}`;
+ *  session. */
+const memberLine = (r: RoundReason): string =>
+  r.quiet === 'no_runway' ? `No sibling has runway for ${r.label}'s sessions, so nothing would be marked.` : `A round on ${r.label} would mark no session: ${QUIET_REASON[r.quiet]}`;
 
-const reasonLines = ({ quiet, rounds }: Pick<ShedPreview, 'quiet' | 'rounds'>, noun: string, marks: string): string[] => (rounds.length > 0 ? rounds.map((r) => memberLine(r, noun)) : [roundLine(quiet, noun, marks)]);
+const reasonLines = ({ quiet, rounds }: Pick<ShedPreview, 'quiet' | 'rounds'>, marks: string): string[] => (rounds.length > 0 ? rounds.map((r) => memberLine(r)) : [roundLine(quiet, marks)]);
 
 /**
  * The shedding's dry run in up to three sentences, plus one per held, one per unknown and one per unsaved member, and a
@@ -647,7 +653,7 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   const unknown = preview.unknown.map(STRETCH_UNKNOWN);
   const unsaved = preview.unsaved.map(SLOW_DOWN_UNSAVED);
   if (hot.length === 0) {
-    const nearest = closest === null ? '' : `: the closest is ${closest.label}, ${WINDOW_SHORT[closest.window]} ${percentText(closest.projection)} at ${instant(closest.horizon, now)}`;
+    const nearest = closest === null ? '' : `: the closest is ${closest.label}, ${WINDOW_SHORT['5h']} ${percentText(closest.projection)} at ${instant(closest.horizon, now)}`;
     // A member that a later sentence holds back or cannot read may project over the ceiling, so the opening speaks of
     // the others alone, and of none where those sentences name each member that the pass reached.
     const first = preview.named === 0 ? 'No member' : preview.named < preview.reached ? 'No other member' : null;
@@ -657,7 +663,7 @@ export function shedPreviewLine(preview: ShedPreview, now: number = Date.now()):
   const over = `${plural(hot.length, 'member')} ${noun(hot.length, 'projects', 'project')} over the ceiling: ${hot.map((h) => h.label).join(', ')}.`;
   if (preview.off) return [...off, over, ...held, ...unknown, ...unsaved].join(' ');
   const count = plural(preview.sessions, 'session');
-  return [over, ...reasonLines(preview, 'session', `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`), ...held, ...unknown, ...unsaved].join(' ');
+  return [over, ...reasonLines(preview, `A round there would mark ${count} (${preview.warm} warm), ${(preview.covered * 100).toFixed(1)} %/h of the excess, to move to a sibling with runway.`), ...held, ...unknown, ...unsaved].join(' ');
 }
 
 /** The slow-down group's dry run, from the slow-down the routes serve on each member. */
@@ -756,27 +762,21 @@ export function weeklyPreview(
   pool: Pick<Pool, 'migrateWhenSpent' | 'protectFableAllowance' | 'weeklyCeiling'> & { members: { accountId: string; fableLine: number | null; priority: number }[] },
   accounts: Account[],
 ): WeeklyPreview {
-  const byId = new Map(accounts.map((a) => [a.id, a]));
-  const listed = pool.members
-    .flatMap((m) => {
-      const account = byId.get(m.accountId);
-      return account === undefined || isPaidSource(account) ? [] : [{ account, fableLine: m.fableLine, priority: m.priority }];
-    })
-    .sort((a, b) => a.priority - b.priority || a.account.label.localeCompare(b.account.label));
+  const listed = loadedMembers(pool.members, accounts).filter(({ account }) => !isPaidSource(account));
   const lined = pool.weeklyCeiling < 1;
   const atCeiling: WeeklyPreview['atCeiling'] = [];
   const heldForFable: WeeklyPreview['heldForFable'] = [];
   let closest: WeeklyPreview['closest'] = null;
-  for (const { account, fableLine } of listed) {
+  for (const { account, member } of listed) {
     const week = windowOf(account, '7d')?.utilization ?? null;
     const fable = windowOf(account, '7d_fable')?.utilization ?? null;
     const read = ([['7d', week], ['7d_fable', fable]] as const).flatMap(([window, used]) => (used === null ? [] : [{ used, window }]));
     if (lined) {
-      const over = read.filter((w) => w.used >= pool.weeklyCeiling);
+      const over = read.filter((w) => atWeeklyCeiling(w.used, pool.weeklyCeiling));
       if (over.length > 0) atCeiling.push({ label: account.label, windows: over });
       for (const w of read) if (w.used < pool.weeklyCeiling && (closest === null || w.used > closest.used)) closest = { label: account.label, ...w };
     }
-    if (week !== null && week < 1 && fable !== null && fableLine !== null && 1 - week < fableLine) heldForFable.push({ fableLeft: 1 - fable, label: account.label, room: 1 - week });
+    if (week !== null && fable !== null && atFableLine(week, member.fableLine)) heldForFable.push({ fableLeft: 1 - fable, label: account.label, room: 1 - week });
   }
   return { atCeiling, ceiling: pool.weeklyCeiling, closest: atCeiling.length === 0 ? closest : null, heldForFable, migrate: pool.migrateWhenSpent, protect: pool.protectFableAllowance };
 }

@@ -75,10 +75,6 @@ export const CAUSE_MOVE_REASONS: readonly PinReleaseReason[] = ['attempted', 'bu
  *  the word as the router sent it. */
 export const moveLabel = (reason: string): string => lookup(PIN_MIGRATION_LABEL, reason) ?? releaseLabel(reason);
 
-/** A move's destination fit in words, as the moves by reason draw it: a line's word by its label, each other fit with
- *  its underscores as spaces. */
-export const moveFitLabel = (fit: string): string => lookup(LINE_LABEL, fit) ?? fit.replace(/_/g, ' ');
-
 /** The held bars: one per bucket with its milliseconds and request count, and the range's sum for the legend. */
 export function heldBars(answer: RewritesAnswer): { bars: HeldPoint[]; totalMs: number; totalRequests: number } {
   const bars = answer.held;
