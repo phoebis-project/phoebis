@@ -431,6 +431,25 @@ test('a member at a refusing line is never next, a member at a steering line is,
   assert.equal(read(single, pair), 'Active: no listed member takes fresh sessions.', 'the one member stands at its ceiling, so it takes none');
 });
 
+test('a spent member whose 7-day reading stands at a refusing line is never next, where one spent on its 5-hour window alone is', () => {
+  // Both read the fit `spent`, which words a spent window ahead of a line. The better score is week's.
+  const pair = [account('week', { windows: window7d(hoursFromNow(24), 1) }), account('five', { windows: window7d(hoursFromNow(24), 0.3) })];
+  const members = [fitted('week', 0, 'spent', null, 0.05), fitted('five', 0, 'spent', null, 0.01)];
+  assert.deepEqual(selectionOrder(pool('pace', 'allow', members, { weeklyCeiling: 0.9 }), pair, NOW, null)[0].next, ['five'], 'the ceiling line refuses the member spent on its 7-day window');
+  assert.deepEqual(selectionOrder(pool('pace', 'allow', members, { weeklyCeiling: 1 }), pair, NOW, null)[0].next, ['week'], 'at a ceiling of 1 no line binds, so the better score leads');
+  // A 7-day room of 0.2 under a Fable line of 0.25.
+  const room = [account('week', { windows: window7d(hoursFromNow(24), 0.8) }), pair[1]];
+  const lined = [{ ...members[0], fableLine: 0.25 }, { ...members[1], fableLine: 0.25 }];
+  assert.deepEqual(selectionOrder(pool('pace', 'allow', lined, { protectFableAllowance: 'refuse', weeklyCeiling: 1 }), room, NOW, null)[0].next, ['five'], 'the Fable line under refuse refuses it too');
+  assert.deepEqual(selectionOrder(pool('pace', 'allow', lined, { protectFableAllowance: 'steer', weeklyCeiling: 1 }), room, NOW, null)[0].next, ['week'], 'a steering line lets it through');
+});
+
+test('the count of members that take fresh sessions leaves out a member at a refusing line', () => {
+  const pair = [account('open'), account('ceiling')];
+  const refusing = at(pool('pace', 'allow', [fitted('open', 0, 'fits', null, 0.01), fitted('ceiling', 0, 'at_ceiling', null, 0.05)]), 'active');
+  assert.equal(read(refusing, pair), 'Active: 1 of 2 members takes fresh sessions, and the next one goes to open.');
+});
+
 test('the status sentence reads one row of the table per pool state', () => {
   assert.equal(read(at(pool('pace', 'allow', [member('plan', 0)]), 'disabled')), 'Disabled: the pool accepts no requests, but its keys and members stay.');
   assert.equal(read(at(pool('pace', 'allow', []), 'disabled')), 'Disabled: the pool accepts no requests, but its keys and members stay.', 'a disabled pool with no member');

@@ -2,7 +2,7 @@ import type { Account, MemberEligibility, MemberFit, Pool, PoolMember, PoolStrat
 import { MEMBER_FIT_VALUES } from '@/api/types';
 import { LINE_LABEL, sentences } from './analytics';
 import { fmtAbsolute, fmtDuration, fmtPct, fmtPeriodEnd, fmtRelative, fmtShortTime, instant, noun, sameLocalDay } from './format';
-import { endOf, isPaidSource, minuteSpan, planExtraUsage, planOverage, slowedOf, type SlowedDown } from './quota';
+import { endOf, isPaidSource, minuteSpan, planExtraUsage, planOverage, slowedOf, type SlowedDown, windowOf } from './quota';
 import { MINUTE } from './time';
 
 export const STRATEGY_LABEL: Record<PoolStrategy, string> = { pace: 'Pace', priority: 'Priority, then random', round_robin: 'Round robin' };
@@ -34,13 +34,23 @@ export const LAST_RESORT_LABEL: Record<LastResort, string> = {
   spent: 'window spent',
 };
 
-/** Whether the router refuses a fresh session on a member of this fit: at the ceiling line, and at the Fable line of a
- *  pool at `refuse`. */
-const refusedAt = (pool: Pick<Pool, 'protectFableAllowance'>, fit: LastResort | null): boolean => fit === 'at_ceiling' || (fit === 'fable_reserved' && pool.protectFableAllowance === 'refuse');
+/**
+ * Whether the router refuses a fresh session on an eligible member of this fit: at the ceiling line, at the Fable line
+ * of a pool at `refuse`, and at a spent window where the member's 7-day reading also stands at either such line, since
+ * the fit words a spent window ahead of a line and the line's partition refuses the member under `spent`.
+ */
+const refusedAt = (pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, member: Pick<PoolMember, 'fableLine'>, account: Account, fit: LastResort | null): boolean => {
+  const refusesFable = pool.protectFableAllowance === 'refuse';
+  if (fit !== 'spent') return fit === 'at_ceiling' || (fit === 'fable_reserved' && refusesFable);
+  const week = windowOf(account, '7d')?.utilization ?? null;
+  if (week === null) return false;
+  return (pool.weeklyCeiling < 1 && week >= pool.weeklyCeiling) || (refusesFable && member.fableLine !== null && week < 1 && 1 - week < member.fableLine);
+};
 
 /**
  * `deferred`: eligible but in overage under prefer_plan, so ranked after the plan-funded members of its tier. `end`:
- * the end an engine rule reads off the account, which a winding-down badge counts down to.
+ * the end an engine rule reads off the account, which a winding-down badge counts down to. `refused`: eligible, but at
+ * a line that refuses a fresh session (`refusedAt`).
  */
 export interface Placement {
   account: Account;
@@ -50,6 +60,7 @@ export interface Placement {
   lastResort: LastResort | null;
   pins: number;
   rank: number | null;
+  refused: boolean;
 }
 export interface Tier {
   group: 0 | 1 | 2;
@@ -202,7 +213,8 @@ const groupOf = (account: Account | undefined): 0 | 1 | 2 => (account === undefi
  * The order the router walks for a fresh session of this pool, from the data the routes already serve. `next` is the
  * lead of the first tier that holds a member of the best rung any eligible member reaches, and on a rung that ranks by
  * the runway, the lead among the members with the longest runway over the whole pool. A member at a line that refuses
- * a fresh session keeps its rank and is never `next`, so a pool whose eligible members each stand at one names none.
+ * a fresh session (`refusedAt`) keeps its rank and is never `next`, so a pool whose eligible members each stand at one
+ * names none.
  * Each member reads its fit and its runway from its entry under `regime`, null for the base regime.
  */
 export function selectionOrder(pool: Pool, accounts: Account[], now: number, regime: string | null): Tier[] {
@@ -221,6 +233,7 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
         const account = byId.get(m.accountId);
         if (!account) return [];
         const ineligible = m.eligible === 'eligible' ? null : m.eligible;
+        const lastResort = ineligible === null ? resortOf(regimeFitOf(m, regime)) : null;
         return [
           {
             account,
@@ -229,11 +242,12 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
             deferred: !grouped && pool.overagePolicy === 'prefer_plan' && Boolean(planExtraUsage(account)?.inUse),
             end: endOf(account, now),
             ineligible,
-            lastResort: ineligible === null ? resortOf(regimeFitOf(m, regime)) : null,
+            lastResort,
             // The engine's count, one pin per agent and model, so a session whose subagents run on another model
             // counts more than once, as the pool's Active pins does.
             pins: m.activePins,
             rank: null,
+            refused: ineligible === null && refusedAt(pool, m, account, lastResort),
           },
         ];
       });
@@ -245,7 +259,7 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
    * trails every better member of every tier.
    */
   const orderOf = (p: Placement) => (p.lastResort === null ? 0 : MEMBER_FIT_VALUES.indexOf(p.lastResort));
-  const eligibleInPool = built.flatMap((t) => t.placements).filter((p) => p.ineligible === null && !refusedAt(pool, p.lastResort));
+  const eligibleInPool = built.flatMap((t) => t.placements).filter((p) => p.ineligible === null && !p.refused);
   // The rung the router settles on is the best one any eligible member of the pool that no line refuses reaches.
   const settled = Math.min(...eligibleInPool.map(orderOf));
   const runwayFor = (p: Placement) => runwayOf(p, fitOf.get(p.account.id) ?? null);
@@ -282,8 +296,11 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
       previous = { deferred: p.deferred, order: orderOf(p), runway, score };
     }
     const ordered = [...eligible, ...placements.filter((p) => p.ineligible !== null).sort((a, b) => a.account.label.localeCompare(b.account.label))];
-    const lead = eligible.find((p) => orderOf(p) === settled && runwayFor(p) === longest)?.rank;
-    const next = !nextFound && lead !== undefined ? eligible.filter((p) => p.rank === lead).map((p) => p.account.id) : [];
+    // A refused member can share the settled rung and its rank, as one spent on its 7-day window beside one spent on
+    // its 5-hour window alone does.
+    const taking = eligible.filter((p) => !p.refused);
+    const lead = taking.find((p) => orderOf(p) === settled && runwayFor(p) === longest)?.rank;
+    const next = !nextFound && lead !== undefined ? taking.filter((p) => p.rank === lead).map((p) => p.account.id) : [];
     if (next.length) nextFound = true;
     return { group, next, placements: ordered, priority };
   });
@@ -380,11 +397,15 @@ export function poolStatusSentence(pool: Pool, accounts: Account[] | null, now: 
   const members = pool.members.length;
   const eligible = pool.members.filter((m) => m.eligible === 'eligible');
   if (eligible.length === 0) return say([{ text: 'no member takes a fresh session right now.' }]);
-  const count = eligible.length === members ? `all ${members} members take fresh sessions` : `${eligible.length} of ${members} members ${noun(eligible.length, 'takes', 'take')} fresh sessions`;
+  // The count leaves out each eligible member that the order places at a line that refuses a fresh session.
+  const refused = new Set(tiers.flatMap((tier) => tier.placements.filter((p) => p.refused).map((p) => p.account.id)));
+  const taking = eligible.filter((m) => !refused.has(m.accountId)).length;
+  const count = taking === members ? `all ${members} members take fresh sessions` : `${taking} of ${members} members ${noun(taking, 'takes', 'take')} fresh sessions`;
   if (accounts === null) return say([{ text: members === 1 ? "the pool's one member takes every fresh session." : `${count}.` }]);
   const next = tiers.find((tier) => tier.next.length > 0)?.next ?? [];
-  // An eligible member that the order places names a next unless a line refuses it, so a pool of one member at such a
-  // line reads this sentence too. A pool of one member whose account is unlisted has no placement and names the member.
+  // An eligible member that the order places names a next unless a line refuses it, so a pool whose eligible members
+  // each stand at such a line reads this sentence too, a pool of one member among them. A pool of one member whose
+  // account is unlisted has no placement and names the member.
   const placed = tiers.some((tier) => tier.placements.some((p) => p.ineligible === null));
   if (next.length === 0 && (members > 1 || placed)) return say([{ text: 'no listed member takes fresh sessions.' }]);
   if (members === 1) return say([nameOf(eligible[0].accountId), { text: ' takes every fresh session.' }]);
