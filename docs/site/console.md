@@ -673,8 +673,8 @@ worst bucket. An unsampled account counts as untouched, and ties are random.", t
 the score holds back for Fable under the dialog's Protect Fable allowance, "On the 7-day window, Pace's allowance first
 loses the member's Fable reservation, the share its expected Fable use is to take of it." under Off and "On the 7-day
 window, Pace's allowance first loses the whole room the member's Fable week left needs in it, so the score falls to zero
-as the member nears its Fable line. A member that the line closed to the request loses the share its expected Fable use
-is to take of it instead." under Steer and Refuse, and closes on "Each account's windows are on the Accounts page."
+as the member nears its Fable line. A member closed to the request loses the share its expected Fable use is to take
+of it instead." under Steer and Refuse, and closes on "Each account's windows are on the Accounts page."
 
 Burn opens on "The span each session's burn is averaged over, which both window groups read." and holds `Burn average
 (s)`, from 600 to 7200, with the hint "The time constant of each session's burn average, which the fit of each new

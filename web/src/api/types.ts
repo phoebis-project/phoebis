@@ -571,8 +571,8 @@ export interface PoolMember {
   /**
    * The share of the member's 7-day room Pace holds back for Fable, the reservation `paceScore` subtracts: on a pool at
    * `steer` or `refuse` the whole Fable room, `fableLine`, while the member is open to a request of another model, and
-   * the forecast of its Fable use on a member closed at its Fable line and on a pool at `off`. Null on an API-key
-   * member, a usage-based seat and a member with no Fable reading, and while the router does not answer.
+   * the forecast of its Fable use on a member closed to the request and on a pool at `off`. Null on an API-key member, a
+   * usage-based seat and a member with no Fable reading, and while the router does not answer.
    */
   fableReservation: number | null;
   /** The factor the pool's slow-down computed for the account, null where the account route answers no `slowDown`. */

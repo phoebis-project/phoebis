@@ -234,7 +234,7 @@ const STRATEGY_HINT: Record<PoolStrategy, (protect: ProtectFableAllowance) => Re
       Pace scores each member by its spare rate: the allowance left in the window it reads, the model&apos;s own 7-day Fable window where the model has one, else the 7-day window, per hour until that window resets or the subscription ends, less what its sessions burn of that window an hour, within the first <GroupLink id="members">priority tier</GroupLink> that has an eligible account. An API-key member scores the room left in its worst bucket. An unsampled account counts as untouched, and ties are random.{' '}
       {protect === 'off'
         ? "On the 7-day window, Pace's allowance first loses the member's Fable reservation, the share its expected Fable use is to take of it."
-        : "On the 7-day window, Pace's allowance first loses the whole room the member's Fable week left needs in it, so the score falls to zero as the member nears its Fable line. A member that the line closed to the request loses the share its expected Fable use is to take of it instead."}{' '}
+        : "On the 7-day window, Pace's allowance first loses the whole room the member's Fable week left needs in it, so the score falls to zero as the member nears its Fable line. A member closed to the request loses the share its expected Fable use is to take of it instead."}{' '}
       Each account&apos;s windows are on the <PageLink to="/accounts">Accounts page</PageLink>.
     </>
   ),

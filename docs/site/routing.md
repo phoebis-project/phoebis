@@ -144,7 +144,7 @@ again.
 On the 7-day window of a pool whose `protect_fable_allowance` is `off`, Pace's allowance first loses the member's Fable
 reservation, the share its expected Fable use is to take of it. On a pool at `steer` or `refuse` it first loses the
 whole room the member's Fable week left needs in it, so the score falls to zero as the member nears its Fable line, and
-a member that the line closed to the request loses the share its expected Fable use is to take of it instead
+a member closed to the request loses the share its expected Fable use is to take of it instead
 ([Selection](#selection)).
 
 The console's pool dialog offers, in its expert view, `shed_cap`, `burn_average_seconds` and `shed_dwell_seconds`
