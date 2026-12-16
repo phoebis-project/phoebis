@@ -1603,8 +1603,10 @@ the `429`, lifts the account's spent-window cooldowns (the account-wide rate lim
 model-scoped week rows) as it lifts the fast lane's credits refusal. Otherwise the rows end on their own at the window's
 reset, at `Retry-After` or after the fallback. Under `prefer_plan` and `never`, a model with a week of its own passes
 the account over until its spent window resets. No policy lifts a line: on a pool whose `weekly_ceiling` is under 1.0, a
-spent 7-day window or model week stands at the ceiling line too, which holds the account out of the requests that draw
-that window under each policy ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)).
+spent 7-day window or model week stands at the ceiling line too. With `migrate_when_spent` on, the line holds the
+account out of the requests that draw that window under each policy. With it off, the line holds the account out of
+placements and the destinations of a move alone, so a session already on the account is served there ([The ceiling line
+and the Fable line](#the-ceiling-line-and-the-fable-line)).
 
 An account is in overage when its latest quota evidence says so, and only newer evidence, by the upstream's own clock,
 takes its place. A response head sets the flag when `anthropic-ratelimit-unified-overage-in-use` is true, and clears it
