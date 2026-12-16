@@ -232,33 +232,14 @@ pub async fn admin_parts_full_on_equivalent(
     full_on_equivalent(store, clock_cell, costs, ledger_config, None, None).await
 }
 
-/// `admin_parts_full_on_equivalent` with its router's pricer also answering `factor` for the Fable week through
-/// `SharePricer::with_week_factor`, so a case reads a move's cost beside a Fable reservation from its own inputs.
-pub async fn admin_parts_full_on_equivalent_with_week_factor(
-    store: Arc<Store>,
-    clock_cell: Arc<AtomicI64>,
-    costs: PlanTables,
-    factor: f64,
-) -> Full {
-    full_on_equivalent(
-        store,
-        clock_cell,
-        costs,
-        LedgerConfig::default(),
-        Some(factor),
-        None,
-    )
-    .await
-}
-
 /// The closure `SharePricer::with_rate` takes, boxed for the one build below.
 type BurnRate = dyn Fn(&str, Option<&str>, &str, &str, &PinBurn, i64) -> Option<f64> + Send + Sync;
 
-/// The one build of `admin_parts_full_on_equivalent`, `admin_parts_full_on_equivalent_with_week_factor` and
-/// `admin_parts_full_on_polled_rated`. Its pricer wires the equivalent and the regimes of the revision in force at each
-/// call from `costs`, as the router's start wires `SharePricer::with_equivalent` and `SharePricer::with_regimes`,
-/// answers `factor` for the Fable week where one is given and prices a pin's burn through `rate` where one is given, so
-/// the capture's factor and rate leave the equivalent's harness as it is.
+/// The one build of `admin_parts_full_on_equivalent` and `admin_parts_full_on_polled_rated`. Its pricer wires the
+/// equivalent and the regimes of the revision in force at each call from `costs`, as the router's start wires
+/// `SharePricer::with_equivalent` and `SharePricer::with_regimes`, answers `factor` for the Fable week where one is
+/// given and prices a pin's burn through `rate` where one is given, so the capture's factor and rate leave the
+/// equivalent's harness as it is.
 async fn full_on_equivalent(
     store: Arc<Store>,
     clock_cell: Arc<AtomicI64>,
