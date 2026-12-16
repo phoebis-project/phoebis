@@ -1141,7 +1141,8 @@ fn a_weekly_wall_names_the_weekly_ceiling_alone_and_reads_no_round() {
         ),
         "a weekly wall names no shed cap and reads no figure off the weekly round: {detail:?}"
     );
-    db.insert_event(&spent(t + 2 * HOUR, "five_hour")).unwrap();
+    // Dated ahead of the weekly wall, so the newest wall stays weekly while the walls list the 5-hour window.
+    db.insert_event(&spent(t + HOUR / 2, "five_hour")).unwrap();
     assert_eq!(
         wall(t + 3 * HOUR)["setting"],
         serde_json::json!(["shed_cap", "five_hour_ceiling", "weekly_ceiling"]),
