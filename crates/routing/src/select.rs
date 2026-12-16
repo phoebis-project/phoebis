@@ -313,13 +313,15 @@ pub struct HoldFacts {
     pub seq: u32,
     /// Whether the wait's bound ran out with no slot freed, which the relay learns when the wait ends.
     pub ran_out: bool,
-    /// `cap` for a hold on a slot, `reset` for a spent window about to reset, `slow_down` for a slowed pin's wait
-    /// before its head, `rewrite` for a moved pin's wait for the head of the request that carried the move.
+    /// `cap` for a hold on a slot, `reset` for a pin's wait in place on a spent window or on the window of a line
+    /// that closes its account, each about to reset, `slow_down` for a slowed pin's wait before its head, `rewrite`
+    /// for a moved pin's wait for the head of the request that carried the move.
     pub reason: HoldReason,
-    /// The instant the request waits for: under `reset` the later of the spent window's reset and the end of the
-    /// account's cooldown, under `slow_down` the pin's deadline, under `rewrite` the first request's dispatch plus the
-    /// pool's hold cap. Under `cap` the admission, which the relay fills once a slot freed, and `None` on the hold the
-    /// selection answers and where the wait ran out.
+    /// The instant the request waits for: under `reset` the later of the latest reset among the account's spent
+    /// windows and the windows of the line that closes it, and the end of the account's cooldown, under `slow_down`
+    /// the pin's deadline, under `rewrite` the first request's dispatch plus the pool's hold cap. Under `cap` the
+    /// admission, which the relay fills once a slot freed, and `None` on the hold the selection answers and where the
+    /// wait ran out.
     pub until: Option<i64>,
     /// The request whose head the hold waits for. `Some` under `rewrite`, `None` under the other reasons.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -921,8 +923,9 @@ impl Refusal {
 pub enum SelectResult {
     Exhausted(Exhaustion),
     /// The request waits before its head, the hold's `reason` saying why: every account the selection could place on
-    /// holds its cap (the hold's `account_id` the one it would have chosen), the pinned account's spent window resets
-    /// inside the retry bound, or the pin's account is slowed and the pin waits its deadline.
+    /// holds its cap (the hold's `account_id` the one it would have chosen), the pinned account's spent windows and the
+    /// windows of a line that closes it each reset inside the retry bound, or the pin's account is slowed and the pin
+    /// waits its deadline.
     Held(HoldFacts),
     Refused(Refusal),
     Selected(Selection),
@@ -5752,8 +5755,9 @@ fn allowance_known(
 }
 
 /// What step 4's rules answered: the pin stays, moves to one of a set under a reason with the fit reads the strategy's
-/// tie is broken by, or waits in place until its spent `window` has reset and its account's cooldown has ended. The
-/// reset, the window and the wait are the spent line's facts, written where the rule reads them.
+/// tie is broken by, or waits in place until `window` has reset and its account's cooldown has ended, `window` being
+/// the one that resets last among the account's spent windows and the windows of a line that closes it. The reset,
+/// the window and the wait are the spent line's facts, written where the rule reads them.
 enum MoveVerdict<'a> {
     Stay,
     Move(MigrateReason, Vec<&'a Candidate>, Vec<(String, FitRead)>),

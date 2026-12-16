@@ -981,12 +981,14 @@ number, `at`, its instant, and `kind` with the members of its kind:
 
 **The hold periods.** A period of the reason `slow_down` is an open slow-down span on the pin's account, the condition
 under which `pin.slow_down` holds a value, and its `window` is `five_hour`. A period of the reason `reset` is one wait
-of a request of the pin for the reset of a spent window, which its `window` names. A retry in place and the wait for a
-moved pin's first head are no hold period. A period ends with no `hold_ended` where the client abandons the request in a
-reset wait, where a failover takes the pin off a slowed account and where the router drops the pin. A reset hold then
-ends at its `until`, and `pin.hold` and `pin.slow_down` of the next read state the end of each. A pin that lands on an
-account inside an open slow-down span records no `hold_started`, and `pin.slow_down` of the next read states the span.
-The span's end still records `hold_ended` for the pin, with the start of the span on the account as `from`.
+of a request of the pin for the resets of the account's spent windows and of the windows of a line that closes it
+([The ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)), to the latest of them, whose
+window its `window` names. A retry in place and the wait for a moved pin's first head are no hold period. A period ends
+with no `hold_ended` where the client abandons the request in a reset wait, where a failover takes the pin off a slowed
+account and where the router drops the pin. A reset hold then ends at its `until`, and `pin.hold` and `pin.slow_down` of
+the next read state the end of each. A pin that lands on an account inside an open slow-down span records no
+`hold_started`, and `pin.slow_down` of the next read states the span. The span's end still records `hold_ended` for the
+pin, with the start of the span on the account as `from`.
 
 **A move.** `rule` of `pin_moved` is the word that the request's `moved` carries in the routing log
 ([Moves](routing.md#moves)): the rule that moved the pin (`at_ceiling`, `drain`, `fable_reserved`, `overage`,

@@ -247,13 +247,14 @@ pub(crate) struct SummaryHold {
     pub account_id: String,
     pub cohort: Option<String>,
     pub bound_ms: i64,
-    /// `cap` for a hold on a slot, `reset` for a spent window about to reset, `slow_down` for a slowed pin's wait
-    /// before its head, `rewrite` for a moved pin's wait for the head of the request that carried the move.
+    /// `cap` for a hold on a slot, `reset` for a pin's wait in place on a spent window or on the window of a line
+    /// that closes its account, each about to reset, `slow_down` for a slowed pin's wait before its head, `rewrite`
+    /// for a moved pin's wait for the head of the request that carried the move.
     #[schema(example = "cap")]
     pub reason: String,
-    /// The instant the request waits for: under `reset` the later of the spent window's reset and the end of the
-    /// account's cooldown, under `slow_down` the pin's deadline, under `rewrite` the first request's dispatch plus the
-    /// pool's hold cap. Null under `cap`.
+    /// The instant the request waits for: under `reset` the later of the latest reset among the account's spent
+    /// windows and the windows of the line that closes it, and the end of the account's cooldown, under `slow_down`
+    /// the pin's deadline, under `rewrite` the first request's dispatch plus the pool's hold cap. Null under `cap`.
     pub until: Option<i64>,
     /// The factor the hold was sized from: the account's factor pulled toward 1 by the ramp, the shed line's `ramp`.
     /// Set under `slow_down`, null otherwise.
@@ -369,9 +370,10 @@ pub(crate) struct DecisionRecord {
     /// `flags` (`fast`, `count`, `probe`, `portable`, `marker`, `context_compacted`), `chain` (`static_boundaries` and
     /// `boundaries`, the chains' lengths, and `static_hash`), `attempted` (the accounts already tried), `holds` (each
     /// `account_id`, `cohort`, `held_ms`, `attempt`, `seq` (the decision that held), `ran_out` (the wait's bound ran
-    /// out with no slot freed), `reason` (`cap` for a slot, `reset` for a spent window about to reset, `slow_down` for
-    /// a slowed pin's wait before its head, `rewrite` for a moved pin's wait for the head of the request that carried
-    /// the move), `until` (the instant the wait ends: a reset's, the pin's slow-down deadline, the rewrite's bound, or
+    /// out with no slot freed), `reason` (`cap` for a slot, `reset` for a pin's wait in place on a spent window or on
+    /// the window of a line that closes its account, each about to reset, `slow_down` for a slowed pin's wait before
+    /// its head, `rewrite` for a moved pin's wait for the head of the request that carried the move), `until` (the
+    /// instant the wait ends: the latest of those resets, the pin's slow-down deadline, the rewrite's bound, or
     /// under `cap` the admission once a slot freed, null where the wait ran out), `waits_for` (the request whose head a
     /// `rewrite` hold waited for, absent under the other reasons)),
     /// `registry_revision`, `body_tokens` (the relay's estimate of the body's prompt tokens, which a fresh session's
