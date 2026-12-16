@@ -52,10 +52,9 @@ const BURN_DECAY_CUTOFF_AVERAGES = 30;
 
 /**
  * The words a round that marks nothing answers, in the router's order: a walked pin's `no_runway` and `sliver`, a
- * left-out pin's `off_window`, `ended`, `account_bound` and `no_burn`, then a walked pin's `unpriced`, `last_pin` and
- * `standing`.
+ * left-out pin's `ended`, `account_bound` and `no_burn`, then a walked pin's `unpriced`, `last_pin` and `standing`.
  */
-export const SHED_CAUSES = ['no_runway', 'sliver', 'off_window', 'ended', 'account_bound', 'no_burn', 'unpriced', 'last_pin', 'standing'] as const;
+const SHED_CAUSES = ['no_runway', 'sliver', 'ended', 'account_bound', 'no_burn', 'unpriced', 'last_pin', 'standing'] as const;
 type ShedCause = (typeof SHED_CAUSES)[number];
 const firstCause = (read: readonly (ShedCause | null)[]): ShedCause | null => SHED_CAUSES.find((c) => read.includes(c)) ?? null;
 
@@ -611,7 +610,6 @@ const QUIET_REASON: Record<Exclude<NonNullable<ShedPreview['quiet']>, 'no_runway
   ended: 'each agent has ended.',
   last_pin: 'each would leave its member too little burn.',
   no_burn: 'none burns.',
-  off_window: 'none draws that window.',
   sliver: 'each is too small to move.',
   standing: 'the sessions already marked cover it.',
   unpriced: 'none is priced.',

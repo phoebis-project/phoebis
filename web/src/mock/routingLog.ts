@@ -9,7 +9,7 @@ import { lookup } from '@/lib/counts';
 import { servingAttempt } from '@/lib/dimensions';
 import { placementHit } from '@/lib/format';
 import { recipeFiler } from '@/lib/keepalive';
-import { SHED_CAUSES, SHED_MARK_SHARE } from '@/lib/presets';
+import { SHED_MARK_SHARE } from '@/lib/presets';
 import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
 import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
@@ -1269,6 +1269,12 @@ function triggerOf(source: RecordCandidate, windows: string[], at: number, pool:
 
 /** The skip words of a pin that leaves the round before the walk. */
 const LEFT_OUT_SKIPS = ['account_bound', 'ended', 'fable_model', 'fast_lane', 'no_burn', 'off_window'];
+/**
+ * The words a round that marks nothing records, in the router's order. `off_window`, the word of a left-out pin whose
+ * model does not draw the round's window, stands at its place for a stored round of an earlier build on a weekly
+ * window.
+ */
+const ROUND_REASONS = ['no_runway', 'sliver', 'off_window', 'ended', 'account_bound', 'no_burn', 'unpriced', 'last_pin', 'standing'];
 /** Whether the round's walk reads the pin: one with no skip word, or a skip word the walk sets itself. */
 const walkedOf = (p: RoundPin) => p.skip === null || !LEFT_OUT_SKIPS.includes(p.skip);
 
@@ -1282,7 +1288,7 @@ function roundOf(round: ShedRound, excess: number, pool: PoolSeed) {
   const burnSum = round5(round.pins.reduce((n, p) => n + (p.burn ?? 0), 0));
   const walked = round.pins.filter(walkedOf);
   const skips = (walked.length > 0 ? walked : round.pins).flatMap((p) => (p.skip === null ? [] : [p.skip]));
-  const reason = round.marks.length > 0 ? null : (SHED_CAUSES.find((w) => skips.includes(w)) ?? 'unpriced');
+  const reason = round.marks.length > 0 ? null : (ROUND_REASONS.find((w) => skips.includes(w)) ?? 'unpriced');
   return {
     burnSum,
     outcome: round.marks.length > 0 ? `marked ${round.marks.length}` : 'nothing_to_mark',
