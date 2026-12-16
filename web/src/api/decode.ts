@@ -503,7 +503,7 @@ const responseOf = (v: unknown): AttemptResponse => { const r = rec(v); return {
 /**
  * The obstacles the router names for a candidate it passed over: the eligibility checks (`attempted`, `budget`,
  * `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`, `subscription_ended`) and the partitions (`at_cap`,
- * `no_fit`, `ranked`, `spent`, `winding_down`). The trace keeps any other name as sent.
+ * `at_ceiling`, `fable_reserved`, `no_fit`, `ranked`, `spent`, `winding_down`). The trace keeps any other name as sent.
  */
 export const SKIP_OBSTACLE_VALUES = ['at_cap', 'at_ceiling', 'attempted', 'budget', 'budget_unknown', 'cooldown', 'credits', 'fable_reserved', 'no_fit', 'operator', 'overage', 'ranked', 'spent', 'subscription_ended', 'winding_down'] as const;
 const tierOf = (v: unknown): SelectionTrace['tier'] => {
