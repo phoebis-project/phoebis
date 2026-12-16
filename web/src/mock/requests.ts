@@ -401,7 +401,7 @@ function diagnosed(attempts: Attempt[], kind: RequestKind): Attempt[] {
 
 /** The instant the story's reading of secondary's 7-day window first reads over all's ceiling, inside the hour before
  *  the renewal of 14:02:10. */
-export const SECONDARY_WEEK_OVER_AT = clock(13, 3);
+const SECONDARY_WEEK_OVER_AT = clock(13, 3);
 
 /**
  * The story's own readings of a window where the walk back's even climb would not tell it, per account and window.
@@ -411,8 +411,7 @@ export const SECONDARY_WEEK_OVER_AT = clock(13, 3);
  * room for the two sessions placed just before 11:00, then runs hot, so it leads its pace by the pool's 0.9 margin
  * through the 11:00 shedding round and the shed move after it, and reads spent from the head of 14:02:11. Its 7-day
  * window holds all's ceiling of 0.75 from the walk back's last reading there at 11:46:20 until
- * `SECONDARY_WEEK_OVER_AT`, and reads the walk back's figures from then on: a week over the ceiling with no burn waits
- * an hour before it fires, so the renewal of 14:02:10 reads it inside that wait.
+ * `SECONDARY_WEEK_OVER_AT`, and reads the walk back's figures from then on.
  */
 const STORY_READINGS: Record<string, Partial<Record<WindowId, { at: number; utilization: number }[]>>> = {
   nightly: {

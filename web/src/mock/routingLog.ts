@@ -20,7 +20,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, leftPerHour, paceDeadline, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SECONDARY_WEEK_OVER_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, rewriteWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -193,11 +193,24 @@ function stampAt(pool: PoolSeed, at: number): string {
 }
 
 /**
- * The decisions an earlier build of the router recorded, keyed `${requestId}/${seq}`. One build wrote a decision's
- * record and its round, so both lack each member that build did not write: the record's settings hold neither the Fable
- * reservation's switch nor the option to protect the Fable allowance, and `roundEvent` names what the round lacks.
+ * The decisions an earlier build of the router recorded, keyed `${requestId}/${seq}`: nightly's morning renewals that
+ * stamp and wait on its Fable week, the round of 08:30 on that week, and the round of 11:00. One build wrote a
+ * decision's record and its round, so both keep the members that build stored and lack each one it did not write: the
+ * shed line tests the weekly windows beside the 5-hour one and names both ceilings, the record's settings hold neither
+ * the Fable reservation's switch nor the option to protect the Fable allowance, and `roundEvent` names what the round
+ * lacks.
  */
-const EARLIER_BUILD: ReadonlySet<string> = new Set(['req_1eaa9bc1-a18/1', 'req_3e7a5c19-f84/1']);
+const EARLIER_BUILD: ReadonlySet<string> = new Set([
+  'req_1eaa9bc1-a18/1',
+  'req_3e7a5c19-f84/1',
+  'req_4b9e2c71-a35/1',
+  'req_6a1c9e47-b90/1',
+  'req_c8f2a61d-b74/1',
+  'req_d27f5a83-e14/1',
+  'req_e83b2d65-c57/1',
+]);
+/** Whether an earlier build recorded the decision (`EARLIER_BUILD`). */
+const earlierBuild = (spec: Pick<Spec, 'request' | 'seq'>): boolean => EARLIER_BUILD.has(`${spec.request.id}/${spec.seq}`);
 
 /**
  * The pool's settings as the record decided at `at` names them, by the pool fields they are read from, under the stamp
@@ -916,20 +929,20 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
     no(4, []);
     return none;
   }
-  // The one trigger: the first plan window, in the windows' order, whose projection at its horizon reads over the line
-  // that horizon's bound sets, or on a pool that slows its pins the 5-hour window's stretch past the threshold once the
-  // safety wait has passed, a 5-hour window under the hold yielding to the next. A round the story writes fires where
-  // its window has read over its ceiling for the projection's wait, counted from the first reading `OVER_CEILING_SINCE`
-  // dates, and the build fails on one inside it. A decision inside a round's dwell reads the same trigger as the round,
-  // the first window over its line. Any other window over its line is inside its wait, which holds the round back and
-  // yields to the next window. The line names every projection it read with its horizon, its wall and its wait, the
-  // 5-hour window's age and hold inside the hold, and how long the stretch has read over while the safety wait holds.
+  // The one trigger: the 5-hour window's projection at its horizon over the line that horizon's bound sets, or on a
+  // pool that slows its pins the window's stretch past the threshold once the safety wait has passed, a window under
+  // the hold firing nothing. An earlier build's record tested each window of `triggerWindowsOf` in its order, a 5-hour
+  // window under the hold yielding to the next. A round the story writes fires where its window has read over its
+  // ceiling for the projection's wait, counted from the first reading `OVER_CEILING_SINCE` dates, and the build fails
+  // on one inside it. A decision inside a round's dwell reads the same trigger as the round, the first window over its
+  // line, and outside a dwell a window over its line is inside its wait, which holds the round back. The line names
+  // every projection it read with its horizon, its wall and its wait, the 5-hour window's age and hold inside the hold,
+  // and how long the stretch has read over while the safety wait holds.
   const newest = newestRound(source.accountId, at);
   const fires = spec.round !== undefined || (newest !== null && at - newest < pool.shedDwellSeconds * 1_000);
   const stretch = pool.slowDown ? stretchTriggerOf(source, pool, at) : null;
-  // The trigger reads the account's pins, so a request of a model with no week reads a week its account's pins draw.
-  // The allowance reads above keep the request's own windows.
-  const tested = triggerWindowsOf(source.accountId, pool, at);
+  const earlier = earlierBuild(spec);
+  const tested = triggerWindowsOf(source.accountId, pool, at, earlier);
   const { fired: trigger, waits } = stretch === null ? triggerOf(source, pool.slowDown ? tested.filter((w) => w !== 'five_hour') : tested, at, pool, fires) : { fired: stretch, waits: [] };
   // The stretch's safety wait is read apart, so a stretch past it fires a round the story has to write.
   if (trigger !== null && !fires) throw new Error(`the story writes no round for ${source.accountId}'s ${trigger.window} window at ${iso(at)}, outside any dwell`);
@@ -967,9 +980,9 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   }
   const held = fiveHourHeld(source, pool, at);
   if (held) facts.push(fact('age_five_hour', held.ageMs, 'ms'), fact('hold_five_hour', held.holdMs, 'ms'));
-  // The line tests windows of both kinds, so the router writes both of the pool's ceilings here, whatever line the
-  // trigger reads.
-  facts.push(fact('five_hour_ceiling', pool.fiveHourCeiling, 'percent'), fact('weekly_ceiling', pool.weeklyCeiling, 'percent'));
+  // An earlier build's line tested windows of both kinds, so it wrote both of the pool's ceilings whatever line the
+  // trigger read.
+  facts.push(fact('five_hour_ceiling', pool.fiveHourCeiling, 'percent'), ...(earlier ? [fact('weekly_ceiling', pool.weeklyCeiling, 'percent')] : []));
   const overSince = slowReadAt(source.accountId, pool, at)?.overSince ?? null;
   const stretchWaits = overSince !== null && at - overSince < SLOW_DOWN_WAIT_MS;
   if (stretchWaits) facts.push(fact('over_ms', at - overSince, 'ms'));
@@ -1033,12 +1046,13 @@ function stretchTriggerOf(source: RecordCandidate, pool: PoolSeed, at: number): 
 }
 
 /**
- * The windows a round on the account reads its trigger over at `at`, in the trigger's order: both shared windows, then
- * the week of each model that a pin of the pool on the account draws, whatever the request's model. The router also
- * leaves out a pin whose agent ended and drops a pin that a release took, and this state records neither the end nor
- * the release.
+ * The windows a round on the account reads its trigger over at `at`, in the trigger's order: the 5-hour window alone,
+ * and on an earlier build's record both shared windows, then the week of each model that a pin of the pool on the
+ * account draws, whatever the request's model. That build also left out a pin whose agent ended and dropped a pin that
+ * a release took, and this state records neither the end nor the release.
  */
-function triggerWindowsOf(accountId: string, pool: PoolSeed, at: number): string[] {
+function triggerWindowsOf(accountId: string, pool: PoolSeed, at: number, earlier: boolean): string[] {
+  if (!earlier) return ['five_hour'];
   const drawn = new Set(heldModelsOf(accountId, pool, at).flatMap((m) => modelWeeks(TABLES, m)));
   return [...SHARED_WINDOWS, ...Object.keys(TABLES.modelWindows).filter((w) => drawn.has(w))];
 }
@@ -1052,14 +1066,15 @@ const selectionAt = (requestId: string): number => storyAt(requestId, `${request
 /**
  * The stamp of each test the story waits on, by account and by window, as the router's `note_projection` sets it: the
  * instant of the first selection on the account that read the window's projection over its own ceiling. Each is a
- * renewal the day holds, read off its row, and secondary's week takes the reading the story dates. The router keeps a stamp only while
- * the account holds a pin of the pool at every purge sweep, so the rows from each stamp to its round keep one there. A
- * round on a window with no date here waits from its own instant, as the router's does on a missing stamp.
+ * renewal the day holds, read off its row, and nightly's Fable week is an earlier build's stamp (`EARLIER_BUILD`). The
+ * router keeps a stamp only while the account holds a pin of the pool at every purge sweep, so the rows from each stamp
+ * to its round keep one there. A round on a window with no date here waits from its own instant, as the router's does
+ * on a missing stamp.
  */
 const OVER_CEILING_SINCE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   nightly: { seven_day_fable: selectionAt('req_4b9e2c71-a35') },
   primary: { five_hour: selectionAt('req_c3a71e58-b46') },
-  secondary: { five_hour: selectionAt('req_5f2c8b19-d73'), seven_day: SECONDARY_WEEK_OVER_AT },
+  secondary: { five_hour: selectionAt('req_5f2c8b19-d73') },
 };
 
 /** The stamp the story dates for a test on an account, and none where it dates no first reading. */
@@ -1988,7 +2003,7 @@ function byAndFact(spec: Spec, record: DecisionRecord, pick: ReturnType<typeof p
       // The first window, in the trigger's order, whose projection at its horizon reads over the round's line names its
       // reading. The test is the round's own, strict, so the row names no window that no round fires on.
       const m = record.candidates.find((c) => c.accountId === spec.accountId);
-      const hottest = m === undefined ? undefined : triggerWindowsOf(m.accountId, pool, spec.at).find((w) => (m.windows[w]?.projection ?? -1) > triggerLineOf(m, w, pool, spec.at));
+      const hottest = m === undefined ? undefined : triggerWindowsOf(m.accountId, pool, spec.at, earlierBuild(spec)).find((w) => (m.windows[w]?.projection ?? -1) > triggerLineOf(m, w, pool, spec.at));
       if (m !== undefined && hottest !== undefined) return { by: by('none', ''), fact: [summaryFact(hottest, m.windows[hottest].utilization, 'percent')] };
       return { by: by('none', ''), fact: [summaryFact('idle', record.pin?.idleMs ?? 0, 'ms')] };
     }

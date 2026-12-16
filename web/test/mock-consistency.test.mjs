@@ -2976,37 +2976,6 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual([value('age_five_hour'), value('hold_five_hour')].map((f) => [f?.value, f?.unit]), [[1_140_000, 'ms'], [3_600_000, 'ms']]);
   });
 
-  test(`a renewal's summary names a week that a pin of the pool on the account draws, whatever the request's model, while that pin stands ahead of its sweep, at ${at}`, async () => {
-    const s = await story;
-    const rows = (await logOf(s)).filter((row) => row.type === 'decision' && row.seq === 1);
-    const first = rows.find((row) => row.requestId === 'req_b4d29e61-a73');
-    // An Opus renewal of the laptop conversation on nightly inside the dwell of the 08:30 round. It writes nightly's
-    // Fable week at 0.65 with the Fable session's burn of 0.03 an hour, which projects 0.80 over all's weekly ceiling
-    // of 0.78, and Opus draws no week. The Fable session's pin was last used at 08:30:09.400, so it stands past its
-    // 600 s window from 08:40:09.400, 20,990.6 s before the load, until the sweep of 08:40:40, 20,960 s before it, and
-    // the renewal stands inside that span.
-    const offset = (row) => Date.parse(row?.at) - s.now;
-    assert.ok(offset(first) > -20_990_600 && offset(first) < -20_960_000, `the renewal at ${offset(first)} ms`);
-    assert.deepEqual(first.fact, [{ entity: null, key: 'seven_day_fable', unit: 'percent', value: 0.65 }]);
-  });
-
-  test(`a renewal's shed line inside a round's dwell reads a week that a pin of the pool on the account draws, whatever the request's model, until the sweep takes that pin, at ${at}`, async () => {
-    const s = await story;
-    const records = await decisionsOf(s);
-    const recordOf = (id) => records.find((x) => x.requestId === id && x.seq === 1);
-    const first = recordOf('req_b4d29e61-a73');
-    const second = recordOf('req_e61f0b48-c25');
-    const lineOf = (r) => r?.walk.find((w) => w.step === 'move:shed');
-    const value = (r, key) => lineOf(r)?.facts.find((f) => f.key === key)?.value;
-    // The Opus renewal of 08:40:20 on nightly, inside the 900 s dwell of the 08:30 round, while the Fable session's pin
-    // stands ahead of its sweep: nightly's Fable week projects 0.65 + 0.03 x 5 = 0.80 over all's weekly ceiling of
-    // 0.78, and the shared windows read under their lines. The renewal of 08:41:30 stands behind the sweep of 08:40:40,
-    // 20,960 s before the load, which takes the one pin that draws the week.
-    assert.deepEqual([value(first, 'trigger'), value(first, 'round'), value(first, 'projection_seven_day_fable')], ['seven_day_fable', 'within_dwell', 0.8]);
-    assert.ok(Date.parse(second?.request.at) - s.now > -20_960_000, `the second renewal at ${Date.parse(second?.request.at) - s.now} ms`);
-    assert.deepEqual(lineOf(second)?.facts.filter((f) => f.key.includes('seven_day_fable')).map((f) => f.key), []);
-  });
-
   test(`a round reads off the window exactly where it walked no pin and left one out off the window that fired, at ${at}`, async () => {
     const s = await story;
     const rounds = (await logOf(s)).filter((row) => row.type === 'event' && row.kind === 'shedding_round');
@@ -3030,6 +2999,23 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const walked = e.detail.pins.filter((p) => !LEFT_OUT.includes(p.skip));
       assert.ok(walked.length > 0 && walked.every((p) => p.skip === 'last_pin'), `${e.requestId}: ${walked.map((p) => p.skip).join(', ')}`);
     }
+  });
+
+  // Catches a mock that draws a record of the shed rule the router of this release cannot write: a round on a weekly
+  // window or on the Fable reservation, and a shed line that tests another window than the 5-hour one.
+  test(`each record of the shed rule that this release writes reads the 5-hour window alone, at ${at}`, async () => {
+    const s = await story;
+    // A record of this release states the option to protect the Fable allowance, and a stored one of an earlier build
+    // holds none.
+    const written = (await decisionsOf(s)).filter((r) => (r.settings?.protectFableAllowance ?? null) !== null);
+    const rounds = (await logOf(s)).filter((row) => row.type === 'event' && row.kind === 'shedding_round' && written.some((r) => r.requestId === row.requestId && r.request.at === row.at));
+    assert.ok(rounds.length > 0, "a round of this release's build");
+    assert.deepEqual(rounds.filter((e) => e.detail.window !== 'five_hour' || e.detail.trigger === 'fable_reservation').map((e) => [e.requestId, e.detail.window, e.detail.trigger]), []);
+    const lines = written.flatMap((r) => r.walk.filter((w) => w.step === 'move:shed' && w.facts.some((f) => f.key === 'five_hour_ceiling')).map((w) => [`${r.requestId}/${r.seq}`, w.facts]));
+    assert.ok(lines.length > 0, "a shed line of this release's build that read the trigger");
+    // A window's facts carry its name in their key, and the weekly ceiling names the weekly windows.
+    const weekly = lines.flatMap(([id, facts]) => facts.filter((f) => /seven_day|weekly/.test(f.key) || (f.key === 'trigger' && f.value !== 'five_hour')).map((f) => `${id} ${f.key}`));
+    assert.deepEqual(weekly, []);
   });
 
   test(`every story round records the line its trigger tested, the wall at a 5-hour reset and the window's own ceiling past the five-hour bound and at every horizon of the stretch, at ${at}`, async () => {
