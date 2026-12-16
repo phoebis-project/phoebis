@@ -570,18 +570,19 @@ pub(crate) struct Event {
     pub model: Option<String>,
     pub actor: Option<String>,
     /// The kind's detail, decoded. A `pin_migrated` event's carries `agent_id`, `from_account`, `epoch`, `reason` (a
-    /// rule's or a failover's `cooldown`, `drain`, `fast_lane`, `mark`, `overage`, `return_to_plan`, `shed`, or
-    /// `spent`, or for a placement that replaced a live pin on another account the first of `paused`, `disconnected`,
+    /// rule's or a failover's `cooldown`, `drain`, `fast_lane`, `mark`, `overage`, `return_to_plan`, `shed`, `spent`,
+    /// `at_ceiling` or `fable_reserved`, the last two where the spent rule moved the pin off an account at that line,
+    /// or for a placement that replaced a live pin on another account the first of `paused`, `disconnected`,
     /// `funding_required`, `reauth_required`, `unpaired`, `subscription_ended`, `unserved`, `cooldown`,
-    /// `fast_rate_limit`, `fast_credits`, `budget_unknown`, `budget`, `overage`, `attempted`, `spent` and `released`
-    /// the selection found against the account the pin left), and for such a placement `reasons`, the pin's whole
-    /// list, absent on a rule's move and a failover's landing. A deleted account's pin leaves at the router's reload,
-    /// and the session's next landing carries `deleted` as its `reason` and in `reasons` while the pin's trace stands:
-    /// until the pool's affinity TTL has passed since the pin's last use, its key is replaced or gone, its pool is gone
-    /// or an account is created again under the id. A trace that lapses first leaves as `pin_expired` with `deleted`. A
-    /// `pin_expired` event's detail carries `agent_id` and `reasons`, the facts the selection found against the
-    /// released pin's account (the documentation site's routing page describes them under Moves), and a stored
-    /// `pin_released` event's `agent_id`.
+    /// `fast_rate_limit`, `fast_credits`, `budget_unknown`, `budget`, `overage`, `attempted`, `spent`, `at_ceiling`,
+    /// `fable_reserved` and `released` the selection found against the account the pin left), and for such a placement
+    /// `reasons`, the pin's whole list, absent on a rule's move and a failover's landing. A deleted account's pin
+    /// leaves at the router's reload, and the session's next landing carries `deleted` as its `reason` and in `reasons`
+    /// while the pin's trace stands: until the pool's affinity TTL has passed since the pin's last use, its key is
+    /// replaced or gone, its pool is gone or an account is created again under the id. A trace that lapses first leaves
+    /// as `pin_expired` with `deleted`. A `pin_expired` event's detail carries `agent_id` and `reasons`, the facts the
+    /// selection found against the released pin's account (the documentation site's routing page describes them under
+    /// Moves), and a stored `pin_released` event's `agent_id`.
     #[schema(value_type = Option<Object>)]
     pub detail: Value,
     pub pool_id: Option<String>,
