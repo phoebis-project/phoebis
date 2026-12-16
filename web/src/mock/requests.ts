@@ -1756,8 +1756,8 @@ function storySeeds(): StorySeed[] {
     answered('nightly', t(8, 30), 9_400, { agentId: 'main', handWritten: true, id: 'req_3e7a5c19-f84', keyId: 'desktop', model: 'claude-fable-5-1', requestClass: 'main', session: '89cd1c92', usage: { cacheRead: 81_000, cacheWrite1h: 2_600, input: 2_400, output: 1_480, thinking: 520 } }),
     // Three more turns of the laptop conversation, inside the dwell of nightly's Fable-week round. Its pin was swept at
     // 08:30:40, so the first places it on nightly afresh. The second renews it while the Fable session's pin stands
-    // past its window ahead of the sweep of 08:40:40, and the third renews it behind that sweep, so a round on nightly
-    // reads the Fable week at the second turn and not at the third.
+    // past its window ahead of the sweep of 08:40:40, and the third renews it behind that sweep, so the Fable session's
+    // burn on the Fable week stands at the second turn and not at the third.
     { ...opusMorning(t(8, 35), 62_000, 'req_5a8e3c07-d19', { cacheRead: 61_000, cacheWrite1h: 3_100, input: 2_400, output: 2_600, thinking: 1_100 }), handWritten: true },
     { ...opusMorning(t(8, 40, 20), 48_000, 'req_b4d29e61-a73', { cacheRead: 66_500, cacheWrite1h: 2_700, input: 2_200, output: 2_400, thinking: 1_000 }), handWritten: true },
     { ...opusMorning(t(8, 41, 30), 52_000, 'req_e61f0b48-c25', { cacheRead: 71_400, cacheWrite1h: 2_500, input: 2_100, output: 2_200, thinking: 900 }), handWritten: true },

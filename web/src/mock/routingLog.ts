@@ -934,10 +934,10 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   // the hold firing nothing. An earlier build's record tested each window of `triggerWindowsOf` in its order, a 5-hour
   // window under the hold yielding to the next. A round the story writes fires where its window has read over its
   // ceiling for the projection's wait, counted from the first reading `OVER_CEILING_SINCE` dates, and the build fails
-  // on one inside it. A decision inside a round's dwell reads the same trigger as the round, the first window over its
-  // line, and outside a dwell a window over its line is inside its wait, which holds the round back. The line names
-  // every projection it read with its horizon, its wall and its wait, the 5-hour window's age and hold inside the hold,
-  // and how long the stretch has read over while the safety wait holds.
+  // on one inside it. A decision of the round's own build inside its dwell reads the same trigger as the round, the
+  // first window over its line, and outside a dwell a window over its line is inside its wait, which holds the round
+  // back. The line names every projection it read with its horizon, its wall and its wait, the 5-hour window's age and
+  // hold inside the hold, and how long the stretch has read over while the safety wait holds.
   const newest = newestRound(source.accountId, at);
   const fires = spec.round !== undefined || (newest !== null && at - newest < pool.shedDwellSeconds * 1_000);
   const stretch = pool.slowDown ? stretchTriggerOf(source, pool, at) : null;
@@ -2582,10 +2582,10 @@ function storySpecs(): Spec[] {
       round: roundOfPins(FABLE_WEEK_PINS),
     }),
     // The laptop conversation's next three turns, inside the round's dwell. The first lands on nightly with its three
-    // siblings at their caps. Both renewals read nightly's Fable week at 0.65. At the first the Fable session's pin
-    // stands past its window ahead of the sweep and burns the week as at the round's renewal, so the week projects 0.80
-    // over all's weekly ceiling of 0.78 and the round's trigger reads it. The sweep takes that pin ahead of the second,
-    // so nothing burns the week there.
+    // siblings at their caps. Both renewals read nightly's Fable week at 0.65 and test the 5-hour window alone, which
+    // reads under the hold, so neither line names a trigger. At the first the Fable session's pin stands past its
+    // window ahead of the sweep and burns the week as at the round's renewal. The sweep takes that pin ahead of the
+    // second, so nothing burns the week there.
     at('req_5a8e3c07-d19', 1, 1, t(8, 35), 'placed', 'nightly', { inFlight: nightlyOnly }),
     at('req_b4d29e61-a73', 1, 1, t(8, 40, 20), 'renewed', 'nightly', {
       burns: fableWeekBurns,
