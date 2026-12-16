@@ -719,10 +719,11 @@ room that the account's Fable week left needs in the 7-day window: the cost mode
 (`model_windows.seven_day_fable`) times the Fable week left, 1 less that week's prediction and never under zero. At a
 week factor of 0.5, an account with half its Fable week left keeps a 7-day room of 0.25 for Fable. The line binds no
 Fable request, and no account whose 7-day window reads at the wall, where the rules of a spent window decide, so under
-`allow` a request of another model goes on into extra usage there. An account with no Fable reading, or under a cost
-model with no week factor for the Fable week, stands at no Fable line. The line steers under `steer` and refuses under
-`refuse`, and a pool at `off`, the default, holds no Fable line. On a pool at `steer` or `refuse`, Pace's score holds
-the figure back on an open account, so new sessions leave an account ahead of its line ([Selection](#selection)).
+`allow`, on a pool at a `weekly_ceiling` of 1.0, a request of another model goes on into extra usage there. An account
+with no Fable reading, or under a cost model with no week factor for the Fable week, stands at no Fable line. The line
+steers under `steer` and refuses under `refuse`, and a pool at `off`, the default, holds no Fable line. On a pool at
+`steer` or `refuse`, Pace's score holds the figure back on an open account, so new sessions leave an account ahead of
+its line ([Selection](#selection)).
 
 **Steering and refusing** An account at a steering line takes no new session while an open account can take it, and with
 `migrate_when_spent` on its sessions move to an open account at their next request ([Moves](#moves)). Where the line
