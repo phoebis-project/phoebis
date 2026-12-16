@@ -516,8 +516,9 @@ export const ELIGIBILITY_VALUES = ['budget', 'budget_unknown', 'cooldown', 'elig
 /** Why routing would refuse a pool member, or `eligible` when it would not. */
 export type MemberEligibility = (typeof ELIGIBILITY_VALUES)[number];
 /**
- * A member's fit for a fresh session, from best to worst: a word's rank is its place in the list. `fable_reserved` and
- * `at_ceiling` name a member that a line closes, the Fable line and the weekly ceiling line.
+ * A member's fit for a fresh session, from best to worst in the order in which the router takes a member's worst word
+ * of its windows. `fable_reserved` and `at_ceiling` name a member that a line closes, the Fable line and the weekly
+ * ceiling line.
  */
 export const MEMBER_FIT_VALUES = ['fits', 'rewrite_only', 'least_bad', 'ending', 'fable_reserved', 'at_ceiling', 'spent'] as const;
 export type MemberFit = (typeof MEMBER_FIT_VALUES)[number];

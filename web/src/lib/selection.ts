@@ -1,5 +1,4 @@
 import type { Account, MemberEligibility, MemberFit, Pool, PoolMember, PoolStrategy, RegimeFit } from '@/api/types';
-import { MEMBER_FIT_VALUES } from '@/api/types';
 import { LINE_LABEL, sentences } from './analytics';
 import { fmtAbsolute, fmtDuration, fmtPct, fmtPeriodEnd, fmtRelative, fmtShortTime, instant, noun, sameLocalDay } from './format';
 import { endOf, isPaidSource, minuteSpan, planExtraUsage, planOverage, slowedOf, type SlowedDown, windowOf } from './quota';
@@ -40,6 +39,13 @@ export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
   rewrite_only: 'warning',
   spent: 'serious',
 };
+
+/**
+ * The rungs a fresh session lands on, best first. A member's worst word takes the order of `MEMBER_FIT_VALUES`, but
+ * `fable_reserved` trails `spent` here: on a pool at `steer` the router passes a member at the Fable line over ahead of
+ * the fit ladder while another member is open to the session, a spent one among them.
+ */
+const PLACEMENT_RUNGS: readonly MemberFit[] = ['fits', 'rewrite_only', 'least_bad', 'ending', 'at_ceiling', 'spent', 'fable_reserved'];
 
 /** Whether a weekly reading stands at the weekly ceiling line: a ceiling under 1 and the reading at or over it. */
 export const atWeeklyCeiling = (used: number, ceiling: number): boolean => ceiling < 1 && used >= ceiling;
@@ -270,11 +276,11 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
     return { group, placements, priority };
   });
   /**
-   * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's rank, and a
-   * placement with none among the fitting ones. The router lands on the best rung before it picks a tier, so a member
-   * trails every better member of every tier.
+   * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's place in
+   * `PLACEMENT_RUNGS`, and a placement with none among the fitting ones. The router lands on the best rung before it
+   * picks a tier, so a member trails every better member of every tier.
    */
-  const orderOf = (p: Placement) => (p.lastResort === null ? 0 : MEMBER_FIT_VALUES.indexOf(p.lastResort));
+  const orderOf = (p: Placement) => (p.lastResort === null ? 0 : PLACEMENT_RUNGS.indexOf(p.lastResort));
   const eligibleInPool = built.flatMap((t) => t.placements).filter((p) => p.ineligible === null && !p.refused);
   // The rung the router settles on is the best one any eligible member of the pool that no line refuses reaches.
   const settled = Math.min(...eligibleInPool.map(orderOf));

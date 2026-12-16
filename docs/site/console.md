@@ -603,8 +603,10 @@ prefers subscription accounts, the metered tier holding the API-key accounts and
 Standing and Pins. A tier's eligible members stand in the order of the fit that a fresh session reads on each under the
 regime the card's Regime control names, which starts at the interactive regime where the cost model in force names one
 and at the base regime where it does not. That is the order the router lands such a session by: the members that fit,
-then `rewrite only`, `least bad`, `winding down`, `Fable reserved`, `at ceiling` and `window spent`, the longer runway
-first among the `rewrite only` and among the `least bad` members, and the strategy's order after that. Standing reads
+then `rewrite only`, `least bad`, `winding down`, `at ceiling`, `window spent` and `Fable reserved`, the longer runway
+first among the `rewrite only` and among the `least bad` members, and the strategy's order after that. `Fable reserved`
+trails `window spent`, since on a pool set to Steer the router passes a member at the Fable line over while another
+member is open to the session, and lands on a member at that line only where no other member is open. Standing reads
 `next` alone for the member a fresh session lands on, `eligible`, `after plan quota` for a member in overage ranked
 after the plan-funded ones, `winding down {left}` (on hover `Winding down to the plan's end at {time}`) for a member
 inside the pool's wind-down, and for a member passed over `cooldown {left}` (on hover `In a cooldown that ends {time}`),

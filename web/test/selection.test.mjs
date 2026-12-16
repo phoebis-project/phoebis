@@ -431,6 +431,12 @@ test('a member at a refusing line is never next, a member at a steering line is,
   assert.equal(read(single, pair), 'Active: no listed member takes fresh sessions.', 'the one member stands at its ceiling, so it takes none');
 });
 
+test('under steer a member at the Fable line trails a spent one, whatever its score', () => {
+  const pair = [account('fable'), account('spent')];
+  const steering = pool('pace', 'allow', [fitted('fable', 0, 'fable_reserved', null, 0.05), fitted('spent', 0, 'spent', null, 0.01)], { protectFableAllowance: 'steer' });
+  assert.deepEqual(selectionOrder(steering, pair, NOW, null)[0].next, ['spent'], 'the router passes the member at the Fable line over while the spent one is open');
+});
+
 test('a spent member whose 7-day reading stands at a refusing line is never next, where one spent on its 5-hour window alone is', () => {
   // Both read the fit `spent`, which words a spent window ahead of a line. The better score is week's.
   const pair = [account('week', { windows: window7d(hoursFromNow(24), 1) }), account('five', { windows: window7d(hoursFromNow(24), 0.3) })];
