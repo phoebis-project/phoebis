@@ -6,7 +6,7 @@ import { endOf, flagOf, isPaidSource, largestShare, minuteSpan, windowOf } from 
 import { speedWord, windingDown } from './selection';
 import { compareFigures } from './sort';
 import { HOUR } from './time';
-import { WINDOW_SHORT, windowKeyId } from './windows';
+import { WINDOW_SHORT } from './windows';
 
 export type SheddingPreset = 'balanced' | 'conservative' | 'custom' | 'fast';
 
@@ -187,11 +187,6 @@ const windowStart = (w: RateLimitWindow, now: number): number | null => {
 export type ShedWindow = '5h' | '7d' | '7d_fable';
 const PLAN_WINDOWS: ShedWindow[] = ['5h', '7d', '7d_fable'];
 const SHARED_WINDOWS: ShedWindow[] = PLAN_WINDOWS.slice(0, 2);
-/** A session's `burnWindow` under any of its spellings as a plan window, an unknown key as none. */
-const burnWindowOf = (key: string | null): ShedWindow | null => {
-  const id = windowKeyId(key ?? '');
-  return PLAN_WINDOWS.find((w) => w === id) ?? null;
-};
 
 /**
  * The router's `MODEL_WINDOWS`: a model whose id names the Fable family draws the 7-day Fable window beside the two
@@ -284,19 +279,17 @@ export interface ShedPreview {
 
 /** A pool pin as a round walks it, its own mark standing where the mark names the pin's account. */
 type RoundPin = PoolPin & { standing: boolean };
-/** A window as the trigger tests it: its projection against the line at the horizon, the burn a round scales by, and
- *  the speed a round there divides each pin's burn by. */
-type WindowRead = { burn: number | null; horizon: number; id: ShedWindow; line: number; projection: number; speed: number };
+/** A window as the trigger tests it: its projection against the line at the horizon, and the speed a round there
+ *  divides each pin's burn by. */
+type WindowRead = { horizon: number; id: ShedWindow; line: number; projection: number; speed: number };
 /** The words the router's predicates leave a pin out of a round under, in the order it tests them. */
-type LeftOut = 'account_bound' | 'ended' | 'fast_lane' | 'off_window';
+type LeftOut = 'account_bound' | 'ended' | 'fast_lane';
 /**
- * The word the router's predicates leave `p` out of a round on `fired` under, the first that holds, null for a pin the
- * round walks: a pin on the fast lane, a pin whose model does not draw the fired window, an ended pin and a pin that
- * holds state on its account.
+ * The word the router's predicates leave `p` out of a round under, the first that holds, null for a pin the round
+ * walks: a pin on the fast lane, an ended pin and a pin that holds state on its account.
  */
-const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast' | 'model'>, fired: { id: ShedWindow }): LeftOut | null => {
+const leftOutAs = (p: Pick<PoolPin, 'accountBound' | 'ended' | 'fast'>): LeftOut | null => {
   if (p.fast) return 'fast_lane';
-  if (!windowsOf(p.model).includes(fired.id)) return 'off_window';
   if (p.ended) return 'ended';
   return p.accountBound ? 'account_bound' : null;
 };
@@ -421,33 +414,28 @@ export function shedPreview(
     (p) => p.accountId,
   );
   /**
-   * One round's walk on `account` over its pins on the window `fired` names, toward the target `targetOf` reads off the
-   * walked burn. The served burn is a pin's share of the window its `burnWindow` names: the 5-hour window, or the 7-day
-   * one on an account without it. A round on another window reads each pin's burn scaled by the account's burn on the
-   * fired window over its burn on the pin's own, the preview's approximation of the router's pricing of each pin on the
-   * fired window, and a pin served in dollars has no share to scale, so it reads unpriced, unless its dollars decay to
-   * 0, where it leaves under `no_burn`. Each burn reads over the round's `speed`, which reads other than 1 in the
-   * stretch round alone, whose excess the router reads off the unslowed demand.
+   * One round's walk on `account` over its pins on the 5-hour window, toward the target `targetOf` reads off the walked
+   * burn. The served burn is a pin's share of the window its `burnWindow` names, the 5-hour window on each account a
+   * round runs on, and a pin served in dollars has no share, so it reads unpriced, unless its dollars decay to 0, where
+   * it leaves under `no_burn`. Each burn reads over the round's `speed`, which reads other than 1 in the stretch round
+   * alone, whose excess the router reads off the unslowed demand.
    */
-  const walkOn = (account: Account, onAccount: RoundPin[], fired: { burn: number | null; id: ShedWindow; speed: number }, targetOf: (total: number) => number) => {
+  const walkOn = (account: Account, onAccount: RoundPin[], speed: number, targetOf: (total: number) => number) => {
     const burnOf = (p: RoundPin) => {
-      const window = burnWindowOf(p.burnWindow);
-      const own = window === null ? null : (windowOf(account, window)?.burn ?? null);
-      const scale = fired.id === window ? 1 : own !== null && own > 0 && fired.burn !== null ? fired.burn / own : null;
       const served = p.burn === null || p.burnUnit !== 'window_share' ? null : burnDecayed(p.burn, p.burnAt, now, windowMs);
-      return { burn: served === null || scale === null ? null : (served * scale) / fired.speed, served };
+      return { burn: served === null ? null : served / speed, served };
     };
     const left: (LeftOut | 'no_burn')[] = [];
     const walked = onAccount.flatMap((p, place) => {
-      const word = leftOutAs(p, fired);
+      const word = leftOutAs(p);
       if (word !== null) {
         left.push(word);
         return [];
       }
       const { burn, served } = burnOf(p);
-      // A pin that burns nothing on the fired window has nothing to shed, so it leaves before the order and the guard's
-      // sum, as the router's partition takes it. A pin served in dollars has no share to read, and it burns nothing
-      // where its dollars decay to 0 at `now`.
+      // A pin that burns nothing on the 5-hour window has nothing to shed, so it leaves before the order and the
+      // guard's sum, as the router's partition takes it. A pin served in dollars has no share to read, and it burns
+      // nothing where its dollars decay to 0 at `now`.
       if (burn === 0 || (p.burnUnit === 'usd' && p.burn !== null && burnDecayed(p.burn, p.burnAt, now, windowMs) === 0)) {
         left.push('no_burn');
         return [];
@@ -563,10 +551,10 @@ export function shedPreview(
         // neither the trigger nor `held` takes the read there.
         if (entry === null || entry.stretchProjection === null || horizon - thresholdMs <= now) return null;
         // The router divides by the realized speed only where it is above 0, so a speed of 0 reads the served burn.
-        return { burn: five.burn, horizon: horizon - thresholdMs, id: '5h', line: pool.fiveHourCeiling, projection: entry.stretchProjection, speed: entry.speed > 0 ? entry.speed : 1 };
+        return { horizon: horizon - thresholdMs, id: '5h', line: pool.fiveHourCeiling, projection: entry.stretchProjection, speed: entry.speed > 0 ? entry.speed : 1 };
       }
       if (five.projection === null) return null;
-      return { burn: five.burn, horizon, id: '5h', line: lineOf(pool, five.resetsAt === null ? null : Date.parse(five.resetsAt), end, horizon, now), projection: five.projection, speed: 1 };
+      return { horizon, id: '5h', line: lineOf(pool, five.resetsAt === null ? null : Date.parse(five.resetsAt), end, horizon, now), projection: five.projection, speed: 1 };
     };
     // One 5-hour read feeds the trigger and the hold's test, so a slowed member under the hold is named by its stretch
     // figure as well.
@@ -589,7 +577,7 @@ export function shedPreview(
     const excess = (read.projection - read.line) / (Math.max(read.horizon - now, 1_000) / HOUR);
     hot.push({ excess, horizon: read.horizon, id: account.id, label: account.label, projection: read.projection, window: read.id });
     if (!pool.loadShedding) continue;
-    const round = walkOn(account, onAccount, { burn: read.burn, id: read.id, speed: read.speed }, (total) => Math.min(excess, pool.shedCap * total));
+    const round = walkOn(account, onAccount, read.speed, (total) => Math.min(excess, pool.shedCap * total));
     covered += Math.min(round.taken.reduce((sum, p) => sum + (p.burn ?? 0), 0), excess);
     windowRounds.push(round);
   }
