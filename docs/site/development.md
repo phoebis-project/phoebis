@@ -219,21 +219,21 @@ responses while recording what it received.
 under `unshare -rnm`, so the client runs with loopback as its only route and looks names up in the hosts file alone. A
 network namespace by itself still lets glibc ask systemd-resolved, which asks its upstream for any name the hosts file
 lacks, so inside the mount namespace the script bind-mounts an `nsswitch.conf` reading `hosts: files` over the host's,
-or mounts a tmpfs over `/run/systemd/resolve` where the bind is refused. It then drives seven runs: the three credential
-modes, the first-party override a second time as a second hash vector, a gzip-forced run and a probe run, each past
+or mounts a tmpfs over `/run/systemd/resolve` where the bind is refused. It then drives six runs: the three credential
+modes, the first-party override a second time as a second hash vector, and a probe run, each past
 `scripts/capture/http_raw.py`, and one more run past `scripts/capture/connect_capture.py` over `HTTPS_PROXY` for the
 ClientHello. The probe run alone leaves `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` unset, since the client sends
 `HEAD /api/hello` only without that variable, and the builder keeps that run's inference post out of the written
 bodies. Into the output directory the script writes `clean_modes.json` with one entry per recorded request, one
-`clean_body_<i>.json` per request holding that body's raw bytes, `gzip_modes.json` for the gzip-forced run,
-`probe_modes.json` for the probe run, and `connect.json` for the hello. It finishes by running
-`python3 -I scripts/build-fixtures.py --check <output-dir>` and exits with that status, so capturing and comparing are
-the same command. The system prompt carries the current date, so a re-capture on a later day differs there, and
-`--check` prints a bounded diff of each changed body to tell that apart from a change in the request shape.
-`scripts/capture-count-tokens.sh` reproduces the count half beside it, in the same namespace and with the same dummy
-credentials: three runs, one per credential mode, past `scripts/capture/count_receiver.py`, which answers the first
-request with a canned tool call so the count the Read tool sends before a large file reaches the wire. It finishes by
-running `python3 -I scripts/build-fixtures.py --count <output-dir> --check`.
+`clean_body_<i>.json` per request holding that body's raw bytes, `probe_modes.json` for the probe run, and
+`connect.json` for the hello. It finishes by running `python3 -I scripts/build-fixtures.py --check <output-dir>` and
+exits with that status, so capturing and comparing are the same command. The system prompt carries the current date, so
+a re-capture on a later day differs there, and `--check` prints a bounded diff of each changed body to tell that apart
+from a change in the request shape. `scripts/capture-count-tokens.sh` reproduces the count half beside it, in the same
+namespace and with the same dummy credentials: three runs, one per credential mode, past
+`scripts/capture/count_receiver.py`, which answers the first request with a canned tool call so the count the Read tool
+sends before a large file reaches the wire. It finishes by running
+`python3 -I scripts/build-fixtures.py --count <output-dir> --check`.
 
 `scripts/capture-control.sh` records the control plane in the same namespace. The control hosts are ones the client
 dials by name, which `ANTHROPIC_BASE_URL` cannot redirect, so `scripts/capture/mkcerts.sh` writes a throwaway CA into
@@ -389,12 +389,12 @@ refused until the router runs a build re-pinned to the client. To re-pin the pro
    file still resolves inside the namespace (`capture-baseline.sh: name lookups leave the namespace, refusing to
    capture`), and where `getent` exits with a status other than 0 or 2, so the lookup check did not run
    (`capture-baseline.sh: getent exited 127, refusing to capture with name lookups unchecked`). Otherwise it re-executes
-   itself in the loopback-only namespace, drives the three credential modes, the first-party override a second time, a
-   gzip-forced run and a probe run without the nonessential-traffic switch past the recording receiver, records the
-   ClientHello through the CONNECT receiver, and ends with `python3 -I scripts/build-fixtures.py --check <output-dir>`,
-   exiting with that command's status. The system prompt the client sends embeds the current date, so a re-capture taken
-   on another day differs there, and `--check` prints a bounded diff per body so that shows as a date difference rather
-   than a shape change.
+   itself in the loopback-only namespace, drives the three credential modes, the first-party override a second time, and
+   a probe run without the nonessential-traffic switch past the recording receiver, records the ClientHello through the
+   CONNECT receiver, and ends with `python3 -I scripts/build-fixtures.py --check <output-dir>`, exiting with that
+   command's status. The system prompt the client sends embeds the current date, so a re-capture taken on another day
+   differs there, and `--check` prints a bounded diff per body so that shows as a date difference rather than a shape
+   change.
 2. Read the diff. A header added or renamed, a beta list that changed, or a new body field is the signal that the
    client has moved past the pinned profile.
 3. `scripts/capture-control.sh <path-to-claude-binary> <output-dir>` records the control plane (the code and refresh

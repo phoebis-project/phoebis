@@ -8,7 +8,7 @@
 #
 # Mirrors scripts/capture-baseline.sh: the same credential refusal, the same `unshare -rnm` re-exec through
 # scripts/capture/lib.sh's enter_capture_namespace (so this capture instance can neither reach the real internet
-# nor have a name looked up off the host, even if the interception below were bypassed), and the same five client
+# nor have a name looked up off the host, even if the interception below were bypassed), and the same four client
 # runs under the same cfg names. It differs in these ways:
 #
 # - PHOEBIS_CAPTURE_OAUTH_KEY must name a router key whose pool holds exactly one paired oauth account, and
@@ -121,7 +121,6 @@ enter_capture_namespace capture-through-router.sh "$SELF" "$@"
 TLS_PORT=48444
 ROUTER_BASE="http://127.0.0.1:48317"
 CLEAN_DURATION=400
-SHORT_DURATION=120
 
 RECEIVER_PID=
 ROUTER_PID=
@@ -266,19 +265,8 @@ start_receiver "$OUT" "$CLEAN_DURATION"
 compared_runs "$ROUTER_BASE" "$PHOEBIS_CAPTURE_OAUTH_KEY" "$PHOEBIS_CAPTURE_API_KEY"
 stop_receiver
 
-# Its request is evidence only, so it is recorded into $OUT/gzip/ and its modes file moved to
-# $OUT/gzip_modes.json, out of clean_modes.json, exactly as capture-baseline.sh keeps it out of the four
-# fixture-bound runs there.
-LONG=$(python3 -I -c "print('word '*1400)")
-start_receiver "$OUT/gzip" "$SHORT_DURATION"
-runcli gzip-forced gz "$LONG" \
-  ANTHROPIC_BASE_URL="$ROUTER_BASE" CLAUDE_CODE_OAUTH_TOKEN="$PHOEBIS_CAPTURE_OAUTH_KEY" \
-  CLAUDE_CODE_GZIP_REQUEST_BODIES=1
-stop_receiver
-mv "$OUT/gzip/clean_modes.json" "$OUT/gzip_modes.json"
-
 echo "ran $RUN_COUNT runs, $RUN_FAILURES exited non-zero"
-echo "capture written under $OUT: clean_modes.json, clean_body_<i>.json, gzip_modes.json"
+echo "capture written under $OUT: clean_modes.json, clean_body_<i>.json"
 
 # The builder's exec runs no exit trap, so the router's stop and the keys' removal come here.
 cleanup
