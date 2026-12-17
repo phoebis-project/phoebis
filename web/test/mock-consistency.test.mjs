@@ -1868,7 +1868,6 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const REFRESHING = ['compaction', 'main', 'subagent'];
     const AMONG = { '2026-09-16T14:30:00Z': 'req_3c251a45-582', '2026-09-20T03:40:00Z': 'req_717cad5f-1e4' };
     const drawn = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'renewed' && !s.lib.STORY_IDS.has(r.requestId) && !r.request.flags.probe && !r.request.flags.count);
-    // The pin's warmth and cause, the renew step's two stamps, then the pin write's.
     const readOf = (r) => {
       const renew = r.walk.find((w) => w.step === 'renew')?.facts ?? [];
       const stamped = (key) => renew.find((f) => f.key === key)?.value;
