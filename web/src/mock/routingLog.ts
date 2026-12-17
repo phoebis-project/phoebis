@@ -2327,9 +2327,10 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // move off such an account lands on the trace the purge kept and finds no pin.
     const purged = reasons !== undefined && from !== undefined && !accountById.has(from);
     const live = kind === 'renewed' || kind === 'moved' || failover !== undefined || (reasons !== undefined && !purged);
-    // The warmth and its cause in the order of `warmth_of` (crates/routing/src/select.rs): a probe and a token count leave
-    // the pin untouched, a compacted turn reads it cold whatever its class, and a class outside the conversation classes
-    // leaves it untouched. A turn with no class continues the pin, where the router judges it by its boundaries.
+    // The warmth and its cause in the order of `warmth_of` (crates/routing/src/select.rs): a probe and a token count
+    // leave the pin untouched, a compacted turn reads it cold whatever its class, and a class outside the conversation
+    // classes leaves it untouched. A turn with no class continues the pin, where the router judges it by its
+    // boundaries.
     const warmth: Pick<Extract<Spec['pin'], object>, 'cause' | 'warmth'> =
       r.kind === 'probe'
         ? { cause: 'probe', warmth: 'untouched' }

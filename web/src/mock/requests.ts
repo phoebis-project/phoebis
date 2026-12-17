@@ -2952,8 +2952,8 @@ function seedHolds() {
   const deadline = (before === null ? lastEnd : Date.parse(afterAttempt.at)) + holdBoundOf(afterAttempt);
   const lastWait = deadline - lastEnd;
   // The router takes a request's account from its last attempt. The answer waits for `answerRunOut`, which reads the
-  // members' obstacles at the deadline. The ledger ends the last dialed attempt of an exhausted request at the request's
-  // end, and a copy carries that end, so no list that holds the attempt sees it move.
+  // members' obstacles at the deadline. The ledger ends the last dialed attempt of an exhausted request at the
+  // request's end, and a copy carries that end, so no list that holds the attempt sees it move.
   Object.assign(afterAttempt, {
     accountId: lastKept.accountId,
     attempts: [...afterAttempt.attempts.slice(0, -1), { ...lastKept, durationMs: deadline - Date.parse(lastKept.startedAt) }],
