@@ -105,7 +105,8 @@ toward `api.anthropic.com`, the fields the restoration names that the line lacks
 field the client sent ([The restoration](relay.md#the-restoration)). Two checks guard that line against a client
 build the router is not pinned to and refuse the request as `client_drift` before any account is chosen
 ([Client drift](relay.md#client-drift)). The variable is an internal one that a future build may drop. A setup for the
-claude.ai features requires it at `1`, which keeps the Artifact tool on under `DISABLE_TELEMETRY=1`.
+claude.ai features requires it at `1`, which keeps the Artifact tool on under `DISABLE_TELEMETRY=1` where the client's
+`claude-artifacts` MCP server lists no tools.
 
 ### CLAUDE_CODE_GATEWAY_HINT_HEADERS
 

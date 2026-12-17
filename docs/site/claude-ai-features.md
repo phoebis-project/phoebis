@@ -11,13 +11,18 @@ refuses, the records, and the CA over time.
 
 ## What works and what it takes
 
-Two features work behind the router. With Artifacts, the client's Artifact tool publishes a page to claude.ai, updates
-it in place, lists the pages and reads one back. The client's build also holds an action that deletes a page and one
-that changes who sees it, each behind a switch of the client, and neither was on in a session measured for this page.
-The line in which the client names the state of its artifact switches read `delete=false` and `share=false` each time a
-session printed it, in a session that set the client's variable for sharing too, and the tool offered no action that
-reads or changes who sees a page. With the claude.ai connectors, the client reads an account's connector list and opens
-an MCP session with a connector.
+Two features work behind the router. With Artifacts, a session publishes a page to claude.ai, updates it in place, lists
+the pages and reads one back. A session whose `claude-artifacts` MCP server lists its tools does this through the
+server's tools, `mcp__claude-artifacts__publish_files` among them, and holds no Artifact tool. A session whose server
+lists no tools holds the client's Artifact tool in their place. A publish of either kind arms the page's watch for live
+updates. Print-mode runs of Claude Code 2.1.350 against local receivers showed both sets of tools and the watch behind
+each kind of publish ([What the router refuses and what the client
+shows](#what-the-router-refuses-and-what-the-client-shows)). For the Artifact tool the client's build also holds an
+action that deletes a page and one that changes who sees it, each behind a switch of the client, and neither was on in a
+session measured for this page. The line in which the client names the state of its artifact switches read
+`delete=false` and `share=false` each time a session printed it, in a session that set the client's variable for sharing
+too, and the tool offered no action that reads or changes who sees a page. With the claude.ai connectors, the client
+reads an account's connector list and opens an MCP session with a connector.
 
 Both take three things:
 
@@ -289,9 +294,9 @@ arguments.
 hosts file that led both feature names to a private address, bound inside a mount namespace of the measurement's own, so
 the machine's file held no redirect. Both probes passed through the relay, for both hosts and both address families. The
 hosts file of the client's namespace held the machine's lines and then the two loopback lines, with the redirect's line
-gone, and the machine's `/etc/hosts` kept its bytes and its modification time through the session. The session updated a
-page in place and its watch connected: the feature call list held `GET /api/frame/sync` with the status 101, and the
-Artifact tool's status action read the watch as connected.
+gone, and the machine's `/etc/hosts` kept its bytes and its modification time through the session. The session held the
+Artifact tool. It updated a page in place and its watch connected: the feature call list held `GET /api/frame/sync` with
+the status 101, and the tool's status action read the watch as connected.
 
 ### A relay on loopback
 
@@ -777,7 +782,7 @@ place here:
 | `ANTHROPIC_BASE_URL` | `BASE_URL` | The model requests go to the router's proxy listener. |
 | `CLAUDE_CODE_OAUTH_TOKEN` | `ROUTER_KEY` | The features need the key in this variable. A key in `ANTHROPIC_AUTH_TOKEN` switches them off in the client, and so does an API key of the shell that the user approves at the client's question. |
 | `CLAUDE_CODE_SUBSCRIPTION_TYPE` | `PLAN` | Required at `max` or `pro`. Under another type or none the client asks for the organization's policy limits, the router refuses that read, and the client then denies Artifacts. |
-| `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` | `1` | Required here. It keeps the Artifact tool on under `DISABLE_TELEMETRY=1`. |
+| `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` | `1` | Required here. It keeps the Artifact tool on under `DISABLE_TELEMETRY=1` where the client's `claude-artifacts` MCP server lists no tools. |
 | `CLAUDE_CODE_GATEWAY_HINT_HEADERS` | `1` | The router requires the request class header on a model request. |
 | `DISABLE_TELEMETRY` | `1` | The client posts no telemetry batch, which in a feature setup would arrive at the router and be refused. |
 | `CLAUDE_CODE_SKIP_FAST_MODE_ORG_CHECK` | `1` | Fast mode works, and the client sends one refused call less at each start. |
@@ -805,16 +810,18 @@ command of the session. It clears no credential name: an `ANTHROPIC_AUTH_TOKEN` 
 as one in `ANTHROPIC_API_KEY`, stays in the client's environment. Start the script from a shell that holds neither.
 
 In an interactive session with an `ANTHROPIC_API_KEY` in its environment, the client asks whether to use it ("Do you
-want to use this API key?"). Where the user declines, which is the answer the client recommends, both features stay on:
-the session holds the Artifact tool and a connector's tools. Where the user approves, the client prints "claude.ai
-connectors are disabled because ANTHROPIC_API_KEY or another auth source is set and takes precedence over your claude.ai
-login", and its MCP view reads "No MCP servers loaded." The session's tool list, as the model names it, still holds the
-Artifact tool and no connector's tool, and each call of the Artifact tool ends in the client's own error, with no
-feature call sent: "Artifacts need a claude.ai login, and this session is authenticating with the ANTHROPIC_API_KEY
-environment variable, which takes precedence over a claude.ai account." A session under `ANTHROPIC_AUTH_TOKEN` gets no
-question and shows the same line on the connectors, the same tool list and the same MCP view, and its call of the
-Artifact tool ends in that error with "authenticating with ANTHROPIC_AUTH_TOKEN" in it. So both features are off in
-both, as the row of `CLAUDE_CODE_OAUTH_TOKEN` has it. Whether a headless run asks the question is unmeasured.
+want to use this API key?"). The sessions behind this paragraph ran Claude Code 2.1.327 and held the Artifact tool, and
+no session whose artifacts server lists its tools was measured for it. Where the user declines, which is the answer the
+client recommends, both features stay on: the session holds the Artifact tool and a connector's tools. Where the user
+approves, the client prints "claude.ai connectors are disabled because ANTHROPIC_API_KEY or another auth source is set
+and takes precedence over your claude.ai login", and its MCP view reads "No MCP servers loaded." The session's tool
+list, as the model names it, still holds the Artifact tool and no connector's tool, and each call of the Artifact tool
+ends in the client's own error, with no feature call sent: "Artifacts need a claude.ai login, and this session is
+authenticating with the ANTHROPIC_API_KEY environment variable, which takes precedence over a claude.ai account." A
+session under `ANTHROPIC_AUTH_TOKEN` gets no question and shows the same line on the connectors, the same tool list and
+the same MCP view, and its call of the Artifact tool ends in that error with "authenticating with ANTHROPIC_AUTH_TOKEN"
+in it. So both features are off in both, as the row of `CLAUDE_CODE_OAUTH_TOKEN` has it. Whether a headless run asks the
+question is unmeasured.
 
 `NODE_EXTRA_CA_CERTS` takes one path. Where `BASE_CA` names a private CA, the script writes that file and the feature CA
 into `ca-bundle.pem`, with a line break between them, and names the bundle.
@@ -848,7 +855,10 @@ Node command would trust the feature CA, reach the router and hand it the comman
 
 `claude -p` and the SDK offer the Artifact tool only under `CLAUDE_CODE_ARTIFACT=1`. An interactive session lists the
 tool without the variable, so the script leaves it out. For headless use, set it in the environment the script starts
-in, and the client inherits it.
+in, and the client inherits it. The print-mode runs of Claude Code 2.1.350 that held the artifacts server's tools ran
+with the variable at `1` ([What the router refuses and what the client
+shows](#what-the-router-refuses-and-what-the-client-shows)), so whether a headless session needs it for those tools is
+unmeasured.
 
 ### What the client's children see
 
@@ -1102,15 +1112,16 @@ in its log. The session shows no error line for any of these reads.
 
 **Live updates of an artifact** work through the feature listener in both setups. After a publish the client opens a
 WebSocket for the page's live updates, the watch, right behind a page read, whose token admits it ([What the router
-forwards](#what-the-router-forwards)). When a second session under the same key published a new version of a watched
-page, the watching session's socket got it, and that session showed no line for it, started no turn and held no notice
-of it: the client keeps the version for itself and refuses a later publish from an older base, ahead of any upstream
-call. The second session, a headless one, opened no socket. The client's replies to a comment on a page are unmeasured,
-since no comment arrived in a measured session. No session opened a second socket beside its watch, the presence
-connection: a second update in place kept the one socket under the client's defaults, and a session with
-`CLAUDE_CODE_ARTIFACT_PRESENCE=1` in its environment opened its watch alone. The client resolves `api.anthropic.com`
-itself ahead of the dial and refuses a carrier-NAT, link-local, private or unique-local address, so under
-`SETUP=redirect` the name has to lead to a loopback address or a public one ([Base URL and DNS
+forwards](#what-the-router-forwards)). A publish through the artifacts server's tools arms the same watch, measured with
+Claude Code 2.1.350 (the paragraph on that server at the end of this section). When a second session under the same key
+published a new version of a watched page, the watching session's socket got it, and that session showed no line for it,
+started no turn and held no notice of it: the client keeps the version for itself and refuses a later publish from an
+older base, ahead of any upstream call. The second session, a headless one, opened no socket. The client's replies to a
+comment on a page are unmeasured, since no comment arrived in a measured session. No session opened a second socket
+beside its watch, the presence connection: a second update in place kept the one socket under the client's defaults, and
+a session with `CLAUDE_CODE_ARTIFACT_PRESENCE=1` in its environment opened its watch alone. The client resolves
+`api.anthropic.com` itself ahead of the dial and refuses a carrier-NAT, link-local, private or unique-local address, so
+under `SETUP=redirect` the name has to lead to a loopback address or a public one ([Base URL and DNS
 redirect](#base-url-and-dns-redirect)). The router counts the open sockets of each key and of the listener and refuses a
 socket request above either count with a `429` ([What the router refuses and what the client
 shows](#what-the-router-refuses-and-what-the-client-shows)), and it ends a socket that moved no byte in either direction
@@ -1127,20 +1138,20 @@ socket, as it stops no feature call.
 Where the router ended a watch's socket at a failed check or at its own stop, the session showed no line for it and
 started no turn, and it dialed again behind a new page read with no act of the user. After a key's selection moved to
 none, those reads met the `403` `feature_account_unset`, four of them in the first 32 seconds with a growing pause. The
-Artifact tool's status action then read the watch as not connected, with the count of its failed attempts, the time of
-its next one and the note that it gives up after more than 10 failed attempts in a row. The watch connected again 9.5
-seconds after the selection returned. After a stop and a new start of the router, it connected again 12 seconds behind
-the stop. By the client's code the session dials again the same way where the router refuses a watch for another cause
-than a full count or a ledger that stands behind, and where it ends a socket after the idle time. After a failed check,
-the new page read meets the router's refusal for the changed state, or goes out under the account the selection names
-now. At the `429` of a full count and at the `503` `ledger_behind` the session waits 30 seconds or more, counts no
-failure and dials again, by the client's code. One watch stood open for 3 hours and 7 minutes and a socket opened by
-hand beside it for 3 hours and 5 minutes, and neither the router nor the upstream ended one in that time. About each 13
-minutes the upstream sent a frame of the kind `ctrl:token_refresh` on such a socket, 14 in all, which the router carries
-unread, as it carries each frame. So a socket stays open past the 300 to 900 seconds for which the router keeps the
-token that admitted it. When the router then cut the watch at a failed check, the session that had received those frames
-dialed again behind a new page read. The client's event report, `POST /api/frame/track`, gets the `403`, which the
-session shows nowhere.
+session held the Artifact tool, whose status action then read the watch as not connected, with the count of its failed
+attempts, the time of its next one and the note that it gives up after more than 10 failed attempts in a row. The watch
+connected again 9.5 seconds after the selection returned. After a stop and a new start of the router, it connected again
+12 seconds behind the stop. By the client's code the session dials again the same way where the router refuses a watch
+for another cause than a full count or a ledger that stands behind, and where it ends a socket after the idle time.
+After a failed check, the new page read meets the router's refusal for the changed state, or goes out under the account
+the selection names now. At the `429` of a full count and at the `503` `ledger_behind` the session waits 30 seconds or
+more, counts no failure and dials again, by the client's code. One watch stood open for 3 hours and 7 minutes and a
+socket opened by hand beside it for 3 hours and 5 minutes, and neither the router nor the upstream ended one in that
+time. About each 13 minutes the upstream sent a frame of the kind `ctrl:token_refresh` on such a socket, 14 in all,
+which the router carries unread, as it carries each frame. So a socket stays open past the 300 to 900 seconds for which
+the router keeps the token that admitted it. When the router then cut the watch at a failed check, the session that had
+received those frames dialed again behind a new page read. The client's event report, `POST /api/frame/track`, gets the
+`403`, which the session shows nowhere.
 
 **The `/usage` dialog** cannot read the account's usage. Its read gets the `403`, and the dialog's Usage tab reads
 "Couldn't load usage data" and prints the router's whole answer body below it, a `permission_error` with the message
@@ -1154,9 +1165,23 @@ gets no `200`, and the client's setting `skipWebFetchPreflight` skips the check.
 
 The router forwards the calls of the client's `claude-artifacts` MCP server, `POST /api/artifacts/mcp`, and the upstream
 answers them. Measured on Claude Code 2.1.339, the client opens no MCP session with a state: it sends `server/discover`
-and then `tools/list`, each as a `POST /api/artifacts/mcp`, the upstream answers each with `200`, and the list names
-the server's tools. A `tools/call` gets the `200` too, as the grant of an upload does ([What the router
-forwards](#what-the-router-forwards)). The Artifact tool publishes, lists and reads through `/api/frame/`.
+and then `tools/list`, each as a `POST /api/artifacts/mcp`, the upstream answers each with `200`, and the list names the
+server's tools. A `tools/call` gets the `200` too, as the grant of an upload does ([What the router
+forwards](#what-the-router-forwards)).
+
+A session whose artifacts server lists its tools publishes through them in place of the Artifact tool, and a publish of
+either kind arms the watch. Print-mode runs of Claude Code 2.1.350 showed both against local receivers that stood in for
+the two hosts, with the recipe `scripts/capture-feature-hellos.sh` ([The pinned client
+build](development.md#the-pinned-client-build)). Where the control receiver listed the server's tools, each model
+request carried `mcp__claude-artifacts__publish_files` in its `tools` and no `Artifact`, and where it answered the
+server's calls with `404`, the first model request carried `Artifact` and no tool of the server. A call of
+`publish_files` sent the page's bytes as `PUT /api/artifacts/mcp/upload/{id}` behind the grant of `authorize_upload`.
+For the publish runs the recipe's control receiver was changed to answer that upload with `200` and the `tools/call` of
+`publish_files` behind it with a completed publish, whose members were built from the text of the client's build, since
+no recorded session holds the upstream's answer to an upload or to a publish. Behind that answer, as behind a completed
+publish of the Artifact tool, the client read the page with `GET /api/frame/{id}` and dialed `GET /api/frame/sync` as a
+WebSocket upgrade. In a session whose server lists no tools, the Artifact tool publishes, lists and reads through
+`/api/frame/`.
 
 ## The records
 
