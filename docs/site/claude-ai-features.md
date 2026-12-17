@@ -15,8 +15,8 @@ Two features work behind the router. With Artifacts, a session publishes a page 
 the pages and reads one back. A session whose `claude-artifacts` MCP server lists its tools does this through the
 server's tools, `mcp__claude-artifacts__publish_files` among them, and holds no Artifact tool. A session whose server
 lists no tools holds the client's Artifact tool in their place. A publish of either kind arms the page's watch for live
-updates. Print-mode runs of Claude Code 2.1.350 against local receivers showed both sets of tools and the watch behind
-each kind of publish ([What the router refuses and what the client
+updates. Print-mode runs of Claude Code 2.1.350 under the Agent SDK's entry point against local receivers showed both
+sets of tools and the watch behind each kind of publish ([What the router refuses and what the client
 shows](#what-the-router-refuses-and-what-the-client-shows)). For the Artifact tool the client's build also holds an
 action that deletes a page and one that changes who sees it, each behind a switch of the client, and neither was on in a
 session measured for this page. The line in which the client names the state of its artifact switches read
@@ -1170,11 +1170,12 @@ server's tools. A `tools/call` gets the `200` too, as the grant of an upload doe
 forwards](#what-the-router-forwards)).
 
 A session whose artifacts server lists its tools publishes through them in place of the Artifact tool, and a publish of
-either kind arms the watch. Print-mode runs of Claude Code 2.1.350 showed both against local receivers that stood in for
-the two hosts, with the recipe `scripts/capture-feature-hellos.sh` ([The pinned client
-build](development.md#the-pinned-client-build)). Where the control receiver listed the server's tools, each model
-request carried `mcp__claude-artifacts__publish_files` in its `tools` and no `Artifact`, and where it answered the
-server's calls with `404`, the first model request carried `Artifact` and no tool of the server. A call of
+either kind arms the watch. Print-mode runs of Claude Code 2.1.350 under the Agent SDK's entry point
+(`CLAUDE_CODE_ENTRYPOINT=sdk-ts`) showed both against local receivers that stood in for the two hosts, with the recipe
+`scripts/capture-feature-hellos.sh` ([The pinned client build](development.md#the-pinned-client-build)), which sets that
+entry point since a plain print-mode run of 2.1.327 armed no watch. Where the control receiver listed the server's
+tools, each model request carried `mcp__claude-artifacts__publish_files` in its `tools` and no `Artifact`, and where it
+answered the server's calls with `404`, the first model request carried `Artifact` and no tool of the server. A call of
 `publish_files` sent the page's bytes as `PUT /api/artifacts/mcp/upload/{id}` behind the grant of `authorize_upload`.
 For the publish runs the recipe's control receiver was changed to answer that upload with `200` and the `tools/call` of
 `publish_files` behind it with a completed publish, whose members were built from the text of the client's build, since
