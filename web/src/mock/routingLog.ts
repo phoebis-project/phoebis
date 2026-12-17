@@ -102,8 +102,6 @@ interface Spec {
   drawnSelections?: number;
   /** An exhaustion the story names, which the builder gives the status the router answers it with. */
   exhaustion?: Omit<Exhaustion, 'status'> | null;
-  /** A summary fact the story names where the router's own reading is not what the row tells. */
-  fact?: SummaryFact[];
   /** The pin event reason of a failover placement, which moves the pin from the task rather than by a rule. */
   failover?: string;
   /** The account the pin was on before a move or a failover, or the one a probe's pinned answer names. */
@@ -2080,7 +2078,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
     exhaustion: outcome.exhaustion,
     // Where the router held the request out, the row names the hold that ran out ahead of the exhaustion's own fact,
     // then the status it answered with, from the function that gives the record its status.
-    fact: exhaustion !== null && ranOut !== undefined ? [summaryFact('held', ranOut.heldMs, 'ms'), ...facts, summaryFact('answer', exhaustion.status, null)] : (spec.fact ?? facts),
+    fact: exhaustion !== null && ranOut !== undefined ? [summaryFact('held', ranOut.heldMs, 'ms'), ...facts, summaryFact('answer', exhaustion.status, null)] : facts,
     fast,
     fromAccountId: outcome.fromAccountId,
     hold,
