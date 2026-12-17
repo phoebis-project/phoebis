@@ -13,6 +13,10 @@ the first release, 0.1.0.
   its 7-day window stands at the Fable line on the rung of `Fable reserved`, and the hover of a spent member names the
   accounts at a line ([Pools](console.md#pools)), where the releases up to 0.4.0 rank that member on the rung of `window
   spent` and its hover names no line.
+- The preset `subagent-status-summary` takes a version 2 whose last user condition also matches the short status
+  summary of Claude Code 2.1.345 and later, a request of its own on `claude-haiku-5-5` with notes on the agent's recent
+  steps ([The presets](guardrails.md#the-presets)), where the releases up to 0.4.0 ship version 1 alone. A guardrail
+  made from version 1 keeps matching the long form alone and reads "update available".
 
 ## 0.4.0
 

@@ -21,7 +21,7 @@ const SUMMARY: &str = "subagent-status-summary";
 
 /// A version of the first preset the table does not ship, read by every case that needs a stamp the table cannot
 /// answer, so the guard beside each use fails at once when a build ships it.
-const UNSHIPPED_VERSION: u32 = 2;
+const UNSHIPPED_VERSION: u32 = 3;
 
 /// The dry run's rows per page, as `docs/site/guardrails.md` states it under "Testing a guardrail": "The router
 /// evaluates the definition over the bodies in pages of 50".
@@ -1327,13 +1327,13 @@ async fn the_presets_route_answers_the_tables_current_versions() {
         [
             ("away-recap", 1),
             ("prompt-suggestion", 1),
-            ("subagent-status-summary", 1)
+            ("subagent-status-summary", 2)
         ],
         "one entry per preset at its current version, ordered by id"
     );
     let entry = row(&answer, "presets", SUMMARY);
     let summary = summary();
-    assert_eq!(entry["version"], 1);
+    assert_eq!(entry["version"], 2);
     assert_eq!(entry["suggested_mode"], "observe");
     assert_eq!(entry["name"], summary.name);
     assert_eq!(entry["description"], summary.description);
@@ -1375,7 +1375,7 @@ async fn a_create_from_the_preset_copies_the_conditions_and_stamps_the_row_and_t
     );
     assert_eq!(
         answer["preset"],
-        j!({"id": SUMMARY, "version": 1, "current_version": 1, "customized": false})
+        j!({"id": SUMMARY, "version": 2, "current_version": 2, "customized": false})
     );
     assert_eq!(
         show(app, &cookie, "/admin/guardrails/summary").await,
@@ -1477,7 +1477,7 @@ async fn customized_reads_true_after_a_condition_changes() {
     assert_eq!(edited["conditions"], two);
     assert_eq!(
         edited["preset"],
-        j!({"id": SUMMARY, "version": 1, "current_version": 1, "customized": true}),
+        j!({"id": SUMMARY, "version": 2, "current_version": 2, "customized": true}),
         "the stamp stays and customized says the conditions left it"
     );
     assert_eq!(
@@ -1562,7 +1562,7 @@ async fn a_patch_with_the_shipped_version_and_its_conditions_reads_customized_fa
     assert_eq!(updated["conditions"], views(&current.conditions));
     assert_eq!(
         updated["preset"],
-        j!({"id": SUMMARY, "version": 1, "current_version": 1, "customized": false}),
+        j!({"id": SUMMARY, "version": 2, "current_version": 2, "customized": false}),
         "the shipped version's conditions read as the preset again"
     );
 
@@ -1594,7 +1594,7 @@ async fn a_patch_with_the_shipped_version_and_its_conditions_reads_customized_fa
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         json(response).await["preset"],
-        j!({"id": SUMMARY, "version": 1, "current_version": 1, "customized": false}),
+        j!({"id": SUMMARY, "version": 2, "current_version": 2, "customized": false}),
         "the stamp moves to the shipped version"
     );
 }
@@ -1650,6 +1650,25 @@ async fn a_stamp_the_table_cannot_answer_reads_customized_with_the_tables_curren
         show(app, &cookie, "/admin/guardrails/orphan").await["preset"],
         j!({"id": "ghost", "version": 1, "current_version": 1, "customized": true}),
         "a preset the table lacks keeps its stamp and cannot be compared"
+    );
+}
+
+#[tokio::test]
+async fn a_stamp_behind_the_table_with_its_versions_conditions_reads_the_update_and_not_customized()
+{
+    let (parts, cookie) = seeded().await;
+    let first = Preset::at(SUMMARY, 1).expect("the table keeps version 1");
+    let row = GuardrailRow {
+        conditions: first.conditions.clone(),
+        ..stamped_row("older", SUMMARY, 1)
+    };
+    parts
+        .store
+        .insert_guardrail(&row, &[], &[], "admin")
+        .unwrap();
+    assert_eq!(
+        show(&parts.app, &cookie, "/admin/guardrails/older").await["preset"],
+        j!({"id": SUMMARY, "version": 1, "current_version": 2, "customized": false})
     );
 }
 

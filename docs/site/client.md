@@ -129,12 +129,14 @@ required on a request of the class `compaction`, and the other headers are optio
 same way. `0` stops them on every connection, and the router then refuses every inference request for the missing class
 header.
 
-The client also sends a summary fork under the class `auxiliary` for each running subagent every 30 seconds: the
-subagent's whole context with one appended user block asking for a status line. The router can block it with the
-Subagent status summary preset, and from Claude Code 2.1.318 `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the
-client's environment turns it off. The prompt suggestion and the away recap are forks of the main thread with the same
-shape, each with its own preset, and the settings `promptSuggestionEnabled` and `awaySummaryEnabled` turn them off on
-one machine. The forks, the presets and what a blocked fork shows are on [Guardrails](guardrails.md).
+The client also asks for a status line of each running subagent under the class `auxiliary`, in one of two forms: a
+fork every 30 seconds of the subagent's whole context with one appended user block, or, from Claude Code 2.1.345, a
+request of its own on `claude-haiku-5-5` with short notes on the agent's recent steps, sent at each 30-second tick where
+the notes changed. The router can block both with the Subagent status summary preset, and from Claude Code 2.1.318
+`CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the client's environment turns the fork off. The prompt suggestion
+and the away recap are forks of the main thread with the same shape, each with its own preset, and the settings
+`promptSuggestionEnabled` and `awaySummaryEnabled` turn them off on one machine. The forks, the presets and what a
+blocked fork shows are on [Guardrails](guardrails.md).
 
 ### DISABLE_TELEMETRY
 

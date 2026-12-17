@@ -44,18 +44,24 @@ and leaves the request rows that name it, which the Requests view marks `{id} (d
 
 ## The subagent summary fork
 
-While a subagent runs, Claude Code's Agent tool shows a status line under it. The client writes that line by forking the
-subagent's whole conversation every 30 seconds, with one user block appended that asks for a description of the most
-recent action in three to five words, under the request class `auxiliary`. The fork reads the subagent's full cached
-context for about 24 output tokens. From Claude Code 2.1.318, `CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the
-client's environment turns the fork off.
+While a subagent runs, Claude Code's Agent tool shows a status line under it. The client writes that line with a request
+of the class `auxiliary` in one of two forms. The long form forks the subagent's whole conversation every 30 seconds,
+with one user block appended that asks for a description of the most recent action in three to five words. The fork
+reads the subagent's full cached context for about 24 output tokens. From Claude Code 2.1.318,
+`CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1` in the client's environment turns the fork off.
 
-The cost is in the cache reads. On one router over three days, 2026-10-13 to 2026-10-16, 9,459 such forks read 2.94
-billion cached tokens and 26.3 million input tokens, 22 percent of every cached token the router read in those days and
-39 percent of the cached tokens its subagent traffic read. The figures are that router's over those days, since a
-session with no running subagent sends no fork and a session with several sends one per subagent every 30 seconds. The
-Subagent status summary preset below catches the fork, and the Requests view shows what it costs on your router before
-any request is refused ([Observe, then enforce](#observe-then-enforce)).
+The short form of Claude Code 2.1.345 and later is a request of its own on `claude-haiku-5-5`, with `max_tokens` 2108
+and an empty `tools` array. Its one user text starts `<task>`, holds short notes on the agent's recent steps and then
+asks "Describe the agent's most recent action in 3-5 words" at the start of a line. The client reads the notes every 30
+seconds and sends the request at each tick where they changed. A run of Claude Code 2.1.350 with
+`_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1` sent the short form under the class `auxiliary`.
+
+The long form's cost is in the cache reads. On one router over three days, 2026-10-13 to 2026-10-16, 9,459 such forks
+read 2.94 billion cached tokens and 26.3 million input tokens, 22 percent of every cached token the router read in those
+days and 39 percent of the cached tokens its subagent traffic read. The figures are that router's over those days, since
+a session with no running subagent sends no fork and a session with several sends one per subagent every 30 seconds. The
+Subagent status summary preset below catches both forms, and the Requests view shows what they cost on your router
+before any request is refused ([Observe, then enforce](#observe-then-enforce)).
 
 ## The presets
 
@@ -75,13 +81,29 @@ which replaces the conditions with the current version's and makes the save take
 newer preset is an offer the operator takes. Every shipped version stays in the table, so a stamp always resolves, and a
 guardrail created without a preset carries no stamp.
 
-`Subagent status summary`, version 1, measured on Claude Code 2.1.296 to 2.1.302, catches the fork of the section above
-with three conditions: `request_class` equals `auxiliary`, the body member `tools` is present, and the last user message
-matches `^Describe your most recent action in 3-5 words`. Its description reads: "Claude Code forks each running
-subagent's whole conversation every 30 seconds to ask for a status line of three to five words. Each fork reads the
-subagent's full cached context for about 24 output tokens. From Claude Code 2.1.318, setting
+`Subagent status summary`, version 2, measured on Claude Code 2.1.296 to 2.1.302 and 2.1.350, catches both forms of the
+section above with three conditions: `request_class` equals `auxiliary`, the body member `tools` is present, and the
+last user message matches this pattern:
+
+```text
+^(Describe your most recent action in 3-5 words|<task>[\s\S]*\nDescribe the agent's most recent action in 3-5 words)
+```
+
+The short form's empty `tools` array meets the second condition. The pattern anchors each form at the start of the text:
+the long form's sentence opens the text, and the short form's text opens with `<task>` and holds its sentence at the
+start of a later line. The anchors keep out the client's other auxiliary calls with an empty `tools`, the
+session-naming requests among them, which carry text of the conversation and can quote either sentence. Its description
+reads: "Claude Code asks for a status line of three
+to five words for each running subagent, in one of two forms. The long form forks the subagent's whole conversation
+every 30 seconds, and each fork reads the subagent's full cached context for about 24 output tokens. The short form of
+Claude Code 2.1.345 and later is a request of its own on claude-haiku-5-5 with short notes on the agent's recent steps,
+which the client sends at each 30-second tick whose notes changed. From Claude Code 2.1.318, setting
 CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1 in the client's environment turns the forks off. Blocking the forks
 leaves the Agent tool's status line static and changes nothing else."
+
+Version 1, measured on Claude Code 2.1.296 to 2.1.302, stays in the table with the same first two conditions and the
+pattern `^Describe your most recent action in 3-5 words`, so it matches the long form alone. A guardrail stamped from
+it reads "update available".
 
 `Prompt suggestion`, version 1, measured on Claude Code 2.1.296 to 2.1.301, catches a second fork of the same shape. In
 an interactive session the client forks the main thread's whole conversation to predict what the user types next and
@@ -262,5 +284,4 @@ The record is the count and the bytes. The Analytics card reports the blocked re
 what a block saved, since a token figure would be a guess over a body the upstream never read. A block writes one
 `refused` decision record carrying the guardrail's name, and no route lists a guardrail's matches, since the Requests
 view with the Guardrail filter lists them. The dry run has no rate limit, since its cap of 500 requests, its pages of 50
-and a reader connection held for one page at a time bound the work. No preset covers the client's `short` summary mode,
-since no router the presets were measured on has seen it.
+and a reader connection held for one page at a time bound the work.

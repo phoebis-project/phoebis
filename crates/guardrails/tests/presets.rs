@@ -4,9 +4,10 @@ use phoebis_guardrails::{
     evaluate, presets, CompiledGuardrail, GuardrailAction, GuardrailMode, HeaderLookup, Preset,
     RequestFacts, Verdict,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const FORK: &str = include_str!("fixtures/subagent_summary_fork.json");
+const SHORT: &str = include_str!("fixtures/subagent_summary_short.json");
 const SUGGESTION: &str = include_str!("fixtures/prompt_suggestion_fork.json");
 const RECAP: &str = include_str!("fixtures/away_recap_fork.json");
 const CLASSIFIER: &str = include_str!("fixtures/auto_mode_classifier.json");
@@ -102,30 +103,50 @@ fn each_preset_matches_its_own_fork_fixture_and_none_of_the_other_bodies() {
         )
     };
     let summary = body("subagent-status-summary", FORK);
+    let short = body("short subagent-status-summary", SHORT);
     let suggestion = body("prompt-suggestion", SUGGESTION);
     let recap = body("away-recap", RECAP);
     let classifier = body("classifier", CLASSIFIER);
+    // The client's other auxiliary calls with an empty tools array carry the conversation's text, which can quote the
+    // short form's instruction.
+    let quoting = (
+        "quoting",
+        json!({
+            "tools": [],
+            "messages": [{"role": "user", "content": [{"type": "text", "text": concat!(
+                "Name this session from the conversation below.\n\nuser: The router logged this body:\n<task>\n",
+                "Run three waits.\n</task>\n\nDescribe the agent's most recent action in 3-5 words using present ",
+                "tense (-ing).\nWhy does no guardrail match it?",
+            )}]}],
+        }),
+    );
     for (id, own, others) in [
         (
             "subagent-status-summary",
-            &summary,
-            [&suggestion, &recap, &classifier],
+            vec![&summary, &short],
+            vec![&suggestion, &recap, &classifier, &quoting],
         ),
         (
             "prompt-suggestion",
-            &suggestion,
-            [&summary, &recap, &classifier],
+            vec![&suggestion],
+            vec![&summary, &short, &recap, &classifier],
         ),
-        ("away-recap", &recap, [&summary, &suggestion, &classifier]),
+        (
+            "away-recap",
+            vec![&recap],
+            vec![&summary, &short, &suggestion, &classifier],
+        ),
     ] {
         let preset =
             Preset::current(presets(), id).unwrap_or_else(|| panic!("{id} is not in the table"));
         let guardrail = compiled(preset);
-        assert_eq!(
-            evaluate(&guardrail, &auxiliary(&own.1)),
-            Verdict::Matched,
-            "{id} on its own fork"
-        );
+        for (name, body) in own {
+            assert_eq!(
+                evaluate(&guardrail, &auxiliary(body)),
+                Verdict::Matched,
+                "{id} on the {name} fork"
+            );
+        }
         for (name, body) in others {
             let verdict = evaluate(&guardrail, &auxiliary(body));
             assert!(
@@ -134,6 +155,20 @@ fn each_preset_matches_its_own_fork_fixture_and_none_of_the_other_bodies() {
             );
         }
     }
+}
+
+// A guardrail stamped from version 1 holds version 1's conditions, so an edit of them in place turns it customized.
+#[test]
+fn the_summarys_version_1_still_matches_the_long_form_alone() {
+    let version_1 =
+        compiled(Preset::at("subagent-status-summary", 1).expect("the table keeps version 1"));
+    let long: Value = serde_json::from_str(FORK).expect("the fixture parses");
+    let short: Value = serde_json::from_str(SHORT).expect("the fixture parses");
+    assert_eq!(evaluate(&version_1, &auxiliary(&long)), Verdict::Matched);
+    assert!(matches!(
+        evaluate(&version_1, &auxiliary(&short)),
+        Verdict::Unmatched { .. }
+    ));
 }
 
 // A create from a preset writes the preset's name past the route's name checks, so the table holds each name to them.

@@ -1,0 +1,20 @@
+{
+  "model": "claude-haiku-5-5",
+  "max_tokens": 2108,
+  "stream": true,
+  "output_config": {"effort": "low"},
+  "system": [
+    {"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.350; cc_entrypoint=cli; cc_is_subagent=true"},
+    {"type": "text", "text": "You are a Claude agent, built on Anthropic's Claude Agent SDK."},
+    {"type": "text", "text": "You write a 3-5 word progress label for a background agent, from short notes about what it is doing."}
+  ],
+  "tools": [],
+  "messages": [
+    {
+      "role": "user",
+      "content": [
+        {"type": "text", "text": "<task>\nRun three waits of about 90 seconds with the Bash tool.\n</task>\n<started_not_finished>\nBash - python3 wait.py (described as: Wait 90 seconds)\n</started_not_finished>\n<tools-used-before-summary>Bash</tools-used-before-summary>\n\nDescribe the agent's most recent action in 3-5 words using present tense (-ing). Name the file or function, not the branch.\n\nGood: \"Reading runAgent.ts\""}
+      ]
+    }
+  ]
+}

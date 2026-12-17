@@ -59,6 +59,53 @@ static PRESETS: LazyLock<Vec<Preset>> = LazyLock::new(|| {
             ],
         },
         Preset {
+            id: "subagent-status-summary",
+            version: 2,
+            name: "Subagent status summary",
+            description: concat!(
+                "Claude Code asks for a status line of three to five words for each running subagent, in one of two ",
+                "forms. The long form forks the subagent's whole conversation every 30 seconds, and each fork reads ",
+                "the subagent's full cached context for about 24 output tokens. The short form of Claude Code 2.1.345 ",
+                "and later is a request of its own on claude-haiku-5-5 with short notes on the agent's recent steps, ",
+                "which the client sends at each 30-second tick whose notes changed. From Claude Code 2.1.318, setting ",
+                "CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1 in the client's environment turns the forks off. ",
+                "Blocking the forks leaves the Agent tool's status line static and changes nothing else.",
+            ),
+            measured_on: "Claude Code 2.1.296 to 2.1.302 and 2.1.350",
+            suggested_mode: GuardrailMode::Observe,
+            conditions: vec![
+                Condition {
+                    subject: Subject::RequestClass,
+                    operator: Operator::Equals,
+                    value: Some("auxiliary".to_string()),
+                    name: None,
+                    path: None,
+                    selector: None,
+                },
+                Condition {
+                    subject: Subject::Body,
+                    operator: Operator::Present,
+                    value: None,
+                    name: None,
+                    path: Some("tools".to_string()),
+                    selector: None,
+                },
+                // The client's other auxiliary calls with an empty tools array carry the conversation's text, which
+                // can quote either sentence, so each form is anchored at the text's start.
+                Condition {
+                    subject: Subject::Message,
+                    operator: Operator::Matches,
+                    value: Some(
+                        r"^(Describe your most recent action in 3-5 words|<task>[\s\S]*\nDescribe the agent's most recent action in 3-5 words)"
+                            .to_string(),
+                    ),
+                    name: None,
+                    path: None,
+                    selector: Some(Selector::LastUser),
+                },
+            ],
+        },
+        Preset {
             id: "prompt-suggestion",
             version: 1,
             name: "Prompt suggestion",
