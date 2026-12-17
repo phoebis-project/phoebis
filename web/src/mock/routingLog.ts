@@ -1614,11 +1614,11 @@ function markOf(accountId: string, at: number): { at: number; on: string; window
 }
 
 /**
- * The turn each of the story's classifier calls judges, the session's turn under the call's key whose stream ended
- * last before it, and where the router sent the call. The two `client` calls of the laptop session judge their own
+ * The turn each of the story's classifier calls judges, the session's turn under the call's key whose stream ended last
+ * before it, and where the router sent the call. The two `client` calls of the laptop session judge their own
  * subagents' turns on primary and follow them there. The `client_off` call judges main's turn that ended on secondary
- * at 14:01:47, whose pin stood there until 14:05:12, and secondary read its 5-hour window spent at 14:02:11, so the call
- * follows neither and the strategy places it.
+ * at 14:01:47, whose pin stood there until 14:05:12, and secondary read its 5-hour window spent at 14:02:11, so the
+ * call follows neither and the strategy places it.
  */
 const JUDGED_TURNS: Record<string, { direction: 'pin_account' | 'strategy' | 'turn_account'; turn: string }> = {
   'req_4d9a1e6b-c20': { direction: 'turn_account', turn: JUDGED_TURN_IDS[0] },
@@ -3870,7 +3870,8 @@ function buildEvents(): RoutingEvent[] {
       detail: { diff: { enabled: { from: false, to: annex.routingEnabled }, label: { from: 'annex', to: annex.label }, secret_replaced: true }, kind: 'account_updated', target: 'annex' },
       kind: 'registry_changed',
     },
-    // The operator's pause of the Overflow workspace after its lapse, which the store records as the switch's pair alone.
+    // The operator's pause of the Overflow workspace after its lapse, which the store records as the switch's pair
+    // alone.
     { accountId: overflowPaused.accountId, actor: 'admin', at: iso(overflowPaused.at), detail: { diff: { enabled: { from: overflowPaused.from, to: overflowPaused.to } }, kind: 'account_updated', target: 'overflow' }, kind: 'registry_changed' },
     // The ci key's revocation, after the last request it reached selection with.
     { accountId: null, actor: 'admin', at: iso(KEY_REVOKED_AT), detail: { diff: {}, kind: 'key_revoked', target: 'ci' }, keyId: 'ci', kind: 'registry_changed' },

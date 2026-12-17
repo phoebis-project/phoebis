@@ -1551,9 +1551,9 @@ function PoolDialog({
       label: accounts.find((a) => a.id === budgetRefusal.member?.accountId)?.label ?? budgetRefusal.field,
       refusal: budgetRefusal.text,
     };
-    // The route's verdict, factor and Fable line per stored member, so a member in cooldown is no destination for a shed
-    // session, a member whose account did not load is read by its stored factor, and a member not saved yet holds no
-    // Fable line.
+    // The route's verdict, factor and Fable line per stored member, so a member in cooldown is no destination for a
+    // shed session, a member whose account did not load is read by its stored factor, and a member not saved yet holds
+    // no Fable line.
     const stored = new Map((pool?.members ?? []).map((m) => [m.accountId, m]));
     const previewed = previewInput(input, form, opened);
     const members = previewed.members.map((m) => {

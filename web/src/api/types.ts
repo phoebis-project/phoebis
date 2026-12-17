@@ -565,15 +565,15 @@ export interface PoolMember {
   /**
    * The figure of the member's Fable line: the cost model's week factor times its Fable week left. On a pool at `steer`
    * or `refuse` a member whose 7-day room stands under it is closed to the requests of the other models. The route
-   * answers it whatever the pool's option. Null on an API-key member, a usage-based seat, a member with no Fable reading
-   * or under a cost model with no week factor, and while the router does not answer.
+   * answers it whatever the pool's option. Null on an API-key member, a usage-based seat, a member with no Fable
+   * reading or under a cost model with no week factor, and while the router does not answer.
    */
   fableLine: number | null;
   /**
    * The share of the member's 7-day room Pace holds back for Fable, the reservation `paceScore` subtracts: on a pool at
    * `steer` or `refuse` the whole Fable room, `fableLine`, while the member is open to a request of another model, and
-   * the forecast of its Fable use on a member closed to the request and on a pool at `off`. Null on an API-key member, a
-   * usage-based seat and a member with no Fable reading, and while the router does not answer.
+   * the forecast of its Fable use on a member closed to the request and on a pool at `off`. Null on an API-key member,
+   * a usage-based seat and a member with no Fable reading, and while the router does not answer.
    */
   fableReservation: number | null;
   /** The factor the pool's slow-down computed for the account, null where the account route answers no `slowDown`. */
@@ -1636,8 +1636,8 @@ export interface RecordCandidate {
     end: string | null;
     /**
      * The share of the member's 7-day room the score held back for Fable: on a pool at `steer` or `refuse` the whole
-     * Fable room, the figure of the Fable line, on a member open to the request, and the forecast of its Fable use until
-     * the deadline on a member closed to it and on a pool at `off`. Null where none applies.
+     * Fable room, the figure of the Fable line, on a member open to the request, and the forecast of its Fable use
+     * until the deadline on a member closed to it and on a pool at `off`. Null where none applies.
      */
     fableReservation: number | null;
     hours: number | null;

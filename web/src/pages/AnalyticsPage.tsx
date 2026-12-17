@@ -2377,8 +2377,8 @@ function SpeedCard({ axis, points, error, loading, partial }: { axis: TimeAxis; 
 const MOVE_FITS: readonly string[] = [...MEMBER_FIT_VALUES, 'unknown'];
 const fitRank = (fit: string) => (MOVE_FITS.includes(fit) ? MOVE_FITS.indexOf(fit) : MOVE_FITS.length);
 /**
- * The series slots of `ending` and the two lines' words: the palette's violet, blue and pink, which no status ink and no
- * series of the card takes.
+ * The series slots of `ending` and the two lines' words: the palette's violet, blue and pink, which no status ink and
+ * no series of the card takes.
  */
 const ENDING_SLOT = 6;
 const AT_CEILING_SLOT = 0;

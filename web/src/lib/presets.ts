@@ -310,24 +310,23 @@ function loadedMembers<M extends { accountId: string; priority: number }>(member
  * where the window's served reset ahead of `now` or the account's end set the horizon, else the 5-hour ceiling. The
  * trigger reads no weekly window, as the router's reads none. A window whose served utilization reaches 1 is spent and
  * fires nothing, since the router runs no round on a spent window, and a window with no utilization is not spent. On a
- * pool with the slow-down on, the 5-hour window reads the router's stretch test in its place: the `stretchProjection` of
- * the account's slow-down entry against the 5-hour ceiling, at the window's served horizon less the form's threshold.
- * The router serves an entry on a pool saved with the slow-down alone, so where
- * `savedSlowDown`, the saved pool's switch and false for a pool not saved yet, reads off, a member whose 5-hour
- * projection passes the 5-hour ceiling stands in `unsaved` where that instant lies ahead of `now`, unless its 5-hour
- * window is under the hold or spent. Each other account with no entry reads no 5-hour window, and neither does one
- * where that instant lies at or before `now`, whichever side of the entry's threshold the form's lies on, as the router
- * fires nothing there. Where the form's threshold equals the entry's, an entry with no figure reads no 5-hour window
- * either, and so does an entry whose figure stands at or under the 5-hour ceiling where the form's threshold lies above
- * the entry's, since the figure at that earlier instant reads no more than the stored one. Under each other value of
- * the form's threshold the served figure cannot tell the round, so the member stands in `unknown`, an entry with no
- * figure among them, unless its 5-hour window is under the hold or spent. The stretch round reads each pin's burn over
- * the entry's realized speed where it is above 0, as the router's demand does, and each other round the served burn.
- * The excess runs from the line to the horizon. A 5-hour window younger than twice the pool's burn average fires under
- * neither test, under any threshold of the form, as the router holds the round. With the slow-down on, such a member
- * stands in `held` only where the form's threshold equals the entry's, since its stretch figure stands at the entry's
- * instant. With no member over its line, the closest window is the one that projects the highest, a window under an
- * edited threshold left out.
+ * pool with the slow-down on, the 5-hour window reads the router's stretch test in its place: the `stretchProjection`
+ * of the account's slow-down entry against the 5-hour ceiling, at the window's served horizon less the form's
+ * threshold. The router serves an entry on a pool saved with the slow-down alone, so where `savedSlowDown`, the saved
+ * pool's switch and false for a pool not saved yet, reads off, a member whose 5-hour projection passes the 5-hour
+ * ceiling stands in `unsaved` where that instant lies ahead of `now`, unless its 5-hour window is under the hold or
+ * spent. Each other account with no entry reads no 5-hour window, and neither does one where that instant lies at or
+ * before `now`, whichever side of the entry's threshold the form's lies on, as the router fires nothing there. Where
+ * the form's threshold equals the entry's, an entry with no figure reads no 5-hour window either, and so does an entry
+ * whose figure stands at or under the 5-hour ceiling where the form's threshold lies above the entry's, since the
+ * figure at that earlier instant reads no more than the stored one. Under each other value of the form's threshold the
+ * served figure cannot tell the round, so the member stands in `unknown`, an entry with no figure among them, unless
+ * its 5-hour window is under the hold or spent. The stretch round reads each pin's burn over the entry's realized speed
+ * where it is above 0, as the router's demand does, and each other round the served burn. The excess runs from the line
+ * to the horizon. A 5-hour window younger than twice the pool's burn average fires under neither test, under any
+ * threshold of the form, as the router holds the round. With the slow-down on, such a member stands in `held` only
+ * where the form's threshold equals the entry's, since its stretch figure stands at the entry's instant. With no member
+ * over its line, the closest window is the one that projects the highest, a window under an edited threshold left out.
  *
  * The round walks the pins the pool's pins route answers on the member, a pin the Sessions list hides among them, since
  * the router's round walks each pin under the pool's keys. A pin stands under a mark where its own mark names its
@@ -335,13 +334,12 @@ function loadedMembers<M extends { accountId: string; priority: number }>(member
  * router's predicates leave a pin out by `leftOutAs`, and a priced pin that burns nothing on the window leaves under
  * `no_burn`, as does a pin served in dollars whose burn decays to 0 at `now`. The round orders the rest by their served
  * burn, decayed from the instant it was served to `now`: cold pins first, those whose move drops nothing by burn and
- * then those that drop thinking by
- * burn over the weighted drop, then warm ones by burn over the move's size, all by burn over the size under `always`,
- * and walks them by `shedMarks` toward the excess under `shedCap`. A move costs the pin's served move cost where the
- * pin is warm or the mode reads `always`, and a cold pin the share of the thinking its move drops. A member without
- * `eligible`, as one that the form adds carries none, counts as eligible where its account's routing is on and its
- * status carries no flag. Such a member in a cooldown still counts as eligible, since the row's cooldowns are scoped by
- * model and lane and the verdict's rule over them is the router's.
+ * then those that drop thinking by burn over the weighted drop, then warm ones by burn over the move's size, all by
+ * burn over the size under `always`, and walks them by `shedMarks` toward the excess under `shedCap`. A move costs the
+ * pin's served move cost where the pin is warm or the mode reads `always`, and a cold pin the share of the thinking its
+ * move drops. A member without `eligible`, as one that the form adds carries none, counts as eligible where its
+ * account's routing is on and its status carries no flag. Such a member in a cooldown still counts as eligible, since
+ * the row's cooldowns are scoped by model and lane and the verdict's rule over them is the router's.
  *
  * The preview parts from the router's record in four places. A round whose walked pins that burn are each warm under
  * `never` reads `warm`, where the record reads `unpriced`. A target of zero or less reads no word, where the record
@@ -742,8 +740,8 @@ export interface WeeklyPreview {
    */
   closest: { label: string; used: number; window: WeeklyWindow } | null;
   /**
-   * The members whose 7-day room, 1 less the 7-day reading, stands under their Fable line while the 7-day reading stands
-   * under 1, in the members' order, whatever the pool's option, with the room and the Fable week left.
+   * The members whose 7-day room, 1 less the 7-day reading, stands under their Fable line while the 7-day reading
+   * stands under 1, in the members' order, whatever the pool's option, with the room and the Fable week left.
    */
   heldForFable: { fableLeft: number; label: string; room: number }[];
   migrate: boolean;
@@ -752,9 +750,9 @@ export interface WeeklyPreview {
 
 /**
  * The weekly group's dry run, replayed from the data the routes serve: each member's 7-day and Fable readings from the
- * accounts route, its `fableLine` from the pools route, and the weekly ceiling, Protect Fable allowance and Migrate when
- * spent as the dialog holds them. An API-key member and a usage-based seat stand at no line, as the router reads them,
- * and so does a member whose account did not load.
+ * accounts route, its `fableLine` from the pools route, and the weekly ceiling, Protect Fable allowance and Migrate
+ * when spent as the dialog holds them. An API-key member and a usage-based seat stand at no line, as the router reads
+ * them, and so does a member whose account did not load.
  */
 export function weeklyPreview(
   pool: Pick<Pool, 'migrateWhenSpent' | 'protectFableAllowance' | 'weeklyCeiling'> & { members: { accountId: string; fableLine: number | null; priority: number }[] },

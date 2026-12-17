@@ -62,7 +62,9 @@ export const LINE_MARGIN = 0.02;
 /** Where a reading stands against a line: at it, under it by the margin or less, or under it by more. */
 export type LineStanding = 'at' | 'within' | 'past';
 
-/** Where a weekly window's prediction stands against the pool's `weekly_ceiling`, as the router's `ceiling_standing`. */
+/**
+ * Where a weekly window's prediction stands against the pool's `weekly_ceiling`, as the router's `ceiling_standing`.
+ */
 export const ceilingStandingOf = (prediction: number, ceiling: number): LineStanding => (prediction >= ceiling ? 'at' : prediction >= ceiling - LINE_MARGIN ? 'within' : 'past');
 
 /**
