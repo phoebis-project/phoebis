@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.4.1
 
 - A pool's Delete on the Pools view advises a move or a delete of the pool's keys: its confirm reads "Deletes the pool
   and its memberships. Its keys must be moved or deleted first.", and a delete that the router refuses shows the toast
