@@ -1268,7 +1268,7 @@ function triggerOf(source: RecordCandidate, windows: string[], at: number, pool:
 }
 
 /** The skip words of a pin that leaves the round before the walk. */
-const LEFT_OUT_SKIPS = ['account_bound', 'ended', 'fable_model', 'fast_lane', 'no_burn', 'off_window'];
+const LEFT_OUT_SKIPS = ['account_bound', 'ended', 'fast_lane', 'no_burn', 'off_window'];
 /**
  * The words a round that marks nothing records, in the router's order. `off_window`, the word of a left-out pin whose
  * model does not draw the round's window, stands at its place for a stored round of an earlier build on a weekly
