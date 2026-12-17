@@ -1,7 +1,7 @@
 //! The answers for a pool with nothing to select: a 429 shaped like one rate-limited account so the client's
-//! automatic continue arms, for a pool whose accounts are rate limited and for one that refuses the request at a line,
-//! a 503 only an operator can clear, the same 503 with a one-second retry for a key moved to another pool mid-flight,
-//! and the two 429s of a fast request no upstream's fast lane can take.
+//! automatic continue arms where the client lists the claimed window, for a pool whose accounts are rate limited and
+//! for one that refuses the request at a line, a 503 only an operator can clear, the same 503 with a one-second retry
+//! for a key moved to another pool mid-flight, and the two 429s of a fast request no upstream's fast lane can take.
 
 use std::borrow::Cow;
 
@@ -25,17 +25,19 @@ pub fn exhaustion_response(
 ) -> Response {
     let mut response = failure.response(request_id);
     match exhaustion {
-        // A line's window is a plan window the client knows, so its refusal arms the continue as a rate limit's does.
+        // A line's refusal claims its window as it stands, as a rate limit's answer does, so either arms the continue
+        // where the client lists the window.
         Exhaustion::Timed { deadline, window }
         | Exhaustion::Protected {
             deadline, window, ..
         } => {
-            // The client treats an unknown claim as no claim and then never arms its continue, so the one
-            // window name it cannot know is rendered as the five-hour window, the deadline being what matters.
-            // The spend window keeps its own name `spend` all the same: the client arms no continue on it, which
-            // suits a usage-based seat's wait that can run to the month's end. A probe's "budget" window is the
-            // selector's word to the keepalive, never a claim of its own, so the caller sees the same overage
-            // claim a request at a budget-refused pool gets.
+            // The client treats a claim missing from its list as no claim and arms no continue on it. The
+            // `retry_after` window names no plan window, so it is claimed as the five-hour window, the deadline being
+            // what matters. A probe's "budget" window is the selector's word to the keepalive, never a claim of its
+            // own, so the caller sees the same overage claim a request at a budget-refused pool gets. Each other
+            // window is claimed as it stands. A claim of `seven_day_fable`, which no client build from 2.1.332 to
+            // 2.1.350 lists, arms no continue, and neither does the spend window's `spend`, which suits a
+            // usage-based seat's wait that can run to the month's end.
             let claim = if window == RETRY_AFTER_WINDOW {
                 FIVE_HOUR
             } else if window == BUDGET_WINDOW {
