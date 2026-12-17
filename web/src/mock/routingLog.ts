@@ -2257,9 +2257,8 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // A spent Fable member stays servable where the pool allows overage and the credits the record reads are unblocked.
     const funded = (id: string) => pool !== undefined && fundedBy(pool, fast ? creditsAt(id, answeredAt) : null);
     const servable = pool === undefined ? [] : pool.members.map((m) => m.accountId).filter((id) => obstacleOf(accountById.get(id)!, pool, answeredAt, r.canonicalModel, fast, []) === null && (!spent(id) || funded(id)));
-    const passedOver = [...new Set([...attempted, ...waitedOn, ...servable])];
-    const before = passedOver.filter((id) => attempted.includes(id) || waitedOn.includes(id));
-    const left = passedOver.filter((id) => !before.includes(id));
+    const before = [...new Set([...attempted, ...waitedOn])];
+    const left = servable.filter((id) => !before.includes(id));
     // Each selection past the bound writes a held record and adds no wait to the request's holds. The record takes no
     // in-flight draw, so each record built after it keeps the draws it reads without it.
     const heldOn = (accountId: string, earlier: string[]): Spec => ({ ...base, accountId, at: answeredAt, attempt, attempted: [...before, ...earlier], drawnSelections: 0, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + waitedOn.length + earlier.length });
