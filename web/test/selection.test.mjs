@@ -452,6 +452,8 @@ test('a spent member whose 7-day reading stands at a refusing line is never next
   // Ten minutes from its end, inside the default half-hour wind-down.
   const ending = account('fable', { canceled: true, subscription: { billingType: 'monthly', endsAt: new Date(NOW + 10 * MINUTE).toISOString(), organizationType: 'claude_max', plan: 'max', rateLimitTier: 'max_5x', since: null, trialEndsAt: null }, windows: window7d(hoursFromNow(24), 0.5) });
   assert.deepEqual(steering([lined[0], fitted('fable', 0, 'fable_reserved', null, 0.09)], [room[0], ending]), ['week'], 'a steering line ranks the spent member with the members at the line, among which the router drops one inside its wind-down while another is left');
+  const weekEnding = account('week', { canceled: true, subscription: ending.subscription, windows: room[0].windows });
+  assert.deepEqual(steering([lined[0], fitted('fable', 0, 'fable_reserved', null, 0.01)], [weekEnding, account('fable')]), ['fable'], 'the router drops the spent member at the line inside its wind-down the same way, so the steady member at the line leads the better score');
 });
 
 test('the count of members that take fresh sessions leaves out a member at a refusing line', () => {
