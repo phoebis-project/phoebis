@@ -6,17 +6,11 @@ import { fableFigureOf } from './fit';
 import { round } from './round';
 import { TABLES } from './samples';
 
-/** The earliest of the instants given, null where none is. */
-export const earliest = (...at: (number | null)[]): number | null => at.reduce<number | null>((min, x) => (x === null || (min !== null && min <= x) ? min : x), null);
-
 /**
  * The hours the router's Pace score spreads a window's share left over: to the deadline, the earlier of the reset and
  * the account's end, at least a minute, and a week where neither is read.
  */
 const paceHours = (deadline: number | null, at: number): number => (deadline === null ? 168 : Math.max(1 / 60, (deadline - at) / HOUR));
-
-/** The Pace deadline: the earlier of the window's reset and the end the router's pace reads (`endOf`). */
-const paceDeadline = (account: Pick<Account, 'canceled' | 'planEndedAt' | 'subscription'>, reset: number | null, at: number): number | null => earliest(reset, endOf(account, at));
 
 /** A window's share used and its reset as a Pace read takes them, off a record's reading or an account's window. */
 interface PaceReading {
@@ -56,7 +50,9 @@ export function paceOf(
   const remaining = reading === undefined ? 1 : Math.max(0, 1 - reading.utilization);
   if (paid) return { burn: 0, deadline: null, end: null, fableReservation: null, hours: null, remaining, reset: null, score: remaining, window: null };
   const reset = reading?.reset ? Date.parse(reading.reset) : null;
-  const deadline = paceDeadline(account, reset, at);
+  const end = endOf(account, at);
+  // The Pace deadline: the earlier of the window's reset and the end the router's pace reads (`endOf`).
+  const deadline = reset === null ? end : end === null ? reset : Math.min(reset, end);
   const hours = paceHours(deadline, at);
   const whole = reads.burns[window] ?? 0;
   // The cost model's divisor of the Fable week, which turns a share of that week into one of the 7-day window.
@@ -72,7 +68,7 @@ export function paceOf(
   // Beside a reservation the score takes off only the burn of the pins whose model draws no Fable week. The mock keeps
   // one 7-day burn per account, so the Fable pins' part of it is their Fable week burn in the 7-day window's share.
   const burn = fableReservation === null ? whole : Math.max(0, whole - factor! * fableBurn);
-  return { burn, deadline, end: endOf(account, at), fableReservation, hours, remaining, reset, score: round((remaining - (fableReservation ?? 0)) / hours - burn, 5), window };
+  return { burn, deadline, end, fableReservation, hours, remaining, reset, score: round((remaining - (fableReservation ?? 0)) / hours - burn, 5), window };
 }
 
 /**
