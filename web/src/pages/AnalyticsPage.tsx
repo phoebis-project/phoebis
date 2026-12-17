@@ -373,7 +373,8 @@ export function AnalyticsPage() {
   const breakdown = useGatedRead(unscoped, () => api.getAnalyticsBreakdown(query), [query, sessionId, generation], reload);
   const pageBreakdown = { answer: breakdown, query, reads: unscoped };
   const pageSeries = { answer: series, query, reads: unscoped };
-  const byModel = useGatedRead(tab === 'cache' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'model' }), [query, sessionId, tab, generation], reload);
+  // Under a grouping by model its request is the page's own, so it reads the page's breakdown.
+  const byModel = useOwnOrPage(tab === 'cache' && sessionId === null, { ...query, groupBy: 'model' as const }, [pageBreakdown], (q) => api.getAnalyticsBreakdown(q), [query, sessionId, tab, generation], reload);
   // The log's last answer with the deps it answers, so an auto reload of the same deps reads the rows that landed
   // behind the answer's stamp and merges them into the held rows. Other deps walk the pages again. The ref names the
   // current deps from the moment a read starts, so a read under earlier deps that settles later keeps nothing. The log
@@ -461,7 +462,7 @@ export function AnalyticsPage() {
   const guardrailCounts = useGatedRead(tab === 'traffic', () => api.getAnalyticsGuardrails({ from: fromIso, to: toIso }), [fromIso, toIso, tab, generation], reload);
   // Side groupings on the page's own query, as byModel is. A session view folds them from the log.
   const bySpeed = useGatedRead((tab === 'traffic' || tab === 'cost') && sessionId === null, () => stamped(api.getAnalyticsSeries({ ...query, groupBy: 'speed' })), [query, sessionId, tab, generation], reload);
-  const byEffort = useGatedRead(tab === 'traffic' && sessionId === null, () => api.getAnalyticsBreakdown({ ...query, groupBy: 'effort' }), [query, sessionId, tab, generation], reload);
+  const byEffort = useOwnOrPage(tab === 'traffic' && sessionId === null, { ...query, groupBy: 'effort' as const }, [pageBreakdown], (q) => api.getAnalyticsBreakdown(q), [query, sessionId, tab, generation], reload);
   // A dollar side narrows the three cost-bearing sections to the rows that side paid for, a filter the page's reads
   // cannot carry (Traffic, Latency and the Cache token charts read every row), so those sections read a second query
   // while one of them shows. The whole reads the page's own.
@@ -509,8 +510,9 @@ export function AnalyticsPage() {
   // And the chart's billed twin, whose dollars the native tooltip pairs with the plan side's equivalents.
   const billedWarmingSeries = useGatedRead(nativeWarming, () => api.getAnalyticsSeries(billedQuery), [query, nativeWarming, generation], reload);
   // A dollar side narrows Cache by model's two cost cells alone, its token columns reading every row, so the side's
-  // rows by model come from a read of their own beside the page's.
-  const byModelFunded = useGatedRead(tab === 'cache' && funded, () => api.getAnalyticsBreakdown({ ...query, funding, groupBy: 'model' }), [query, funding, funded, tab, generation], reload);
+  // rows by model come from a read of their own beside the page's. Under a grouping by model its request is the tab's
+  // breakdown's, so it reads that answer.
+  const byModelFunded = useOwnOrPage(tab === 'cache' && funded, { ...query, funding, groupBy: 'model' }, [costSource], (q) => api.getAnalyticsBreakdown(q), [query, funding, funded, tab, generation], reload);
   // The by-pool table's Probe cost cell reads a dollar side's probes, and under native the billed probes beside the
   // whole read's equivalent. Probes count, so a pool left with probe rows alone on that side keeps its figure. Under a
   // pool grouping the request is the billed read's under native and the tab's breakdown's under a dollar side.

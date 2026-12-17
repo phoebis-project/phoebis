@@ -25399,6 +25399,35 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       });
     }
     {
+      // Under a grouping by effort the effort read asks the page's breakdown, and under one by model the Cache tab's read
+      // by model asks it too, and its read of the dollar side by model asks the tab's funded breakdown. The breakdowns
+      // count by their members, since a read whose query lists them in another order finds no source and sends its
+      // request under another text, which a check of repeated texts lets pass.
+      const wrong = [];
+      for (const [address, unit, groupBy, fundings] of [
+        ['/analytics?by=effort#traffic', 'native', 'effort', [undefined]],
+        ['/analytics?by=model#cache', 'usd', 'model', [undefined, 'billed']],
+      ]) {
+        const asked = failCalls({ getAnalyticsBreakdown: '/admin/analytics/breakdown' }, 'counted');
+        asked.recover();
+        localStorage.setItem('phoebis.unit', unit);
+        const page = await mount(address, { now: CLOCK_ORIGIN });
+        await page.settle(900);
+        asked.restore();
+        page.unmount();
+        // A side breakdown carries the page's query, `keyIds` among it, where a filter's option read carries the range
+        // alone.
+        const counts = fundings.map((funding) => asked.calls.getAnalyticsBreakdown.filter(([q]) => q.keyIds !== undefined && q.groupBy === groupBy && q.funding === funding).length);
+        if (counts.some((n) => n !== 1)) wrong.push(`${address} under ${unit}: breakdowns by ${groupBy} under the funding ${fundings.map((f) => f ?? 'none').join(' and ')}, ${counts.join(' and ')}`);
+      }
+      localStorage.removeItem('phoebis.unit');
+      results.push({
+        name: '/analytics a side read by the grouping sends no breakdown of its own: one by effort at /analytics?by=effort#traffic under Native, and one by model and one by model on the billed side at /analytics?by=model#cache under Billed dollars',
+        ok: wrong.length === 0,
+        missing: wrong,
+      });
+    }
+    {
       // With no filter set, the grouped dimension's options come from the page's own breakdown, which still holds the
       // grouping before a change until the new read lands; the reads are held here so that beat can be read.
       m = await mount('/analytics');
