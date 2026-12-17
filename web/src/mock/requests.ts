@@ -612,11 +612,17 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
     return walkedPaceOf(id, atMs, model, pool, SERVED_FACTOR).score;
   };
   const ranked = ids.map((id) => ({ id, score: scoreOf(id), tier: tierOf(id) }));
-  ranked.sort((x, y) => {
-    const i = x.tier.findIndex((n, j) => n !== y.tier[j]);
-    return i >= 0 ? x.tier[i] - y.tier[i] : y.score - x.score;
-  });
+  ranked.sort((x, y) => compareTiers(x.tier, y.tier) || y.score - x.score);
   return ranked.map((x) => x.id);
+}
+
+/**
+ * How one tier ranks against another, compared member by member as the engine orders them: below zero where `x` ranks
+ * first, above zero where `y` does, and zero for the same tier.
+ */
+export function compareTiers(x: readonly number[], y: readonly number[]): number {
+  const i = x.findIndex((n, j) => n !== y[j]);
+  return i >= 0 ? x[i] - y[i] : 0;
 }
 
 /** The morning's shedding round: secondary's 5-hour window projects past the pool's ceiling at 11:00. */

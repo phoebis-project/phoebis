@@ -20,7 +20,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, weekWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -1325,12 +1325,6 @@ function pickOf(candidates: RecordCandidate[], kept: RecordCandidate[], chosen: 
   return { runnerUp: best ? { accountId: best.accountId, score: scoreOf(best), unit: scoreUnitOf(best) } : null, score: { accountId: winner.accountId, score: scoreOf(winner), unit: scoreUnitOf(winner) }, tierSize };
 }
 
-/** Whether one tier ranks before another, compared member by member as the engine orders them. */
-function tierBefore(x: [number, number, number], y: [number, number, number]): boolean {
-  const i = x.findIndex((n, j) => n !== y[j]);
-  return i >= 0 && x[i] < y[i];
-}
-
 /**
  * A drawn placement or move takes the account its request drew, so its rivals read full where the engine would have
  * picked them: on a placement, every member the ladder would take ahead of it, one of a better rung or one of the same
@@ -1357,7 +1351,7 @@ function fillDrawnRivals(spec: Spec, candidates: RecordCandidate[], pool: PoolSe
   const ahead = (c: RecordCandidate) => placed !== null && outranks(stepOf(c), placed, narrowsByRunway(LADDER[placed.index]));
   for (const c of candidates) {
     if (c === winner || c.obstacle !== null || c.accountId === (spec.from ?? spec.replaced?.accountId)) continue;
-    const picked = !spec.rung && (tierBefore(c.tier, winner.tier) || (tierKey(c.tier) === tierKey(winner.tier) && outscores(c)));
+    const picked = !spec.rung && (compareTiers(c.tier, winner.tier) < 0 || (tierKey(c.tier) === tierKey(winner.tier) && outscores(c)));
     if (picked || ahead(c)) c.inFlight = c.inFlightCap;
   }
 }
@@ -2272,7 +2266,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
         : candidatesOf(first, pool)
             .filter((c) => left.includes(c.accountId))
             .map((c) => ({ accountId: c.accountId, score: pool.strategy === 'pace' ? firstTierPaceOf(first, pool, c).score : 0, tier: c.tier }))
-            .sort((x, y) => (tierBefore(x.tier, y.tier) ? -1 : tierBefore(y.tier, x.tier) ? 1 : y.score - x.score))
+            .sort((x, y) => compareTiers(x.tier, y.tier) || y.score - x.score)
             .map((c) => c.accountId);
     order.forEach((accountId, i) => specs.push(heldOn(accountId, order.slice(0, i))));
     // The builder names the exhaustion off the members' obstacles, which a block among them dates or explains.
@@ -3115,7 +3109,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
       return { base, fit: fitOf(base, at, pool, p.model, tokens, { [window]: p.burn ?? 0 }, true) };
     });
     const fitting = reads.filter((x) => x.fit.verdict === 'fits');
-    const ranked = [...fitting].sort((x, y) => (tierBefore(x.base.tier, y.base.tier) ? -1 : tierBefore(y.base.tier, x.base.tier) ? 1 : pool.strategy === 'pace' ? scoreOf(y.base) - scoreOf(x.base) : 0));
+    const ranked = [...fitting].sort((x, y) => compareTiers(x.base.tier, y.base.tier) || (pool.strategy === 'pace' ? scoreOf(y.base) - scoreOf(x.base) : 0));
     const ties = ranked.filter((x) => tierKey(x.base.tier) === tierKey(ranked[0].base.tier) && (pool.strategy !== 'pace' || scoreOf(x.base) === scoreOf(ranked[0].base)));
     return { chosen: pool.strategy === 'round_robin' ? ranked[0] : longestOf(ties, (x) => x.fit.runwayMs)[0], tokens };
   };
