@@ -239,6 +239,21 @@ export const oauthWindows = (accountId: string, atMs: number, olderFactor: () =>
   return [...reported, storyReading(accountId, account.fableWindow, walkBack(account.fableWindow, atMs, () => 0.8), atMs)];
 };
 
+/**
+ * A member's Pace figures for a request of `model` at `at`, off its plan windows walked back at `factor`, with no burn
+ * and the reservation held, as the figure of the Fable line where `figureHeld` says so.
+ */
+export const walkedPaceOf = (id: string, at: number, model: string, pool: PoolSeed, factor: number) => {
+  // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
+  const readings: Record<string, { reset: string | null; utilization: number }> = {};
+  for (const w of oauthWindows(id, at, () => factor)) {
+    const name = WINDOW_KEY[w.id];
+    if (name !== undefined && w.utilization !== null) readings[name] = { reset: w.resetsAt, utilization: w.utilization };
+  }
+  const judged = modelWeeks(TABLES, model)[0] ?? 'seven_day';
+  return paceOf(accountById.get(id)!, at, model, { burns: {}, figure: figureHeld(pool, judged, openOn(pool, judged, readings)), readings, reserve: true });
+};
+
 /** Neither a probe nor a token count thinks or reaches a server tool, so both carry the counts at zero. */
 const NO_ANSWER_FACTS = { thinking: 0, webFetch: 0, webSearch: 0 };
 
@@ -591,17 +606,10 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
     const overage = id === 'nightly' && atMs >= NIGHTLY_CAP_RAISED;
     return rankTier(pool.preferSubscription, isPaidSource({ kind: kindOf(id), usageBased: usageBasedOf(id) }), overage, pool.members.find((m) => m.accountId === id)?.priority ?? 0);
   };
-  const judged = WINDOW_KEY[model.includes('fable') ? '7d_fable' : '7d'];
   const scoreOf = (id: string): number => {
     if (pool.strategy !== 'pace') return id === drawn ? 1 : 0;
     if (kindOf(id) === 'api_key') return 0;
-    // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
-    const readings: Record<string, { reset: string | null; utilization: number }> = {};
-    for (const w of oauthWindows(id, atMs, () => SERVED_FACTOR)) {
-      const name = WINDOW_KEY[w.id];
-      if (name !== undefined && w.utilization !== null) readings[name] = { reset: w.resetsAt, utilization: w.utilization };
-    }
-    return paceOf(accountById.get(id)!, atMs, model, { burns: {}, figure: figureHeld(pool, judged, openOn(pool, judged, readings)), readings, reserve: true }).score;
+    return walkedPaceOf(id, atMs, model, pool, SERVED_FACTOR).score;
   };
   const ranked = ids.map((id) => ({ id, score: scoreOf(id), tier: tierOf(id) }));
   ranked.sort((x, y) => {
