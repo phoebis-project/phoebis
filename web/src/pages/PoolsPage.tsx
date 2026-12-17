@@ -309,7 +309,7 @@ export function PoolsPage() {
       await quietly(() => api.deletePool(p.id));
       notify('Pool deleted');
     } catch (e) {
-      notifyFailure(e instanceof ApiError && e.status === 409 ? 'Move or revoke its keys first' : messageOf(e));
+      notifyFailure(e instanceof ApiError && e.status === 409 ? 'Move or delete its keys first' : messageOf(e));
     }
     reloadPoolsAndKeys();
   };
@@ -422,7 +422,7 @@ export function PoolsPage() {
           title={deleting ? `Delete pool ${deleting.name}` : 'Delete pool'}
           confirmLabel="Delete"
           danger
-          body="Deletes the pool and its memberships. Its keys must be moved or revoked first."
+          body="Deletes the pool and its memberships. Its keys must be moved or deleted first."
           onConfirm={() => {
             if (deleting) void removePool(deleting);
           }}

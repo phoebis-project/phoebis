@@ -3,6 +3,13 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- A pool's Delete on the Pools view advises a move or a delete of the pool's keys: its confirm reads "Deletes the pool
+  and its memberships. Its keys must be moved or deleted first.", and a delete that the router refuses shows the toast
+  "Move or delete its keys first" ([Pools](console.md#pools)), where the releases up to 0.4.0 advise a revoke, which
+  leaves the revoked key in the pool and the delete refused.
+
 ## 0.4.0
 
 - The router runs shedding rounds on the 5-hour window alone: no round fires on the 7-day window, on a model week or on

@@ -7678,13 +7678,13 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   del?.click();
   await m.settle(250);
   const confirm = [...m.container.querySelectorAll('dialog[open]')].pop();
-  expect('/pools Delete confirms and names the key rule', confirm?.textContent ?? '', ['Delete pool', 'keys must be moved or revoked first']);
+  expect('/pools Delete confirms and names the key rule', confirm?.textContent ?? '', ['Delete pool', 'keys must be moved or deleted first']);
   [...(confirm?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === 'Delete')?.click();
   await m.settle(500);
   const toast = m.container.querySelector('.toast');
   results.push({
     name: '/pools a pool with keys refuses to delete and says so',
-    ok: toast?.textContent === 'Move or revoke its keys first' && toast.querySelector('button[aria-label="Dismiss"]') !== null && [...m.container.querySelectorAll('.pool .card__title')].some((h) => h.textContent?.trim() === 'all'),
+    ok: toast?.textContent === 'Move or delete its keys first' && toast.querySelector('button[aria-label="Dismiss"]') !== null && [...m.container.querySelectorAll('.pool .card__title')].some((h) => h.textContent?.trim() === 'all'),
     missing: [toast?.outerHTML ?? 'no toast'],
   });
 }

@@ -652,7 +652,7 @@ column, a line under it reads `{n} on a former member`, or `{n} on former member
 the pool's warnings with their sentences on hover, and its figure opens the dialog on the group of the first warning's
 first field. The figure of Moves in the last hour opens the routing log on the pool's moved decisions, and its hover
 lists the moves by reason. "Delete" asks `Delete pool {name}`: "Deletes the pool and its memberships. Its keys must be
-moved or revoked first."
+moved or deleted first."
 
 The pool dialog, "Create pool" or `Edit pool {name}`, is grouped: a rail "Pool settings" on the left, one group open
 at a time, a status line reading "Every group saves together." or `Save is held: {reason}` (a pool that changed since
