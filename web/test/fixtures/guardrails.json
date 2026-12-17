@@ -56,14 +56,14 @@
           {
             "subject": "message",
             "operator": "matches",
-            "value": "^Describe your most recent action in 3-5 words",
+            "value": "^(Describe your most recent action in 3-5 words|<task>[\\s\\S]*\\nDescribe the agent's most recent action in 3-5 words)",
             "selector": "last_user"
           }
         ],
         "preset": {
           "id": "subagent-status-summary",
-          "version": 1,
-          "current_version": 1,
+          "version": 2,
+          "current_version": 2,
           "customized": false
         },
         "pools": [

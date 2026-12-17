@@ -6162,12 +6162,12 @@
               {
                 "subject": "message",
                 "operator": "matches",
-                "value": "^Describe your most recent action in 3-5 words",
+                "value": "^(Describe your most recent action in 3-5 words|<task>[\\s\\S]*\\nDescribe the agent's most recent action in 3-5 words)",
                 "selector": "last_user"
               }
             ],
             "preset_id": "subagent-status-summary",
-            "preset_version": 1,
+            "preset_version": 2,
             "pools": [
               "main"
             ],

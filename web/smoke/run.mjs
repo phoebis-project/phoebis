@@ -12610,7 +12610,7 @@ await forView('/guardrails', async () => {
       page.container.querySelector('.filter-bar__count')?.textContent === '2 guardrails' &&
       page.text().includes('A guardrail checks each request against its conditions before any account is selected. Observe records the matches, enforce refuses them with a 403.') &&
       JSON.stringify(large.slice(0, 6)) === JSON.stringify(['Large auxiliary requests', 'enforce', 'on', '0 pools, 1 key', figures('large-auxiliary'), '-']) &&
-      JSON.stringify(summary.slice(0, 6)) === JSON.stringify(['Subagent status summary', 'observe', 'on', '1 pool, 0 keys', figures('subagent-status-summary'), 'Subagent status summary v1']) &&
+      JSON.stringify(summary.slice(0, 6)) === JSON.stringify(['Subagent status summary', 'observe', 'on', '1 pool, 0 keys', figures('subagent-status-summary'), 'Subagent status summary v2']) &&
       countOf('large-auxiliary').blocked === 3 &&
       countOf('subagent-status-summary').observed > 0,
     missing: [page.container.querySelector('.filter-bar__count')?.textContent ?? 'no count', JSON.stringify(large), JSON.stringify(summary), JSON.stringify(day.guardrails)],
@@ -12749,7 +12749,7 @@ await forView('/guardrails', async () => {
       JSON.stringify(labels) === JSON.stringify(['Identity', 'Conditions', 'Applies to', 'Test']) &&
       JSON.stringify(subjects) === JSON.stringify(['request_class', 'body', 'message']) &&
       (conditions?.textContent ?? '').includes('3 of 16') &&
-      line?.textContent?.trim() === 'From the preset Subagent status summary v1' &&
+      line?.textContent?.trim() === 'From the preset Subagent status summary v2' &&
       line?.querySelector('.badge') === null &&
       JSON.stringify(pickers) === JSON.stringify(['1 pool', 'No keys']) &&
       (dlg?.textContent ?? '').includes('Every group saves together.'),
@@ -12770,10 +12770,10 @@ await forView('/guardrails', async () => {
   const { listGuardrailPresets, listGuardrails } = api;
   const [stored] = (await api.listGuardrails()).filter((g) => g.id === 'subagent-status-summary');
   const preset = (await api.listGuardrailPresets()).find((p) => p.id === 'subagent-status-summary');
-  const behind = { ...stored, conditions: stored.conditions.slice(0, 2), preset: { ...stored.preset, currentVersion: 2, customized: true } };
+  const behind = { ...stored, conditions: stored.conditions.slice(0, 2), preset: { ...stored.preset, currentVersion: 3, customized: true } };
   // The story holds no such stamp, so the page's two reads answer the row and the preset in the story's place.
   api.listGuardrails = async () => (await listGuardrails.call(api)).map((g) => (g.id === stored.id ? behind : g));
-  api.listGuardrailPresets = async () => (await listGuardrailPresets.call(api)).map((p) => (p.id === preset.id ? { ...preset, version: 2 } : p));
+  api.listGuardrailPresets = async () => (await listGuardrailPresets.call(api)).map((p) => (p.id === preset.id ? { ...preset, version: 3 } : p));
   const page = await mount('/guardrails');
   await page.settle(400);
   const dlg = await editGuardrail(page, 'Subagent status summary');
@@ -12786,7 +12786,7 @@ await forView('/guardrails', async () => {
   api.listGuardrailPresets = listGuardrailPresets;
   results.push({
     name: '/guardrails a stamp behind the build reads customized and update available, and the update takes the current conditions',
-    ok: JSON.stringify(badges) === JSON.stringify(['customized', 'update available']) && notice.includes('This build ships version 2 of the preset.') && rows === 3 && (dlg?.textContent ?? '').includes('Saving takes version 2.'),
+    ok: JSON.stringify(badges) === JSON.stringify(['customized', 'update available']) && notice.includes('This build ships version 3 of the preset.') && rows === 3 && (dlg?.textContent ?? '').includes('Saving takes version 3.'),
     missing: [JSON.stringify(badges), notice, `${rows} rows`],
   });
   page.unmount();
