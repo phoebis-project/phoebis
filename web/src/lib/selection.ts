@@ -75,8 +75,8 @@ const refusedAt = (pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, 
 /**
  * `deferred`: eligible but in overage under prefer_plan, so ranked after the plan-funded members of its tier. `end`:
  * the end an engine rule reads off the account, which a winding-down badge counts down to. `refused`: eligible, but at
- * a line that refuses a fresh session (`refusedAt`). `rung`: where the placement falls in the router's ladder for a fresh
- * session, lowest first.
+ * a line that refuses a fresh session (`refusedAt`). `rung`: where the placement falls in the router's ladder for a
+ * fresh session, lowest first.
  */
 export interface Placement {
   account: Account;
