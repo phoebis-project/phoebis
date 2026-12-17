@@ -1386,10 +1386,11 @@ their own bounds, as the paragraph after the steps says. Each attempt goes throu
 1. Ask the router. `timed` answers `429` with `Retry-After: ceil(deadline - now)` and the three unified rate-limit
    headers, and `protected` answers `429` `accounts_protected` with the same headers ([When nothing can
    serve](#when-nothing-can-serve)). Either answer arms the client's automatic continue where its claim names a window
-   in the client's list. `untimed` answers `503` with error code `accounts_unavailable` and no `Retry-After`, since only
-   an operator can clear it, unless the request reached it through holds alone with nothing dialed: then every account
-   is at its cap, and the answer is `429` with error code `accounts_at_cap`. Each carries an Anthropic-shaped error
-   body. `held` waits for a slot and asks again ([in-flight caps](#in-flight-caps)).
+   in the client's list of claims at the end of that section. `untimed` answers `503` with error code
+   `accounts_unavailable` and no `Retry-After`, since only an operator can clear it, unless the request reached it
+   through holds alone with nothing dialed: then every account is at its cap, and the answer is `429` with error code
+   `accounts_at_cap`. Each carries an Anthropic-shaped error body. `held` waits for a slot and asks again ([in-flight
+   caps](#in-flight-caps)).
 2. Acquire the account's credential, apply its body edits, and send on its dispatch path.
 3. Classify the head. A short throttle on a portable request is waited out on the same account ([retry in
    place](#retry-in-place)). Any other failover row on a portable request records the cooldown, invalidates the matching
@@ -1497,13 +1498,14 @@ earliest end among the pool's obstacles, as `accounts_exhausted` does, and where
 `429` `accounts_protected` with the error type `rate_limit_error`, `retry-after` in whole seconds to that end, rounded
 up and at least 1, `anthropic-ratelimit-unified-status: rejected`, `anthropic-ratelimit-unified-reset` at that end in
 Unix seconds and `anthropic-ratelimit-unified-representative-claim` naming the line's window, the headers that arm the
-client's automatic continue where that window is in the client's list. Its message names the line: `this pool refuses
-requests at its weekly ceiling` at the ceiling line, and `this pool holds its 7-day allowance for Fable` at the Fable
-line. Where the earliest end is a spent window's or a cooldown's, the answer is `accounts_exhausted` as above. A window
-that names no reset dates nothing, and a pool with no dated obstacle answers `503` `accounts_unavailable`. The request
-row of an `accounts_protected` answer reads `rejected` with no attempt and `failed` behind one, the ledger counts a row
-with no attempt as a refusal by policy, and the answer raises no `pool_exhausted` condition. The routing log's exhausted
-record reads the kind `protected` with the deadline, the window and the line's word as `obstacle`.
+client's automatic continue where that window is in the client's list at the end of this section. Its message names the
+line: `this pool refuses requests at its weekly ceiling` at the ceiling line, and `this pool holds its 7-day allowance
+for Fable` at the Fable line. Where the earliest end is a spent window's or a cooldown's, the answer is
+`accounts_exhausted` as above. A window that names no reset dates nothing, and a pool with no dated obstacle answers
+`503` `accounts_unavailable`. The request row of an `accounts_protected` answer reads `rejected` with no attempt and
+`failed` behind one, the ledger counts a row with no attempt as a refusal by policy, and the answer raises no
+`pool_exhausted` condition. The routing log's exhausted record reads the kind `protected` with the deadline, the window
+and the line's word as `obstacle`.
 
 With every account at its in-flight cap past the hold, the answer is `429` `accounts_at_cap` with a `Retry-After` of at
 most 19 seconds ([in-flight caps](#in-flight-caps)), since the pool frees on its own. For anything only an operator can
@@ -1533,7 +1535,7 @@ Every answer the router commits loses the upstream's rate-limit headers, the `an
 `anthropic-fast-*` token family, so an organization's standing never reads as the key holder's own and a client sees one
 quota, the router's. A rate limit keeps them: the upstream's own when the relay forwards a 429 or a stream whose first
 event is a `rate_limit_error`, and the three unified headers above when the router composes the exhaustion answer, so
-the client's continue arms on the reset where the claim names a window in the client's list. The upstream's
+the client's continue arms on the reset where the claim names a window in the client's list below. The upstream's
 `anthropic-organization-id` and `set-cookie` are never forwarded, and `request-id` passes either way.
 
 A request sent fast that no account's fast lane can take is answered locally, before any dial, with a `429`. While any
