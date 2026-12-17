@@ -13,13 +13,10 @@ export const earliest = (...at: (number | null)[]): number | null => at.reduce<n
  * The hours the router's Pace score spreads a window's share left over: to the deadline, the earlier of the reset and
  * the account's end, at least a minute, and a week where neither is read.
  */
-export const paceHours = (deadline: number | null, at: number): number => (deadline === null ? 168 : Math.max(1 / 60, (deadline - at) / HOUR));
+const paceHours = (deadline: number | null, at: number): number => (deadline === null ? 168 : Math.max(1 / 60, (deadline - at) / HOUR));
 
 /** The Pace deadline: the earlier of the window's reset and the end the router's pace reads (`endOf`). */
-export const paceDeadline = (account: Pick<Account, 'canceled' | 'planEndedAt' | 'subscription'>, reset: number | null, at: number): number | null => earliest(reset, endOf(account, at));
-
-/** The share left per hour to the deadline, the ratio the router's Pace strategy scores a window by. */
-export const leftPerHour = (utilization: number, deadline: number | null, at: number): number => Math.max(0, 1 - utilization) / paceHours(deadline, at);
+const paceDeadline = (account: Pick<Account, 'canceled' | 'planEndedAt' | 'subscription'>, reset: number | null, at: number): number | null => earliest(reset, endOf(account, at));
 
 /** A window's share used and its reset as a Pace read takes them, off a record's reading or an account's window. */
 interface PaceReading {
