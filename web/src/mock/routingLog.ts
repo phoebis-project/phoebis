@@ -3339,7 +3339,7 @@ function expiredReservations(): EventSeed[] {
     const r = record ? requestById.get(record.requestId) : undefined;
     if (!record || !booking || !r || r.outcome === 'succeeded') return [];
     const last = servingAttempt(r);
-    const ended = ranOutAfterAttempts(r) ? requestEnd(r) : last === null ? Date.parse(record.request.at) : attemptEnd(last);
+    const ended = last === null ? Date.parse(record.request.at) : attemptEnd(last);
     const detail = { age_ms: ended - Date.parse(record.request.at), attempt: record.request.attempt, cause: endCauseOf(r), shares: booking.rewrite };
     return [{ accountId: booking.accountId, at: iso(ended), detail, kind: 'reservation_expired', requestId: record.requestId }];
   });
