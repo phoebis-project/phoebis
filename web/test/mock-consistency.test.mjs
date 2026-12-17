@@ -1939,10 +1939,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const records = await decisionsOf(s);
     const from = iso(Math.min(...s.requests.map((r) => Date.parse(r.at))) - HOUR);
     // Past the bound the relay passes each member left over in the strategy's order, by tier and then by the score of
-    // the pick: at 14:30Z nightly scores above secondary in tier 0/0/0, and overflow stands alone in tier 2/1/0. The row
-    // reads the hold that ran out, the exhaustion's own fact and the status the request was answered with, as
+    // the pick: at 14:30Z nightly scores above secondary in tier 0/0/0, and overflow stands alone in tier 2/1/0. The
+    // row reads the hold that ran out, the exhaustion's own fact and the status the request was answered with, as
     // `answer_fact` in crates/routing/src/select.rs writes it: a model no member serves 404, an untimed exhaustion
-    // behind a dialed leg 503, and the cap 429 with no leg dialed.
+    // behind a dialed leg 503, the cap 429 with no leg dialed, and the fast credits' 429 where the members' credits are
+    // blocked.
     const held = ['held', 60_000, 'ms'];
     const none = ['retry', 'none', 'text'];
     const RUN_OUTS = {
