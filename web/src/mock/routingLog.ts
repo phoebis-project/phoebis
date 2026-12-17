@@ -1975,7 +1975,13 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   const exhaustion = named && { ...named, status: exhaustionStatus(spec, named) };
   if (exhaustion && walksPlacement(spec)) {
     const facts = [fact('kind', exhaustion.kind), fact('deadline', exhaustion.deadline === null ? null : Date.parse(exhaustion.deadline), 'time'), fact('window', exhaustion.window)];
-    walk.push(step('exhausted', 'exhausted', [...facts, ...(exhaustion.obstacle === null ? [] : [fact('obstacle', exhaustion.obstacle)]), fact('obstacles', held.map((c) => c.obstacle?.name ?? 'eligible'))]));
+    // The selector weighs the members' own obstacles ahead of the ones that a refusing line gave, each beside its
+    // account.
+    const weighed = [
+      ...candidates.flatMap((c) => (c.obstacle ? [`${c.accountId}:${c.obstacle.name}`] : [])),
+      ...candidates.flatMap((c, i) => (c.obstacle === null && held[i].obstacle !== null ? [`${c.accountId}:${c.partition}`] : [])),
+    ];
+    walk.push(step('exhausted', 'exhausted', [...facts, ...(exhaustion.obstacle === null ? [] : [fact('obstacle', exhaustion.obstacle)]), fact('obstacles', weighed)]));
   }
   // Every walked selection ends at the reserve station: a booking where a placement or a move booked, else the
   // account it landed or waits on alone, and nothing on an exhaustion.

@@ -4626,6 +4626,14 @@ test("a member past its day's budget reads the budget obstacle on the day, until
   assert.deepEqual([research?.obstacle?.name, research?.obstacle?.reason, research?.obstacle?.until], ['budget', 'day', '2026-09-17T00:00:00.000Z']);
 });
 
+// Catches an exhausted step that names the members' own obstacles and none that a refusing line gave: the workshop
+// pool's one member stands at its weekly ceiling when the pool refuses the bench Fable turn of 14:27:40
+// (req_6e2c9a47-d31), so its one entry is the line's.
+test('the exhausted step names a member that a refusing line dropped beside its account', async () => {
+  const record = await (await pinned).api.getDecision('req_6e2c9a47-d31', 1);
+  assert.deepEqual(record?.walk.find((w) => w.step === 'exhausted')?.facts.find((f) => f.key === 'obstacles')?.value, ['workshop:at_ceiling']);
+});
+
 // An instant whose hour a full day back carries traffic.
 const firstHour = loading.then(() => storyAt('2026-09-16T09:30:00Z'));
 

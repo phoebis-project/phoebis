@@ -19580,17 +19580,17 @@ await forView('/routing-log', async () => {
     await popoversOpen('exhaustion', page, card, record);
     const line = stationsOf(card).find((s) => s.step === 'Exhausted');
     const weighed = record.walk.find((s) => s.step === 'exhausted')?.facts.find((f) => f.key === 'obstacles')?.value ?? [];
-    // The story's obstacles name no account, so each one's chip is keyed `obstacle`, and its hover says why.
+    // The story's obstacles name their accounts, so each one's chip is keyed by its account, and its hover says why.
     const exhausted = await popoverOf(page, line?.button);
     const obstacles = [...(exhausted?.querySelectorAll('.kv__row') ?? [])].find((r) => r.querySelector('dt')?.textContent === 'obstacles');
-    const drawn = [...(obstacles?.querySelectorAll('dd .chip') ?? [])].filter((c) => c.getAttribute('title')).map((c) => chipWords(c).replace(/^obstacle /, ''));
+    const drawn = drawerChips(obstacles).map((c) => ({ budget: /^budget\b/.test(c.value), hover: Boolean(c.title), label: c.label }));
     results.push({
       name: "/routing-log the exhaustion's card reads the obstacles in order",
       ok:
         sentenceOf(card) === `Exhausted in [${record.request.poolId}]` && card?.querySelector('.decision-card__sentence a')?.getAttribute('href') === `/pools#${record.request.poolId}` && line?.verdict === 'exhausted' &&
-        weighed.length > 0 && JSON.stringify(drawn) === JSON.stringify(weighed.map((w) => String(w).split(':').pop().replace(/_/g, ' '))) &&
+        JSON.stringify(drawn) === JSON.stringify([{ budget: true, hover: true, label: 'research' }]) &&
         JSON.stringify(outcomeOf(card).Answer) === JSON.stringify(['status 429', 'window overage', 'retry after 00:00']),
-      missing: [line ? `${line.step} ${line.verdict}` : 'no station', rowsRead(exhausted), JSON.stringify(weighed), JSON.stringify(outcomeOf(card).Answer)],
+      missing: [line ? `${line.step} ${line.verdict}` : 'no station', rowsRead(exhausted), JSON.stringify(weighed), JSON.stringify(drawn), JSON.stringify(outcomeOf(card).Answer)],
     });
     // No member was eligible, so the walk stops at Eligible with none, the one none the scheme reads as a refusal.
     const eligible = card?.querySelector('.decision-strip .strip-station[data-station="eligible"] .badge');
