@@ -1015,7 +1015,7 @@ function liftCooldowns(rows: RequestLog[]) {
     for (const a of r.attempts) {
       const set = a.cooldownSet;
       if (!set) continue;
-      const setAt = attemptEnd(a);
+      const setAt = answerAt(r, a);
       const until = Date.parse(set.until);
       const wouldHold = (u: (typeof uses)[number]) => u.r !== r && u.accountId === a.accountId && coolingHolds(set.reason, r.canonicalModel, u.model, u.fast);
       const next = uses.find((u) => wouldHold(u) && u.at >= setAt && u.at < until);
@@ -1067,7 +1067,7 @@ function coolingAt(accountId: string, at: number, model: string, fast: boolean):
       const set = a.cooldownSet;
       if (!set || a.accountId !== accountId) continue;
       const until = Date.parse(set.until);
-      if (at < attemptEnd(a) || at >= until) continue;
+      if (at < answerAt(r, a) || at >= until) continue;
       const c = cooldownOf(set.reason, r.canonicalModel);
       if (!holds(c, model, fast)) continue;
       if (held === undefined || held.until < until || (held.until === until && scopeRank(c.scope) < scopeRank(held.scope))) held = { scope: c.scope, until };
@@ -1110,10 +1110,25 @@ export const failsOver = (a: Attempt) => a.upstreamStatus === 429 || a.cooldownS
  * failover.
  */
 export const resentInPlace = (r: Pick<RequestLog, 'attempts'>, i: number): boolean => i > 0 && r.attempts[i - 1].upstreamStatus === null && r.attempts[i - 1].accountId === r.attempts[i].accountId;
-/** The instant an attempt's answer lands, which its cooldown, its events and its completion date from. */
+/** The instant an attempt ends as the ledger ends it, which its completion dates from. */
 export const attemptEnd = (a: Pick<Attempt, 'durationMs' | 'startedAt'>): number => Date.parse(a.startedAt) + (a.durationMs ?? 0);
 /** The instant a request ends, which its completion and the records at its end date from. */
 export const requestEnd = (r: Pick<RequestLog, 'at' | 'durationMs'>): number => Date.parse(r.at) + (r.durationMs ?? 0);
+/** Whether a request failed over from its attempts and then waited out its pool's bound: its last wait names an
+ *  account that none of its attempts tried. */
+export const ranOutAfterAttempts = (r: Pick<RequestLog, 'attempts' | 'held'>): boolean => {
+  const last = r.held?.waitedOn.at(-1);
+  return r.attempts.length > 0 && last !== undefined && !r.attempts.some((a) => a.accountId === last);
+};
+/**
+ * The instant an attempt's answer lands. The ledger ends the last attempt of a request that ran its hold out behind its
+ * attempts at the request's end, and that attempt's answer landed one last wait earlier. Each other attempt's answer
+ * lands at its end.
+ */
+export const answerAt = (r: Pick<RequestLog, 'at' | 'attempts' | 'durationMs' | 'held'>, a: Attempt): number => {
+  const lastWait = r.held?.waits.at(-1);
+  return lastWait !== undefined && a === r.attempts.at(-1) && ranOutAfterAttempts(r) ? requestEnd(r) - lastWait.heldMs : attemptEnd(a);
+};
 
 /** The rejection story's refused attempt: an account refuses a model it does not serve before any inference runs. */
 const REJECTION_MS = 180;
@@ -2937,9 +2952,11 @@ function seedHolds() {
   const deadline = (before === null ? lastEnd : Date.parse(afterAttempt.at)) + holdBoundOf(afterAttempt);
   const lastWait = deadline - lastEnd;
   // The router takes a request's account from its last attempt. The answer waits for `answerRunOut`, which reads the
-  // members' obstacles at the deadline.
+  // members' obstacles at the deadline. The ledger ends the last dialed attempt of an exhausted request at the request's
+  // end, and a copy carries that end, so no list that holds the attempt sees it move.
   Object.assign(afterAttempt, {
     accountId: lastKept.accountId,
+    attempts: [...afterAttempt.attempts.slice(0, -1), { ...lastKept, durationMs: deadline - Date.parse(lastKept.startedAt) }],
     durationMs: deadline - Date.parse(afterAttempt.at),
     held: { cohort: null, heldMs: (before?.heldMs ?? 0) + lastWait, waitedOn: [...(before?.waitedOn ?? []), next], waits: [...(before?.waits ?? []), { heldMs: lastWait, reason: 'cap' }] },
   });
@@ -3303,7 +3320,7 @@ const seedCooldownRows = (a: Account): CooldownRow[] =>
 
 /** Every row an attempt's answer set, with the model it answered and its request, which the row's event names. */
 export const ATTEMPT_COOLDOWNS: (CooldownRow & { model: string; requestId: string })[] = REQUESTS.flatMap((r) =>
-  r.attempts.flatMap((a) => (a.cooldownSet ? [{ accountId: a.accountId, ...cooldownOf(a.cooldownSet.reason, r.canonicalModel), setAt: attemptEnd(a), until: Date.parse(a.cooldownSet.until), model: r.canonicalModel, requestId: r.id }] : [])),
+  r.attempts.flatMap((a) => (a.cooldownSet ? [{ accountId: a.accountId, ...cooldownOf(a.cooldownSet.reason, r.canonicalModel), setAt: answerAt(r, a), until: Date.parse(a.cooldownSet.until), model: r.canonicalModel, requestId: r.id }] : [])),
 );
 
 const cooldownRows: CooldownRow[] = [
@@ -3375,13 +3392,6 @@ export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacl
   if (timed) return answer('timed', { deadline: iso(timed.until), window: timed.window });
   return answer(dated.length ? 'model_rejected' : 'untimed');
 }
-
-/** Whether a request failed over from its attempts and then waited out its pool's bound: its last wait names an
- *  account that none of its attempts tried. */
-export const ranOutAfterAttempts = (r: RequestLog): boolean => {
-  const last = r.held?.waitedOn.at(-1);
-  return r.attempts.length > 0 && last !== undefined && !r.attempts.some((a) => a.accountId === last);
-};
 
 /** Whether a request waited out its pool's bound with no attempt. Each hand-written row that names a hold carries an
  *  attempt, so this run-out is the one that `seedHolds` wrote. */

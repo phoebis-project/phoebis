@@ -20,7 +20,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, paceDeadline, paceHours, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, weekWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -1850,7 +1850,7 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
   // whose request the relay ended before any attempt stamps its selection.
   const own = r.attempts.length > 0 ? pinStampOf(r, action === 'renewed') : spec.at;
   const stamp = kept ? Math.max(kept.stamp, own) : own;
-  pins.set(pinKey, { accountId: spec.accountId ?? '', createdAt: kept?.createdAt ?? spec.at, cycleMs: spec.pinPace?.cycleMs ?? null, endedAt: dispatched ? attemptEnd(dispatched) : spec.at, epoch, lastRefreshAt: spec.at, lastUsedAt: spec.at, model: r.canonicalModel, poolId: r.poolId ?? '', shed, stamp });
+  pins.set(pinKey, { accountId: spec.accountId ?? '', createdAt: kept?.createdAt ?? spec.at, cycleMs: spec.pinPace?.cycleMs ?? null, endedAt: dispatched ? answerAt(r, dispatched) : spec.at, epoch, lastRefreshAt: spec.at, lastUsedAt: spec.at, model: r.canonicalModel, poolId: r.poolId ?? '', shed, stamp });
   return action === 'renewed' ? { action, epoch, hashesStamped: stamps.hashes, lane: laneOf(r), refreshStamped: stamps.refresh } : { action, epoch, hashesStamped: r.kind === 'inference', lane: laneOf(r), refreshStamped: true };
 }
 
@@ -2340,7 +2340,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
     pinOn = a.accountId;
   });
   const last = r.attempts[r.attempts.length - 1];
-  const after = attemptEnd(last);
+  const after = answerAt(r, last);
   const tried = r.attempts.map((x) => x.accountId);
   if (ranOutAfterAttempts(r)) ranOut(seq + 1, r.attempts.length + 1, after, tried);
   // A 429 or a refused model fails over, so a request whose last attempt answered one found nothing left at its
@@ -3666,7 +3666,7 @@ function buildEvents(): RoutingEvent[] {
     const detail = { agent_id: s.agentId, epoch: record.outcome.pinWritten?.epoch ?? null, ...(placedByHelper(s.requestId) ? { auxiliary_only: true } : {}) };
     seeds.push({ accountId: s.accountId, agentId: s.agentId, at: s.at, detail, keyId: s.keyId, kind: 'pin_created', model: s.model, poolId: s.poolId, sessionId: s.sessionId });
   }
-  const heads = REQUESTS.flatMap((r) => r.attempts.map((a) => ({ a, at: attemptEnd(a), r }))).sort((x, y) => x.at - y.at);
+  const heads = REQUESTS.flatMap((r) => r.attempts.map((a) => ({ a, at: answerAt(r, a), r }))).sort((x, y) => x.at - y.at);
   // The story's own spent edge, which the poll read before any answer's head: nightly's 5-hour window at its limit
   // within the hour of the least-bad move onto it. Its first reading under the limit after that, an answer's head or
   // the reading a decision met, clears it, so the 429's head that reads the limit again before the reset is a crossing

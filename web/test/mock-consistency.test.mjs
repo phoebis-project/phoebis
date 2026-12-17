@@ -34,6 +34,12 @@ const ranOutRow = (r) => {
   const last = r.held?.waitedOn.at(-1);
   return last !== undefined && !r.attempts.some((a) => a.accountId === last);
 };
+/**
+ * The instant an attempt's answer lands. The ledger ends the last dialed attempt of an exhausted request at the
+ * request's end (`crates/ledger/src/assemble.rs`), so the last attempt of a row that ran its hold out behind its
+ * attempts was answered one last wait earlier, and each other attempt at its end.
+ */
+const answeredAt = (r, a) => (ranOutRow(r) && a === r.attempts.at(-1) ? Date.parse(r.at) + r.durationMs - r.held.waits.at(-1).heldMs : Date.parse(a.startedAt) + (a.durationMs ?? 0));
 /** A request's five priced token counts, which the ledger prices a row by. */
 const requestTokens = (r) => r.usage.input + r.usage.cacheRead + r.usage.cacheWrite5m + r.usage.cacheWrite1h + r.usage.output;
 /** Whether a subscription window paid the request: its serving attempt's funding, which a request no account served
@@ -1953,6 +1959,24 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
+  if (at === '2026-09-16T14:30:00Z') {
+    test(`the dialed run-out's attempt ends with its request, and the held record and the cooldown behind its answer stand one wait earlier, at ${at}`, async () => {
+      const s = await story;
+      const id = 'req_48db1b37-495';
+      // The requests route serves the attempt's duration as its end less its start, and the ledger ends the last
+      // dialed attempt of an exhausted request at the request's end.
+      const r = s.requests.find((x) => x.id === id);
+      const [attempt] = r.attempts;
+      assert.deepEqual(
+        [attempt.startedAt, iso(Date.parse(attempt.startedAt) + attempt.durationMs), iso(Date.parse(r.at) + r.durationMs)],
+        ['2026-09-15T20:50:06.098Z', '2026-09-15T20:51:06.391Z', '2026-09-15T20:51:06.391Z'],
+      );
+      const held = (await decisionsOf(s)).filter((x) => x.requestId === id && x.outcome.kind === 'held').sort((x, y) => x.seq - y.seq);
+      const cooldowns = (await logOf(s)).filter((x) => x.type === 'event' && x.kind === 'cooldown_set' && x.requestId === id);
+      assert.deepEqual([held[0]?.request.at, cooldowns.map((e) => e.at)], ['2026-09-15T20:50:06.391Z', ['2026-09-15T20:50:06.391Z']]);
+    });
+  }
+
   test(`a pick line under Pace carries no rank or turn, a lone seat's reads the only candidate and a tie's the gap over its runner-up, at ${at}`, async () => {
     const s = await story;
     const rows = (await logOf(s)).filter((x) => x.type === 'decision' && x.kind === 'placed' && x.by.kind === 'strategy' && x.rung === null);
@@ -2007,7 +2031,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const rejections = s.requests.flatMap((r) => r.attempts.filter((a) => a.cooldownSet?.reason === 'model_rejected').map((a) => [r, a]));
     assert.ok(rejections.length > 0, 'the story holds a model rejection');
     for (const [r, a] of rejections) {
-      const answered = iso(Date.parse(a.startedAt) + (a.durationMs ?? 0));
+      const answered = iso(answeredAt(r, a));
       const rows = events.filter((e) => e.kind === 'cooldown_set' && e.accountId === a.accountId && e.requestId === r.id && e.detail.reason === 'model_rejected');
       assert.deepEqual(rows.map((e) => [e.at, e.detail.scope, e.detail.window]), [[answered, `model:${r.canonicalModel}`, 'model_rejection']], `${r.id}'s rejection on ${a.accountId}`);
     }
@@ -2062,7 +2086,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const under = events.filter((e) => e.detail.reset === reset);
     // Nightly's readings of the window under that reset after the spent edge: each answer's head on it, and the reading
     // each decision met there.
-    const heads = s.requests.flatMap((r) => r.attempts.filter((a) => a.accountId === 'nightly').map((a) => ({ at: Date.parse(a.startedAt) + (a.durationMs ?? 0), requestId: r.id, source: 'head', w: a.windows.find((x) => x.id === '5h') })));
+    const heads = s.requests.flatMap((r) => r.attempts.filter((a) => a.accountId === 'nightly').map((a) => ({ at: answeredAt(r, a), requestId: r.id, source: 'head', w: a.windows.find((x) => x.id === '5h') })));
     const met = (await decisionsOf(s)).flatMap((r) => {
       const w = r.candidates.find((c) => c.accountId === 'nightly')?.windows.five_hour;
       return w ? [{ at: Date.parse(w.observedAt), requestId: w.source === 'head' ? r.requestId : null, source: w.source, w: { resetsAt: w.reset, utilization: w.utilization } }] : [];
@@ -2106,7 +2130,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const before = (ms) => next === undefined || ms < Date.parse(next.at);
       const limits = [
         ...records.filter((r) => after(Date.parse(r.request.at)) && before(Date.parse(r.request.at))).flatMap((r) => r.candidates.filter((c) => c.accountId === e.accountId).map((c) => c.windows[d.window])),
-        ...s.requests.flatMap((r) => r.attempts.filter((a) => a.accountId === e.accountId && after(Date.parse(a.startedAt) + (a.durationMs ?? 0)) && before(Date.parse(a.startedAt) + (a.durationMs ?? 0))).flatMap((a) => a.windows.filter((w) => WINDOW[w.id] === d.window))).map((w) => ({ reset: w.resetsAt, utilization: w.utilization })),
+        ...s.requests.flatMap((r) => r.attempts.filter((a) => a.accountId === e.accountId && after(answeredAt(r, a)) && before(answeredAt(r, a))).flatMap((a) => a.windows.filter((w) => WINDOW[w.id] === d.window))).map((w) => ({ reset: w.resetsAt, utilization: w.utilization })),
         ...(next === undefined ? s.accounts.filter((a) => a.id === e.accountId).flatMap((a) => a.windows.filter((w) => WINDOW[w.id] === d.window)).map((w) => ({ reset: w.resetsAt, utilization: w.utilization })) : []),
       ].filter((w) => w !== undefined && w.reset !== null && Date.parse(w.reset) === d.reset && (w.utilization ?? 0) >= 1);
       assert.deepEqual(limits, [], `${id} has no reading at the limit after it under its reset before the next spent row`);
