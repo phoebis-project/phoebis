@@ -8,7 +8,7 @@ import { endOf, flagOf, isPaidSource, windowOf } from '@/lib/quota';
 import { windingDown } from '@/lib/selection';
 import { windowKeyId } from '@/lib/windows';
 import { SHARED_WINDOWS, accountById, blankAccountRow, lastReadingOf } from './accounts';
-import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, lineBinds, runwaysOf, windowFitOf, type Runway } from './fit';
+import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, figureHeld, lineBinds, runwaysOf, windowFitOf, type Runway } from './fit';
 import { paceOf } from './lead';
 import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay } from './time';
@@ -128,7 +128,7 @@ export function servedFigures(accountId: string, now: number, pool: Pick<Pool, '
   const spent = regimeFits[0].fit === 'spent';
   const pace = paceOf(account, now, null, {
     burns: { seven_day: week?.burn ?? 0, seven_day_fable: fable?.burn ?? 0 },
-    figure: lineBinds('fable_reserved', pool, 'seven_day') && line === null && !spent,
+    figure: figureHeld(pool, 'seven_day', line === null && !spent),
     // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
     readings: {
       seven_day: week === undefined || week.utilization === null ? undefined : { reset: week.resetsAt, utilization: week.utilization },

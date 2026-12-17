@@ -30,6 +30,32 @@ export const isLineWord = (word: string | null): word is LineWord => LINES.some(
 export const lineBinds = (line: LineWord, pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, judged: string): boolean =>
   line === 'at_ceiling' ? pool.weeklyCeiling < 1 : pool.protectFableAllowance !== 'off' && judged === 'seven_day';
 
+/**
+ * Whether Pace holds the whole figure of the Fable line on a member, as the router's `pace_figures` reads it: the line
+ * binds a request judged in `judged` on the pool, and the member is `open`, holding allowance for the request with no
+ * line closing it. Each other member holds the forecast of its Fable use.
+ */
+export const figureHeld = (pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, judged: string, open: boolean): boolean =>
+  lineBinds('fable_reserved', pool, judged) && open;
+
+/**
+ * Whether a member whose plan windows read `readings`, by wire key, is open to a request judged in `judged` on the
+ * pool: its 5-hour and 7-day windows hold allowance, and neither line stands at its 7-day reading. It reads the
+ * utilization of each reading, and an absent reading as none.
+ */
+export function openOn(
+  pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>,
+  judged: string,
+  readings: Readonly<Record<string, { utilization: number } | undefined>>,
+): boolean {
+  if ((readings.five_hour?.utilization ?? 0) >= 1) return false;
+  const week = readings.seven_day?.utilization;
+  if (week === undefined) return true;
+  if (week >= 1 || (lineBinds('at_ceiling', pool, judged) && ceilingStandingOf(week, pool.weeklyCeiling) === 'at')) return false;
+  const fable = readings.seven_day_fable?.utilization;
+  return fable === undefined || !lineBinds('fable_reserved', pool, judged) || fableLineOf(week, fable)?.standing !== 'at';
+}
+
 /** How far under a line a reading keeps a close that a selection noted, the router's `SPENT_MARGIN`. */
 export const LINE_MARGIN = 0.02;
 

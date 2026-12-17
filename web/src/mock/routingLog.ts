@@ -15,9 +15,9 @@ import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { ACCOUNTS, LEGACY_FIVE_HOUR_SPENT_AT, LEGACY_LAPSED_AT, SHARED_WINDOWS, SUNSET_WEEK_RESETS_IN, accountById, lastReadingOf, rankTier } from './accounts';
 import { promptOf } from './catalog';
-import { LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, isLineWord, lineBinds, predictedOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
+import { LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, isLineWord, lineBinds, openOn, predictedOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
 import { GUARDRAILS } from './guardrails';
-import { leadOf, paceDeadline, paceHours, paceOf } from './lead';
+import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter } from './requests';
@@ -554,7 +554,7 @@ function paceFactsOf(a: Account, at: number, model: string, c: Pick<RecordCandid
  */
 const firstTierPaceOf = (spec: Spec, pool: PoolSeed, c: RecordCandidate): NonNullable<RecordCandidate['pace']> => {
   const model = spec.request.canonicalModel;
-  const figure = lineBinds('fable_reserved', pool, weekWindowOf(model)) && holdsAllowance(c, model) && openAt(c);
+  const figure = figureHeld(pool, weekWindowOf(model), holdsAllowance(c, model) && openAt(c));
   return paceFactsOf(accountOf(c.accountId), spec.at, model, c, true, figure);
 };
 
@@ -2563,13 +2563,19 @@ function storySpecs(): Spec[] {
   // 7-day window at what leaves both one spare rate, and the 5-hour burns leave both fitting a fresh session, primary
   // to the longer runway.
   const tieAt = t(8, 16, 21);
+  const tieModel = requestById.get(TIE_STORY_ID)!.canonicalModel;
+  // The spare rate before rounding: the router ties on the unrounded score, which burns set off the rounded one would
+  // leave apart.
   const spareOf = (id: string): number => {
-    const windows = oauthWindows(id, tieAt, () => OLDER_FACTOR);
-    const week = windows.find((w) => w.id === '7d');
-    const fable = windows.find((w) => w.id === '7d_fable')?.utilization ?? null;
-    const figure = fable === null ? 0 : (fableFigureOf(fable) ?? 0);
-    const deadline = paceDeadline(accountById.get(id)!, week?.resetsAt ? Date.parse(week.resetsAt) : null, tieAt);
-    return (Math.max(0, 1 - (week?.utilization ?? 0)) - figure) / paceHours(deadline, tieAt);
+    const readings: Record<string, { reset: string | null; utilization: number }> = {};
+    for (const w of oauthWindows(id, tieAt, () => OLDER_FACTOR)) {
+      const name = WINDOW_KEY[w.id];
+      if (name !== undefined && w.utilization !== null) readings[name] = { reset: w.resetsAt, utilization: w.utilization };
+    }
+    const all = poolById.get('all')!;
+    const judged = weekWindowOf(tieModel);
+    const pace = paceOf(accountById.get(id)!, tieAt, tieModel, { burns: {}, figure: figureHeld(all, judged, openOn(all, judged, readings)), readings, reserve: true });
+    return (pace.remaining - (pace.fableReservation ?? 0)) / pace.hours!;
   };
   const TIE_SCORE = 0.0002;
   const tieBurns = { nightly: { five_hour: 0.02, seven_day: spareOf('nightly') - TIE_SCORE }, primary: { five_hour: 0.03, seven_day: spareOf('primary') - TIE_SCORE } };

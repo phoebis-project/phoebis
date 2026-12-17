@@ -19,8 +19,8 @@ import { WINDOW_KEY } from '@/lib/windows';
 import { ACCOUNTS, QUOTA_HISTORY, SAMPLED_WINDOWS, SHARED_WINDOWS, accountById, lastReadingOf, rankTier, sharedWindowsOf } from './accounts';
 import type { HourlyRollup } from './analytics';
 import { cellsFor, promptOf } from './catalog';
-import { fableLineOf, isLineWord, lineBinds } from './fit';
-import { leadOf, leftPerHour, paceDeadline, paceHours } from './lead';
+import { figureHeld, isLineWord, openOn } from './fit';
+import { leadOf, paceOf } from './lead';
 import { DELETED_ACCOUNTS, RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { createRng, type Rng } from './rng';
 import { round } from './round';
@@ -576,12 +576,13 @@ const onAccount = (a: Attempt, accountId: string, at: number): Attempt => {
 
 /**
  * The order the engine takes a token count's members in: the best tier first, then under Pace the highest score off
- * the walk back. A count takes no slot, so no cap passes a member over for it and a draw cannot stand where the
- * engine picks another. Nightly reads in overage from its spend cap's raise: `OVERAGE_FROM` is built from the attempts
- * this order places, and no token count starts between the two instants, so both read nightly's overage alike. An API
- * key shares its tier with no other member here, so it keeps the pool's order, and outside Pace the drawn account
- * leads its tier. On a pool that protects the Fable allowance, the score of a 7-day request holds back the whole Fable
- * room of a member that the Fable line leaves open, and the forecast of a closed one, which reads no Fable burn here.
+ * the walk back, as `paceOf` works it. A count takes no slot, so no cap passes a member over for it and a draw cannot
+ * stand where the engine picks another. Nightly reads in overage from its spend cap's raise: `OVERAGE_FROM` is built
+ * from the attempts this order places, and no token count starts between the two instants, so both read nightly's
+ * overage alike. An API key shares its tier with no other member here, so it keeps the pool's order, and outside Pace
+ * the drawn account leads its tier. On a pool that protects the Fable allowance, the score of a 7-day request holds
+ * back the whole Fable room of a member open to it (`openOn`), and the forecast of a closed one, which reads no Fable
+ * burn here.
  */
 function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string): string[] {
   const pool = poolById.get(poolId);
@@ -590,18 +591,17 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
     const overage = id === 'nightly' && atMs >= NIGHTLY_CAP_RAISED;
     return rankTier(pool.preferSubscription, isPaidSource({ kind: kindOf(id), usageBased: usageBasedOf(id) }), overage, pool.members.find((m) => m.accountId === id)?.priority ?? 0);
   };
-  const windowId = model.includes('fable') ? '7d_fable' : '7d';
+  const judged = WINDOW_KEY[model.includes('fable') ? '7d_fable' : '7d'];
   const scoreOf = (id: string): number => {
     if (pool.strategy !== 'pace') return id === drawn ? 1 : 0;
     if (kindOf(id) === 'api_key') return 0;
-    const windows = oauthWindows(id, atMs, () => SERVED_FACTOR);
-    const reading = windows.find((w) => w.id === windowId && w.utilization !== null);
-    const reset = reading?.resetsAt ? Date.parse(reading.resetsAt) : null;
-    const deadline = paceDeadline(accountById.get(id)!, reset, atMs);
-    const fable = windows.find((w) => w.id === '7d_fable')?.utilization ?? null;
-    const week = reading?.utilization ?? null;
-    const line = !lineBinds('fable_reserved', pool, WINDOW_KEY[windowId]) || fable === null || week === null ? null : fableLineOf(week, fable);
-    return leftPerHour(reading?.utilization ?? 0, deadline, atMs) - (line !== null && line.standing !== 'at' ? line.figure / paceHours(deadline, atMs) : 0);
+    // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
+    const readings: Record<string, { reset: string | null; utilization: number }> = {};
+    for (const w of oauthWindows(id, atMs, () => SERVED_FACTOR)) {
+      const name = WINDOW_KEY[w.id];
+      if (name !== undefined && w.utilization !== null) readings[name] = { reset: w.resetsAt, utilization: w.utilization };
+    }
+    return paceOf(accountById.get(id)!, atMs, model, { burns: {}, figure: figureHeld(pool, judged, openOn(pool, judged, readings)), readings, reserve: true }).score;
   };
   const ranked = ids.map((id) => ({ id, score: scoreOf(id), tier: tierOf(id) }));
   ranked.sort((x, y) => {

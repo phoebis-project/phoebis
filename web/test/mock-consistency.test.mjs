@@ -2780,6 +2780,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual([r.outcome.kind, failedOver(r), r.settings.strategy, tied.length, value('by_runway'), value('drawn')], ['placed', true, 'pace', 2, [r.outcome.accountId], false]);
     // The two share the tier and the score, and both fit.
     assert.ok(sameTier(tied[0], tied[1]) && tied[0].pace.score === tied[1].pace.score, tied.map((c) => `${c.accountId} ${c.tier.join('/')} ${c.pace.score}`).join(', '));
+    // The router ties on the score before its rounding (`s.score == best` in crates/routing/src/select.rs), so the two
+    // share that score too, with the hours of each to its deadline from the decision's instant.
+    const unrounded = ({ pace }) => (pace.remaining - pace.fableReservation) / ((Date.parse(pace.deadline) - Date.parse(r.request.at)) / HOUR) - pace.burn;
+    assert.ok(Math.abs(unrounded(tied[0]) - unrounded(tied[1])) < 1e-12, tied.map((c) => `${c.accountId} ${unrounded(c)}`).join(', '));
     const kept = tied.find((c) => c.accountId === r.outcome.accountId);
     const other = tied.find((c) => c !== kept);
     assert.deepEqual([kept.fit, other.fit], ['fits', 'fits']);
