@@ -295,8 +295,8 @@ const pinnedAnswerOf = (spec: Spec) => spec.exhaustion?.kind === 'pinned';
 /** Whether the decision walks the placement: a placement, a move, a hold or an exhaustion, none in place or pinned. */
 const walksPlacement = (spec: Spec) => (spec.kind === 'placed' || spec.kind === 'moved' || spec.kind === 'held' || spec.kind === 'exhausted') && inPlaceOf(spec) === null && !pinnedAnswerOf(spec);
 
-/** Whether the router held the request out at the cap, which the story does only where a hold ran out. */
-const heldOut = (spec: Spec) => (spec.holds ?? []).some((h) => h.ranOut);
+/** The hold that ran out, if any: the story holds a request out at the cap only behind such a hold. */
+const ranOutHold = (spec: Spec) => spec.holds?.find((h) => h.ranOut);
 
 /**
  * The windows a decision read on a member: the attempt's own reading on the account it went to, so the card and the
@@ -2065,7 +2065,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
     walk,
   };
   const { by, fact: facts } = byAndFact(spec, record, pick, pool);
-  const ranOut = spec.holds?.find((h) => h.ranOut);
+  const ranOut = ranOutHold(spec);
   const summary: DecisionSummary = {
     type: 'decision',
     accountId: spec.accountId,
@@ -2114,7 +2114,7 @@ const CLEARED_BY_WAIT = new Set(['cooldown', 'credits', 'overage', 'spent']);
  * leaves attempt 1 with a leg dialed, and the story draws none.
  */
 function exhaustionStatus(spec: Spec, x: Omit<Exhaustion, 'status'>): number {
-  if (x.kind === 'untimed' && heldOut(spec) && spec.attempt === 1) return CAP_ANSWER.status;
+  if (x.kind === 'untimed' && ranOutHold(spec) !== undefined && spec.attempt === 1) return CAP_ANSWER.status;
   if (x.kind === 'pinned') return x.obstacle !== null && CLEARED_BY_WAIT.has(x.obstacle) ? 429 : 503;
   return EXHAUSTION_ANSWERS[x.kind].status;
 }
