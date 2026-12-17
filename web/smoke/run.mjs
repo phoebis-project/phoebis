@@ -25399,10 +25399,10 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       });
     }
     {
-      // Under a grouping by effort the effort read asks the page's breakdown, and under one by model the Cache tab's read
-      // by model asks it too, and its read of the dollar side by model asks the tab's funded breakdown. The breakdowns
-      // count by their members, since a read whose query lists them in another order finds no source and sends its
-      // request under another text, which a check of repeated texts lets pass.
+      // Under a grouping by effort the effort read asks the page's breakdown, and under one by model the Cache tab's
+      // read by model asks it too, and its read of the dollar side by model asks the tab's funded breakdown. The
+      // breakdowns count by their members, since a read whose query lists them in another order finds no source and
+      // sends its request under another text, which a check of repeated texts lets pass.
       const wrong = [];
       for (const [address, unit, groupBy, fundings] of [
         ['/analytics?by=effort#traffic', 'native', 'effort', [undefined]],
