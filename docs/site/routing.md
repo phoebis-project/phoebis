@@ -324,6 +324,14 @@ never matches, because the router names that model by its dated snapshot, so an 
 written as a glob (`claude-sonnet-4-5*`) too, and the rule editors say so beside the list. A model the list denies
 answers `404 model_not_allowed` without reaching an upstream.
 
+From Claude Code 2.1.345, when safeguards flag a message as cryptanalysis, the client switches the conversation from the
+newer model of a pair to the older one: from `claude-fable-5-2` to `claude-fable-5-1`, and from `claude-opus-5-5` to
+`claude-opus-5`. The rules judge the switched turn's model as they judge the model of any other request, so a list that
+allows the newer model of a pair and denies the older one answers that turn `404 model_not_allowed`. The client
+describes its setting `switchModelsOnFlag` in these words: "When safeguards flag a message, automatically switch to a
+different model to keep chatting. When off, your session will pause instead." This paragraph rests on Claude Code's
+changelog and the text of its builds, and no switched turn has been observed.
+
 The grammar is path-style: `*` matches any run of characters other than `/`, `**` any run including `/`, `?` one
 character other than `/`, a backslash quotes the character after it, and a pattern with no wildcard matches its own text
 alone. Anthropic's ids carry no slash, which is why `NOT *` reads as the catch-all above, and `NOT **` is the entry that
