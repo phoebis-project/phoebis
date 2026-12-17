@@ -103,13 +103,14 @@ the reference smoke, both in the next section. The screenshot directory has to l
 ## The browser pass
 
 `web/e2e/views.mjs` drives a headless Chromium over every view of the console in the light and the dark theme. It logs
-in, then per theme visits the thirteen views `VIEWS` lists (the dashboard, quota, the quota windows section, accounts,
-pools, keys, guardrails, requests, analytics, the analytics cache warming tab, sessions, settings and the routing log,
-two of them in the mock pass alone), waits for one element per view, asserts the document title, records every console
-error and page error, writes a full-page screenshot to `$PHOEBIS_SCREENSHOT_DIR/<theme>/<view>.png`, and runs the layout
-assertions its README lists, one function each, exiting non-zero with the list of failures. The README beside the
-script, [web/e2e/README.md](https://github.com/phoebis-project/phoebis/blob/main/web/e2e/README.md), lists every
-assertion and names the Playwright image for a host without Chromium.
+in, then per theme visits the fifteen views `VIEWS` lists (the dashboard, quota, the quota windows section, accounts,
+pools, keys, guardrails, requests, the feature calls section of requests, analytics, the analytics cache warming tab,
+sessions, settings, the routing log and the meter, four of them in the mock pass alone), waits for one element per view,
+asserts the document title, records every console error and page error, writes a full-page screenshot to
+`$PHOEBIS_SCREENSHOT_DIR/<theme>/<view>.png`, and runs the layout assertions its README lists, one function each,
+exiting non-zero with the list of failures. The README beside the script,
+[web/e2e/README.md](https://github.com/phoebis-project/phoebis/blob/main/web/e2e/README.md), lists every assertion and
+names the Playwright image for a host without Chromium.
 
 The screenshot directory must lie outside the repository and outside every checkout `git worktree list` reports: the
 script resolves the directory's symlinks, reads the checkouts from `git worktree list --porcelain` (or takes the tree
