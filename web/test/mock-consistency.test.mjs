@@ -1861,6 +1861,27 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok(seen > 0, 'the story holds a renewal whose move rule fired');
   });
 
+  test(`a drawn renewal reads its warmth and its stamps from its class, at ${at}`, async () => {
+    const s = await story;
+    // The router's `REFRESHING_CLASSES` (crates/routing/src/select.rs). `warmth_of` leaves the pin of each other class
+    // untouched, the workflow drawn at 03:40Z among them, whose class names no auxiliary.
+    const REFRESHING = ['compaction', 'main', 'subagent'];
+    const AMONG = { '2026-09-16T14:30:00Z': 'req_3c251a45-582', '2026-09-20T03:40:00Z': 'req_717cad5f-1e4' };
+    const drawn = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'renewed' && !s.lib.STORY_IDS.has(r.requestId) && !r.request.flags.probe && !r.request.flags.count);
+    // The pin's warmth and cause, the renew step's two stamps, then the pin write's.
+    const readOf = (r) => {
+      const renew = r.walk.find((w) => w.step === 'renew')?.facts ?? [];
+      const stamped = (key) => renew.find((f) => f.key === key)?.value;
+      return [r.pin.warmth, r.pin.warmthCause, stamped('refresh_stamped'), stamped('hashes_stamped'), r.outcome.pinWritten?.refreshStamped, r.outcome.pinWritten?.hashesStamped];
+    };
+    const outside = drawn.filter((r) => r.request.requestClass !== null && !REFRESHING.includes(r.request.requestClass));
+    for (const r of outside) assert.deepEqual(readOf(r), ['untouched', 'class_auxiliary', false, false, false, false], `${r.requestId}/${r.seq} of the class ${r.request.requestClass}`);
+    assert.ok(outside.some((r) => r.requestId === AMONG[at]), `the drawn renewals outside the conversation classes: ${outside.map((r) => r.requestId).join(', ')}`);
+    const main = drawn.filter((r) => r.request.requestClass === 'main' && !r.request.flags.contextCompacted);
+    assert.ok(main.length > 0, 'the clock draws a renewal of the class main with no compaction');
+    for (const r of main) assert.deepEqual(readOf(r), ['refresh', 'continues_pin', true, true, true, true], `${r.requestId}/${r.seq}`);
+  });
+
   test(`the two run-outs read the exhaustion their members' obstacles name, at ${at}`, async () => {
     const s = await story;
     // One run-out waits beside a member that refused the model and one beside a member whose credits the fast lane

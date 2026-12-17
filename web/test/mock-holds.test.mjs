@@ -80,6 +80,18 @@ test('a request refused at the cap before any attempt lists under the fast speed
   assert.deepEqual([await listed('fast'), await listed('standard')], [true, false]);
 });
 
+// In UTC this minute draws a renewal of a compacted turn. `warmth_of` (crates/routing/src/select.rs) reads the
+// compaction ahead of the class, so the pin reads cold and the renewal stamps the refresh and the hashes.
+test('a drawn renewal of a compacted turn reads its pin cold and stamps it', async () => {
+  const api = new (await storyAt('2026-10-05T18:29:00Z')).MockApi();
+  const record = await api.getDecision('req_4bcd611e-da7', 1);
+  assert.deepEqual([record?.outcome.kind, record?.request.flags.contextCompacted], ['renewed', true], 'the minute draws the compacted renewal');
+  const renew = record.walk.find((w) => w.step === 'renew')?.facts ?? [];
+  const stamped = (key) => renew.find((f) => f.key === key)?.value;
+  const read = [record.pin.warmth, record.pin.warmthCause, stamped('refresh_stamped'), stamped('hashes_stamped'), record.outcome.pinWritten?.refreshStamped, record.outcome.pinWritten?.hashesStamped];
+  assert.deepEqual(read, ['cold', 'compacted', true, true, true, true]);
+});
+
 // The routing log's story holds one subagent request on its cohort's account and places it there once a slot frees,
 // at whichever clock the mock loads.
 for (const [at] of CLOCKS) {

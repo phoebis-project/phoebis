@@ -1957,7 +1957,8 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   const { gateFits, gateReads, movedAmong, steps: moveSteps } = moveWalkOf(spec, candidates, pool, pin, portable);
   walk.push(...moveSteps);
   // A renewal stamps the refresh and the hashes on each turn that touches the pin, a cold one included since it
-  // rewrites the prefix it read cold. A probe and a token count leave both.
+  // rewrites the prefix it read cold. An untouched renewal leaves both: a probe, a token count, or a class outside the
+  // conversation classes.
   const warmth = typeof spec.pin === 'object' ? spec.pin.warmth : null;
   const stamps = { hashes: warmth !== 'untouched' && r.kind === 'inference', refresh: warmth !== 'untouched' };
   if (spec.kind === 'renewed') {
@@ -2322,11 +2323,22 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // move off such an account lands on the trace the purge kept and finds no pin.
     const purged = reasons !== undefined && from !== undefined && !accountById.has(from);
     const live = kind === 'renewed' || kind === 'moved' || failover !== undefined || (reasons !== undefined && !purged);
-    // A probe and a token count leave the pin's warmth untouched. A written row takes no draw, and neither does a drawn
-    // row moved onto its live pin, whose drawn placement took none: its live pin is the row its session's last turn
-    // wrote, whose idle age the Pin step reads.
-    const untouched = r.kind === 'probe' || r.kind === 'count_tokens';
-    const pinSpec: Spec['pin'] = live && pinning ? { cause: r.kind === 'probe' ? 'probe' : r.kind === 'count_tokens' ? 'count' : 'continues_pin', idleMs: UNSEEDED_IDS.has(r.id) || RENEWED_ON_PIN.has(r.id) ? 0 : 20_000 + inFlightRng.int(0, 280) * 1_000, warmth: untouched ? 'untouched' : 'refresh' } : noPin;
+    // The warmth and its cause in the order of `warmth_of` (crates/routing/src/select.rs): a probe and a token count leave
+    // the pin untouched, a compacted turn reads it cold whatever its class, and a class outside the conversation classes
+    // leaves it untouched. A turn with no class continues the pin, where the router judges it by its boundaries.
+    const warmth: Pick<Extract<Spec['pin'], object>, 'cause' | 'warmth'> =
+      r.kind === 'probe'
+        ? { cause: 'probe', warmth: 'untouched' }
+        : r.kind === 'count_tokens'
+          ? { cause: 'count', warmth: 'untouched' }
+          : r.contextCompacted !== null
+            ? { cause: 'compacted', warmth: 'cold' }
+            : !carriesConversation(r)
+              ? { cause: 'class_auxiliary', warmth: 'untouched' }
+              : { cause: 'continues_pin', warmth: 'refresh' };
+    // A written row takes no draw, and neither does a drawn row moved onto its live pin, whose drawn placement took
+    // none: its live pin is the row its session's last turn wrote, whose idle age the Pin step reads.
+    const pinSpec: Spec['pin'] = live && pinning ? { ...warmth, idleMs: UNSEEDED_IDS.has(r.id) || RENEWED_ON_PIN.has(r.id) ? 0 : 20_000 + inFlightRng.int(0, 280) * 1_000 } : noPin;
     const prefix: Spec['prefix'] = {};
     const rung = s?.placement ?? null;
     if (rung && rung.rung !== 'with_main') {
