@@ -25028,8 +25028,8 @@ fn past_the_wait(
 ) {
     let cap = 2 * burn_average_ms(s.pool(pool_id).expect("the case's pool"));
     // Cleared first, since a note over a stamp that the state holds already can keep that stamp's instant.
-    st.note_projection(pool_id, account, FIVE_HOUR, false, None, now - cap);
-    st.note_projection(pool_id, account, FIVE_HOUR, true, None, now - cap);
+    st.note_projection(pool_id, account, false, None, now - cap);
+    st.note_projection(pool_id, account, true, None, now - cap);
 }
 
 #[test]
@@ -26156,7 +26156,7 @@ fn the_cedar_window_of_2026_10_12_replays_with_one_rewrite() {
         shed.facts
     );
     assert_eq!(
-        st.projection_over_since("p", "cedar", FIVE_HOUR),
+        st.projection_over_since("p", "cedar"),
         Some(T + 85 * MINUTE),
         "the stamp notes the first reading over the ceiling"
     );
@@ -32351,7 +32351,7 @@ fn the_projection_trigger_waits_a_quarter_of_the_time_to_the_wall_at_most_two_bu
     // averages of 20 minutes.
     let five_hour_read = |at: i64, five_hour: f64| {
         let mut st = a_burning(36.0, five_hour, 0.1, at);
-        st.note_projection("p", "a", FIVE_HOUR, true, None, T);
+        st.note_projection("p", "a", true, None, T);
         decide(&mut st, &s, &auxiliary(&s, "s1", at), &mut rng())
     };
     let d = five_hour_read(T + 14 * MINUTE, 0.724);
@@ -32394,7 +32394,7 @@ fn the_projection_trigger_waits_a_quarter_of_the_time_to_the_wall_at_most_two_bu
         let mut st = rounding(vec![burning("s1", "a", 1.0, false, T)]);
         st.record_sample("a", sample(0.94, 0.1, T), 0);
         st.record_sample("b", sample(0.1, 0.1, T), 0);
-        st.note_projection("p", "a", FIVE_HOUR, true, None, since);
+        st.note_projection("p", "a", true, None, since);
         decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng())
     };
     let d = capped_read(T - 40 * MINUTE + SECOND);
@@ -32425,13 +32425,13 @@ fn a_projection_that_dips_under_the_ceiling_clears_the_stamp_and_waits_again() {
     let s = waiting_pool();
     let mut st = three_pins_and_a_fitting_b();
     decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
-    assert_eq!(st.projection_over_since("p", "a", FIVE_HOUR), Some(T));
+    assert_eq!(st.projection_over_since("p", "a"), Some(T));
     // A reading of 0.3 a minute later projects about 0.70 at the reset, under the ceiling.
     st.record_sample("a", refreshing(0.3, T + HOUR, T + 72 * HOUR, T + MINUTE), 0);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T + MINUTE), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(no_fact(shed, "over_since_five_hour"), "{:?}", shed.facts);
-    assert_eq!(st.projection_over_since("p", "a", FIVE_HOUR), None);
+    assert_eq!(st.projection_over_since("p", "a"), None);
     // Back over the ceiling a minute later, the wait starts again from that reading: a quarter of the time from it to
     // the wall the line names.
     st.record_sample(
@@ -32456,10 +32456,7 @@ fn a_projection_that_dips_under_the_ceiling_clears_the_stamp_and_waits_again() {
         fact(shed, "wait_five_hour"),
         &FactValue::Int((time_of(fact(shed, "wall_five_hour")) - (T + 2 * MINUTE)) / 4)
     );
-    assert_eq!(
-        st.projection_over_since("p", "a", FIVE_HOUR),
-        Some(T + 2 * MINUTE)
-    );
+    assert_eq!(st.projection_over_since("p", "a"), Some(T + 2 * MINUTE));
 }
 
 /// A Pace pool over `a` and `b` with a burn average of half an hour and a dwell of a quarter hour, so the projection
@@ -32510,7 +32507,7 @@ fn a_window_over_the_ceiling_with_no_burn_names_no_wall_and_waits_two_burn_avera
     let mut st = rounding(vec![burning("s1", "a", 0.0, false, T)]);
     st.record_sample("a", sample(0.96, 0.1, T), 0);
     st.record_sample("b", sample(0.1, 0.1, T), 0);
-    st.note_projection("p", "a", FIVE_HOUR, true, None, T - HOUR + SECOND);
+    st.note_projection("p", "a", true, None, T - HOUR + SECOND);
     let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(
@@ -32538,13 +32535,12 @@ fn the_purge_drops_the_projection_stamps_no_test_reads() {
     // a holds a pin of the pool and b none, and both stand stamped over the ceiling on the 5-hour window.
     let mut st = rounding(vec![burning("s1", "a", 4.0, true, T)]);
     let stamp = |st: &mut RoutingState, account: &str| {
-        st.note_projection("p", account, FIVE_HOUR, true, None, T - MINUTE);
+        st.note_projection("p", account, true, None, T - MINUTE);
     };
     stamp(&mut st, "a");
     stamp(&mut st, "b");
-    let stamps = |st: &RoutingState| {
-        ["a", "b"].map(|account| st.projection_over_since("p", account, FIVE_HOUR))
-    };
+    let stamps =
+        |st: &RoutingState| ["a", "b"].map(|account| st.projection_over_since("p", account));
     let stamped = Some(T - MINUTE);
     st.purge(&pool(true, false), T);
     assert_eq!(
@@ -32573,9 +32569,9 @@ fn a_stamp_from_before_the_windows_start_is_replaced_at_the_first_reading_over_i
     // a's 5-hour window resets an hour out, so it opened four hours before T, and a quiet account's stamp from five
     // hours before T belongs to the window before it.
     let mut st = three_pins_and_a_fitting_b();
-    st.note_projection("p", "a", FIVE_HOUR, true, Some(T - 4 * HOUR), T - 5 * HOUR);
+    st.note_projection("p", "a", true, Some(T - 4 * HOUR), T - 5 * HOUR);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
-    assert_eq!(st.projection_over_since("p", "a", FIVE_HOUR), Some(T));
+    assert_eq!(st.projection_over_since("p", "a"), Some(T));
     let shed = line(&d.record, "move:shed");
     assert_eq!(fact(shed, "over_since_five_hour"), &FactValue::Int(T));
     assert!(
@@ -32599,7 +32595,7 @@ fn a_five_hour_stamp_from_before_a_reset_no_sample_followed_waits_again_in_the_n
     // The last sample, at T, names the reset an hour out, and the stamp is the old window's.
     st.record_sample("a", refreshing(0.80, T + HOUR, T + 72 * HOUR, T), 0);
     st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
-    st.note_projection("p", "a", FIVE_HOUR, true, Some(T + HOUR), T);
+    st.note_projection("p", "a", true, Some(T + HOUR), T);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", after), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(
@@ -32608,7 +32604,7 @@ fn a_five_hour_stamp_from_before_a_reset_no_sample_followed_waits_again_in_the_n
         shed.facts
     );
     assert_eq!(fact(shed, "over_since_five_hour"), &FactValue::Int(after));
-    assert_eq!(st.projection_over_since("p", "a", FIVE_HOUR), Some(after));
+    assert_eq!(st.projection_over_since("p", "a"), Some(after));
 }
 
 #[test]
@@ -32619,17 +32615,10 @@ fn a_stamp_under_a_reset_that_drifts_by_ten_minutes_stands_and_keeps_the_reset_i
     let reset = T + 5 * HOUR - 10 * MINUTE;
     let mut st = three_pins_with_a(refreshing(0.80, reset, T + 72 * HOUR, T));
     let stamped = T - 15 * MINUTE;
-    st.note_projection(
-        "p",
-        "a",
-        FIVE_HOUR,
-        true,
-        Some(reset - 10 * MINUTE),
-        stamped,
-    );
+    st.note_projection("p", "a", true, Some(reset - 10 * MINUTE), stamped);
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     assert_eq!(
-        st.projection_over_since("p", "a", FIVE_HOUR),
+        st.projection_over_since("p", "a"),
         Some(stamped),
         "the upstream's drift inside the window moves no stamp: {:?}",
         line(&d.record, "move:shed").facts
@@ -32642,10 +32631,7 @@ fn a_stamp_under_a_reset_that_drifts_by_ten_minutes_stands_and_keeps_the_reset_i
         0,
     );
     decide(&mut st, &s, &auxiliary(&s, "s3", T + MINUTE), &mut rng());
-    assert_eq!(
-        st.projection_over_since("p", "a", FIVE_HOUR),
-        Some(T + MINUTE)
-    );
+    assert_eq!(st.projection_over_since("p", "a"), Some(T + MINUTE));
 }
 
 #[test]
@@ -32654,19 +32640,12 @@ fn a_stamp_under_a_reset_an_hour_later_or_an_hour_earlier_restarts_at_the_readin
     // a's reading names its reset an hour out, and each stamp from half an hour before lies inside that window.
     for (moved, stamp_reset) in [("later", T), ("earlier", T + 2 * HOUR)] {
         let mut st = three_pins_and_a_fitting_b();
-        st.note_projection(
-            "p",
-            "a",
-            FIVE_HOUR,
-            true,
-            Some(stamp_reset),
-            T - 30 * MINUTE,
-        );
+        st.note_projection("p", "a", true, Some(stamp_reset), T - 30 * MINUTE);
         let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
         let shed = line(&d.record, "move:shed");
         assert_eq!(
             (
-                st.projection_over_since("p", "a", FIVE_HOUR),
+                st.projection_over_since("p", "a"),
                 fact(shed, "over_since_five_hour")
             ),
             (Some(T), &FactValue::Int(T)),
@@ -32686,10 +32665,10 @@ fn a_stamp_that_names_no_reset_adopts_the_readings_without_restarting() {
     // a's 5-hour window opened ten minutes before T, and the hold keeps the round back.
     let reset = T + 5 * HOUR - 10 * MINUTE;
     let mut st = three_pins_with_a(refreshing(0.80, reset, T + 72 * HOUR, T));
-    st.note_projection("p", "a", FIVE_HOUR, true, None, T - 5 * MINUTE);
+    st.note_projection("p", "a", true, None, T - 5 * MINUTE);
     decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     assert_eq!(
-        st.projection_over_since("p", "a", FIVE_HOUR),
+        st.projection_over_since("p", "a"),
         Some(T - 5 * MINUTE),
         "a first reset is no move"
     );
@@ -32700,10 +32679,7 @@ fn a_stamp_that_names_no_reset_adopts_the_readings_without_restarting() {
         0,
     );
     decide(&mut st, &s, &auxiliary(&s, "s3", T + MINUTE), &mut rng());
-    assert_eq!(
-        st.projection_over_since("p", "a", FIVE_HOUR),
-        Some(T + MINUTE)
-    );
+    assert_eq!(st.projection_over_since("p", "a"), Some(T + MINUTE));
 }
 
 #[test]
@@ -32725,7 +32701,7 @@ fn after_a_round_the_dwell_gates_the_next_and_the_standing_stamp_waits_no_second
         d.shed_round.is_none(),
         "the first reading over the wall waits"
     );
-    assert_eq!(st.projection_over_since("p", "a", FIVE_HOUR), Some(first));
+    assert_eq!(st.projection_over_since("p", "a"), Some(first));
     let d = decide(&mut st, &s, &auxiliary(&s, "s3", T), &mut rng());
     assert_eq!(
         fact(line(&d.record, "move:shed"), "round"),
@@ -32733,7 +32709,7 @@ fn after_a_round_the_dwell_gates_the_next_and_the_standing_stamp_waits_no_second
     );
     assert!(d.shed_round.is_some());
     assert_eq!(
-        st.projection_over_since("p", "a", FIVE_HOUR),
+        st.projection_over_since("p", "a"),
         Some(first),
         "the stamp stands through the round"
     );
@@ -32912,7 +32888,7 @@ fn a_five_hour_round_inside_the_hold_of_two_burn_averages_is_held_back() {
     assert!(d.shed_round.is_none());
     assert_eq!(st.last_shed("p", "a"), None);
     assert_eq!(
-        st.projection_over_since("p", "a", FIVE_HOUR),
+        st.projection_over_since("p", "a"),
         Some(T),
         "the window still reads over the ceiling, so the hold is the one reason it did not fire"
     );
@@ -32974,7 +32950,7 @@ fn a_standing_mark_moves_at_its_pins_next_request_inside_the_hold() {
         0,
     );
     st.record_sample("b", refreshing(0.1, T + HOUR, T + 72 * HOUR, T), 0);
-    st.note_projection("p", "a", FIVE_HOUR, true, None, T - 20 * MINUTE);
+    st.note_projection("p", "a", true, None, T - 20 * MINUTE);
     let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(
@@ -33125,7 +33101,7 @@ fn a_reading_past_its_reset_with_no_new_one_counts_the_hold_from_the_passed_rese
         (&FactValue::Int(63_000), Some("ms"))
     );
     assert!(d.shed_round.is_none());
-    assert_eq!(st.projection_over_since("p", "a", FIVE_HOUR), Some(T));
+    assert_eq!(st.projection_over_since("p", "a"), Some(T));
 }
 
 #[test]
@@ -33181,7 +33157,7 @@ fn a_window_whose_wait_ran_inside_the_hold_fires_at_the_first_selection_past_the
         T + 72 * HOUR,
         T,
     ));
-    st.note_projection("p", "a", FIVE_HOUR, true, None, T - 39 * MINUTE);
+    st.note_projection("p", "a", true, None, T - 39 * MINUTE);
     let d = decide(&mut st, &s, &auxiliary(&s, "s1", T), &mut rng());
     let shed = line(&d.record, "move:shed");
     assert!(

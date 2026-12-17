@@ -11539,7 +11539,7 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
     let at = AT + 600_000;
     now.store(at, Ordering::SeqCst);
     handle
-        .stamp_projection_over("p", "a", FIVE_HOUR, at - waited, None)
+        .stamp_projection_over("p", "a", at - waited, None)
         .await;
     let mut events = handle.subscribe_events();
     handle
@@ -11579,7 +11579,7 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
                 .await;
             handle.samples().await.unwrap();
             handle
-                .stamp_projection_over("p", "a", FIVE_HOUR, at - waited, None)
+                .stamp_projection_over("p", "a", at - waited, None)
                 .await;
             (at, handle.select(request(&handle, Some("s1"), at)).await)
         }
@@ -12028,7 +12028,7 @@ fn no_round(events: &[phoebis_routing::RouterEvent]) -> bool {
 async fn past_the_wait(handle: &RouterHandle, store: &Store, account: &str, now: i64) {
     let cap = 2 * phoebis_routing::burn_average_ms(&store.pool("p").unwrap().expect("the pool"));
     handle
-        .stamp_projection_over("p", account, FIVE_HOUR, now - cap, None)
+        .stamp_projection_over("p", account, now - cap, None)
         .await;
 }
 

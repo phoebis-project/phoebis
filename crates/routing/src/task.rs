@@ -1407,11 +1407,11 @@ enum Command {
         release: oneshot::Receiver<()>,
         reply: oneshot::Sender<()>,
     },
+    /// Stamps the 5-hour window of the projection test on the account.
     #[cfg(any(test, feature = "debug-hooks"))]
     StampProjectionOver {
         pool_id: String,
         account_id: String,
-        window: String,
         at: i64,
         reset: Option<i64>,
         reply: oneshot::Sender<()>,
@@ -2367,25 +2367,23 @@ impl RouterHandle {
 }
 
 /// Compiled only under the `debug-hooks` feature, which a dependent's dev-dependency turns on, so a release build
-/// carries no way to park the task's loop, to put an event of its own on the task's broadcast or to stamp a window of
-/// the projection test.
+/// carries no way to park the task's loop, to put an event of its own on the task's broadcast or to stamp the 5-hour
+/// window of the projection test.
 #[cfg(any(test, feature = "debug-hooks"))]
 impl RouterHandle {
-    /// Stamps `window` of the projection test on the account as over the ceiling since `at` under the reading's
-    /// `reset`, in the place of a stamp the window held, answering once the task has the stamp, so a selection sent
-    /// after it reads it.
+    /// Stamps the 5-hour window of the projection test on the account as over the ceiling since `at` under the
+    /// reading's `reset`, in the place of a stamp the window held, answering once the task has the stamp, so a
+    /// selection sent after it reads it.
     pub async fn stamp_projection_over(
         &self,
         pool_id: &str,
         account_id: &str,
-        window: &str,
         at: i64,
         reset: Option<i64>,
     ) {
         self.ask(|reply| Command::StampProjectionOver {
             pool_id: pool_id.to_string(),
             account_id: account_id.to_string(),
-            window: window.to_string(),
             at,
             reset,
             reply,
@@ -4418,16 +4416,15 @@ impl Task {
             Command::StampProjectionOver {
                 pool_id,
                 account_id,
-                window,
                 at,
                 reset,
                 reply,
             } => {
                 // Cleared first, since a note over a held stamp can keep that stamp's instant.
                 self.state
-                    .note_projection(&pool_id, &account_id, &window, false, None, at);
+                    .note_projection(&pool_id, &account_id, false, None, at);
                 self.state
-                    .note_projection(&pool_id, &account_id, &window, true, reset, at);
+                    .note_projection(&pool_id, &account_id, true, reset, at);
                 let _ = reply.send(());
             }
             Command::Resolve {

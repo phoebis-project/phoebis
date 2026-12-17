@@ -576,7 +576,7 @@ async fn a_released_subagent_reaches_the_router_so_its_pin_leaves_the_next_round
         .await;
     r.h.router.samples().await.unwrap();
     r.h.router
-        .stamp_projection_over("main", "a", FIVE_HOUR, since, None)
+        .stamp_projection_over("main", "a", since, None)
         .await;
     let mut events = r.h.router.subscribe_events();
     r.observe("main").await;
@@ -640,7 +640,7 @@ async fn next_round(r: &mut Rig, since: i64, agent: &str) -> Box<phoebis_routing
         .await;
     r.h.router.samples().await.unwrap();
     r.h.router
-        .stamp_projection_over("main", "a", FIVE_HOUR, since, None)
+        .stamp_projection_over("main", "a", since, None)
         .await;
     let mut events = r.h.router.subscribe_events();
     r.observe(agent).await;

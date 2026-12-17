@@ -1072,9 +1072,7 @@ async fn a_subagents_answer_that_ends_its_turn_leaves_its_pin_out_of_a_round_and
         })
         .await;
     h.router.samples().await.unwrap();
-    h.router
-        .stamp_projection_over("main", "a", FIVE_HOUR, NOW, None)
-        .await;
+    h.router.stamp_projection_over("main", "a", NOW, None).await;
     let mut events = h.router.subscribe_events();
     served(&h, classed_turn(&s2, "main", None)).await;
     let seen = router_events_until(&mut events, |event| {
@@ -1203,9 +1201,7 @@ async fn a_probe_that_replays_a_subagents_turn_ends_no_agent_though_its_answer_e
         })
         .await;
     h.router.samples().await.unwrap();
-    h.router
-        .stamp_projection_over("main", "a", FIVE_HOUR, NOW, None)
-        .await;
+    h.router.stamp_projection_over("main", "a", NOW, None).await;
     let mut events = h.router.subscribe_events();
     served(&h, classed_turn(&s2, "main", None)).await;
     let seen = router_events_until(&mut events, |event| {

@@ -6323,7 +6323,6 @@ fn move_of<'a>(
         state.note_projection(
             &pool.id,
             source,
-            FIVE_HOUR,
             projection.at_horizon > ceiling(pool, FIVE_HOUR),
             projection.reset,
             now,
@@ -6353,7 +6352,7 @@ fn move_of<'a>(
         slowed,
         over_since,
         young,
-        state.projection_over_since(&pool.id, source, FIVE_HOUR),
+        state.projection_over_since(&pool.id, source),
         now,
     );
     let mut facts = Vec::new();

@@ -1640,9 +1640,9 @@ pub struct RoutingState {
     /// pace leaves.
     last_requests: HashMap<PinKey, LastRequest>,
     /// When the 5-hour window first read over the ceiling under the projection test at a pinned selection, keyed by
-    /// pool id, account id and window. Memory only: a restart starts from none. The stamp and the reading's reset it
-    /// was set under, `None` where the reading named none.
-    projection_over: HashMap<(String, String, String), (i64, Option<i64>)>,
+    /// pool id and account id. Memory only: a restart starts from none. The stamp and the reading's reset it was set
+    /// under, `None` where the reading named none.
+    projection_over: HashMap<(String, String), (i64, Option<i64>)>,
     /// The ledger's tables, which this crate cannot name, handed in by the task; unit tables until then, so a
     /// burn read through them is a token count.
     rates: BurnRates,
@@ -4299,20 +4299,11 @@ impl RoutingState {
             .insert((pool_id.to_string(), account_id.to_string()), at);
     }
 
-    /// When `window` of the projection test first read over the ceiling on the account under `pool_id`, `None` while it
-    /// reads at or under the ceiling or no selection has read it.
-    pub fn projection_over_since(
-        &self,
-        pool_id: &str,
-        account_id: &str,
-        window: &str,
-    ) -> Option<i64> {
+    /// When the 5-hour window of the projection test first read over the ceiling on the account under `pool_id`, `None`
+    /// while it reads at or under the ceiling or no selection has read it.
+    pub fn projection_over_since(&self, pool_id: &str, account_id: &str) -> Option<i64> {
         self.projection_over
-            .get(&(
-                pool_id.to_string(),
-                account_id.to_string(),
-                window.to_string(),
-            ))
+            .get(&(pool_id.to_string(), account_id.to_string()))
             .map(|(since, _)| *since)
     }
 
@@ -4326,16 +4317,11 @@ impl RoutingState {
         &mut self,
         pool_id: &str,
         account_id: &str,
-        window: &str,
         over: bool,
         reset: Option<i64>,
         now: i64,
     ) {
-        let key = (
-            pool_id.to_string(),
-            account_id.to_string(),
-            window.to_string(),
-        );
+        let key = (pool_id.to_string(), account_id.to_string());
         if !over {
             self.projection_over.remove(&key);
             return;
@@ -4971,7 +4957,7 @@ impl RoutingState {
         snapshot: &RegistrySnapshot,
         pinned: &HashMap<String, HashSet<String>>,
     ) {
-        self.projection_over.retain(|(pool_id, account_id, _), _| {
+        self.projection_over.retain(|(pool_id, account_id), _| {
             let Some(pool) = snapshot.pool(pool_id).filter(|pool| load_shedding(pool)) else {
                 return false;
             };
