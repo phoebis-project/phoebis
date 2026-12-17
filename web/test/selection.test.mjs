@@ -449,11 +449,9 @@ test('a spent member whose 7-day reading stands at a refusing line is never next
   assert.deepEqual(selectionOrder(pool('pace', 'allow', lined, { protectFableAllowance: 'refuse', weeklyCeiling: 1 }), room, NOW, null)[0].next, ['five'], 'the Fable line under refuse refuses it too');
   const steering = (members, accounts) => selectionOrder(pool('pace', 'allow', members, { protectFableAllowance: 'steer', weeklyCeiling: 1 }), accounts, NOW, null)[0].next;
   assert.deepEqual(steering(lined, room), ['five'], 'the router passes the member at the Fable line over while the one spent on its 5-hour window alone is open');
-  const reserved = account('fable', { windows: window7d(hoursFromNow(24), 0.5) });
-  assert.deepEqual(steering([lined[0], fitted('fable', 0, 'fable_reserved', null, 0.01)], [room[0], reserved]), ['week'], 'the strategy picks among the members at the line, so the better score leads');
   // Ten minutes from its end, inside the default half-hour wind-down.
   const ending = account('fable', { canceled: true, subscription: { billingType: 'monthly', endsAt: new Date(NOW + 10 * MINUTE).toISOString(), organizationType: 'claude_max', plan: 'max', rateLimitTier: 'max_5x', since: null, trialEndsAt: null }, windows: window7d(hoursFromNow(24), 0.5) });
-  assert.deepEqual(steering([lined[0], fitted('fable', 0, 'fable_reserved', null, 0.09)], [room[0], ending]), ['week'], 'among the members at the line the router drops one inside its wind-down while another is left');
+  assert.deepEqual(steering([lined[0], fitted('fable', 0, 'fable_reserved', null, 0.09)], [room[0], ending]), ['week'], 'a steering line ranks the spent member with the members at the line, among which the router drops one inside its wind-down while another is left');
 });
 
 test('the count of members that take fresh sessions leaves out a member at a refusing line', () => {

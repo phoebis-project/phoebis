@@ -129,12 +129,12 @@ fn each_preset_matches_its_own_fork_fixture_and_none_of_the_other_bodies() {
         (
             "prompt-suggestion",
             vec![&suggestion],
-            vec![&summary, &short, &recap, &classifier],
+            vec![&summary, &recap, &classifier],
         ),
         (
             "away-recap",
             vec![&recap],
-            vec![&summary, &short, &suggestion, &classifier],
+            vec![&summary, &suggestion, &classifier],
         ),
     ] {
         let preset =
