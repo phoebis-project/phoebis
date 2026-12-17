@@ -125,9 +125,9 @@ CLEAN_DURATION=400
 RECEIVER_PID=
 ROUTER_PID=
 
-start_receiver() { # $1=output-dir $2=seconds
+start_receiver() {
   local status=0
-  python3 -I "$CAPTURE_DIR/tls_raw.py" "$TLS_PORT" "$1" "$2" "$OUT/ca/leaf.pem" "$OUT/ca/leaf.key" &
+  python3 -I "$CAPTURE_DIR/tls_raw.py" "$TLS_PORT" "$OUT" "$CLEAN_DURATION" "$OUT/ca/leaf.pem" "$OUT/ca/leaf.key" &
   RECEIVER_PID=$!
   sleep 1
   # The receiver serves the client runs that follow its start, so one gone after the one-second wait failed to start,
@@ -261,7 +261,7 @@ runcli() { # $1=label $2=config dir name $3=prompt; remaining args are VAR=value
   return 0
 }
 
-start_receiver "$OUT" "$CLEAN_DURATION"
+start_receiver
 compared_runs "$ROUTER_BASE" "$PHOEBIS_CAPTURE_OAUTH_KEY" "$PHOEBIS_CAPTURE_API_KEY"
 stop_receiver
 
