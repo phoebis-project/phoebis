@@ -91,15 +91,14 @@ last user message matches this pattern:
 
 The short form's empty `tools` array meets the second condition. The pattern anchors each form at the start of the text:
 the long form's sentence opens the text, and the short form's text opens with `<task>` and holds its sentence at the
-start of a later line. The anchors keep out the client's other auxiliary calls with an empty `tools`, the
-session-naming requests among them, which carry text of the conversation and can quote either sentence. Its description
-reads: "Claude Code asks for a status line of three
-to five words for each running subagent, in one of two forms. The long form forks the subagent's whole conversation
-every 30 seconds, and each fork reads the subagent's full cached context for about 24 output tokens. The short form of
-Claude Code 2.1.345 and later is a request of its own on claude-haiku-5-5 with short notes on the agent's recent steps,
-which the client sends at each 30-second tick whose notes changed. From Claude Code 2.1.318, setting
-CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1 in the client's environment turns the forks off. Blocking the forks
-leaves the Agent tool's status line static and changes nothing else."
+start of a later line. The anchors keep out the client's other auxiliary calls with an empty `tools`, the session-naming
+requests among them, which carry text of the conversation and can quote either sentence. Its description reads: "Claude
+Code asks for a status line of three to five words for each running subagent, in one of two forms. The long form forks
+the subagent's whole conversation every 30 seconds, and each fork reads the subagent's full cached context for about 24
+output tokens. The short form of Claude Code 2.1.345 and later is a request of its own on claude-haiku-5-5 with short
+notes on the agent's recent steps, which the client sends at each 30-second tick whose notes changed. From Claude Code
+2.1.318, setting CLAUDE_CODE_DISABLE_AGENT_PROGRESS_SUMMARIES=1 in the client's environment turns the forks off.
+Blocking the forks leaves the Agent tool's status line static and changes nothing else."
 
 Version 1, measured on Claude Code 2.1.296 to 2.1.302, stays in the table with the same first two conditions and the
 pattern `^Describe your most recent action in 3-5 words`, so it matches the long form alone. A guardrail stamped from
