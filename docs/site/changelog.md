@@ -9,6 +9,10 @@ the first release, 0.1.0.
   and its memberships. Its keys must be moved or deleted first.", and a delete that the router refuses shows the toast
   "Move or delete its keys first" ([Pools](console.md#pools)), where the releases up to 0.4.0 advise a revoke, which
   leaves the revoked key in the pool and the delete refused.
+- On a pool whose `protect_fable_allowance` is `steer`, the Pools card ranks a member that reads `window spent` while
+  its 7-day window stands at the Fable line on the rung of `Fable reserved`, and the hover of a spent member names the
+  accounts at a line ([Pools](console.md#pools)), where the releases up to 0.4.0 rank that member on the rung of `window
+  spent` and its hover names no line.
 
 ## 0.4.0
 

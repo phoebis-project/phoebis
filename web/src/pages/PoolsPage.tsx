@@ -1009,7 +1009,7 @@ const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string |
   },
   least_bad: { taken: 'no account fits a fresh session', title: 'A shared window stands at or past its ceiling' },
   rewrite_only: { taken: 'no account fits a fresh session', title: "A fresh session's burn would carry a shared window past its ceiling before it resets" },
-  spent: { taken: 'no other account has allowance left', title: 'A shared window has no allowance left' },
+  spent: { taken: 'no other account has allowance left, or each one that has stands at a line', title: 'A shared window has no allowance left' },
 };
 
 /**

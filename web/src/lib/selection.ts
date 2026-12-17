@@ -43,7 +43,10 @@ export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
 /**
  * The rungs a fresh session lands on, best first. A member's worst word takes the order of `MEMBER_FIT_VALUES`, but
  * `fable_reserved` trails `spent` here: on a pool at `steer` the router passes a member at the Fable line over ahead of
- * the fit ladder while another member is open to the session, a spent one among them.
+ * the fit ladder while another member is open to the session, a spent one among them. A spent member whose 7-day
+ * reading stands at that line shares the rung of `fable_reserved`, since the router passes it over with them, and a
+ * member inside its wind-down ranks last on that rung, since the router lets the strategy pick among the members it
+ * passed over and drops each one inside its wind-down while another is left.
  */
 const PLACEMENT_RUNGS: readonly MemberFit[] = ['fits', 'rewrite_only', 'least_bad', 'ending', 'at_ceiling', 'spent', 'fable_reserved'];
 
@@ -278,9 +281,18 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
   /**
    * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's place in
    * `PLACEMENT_RUNGS`, and a placement with none among the fitting ones. The router lands on the best rung before it
-   * picks a tier, so a member trails every better member of every tier.
+   * picks a tier, so a member trails every better member of every tier. On a pool at `steer` a spent member whose
+   * 7-day reading stands at its Fable line takes the place of `fable_reserved`, and a placement on that rung inside its
+   * wind-down takes half a step past it, behind the rung's other placements.
    */
-  const orderOf = (p: Placement) => (p.lastResort === null ? 0 : PLACEMENT_RUNGS.indexOf(p.lastResort));
+  const orderOf = (p: Placement) => {
+    if (p.lastResort === null) return 0;
+    const week = windowOf(p.account, '7d')?.utilization ?? null;
+    const lined = p.lastResort === 'spent' && pool.protectFableAllowance === 'steer' && week !== null && atFableLine(week, memberOf.get(p.account.id)?.fableLine ?? null);
+    const word = lined ? 'fable_reserved' : p.lastResort;
+    const rung = PLACEMENT_RUNGS.indexOf(word);
+    return word === 'fable_reserved' && windingDown(pool, p.end, now) ? rung + 0.5 : rung;
+  };
   const eligibleInPool = built.flatMap((t) => t.placements).filter((p) => p.ineligible === null && !p.refused);
   // The rung the router settles on is the best one any eligible member of the pool that no line refuses reaches.
   const settled = Math.min(...eligibleInPool.map(orderOf));

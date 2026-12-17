@@ -7443,7 +7443,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       '/pools a member with a spent window draws window spent in the serious tone after its verdict, titled, with its hover',
       rows.studio,
       [eligible, ['window spent', 'badge--serious', 'A shared window has no allowance left']],
-      'studio: window spent, taken only once no other account has allowance left',
+      'studio: window spent, taken only once no other account has allowance left, or each one that has stands at a line',
     );
     results.push({
       name: '/pools a member whose fit reads ending draws the wind-down countdown after its verdict, with its hover',
