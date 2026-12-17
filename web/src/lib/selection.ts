@@ -75,7 +75,8 @@ const refusedAt = (pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, 
 /**
  * `deferred`: eligible but in overage under prefer_plan, so ranked after the plan-funded members of its tier. `end`:
  * the end an engine rule reads off the account, which a winding-down badge counts down to. `refused`: eligible, but at
- * a line that refuses a fresh session (`refusedAt`).
+ * a line that refuses a fresh session (`refusedAt`). `rung`: where the placement falls in the router's ladder for a fresh
+ * session, lowest first.
  */
 export interface Placement {
   account: Account;
@@ -86,6 +87,7 @@ export interface Placement {
   pins: number;
   rank: number | null;
   refused: boolean;
+  rung: number;
 }
 export interface Tier {
   group: 0 | 1 | 2;
@@ -251,6 +253,21 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
   const tiers = [...new Map(pool.members.map((m) => [`${groupFor(m.accountId)}:${m.priority}`, { group: groupFor(m.accountId), priority: m.priority }])).values()].sort(
     (a, b) => a.group - b.group || a.priority - b.priority,
   );
+  /**
+   * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's place in
+   * `PLACEMENT_RUNGS`, and a placement with none among the fitting ones. The router lands on the best rung before it
+   * picks a tier, so a member trails every better member of every tier. On a pool at `steer` a spent member whose
+   * 7-day reading stands at its Fable line takes the place of `fable_reserved`, and a placement on that rung inside its
+   * wind-down takes half a step past it, behind the rung's other placements.
+   */
+  const rungOf = (member: PoolMember, account: Account, lastResort: LastResort | null, end: number | null) => {
+    if (lastResort === null) return 0;
+    const week = windowOf(account, '7d')?.utilization ?? null;
+    const lined = lastResort === 'spent' && pool.protectFableAllowance === 'steer' && week !== null && atFableLine(week, member.fableLine);
+    const word = lined ? 'fable_reserved' : lastResort;
+    const rung = PLACEMENT_RUNGS.indexOf(word);
+    return word === 'fable_reserved' && windingDown(pool, end, now) ? rung + 0.5 : rung;
+  };
   const built = tiers.map(({ group, priority }) => {
     const placements: Placement[] = pool.members
       .filter((m) => m.priority === priority && groupFor(m.accountId) === group)
@@ -259,13 +276,14 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
         if (!account) return [];
         const ineligible = m.eligible === 'eligible' ? null : m.eligible;
         const lastResort = ineligible === null ? resortOf(regimeFitOf(m, regime)) : null;
+        const end = endOf(account, now);
         return [
           {
             account,
             // Under the kind order an account in overage already has a tier of its own, so deferring it inside
             // one would rank it behind its own siblings twice.
             deferred: !grouped && pool.overagePolicy === 'prefer_plan' && Boolean(planExtraUsage(account)?.inUse),
-            end: endOf(account, now),
+            end,
             ineligible,
             lastResort,
             // The engine's count, one pin per agent and model, so a session whose subagents run on another model
@@ -273,33 +291,19 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
             pins: m.activePins,
             rank: null,
             refused: ineligible === null && refusedAt(pool, m, account, lastResort),
+            rung: rungOf(m, account, lastResort, end),
           },
         ];
       });
     return { group, placements, priority };
   });
-  /**
-   * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's place in
-   * `PLACEMENT_RUNGS`, and a placement with none among the fitting ones. The router lands on the best rung before it
-   * picks a tier, so a member trails every better member of every tier. On a pool at `steer` a spent member whose
-   * 7-day reading stands at its Fable line takes the place of `fable_reserved`, and a placement on that rung inside its
-   * wind-down takes half a step past it, behind the rung's other placements.
-   */
-  const orderOf = (p: Placement) => {
-    if (p.lastResort === null) return 0;
-    const week = windowOf(p.account, '7d')?.utilization ?? null;
-    const lined = p.lastResort === 'spent' && pool.protectFableAllowance === 'steer' && week !== null && atFableLine(week, memberOf.get(p.account.id)?.fableLine ?? null);
-    const word = lined ? 'fable_reserved' : p.lastResort;
-    const rung = PLACEMENT_RUNGS.indexOf(word);
-    return word === 'fable_reserved' && windingDown(pool, p.end, now) ? rung + 0.5 : rung;
-  };
   const eligibleInPool = built.flatMap((t) => t.placements).filter((p) => p.ineligible === null && !p.refused);
   // The rung the router settles on is the best one any eligible member of the pool that no line refuses reaches.
-  const settled = Math.min(...eligibleInPool.map(orderOf));
+  const settled = Math.min(...eligibleInPool.map((p) => p.rung));
   const runwayFor = (p: Placement) => runwayOf(p, fitOf.get(p.account.id) ?? null);
   // On a rung that ranks by the runway the router keeps the longest one over the whole pool before it picks a tier.
   // Every other rung reads 0, so its first tier names `next` as the tier walk finds it.
-  const longest = Math.max(...eligibleInPool.filter((p) => orderOf(p) === settled).map(runwayFor));
+  const longest = Math.max(...eligibleInPool.filter((p) => p.rung === settled).map(runwayFor));
   const keyFor = (p: Placement) => keyOf(memberOf.get(p.account.id), pool.strategy);
   let nextFound = false;
   return built.map(({ group, placements, priority }) => {
@@ -311,7 +315,7 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
       .filter((p) => p.ineligible === null)
       .sort(
         (a, b) =>
-          orderOf(a) - orderOf(b) ||
+          a.rung - b.rung ||
           runwayFor(b) - runwayFor(a) ||
           Number(a.deferred) - Number(b.deferred) ||
           keyFor(a) - keyFor(b) ||
@@ -322,18 +326,18 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
     for (const p of eligible) {
       const score = keyFor(p);
       const runway = runwayFor(p);
-      if (!previous || previous.order !== orderOf(p) || previous.runway !== runway || previous.deferred !== p.deferred || previous.score !== score) rank += 1;
+      if (!previous || previous.order !== p.rung || previous.runway !== runway || previous.deferred !== p.deferred || previous.score !== score) rank += 1;
       // Round robin and priority both score every member 0, so the rank moves across a rung's boundary, a runway's and
       // the deferred one alone: each member of a subtier is equally the next, and the router rotates the plan-funded
       // subtier on its own while it lasts, so an overage sibling ranks behind it rather than beside it.
       p.rank = rank;
-      previous = { deferred: p.deferred, order: orderOf(p), runway, score };
+      previous = { deferred: p.deferred, order: p.rung, runway, score };
     }
     const ordered = [...eligible, ...placements.filter((p) => p.ineligible !== null).sort((a, b) => a.account.label.localeCompare(b.account.label))];
     // A refused member can share the settled rung and its rank, as one spent on its 7-day window beside one spent on
     // its 5-hour window alone does.
     const taking = eligible.filter((p) => !p.refused);
-    const lead = taking.find((p) => orderOf(p) === settled && runwayFor(p) === longest)?.rank;
+    const lead = taking.find((p) => p.rung === settled && runwayFor(p) === longest)?.rank;
     const next = !nextFound && lead !== undefined ? taking.filter((p) => p.rank === lead).map((p) => p.account.id) : [];
     if (next.length) nextFound = true;
     return { group, next, placements: ordered, priority };
