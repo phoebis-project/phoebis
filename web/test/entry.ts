@@ -88,5 +88,5 @@ export { ALL_ROLLUPS, REQUESTS, requestById } from '@/mock/requests';
 export { GUARDRAIL_STORY_IDS, SESSION_IDS, STORY_IDS, UNSEEDED_IDS } from '@/mock/requests';
 export { ROUTER_RESTARTED_AT, pinReadAt } from '@/mock/requests';
 export { ROUTING_EVENTS } from '@/mock/routingLog';
-export { NIGHTLY_CAP_RAISED } from '@/mock/time';
+export { NIGHTLY_CAP_RAISED, NOW } from '@/mock/time';
 export { fakeClock } from '../smoke/clock';

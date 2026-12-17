@@ -193,7 +193,11 @@ test('a created and a rotated key answer a sixteen-character prefix', async () =
   }
 });
 
-test('the story reads a member at its budget as the route does, and a member half way as under it', async () => {
+test('the story reads a member at its budget as the route does, and a member half way as under it', async (t) => {
+  // The mock dates the story's spend periods from its anchor, and a run that loads the bundle before 00:00 UTC can reach
+  // this case on the next day, so the case reads the pools at the anchor. The timers stay real for the mock's answers to
+  // land.
+  t.mock.timers.enable({ apis: ['Date'], now: d.NOW });
   const api = await signedIn();
   const pools = await api.listPools();
   const member = (poolId, accountId) => pools.find((p) => p.id === poolId).members.find((m) => m.accountId === accountId);
