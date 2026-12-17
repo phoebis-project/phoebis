@@ -44,9 +44,9 @@ export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
  * The rungs a fresh session lands on, best first. A member's worst word takes the order of `MEMBER_FIT_VALUES`, but
  * `fable_reserved` trails `spent` here: on a pool at `steer` the router passes a member at the Fable line over ahead of
  * the fit ladder while another member is open to the session, a spent one among them. A spent member whose 7-day
- * reading stands at that line shares the rung of `fable_reserved`, since the router passes it over with them, and a
- * member inside its wind-down ranks last on that rung, since the router lets the strategy pick among the members it
- * passed over and drops each one inside its wind-down while another is left.
+ * reading stands at that line shares the rung of `fable_reserved`, since the router passes it over with the members at
+ * that line, and a member inside its wind-down ranks last on that rung, since the router lets the strategy pick among
+ * the members it passed over and drops each one inside its wind-down while another is left.
  */
 const PLACEMENT_RUNGS: readonly MemberFit[] = ['fits', 'rewrite_only', 'least_bad', 'ending', 'at_ceiling', 'spent', 'fable_reserved'];
 
