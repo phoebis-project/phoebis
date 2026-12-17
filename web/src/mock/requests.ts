@@ -682,9 +682,13 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // A head reads the account's windows as they stand, a 429's as much as any other.
     const windows = accountId === drawnId ? drawnWindows : oauthWindows(accountId, cursor, () => SERVED_FACTOR);
     const rateLimitHit = upstreamStatus === 429;
-    // The stop reason, the speed and the geography come with the message of an answer, and an error document carries
-    // none of them.
+    // The stop reason, the speed and the geography come with the message of an answer, and neither an error document
+    // nor a token count's `{"input_tokens":7}` carries one of them.
     const answered = upstreamStatus === 200;
+    const message = answered && !count;
+    // The upstream names its request on every answer, an error document included, and a message on an inference's 200
+    // alone. A token count still draws the message id it drops, so no later attempt's upstream ids move.
+    const messageId = answered ? upstreamId('msg_01') : null;
     const kind = kindOf(accountId);
     const attempt: Attempt = {
       accountId,
@@ -700,16 +704,15 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       overageInUse: kind === 'oauth' ? false : null,
       // Read off the day's rows once each stands as it ends (`walkSessionTurns`).
       previousInputTokens: null,
-      response: { clearedInputTokens: null, inferenceGeo: answered ? 'us' : null, inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: answered ? 'standard' : null, stopReason: answered ? 'end_turn' : null, stopSequence: null },
+      response: { clearedInputTokens: null, inferenceGeo: message ? 'us' : null, inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: message ? 'standard' : null, stopReason: message ? 'end_turn' : null, stopSequence: null },
       // Drawn once the events exist, since a trace names the move an event records.
       selection: null,
       // An answer's usage names the tier it ran on, and a token count's answer carries no usage. Every drawn answer ran
       // on the standard tier.
-      serviceTier: answered && !count ? 'standard' : null,
+      serviceTier: message ? 'standard' : null,
       startedAt: iso(cursor),
       tier: accountTier(accountId),
-      // The upstream names its request on every answer, an error document included, and a message on a 200 alone.
-      upstreamMessageId: answered ? upstreamId('msg_01') : null,
+      upstreamMessageId: message ? messageId : null,
       upstreamRequestId: upstreamId('req_011C'),
       upstreamStatus,
       usageBased: usageBasedOf(accountId),
@@ -940,13 +943,14 @@ function buildRequests(): RequestLog[] {
   const holderLast = holderRows.find((r) => r.kind !== 'probe');
   if (holderLast) Object.assign(holderLast, { sessionId: SESSION_IDS[0] });
   // The newest desktop stream with a 200 head other than `skip` ends on the code and the outcome given, its serving
-  // attempt failed upstream. Neither pass draws, so every row keeps its draws.
+  // attempt failed upstream ahead of the message_delta that carries the stop reason. Neither pass draws, so every row
+  // keeps its draws.
   const failStream = (skip: RequestLog | undefined, errorCode: string, outcome: RequestOutcome): RequestLog | undefined => {
     const row = rows.find((r) => r !== skip && r.keyId === 'desktop' && r.kind === 'inference' && r.transport === 'sse' && r.status === 200);
     if (row) {
       row.errorCode = errorCode;
       row.outcome = outcome;
-      row.attempts = onServing(row.attempts, (a) => ({ ...a, outcome: 'upstream_error' }));
+      row.attempts = onServing(row.attempts, (a) => ({ ...a, outcome: 'upstream_error', response: { ...a.response, stopReason: null } }));
     }
     return row;
   };
@@ -971,15 +975,16 @@ function buildRequests(): RequestLog[] {
     r.costUsd = round(costOf(r.model, r.usage, true, r.at), 4);
   }
   // A stream the client closed: its 200 head went out and no upstream error followed, so the request ends canceled
-  // with the usage it had reached, under the code the relay files a client's leaving with. One drawn row takes it, so
-  // no count another view draws moves: a single-attempt stream off the laptop key whose captures the drawer checks
-  // read, and none of the rows above. The hour bound keeps the pick out of the routing log's hand-written hour, whose
-  // records name no canceled stream, should that hour ever hold a drawn row.
+  // with the usage it had reached, under the code the relay files a client's leaving with, and its attempt names no
+  // stop reason, since the stream ended ahead of the message_delta that carries one. One drawn row takes it, so no
+  // count another view draws moves: a single-attempt stream off the laptop key whose captures the drawer checks read,
+  // and none of the rows above. The hour bound keeps the pick out of the routing log's hand-written hour, whose records
+  // name no canceled stream, should that hour ever hold a drawn row.
   const canceled = rows.find((r) => r.keyId !== 'laptop' && r.keyId !== 'notebook' && r.kind === 'inference' && r.transport === 'sse' && r.outcome === 'succeeded' && r.attempts.length === 1 && Date.parse(r.at) < NOW - HOUR);
   if (canceled) {
     canceled.outcome = 'canceled';
     canceled.errorCode = 'client_gone';
-    canceled.attempts = canceled.attempts.map((a) => ({ ...a, outcome: 'canceled' as const }));
+    canceled.attempts = canceled.attempts.map((a) => ({ ...a, outcome: 'canceled' as const, response: { ...a.response, stopReason: null } }));
   }
   // The day's one fallback: the oldest refused laptop turn issued a credit token, and the session's next inference
   // turn on the key presented it. Neither pass draws, so every row keeps its draws.
@@ -1420,12 +1425,15 @@ function storyRow(seed: StorySeed): RequestLog {
   const fast = fastTurn(seed.keyId, seed.model, seed.kind ?? 'inference');
   const sessionId = seed.session === null ? null : sessionOf(seed.session);
   const kind = seed.kind ?? 'inference';
-  // A canceled seed was cut by the router's own stop or the client's leaving, so its attempts end canceled with no stop
-  // reason.
+  // A canceled seed was cut by the router's own stop or the client's leaving, so its attempts end canceled.
   const cut = seed.outcome === 'canceled';
-  // An incomplete stream never reached the message_delta that carries the stop reason either, while the ledger still
-  // files its attempt as an upstream error, so the stop reason reads a predicate of its own beside the outcome's.
-  const stopless = cut || seed.outcome === 'incomplete';
+  // A canceled, an incomplete and a failed stream each ended ahead of the message_delta that carries the stop reason,
+  // while the ledger files the attempt of the last two as an upstream error, so the stop reason reads a predicate of
+  // its own beside the outcome's.
+  const stopless = cut || seed.outcome === 'incomplete' || seed.outcome === 'failed';
+  // A request the relay answered with an error of its own forwarded no head, whatever the upstream's head was, and its
+  // trace completes with none of the answer's facts.
+  const forwarded = (seed.status ?? 200) === 200;
   // The relay decides a refused key and the client gate on the head ahead of its read of the body, so it publishes no
   // marker for either, and their codes name them. A refusal it decides behind that read carries the marker it computed
   // from the body, as an answer does. The diagnostics gate reads the body's own marker, ahead of the pool's policy.
@@ -1439,7 +1447,11 @@ function storyRow(seed: StorySeed): RequestLog {
     const usageBased = usageBasedOf(a.accountId);
     // A headless attempt read no head, so it carries none of an answer's facts.
     const answer = a.status === 200 && !a.headless;
+    // A token count's answer names no message.
+    const message = answer && forwarded && kind !== 'count_tokens';
     const upstreamIdOf = storyUpstreamIds(seed.id, index);
+    // Drawn wherever a head answered, so the upstream request id drawn behind it keeps its value.
+    const messageId = answer ? upstreamIdOf('msg_01') : null;
     return {
       accountId: a.accountId,
       accountKind: kindOf(a.accountId),
@@ -1458,14 +1470,14 @@ function storyRow(seed: StorySeed): RequestLog {
       overageInUse: oauth && !usageBased && !a.headless ? false : null,
       // Read off the day's rows once each stands as it ends (`walkSessionTurns`).
       previousInputTokens: null,
-      response: { clearedInputTokens: null, inferenceGeo: answer ? (seed.geo ?? 'us') : null, inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: answer ? (fast ? 'fast' : 'standard') : null, stopReason: answer && !stopless ? 'end_turn' : null, stopSequence: null },
+      response: { clearedInputTokens: null, inferenceGeo: message ? (seed.geo ?? 'us') : null, inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: message ? (fast ? 'fast' : 'standard') : null, stopReason: message && !stopless ? 'end_turn' : null, stopSequence: null },
       // The routing log's records write each story attempt's trace, so the drawer and the card read one decision.
       selection: null,
       // The tier is read off the answer's usage, which a token count's answer carries none of.
-      serviceTier: answer && kind !== 'count_tokens' ? (seed.tier ?? 'standard') : null,
+      serviceTier: message ? (seed.tier ?? 'standard') : null,
       startedAt: iso(a.at),
       tier: accountTier(a.accountId),
-      upstreamMessageId: answer ? upstreamIdOf('msg_01') : null,
+      upstreamMessageId: message ? messageId : null,
       // The upstream's request id rides on its head.
       upstreamRequestId: a.headless ? null : upstreamIdOf('req_011C'),
       upstreamStatus: a.headless ? null : (a.status ?? null),
@@ -1477,9 +1489,8 @@ function storyRow(seed: StorySeed): RequestLog {
   const durationMs = seed.attempts.length ? last.at + last.ms - seed.attempts[0].at + (seed.held?.heldMs ?? 0) : null;
   // The head lands 640 ms into the serving attempt and the first content 270 ms after it, each held under the finish.
   const headRoom = durationMs === null ? 0 : durationMs - STREAM_TAIL;
-  // A request the relay answered with an error of its own forwarded no head, whatever the upstream's head was, and a
-  // headless cut had none to forward.
-  const ttfbMs = answered && !last.headless && (seed.status ?? 200) === 200 && kind !== 'count_tokens' ? Math.min(last.at - seed.at + 640, headRoom) : null;
+  // A headless cut had no head to forward.
+  const ttfbMs = answered && !last.headless && forwarded && kind !== 'count_tokens' ? Math.min(last.at - seed.at + 640, headRoom) : null;
   const ttftMs = ttfbMs === null ? null : kind === 'inference' ? Math.min(ttfbMs + 270, headRoom) : ttfbMs;
   const status = last?.headless ? null : (seed.status ?? last?.status ?? 429);
   return {

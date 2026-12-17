@@ -3985,7 +3985,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       ['req_5e3c8a41-d27', 200, 'upstream_error', null],
       ['req_31f0b7c2-6e1', 200, 'upstream_error', null],
     ]);
-    const completed = s.requests.filter((r) => s.lib.STORY_IDS.has(r.id) && r.outcome === 'succeeded' && r.attempts.at(-1)?.upstreamStatus === 200);
+    // A token count answers no message, so the story's completed answers are its inference rows.
+    const completed = s.requests.filter((r) => s.lib.STORY_IDS.has(r.id) && r.kind === 'inference' && r.outcome === 'succeeded' && r.attempts.at(-1)?.upstreamStatus === 200);
     assert.ok(completed.length > 0, 'the story completes answers');
     assert.deepEqual(completed.filter((r) => r.attempts.at(-1).response.stopReason !== 'end_turn').map((r) => r.id), []);
   });
@@ -3998,24 +3999,43 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok((await s.api.getCapturedBodies(fable[0].id)) !== null, 'its bodies were captured');
   });
 
-  test(`an answered attempt names its service tier on an inference and none on a token count, whose answer carries no usage, at ${at}`, async () => {
+  test(`an answered attempt names its service tier on an inference that the relay answered 200 and none on a token count, whose answer carries no usage, at ${at}`, async () => {
     const s = await story;
-    const answered = s.requests.flatMap((r) => r.attempts.filter((a) => a.upstreamStatus === 200).map((a) => ({ id: r.id, kind: r.kind, tier: a.serviceTier })));
+    const answered = s.requests.flatMap((r) => r.attempts.filter((a) => a.upstreamStatus === 200).map((a) => ({ id: r.id, kind: r.kind, status: r.status, tier: a.serviceTier })));
     const counts = answered.filter((a) => a.kind === 'count_tokens');
     assert.ok(counts.length > 0, 'the story holds an answered token count');
     assert.deepEqual(counts.filter((a) => a.tier !== null).map((a) => a.id), [], 'a token count reads no tier');
-    assert.deepEqual(answered.filter((a) => a.kind === 'inference' && a.tier === null).map((a) => a.id), [], 'an answered inference names its tier');
+    // An error of the relay's own behind the upstream's 200 completes the trace with no response facts, the tier among
+    // them.
+    assert.deepEqual(answered.filter((a) => a.kind === 'inference' && a.status === 200 && a.tier === null).map((a) => a.id), [], 'an answered inference names its tier');
   });
 
-  test(`no attempt answered other than 200 carries a stop reason, a speed or a geography, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
+  test(`no attempt answered other than 200 and no token count's attempt carries a stop reason, a speed or a geography, a stream that ended behind its 200 head names no stop reason and keeps its speed and its geography, the relay's own 502 carries no answer fact, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
     const s = await story;
     const facts = (a) => [a.response.stopReason, a.response.speed, a.response.inferenceGeo];
     const attempts = s.requests.flatMap((r) => r.attempts.map((a) => ({ a, r })));
     const named = (list) => list.map(({ a, r }) => `${r.id}/${a.index + 1}`);
     // The ledger fills the three from the message that an answer completed, and an error document completes none.
     assert.deepEqual(named(attempts.filter(({ a }) => a.upstreamStatus !== 200 && facts(a).some((f) => f !== null))), []);
-    // A token count, a stream cut behind its head and a canceled stream complete no message either, so the drawn turns
-    // that succeeded are the answers that carry the three.
+    // A token count answers `{"input_tokens":7}`, which names no message, so its attempt carries no message id either.
+    const counts = attempts.filter(({ r }) => r.kind === 'count_tokens');
+    assert.ok(counts.some(({ a }) => a.upstreamStatus === 200), 'the log holds a token count answered 200');
+    assert.deepEqual(named(counts.filter(({ a }) => [...facts(a), a.upstreamMessageId].some((f) => f !== null))), []);
+    // A stream that ended behind its 200 head never reached the message_delta that carries the stop reason, and keeps
+    // the speed and the geography that its message_start gave.
+    const ended = attempts.filter(({ a, r }) => a === r.attempts.at(-1) && a.upstreamStatus === 200 && r.kind === 'inference' && r.status === 200 && ['canceled', 'failed', 'incomplete'].includes(r.outcome));
+    const drawnOutcomes = new Set(ended.filter(({ r }) => !s.lib.STORY_IDS.has(r.id)).map(({ r }) => r.outcome));
+    assert.deepEqual([...drawnOutcomes].sort(), ['canceled', 'failed', 'incomplete'], 'the log holds a drawn stream of each outcome');
+    assert.deepEqual(named(ended.filter(({ a }) => a.response.stopReason !== null)), [], 'a stream that ended behind its head names no stop reason');
+    assert.deepEqual(named(ended.filter(({ a }) => a.response.speed === null || a.response.inferenceGeo === null)), [], 'a stream that ended behind its head keeps its speed and its geography');
+    // The relay answered the stream it could not decode with a 502 of its own, which completes the trace with no
+    // response facts, whatever the upstream's head was.
+    const own = s.lib.requestById.get('req_5e2f7a19-b03').attempts.at(-1);
+    assert.deepEqual(
+      { inferenceGeo: own.response.inferenceGeo, serviceTier: own.serviceTier, speed: own.response.speed, stopReason: own.response.stopReason, upstreamMessageId: own.upstreamMessageId, upstreamStatus: own.upstreamStatus },
+      { inferenceGeo: null, serviceTier: null, speed: null, stopReason: null, upstreamMessageId: null, upstreamStatus: 200 },
+    );
+    // The drawn turns that succeeded are the answers that completed their message, so they carry the three.
     const completed = attempts.filter(({ a, r }) => a.upstreamStatus === 200 && r.kind === 'inference' && r.outcome === 'succeeded' && !s.lib.STORY_IDS.has(r.id));
     assert.ok(completed.length > 0, 'the log holds a drawn answer that completed its message');
     assert.deepEqual(named(completed.filter(({ a }) => facts(a).some((f) => f === null))), []);
