@@ -378,6 +378,16 @@ limits](installation.md#compiled-in-limits)). A body that nests deeper than the 
 or spelled with an escape, is `body_reserved_key`, which the client avoids by sending that object with another key
 first.
 
+On Claude Code 2.1.334 and later, a `body_shape` refusal of a request whose history holds a thinking block costs up to
+five requests. Claude Code 2.1.350, measured past a local receiver that answered each request with the same
+`body_shape` refusal, sent the refused body again byte for byte, then the body without the thinking block, then two
+bodies with fewer betas. With `CLAUDE_CODE_DISABLE_REPLAYED_THINKING_PROBE=1` the refusal costs up to three requests.
+The variable stops the client's probe of the thinking block it replays, which is the byte-equal resend and the one
+without the thinking block, and the two resends with fewer betas stay. The router judges each resend's body again, so
+the counts hold where it refuses each one. A resend that the router refuses again ahead of a dispatch reaches no
+upstream and adds a row to the Requests view. The client block does not set the variable, since it also switches off
+that probe behind a 400 from the upstream.
+
 Five rows rest on the proxy listener's bounds ([proxy](installation.md#proxy)). A body that does not finish arriving
 within `proxy.body_read_seconds` of its authentication (60 by default) is `request_timeout`. A body past
 `proxy.max_request_bytes` (32 MiB by default), declared, arriving or inflated, is `request_too_large`. A body whose
