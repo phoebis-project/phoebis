@@ -645,6 +645,20 @@ const CHAIN_FROM = new Map<string, number>();
  */
 export const COUNTED_BODY_TOKENS = new Map<string, number>();
 
+/** An attempt's response facts, of which the message of an answer alone carries the geography, the speed and the stop
+ *  reason. */
+const messageResponse = (message: boolean, geo: string, speed: string, stopReason: string | null): Attempt['response'] => ({
+  clearedInputTokens: null,
+  inferenceGeo: message ? geo : null,
+  inputTransformations: null,
+  refusalCategory: null,
+  refusalRecommendedModel: null,
+  servedModel: null,
+  speed: message ? speed : null,
+  stopReason: message ? stopReason : null,
+  stopSequence: null,
+});
+
 /**
  * The attempts of one request: none when no account of the lane could serve it at its time (the router answers it
  * exhausted without an upstream call), and fewer than drawn when the lane ran out of accounts it had not tried or an
@@ -712,7 +726,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       overageInUse: kind === 'oauth' ? false : null,
       // Read off the day's rows once each stands as it ends (`walkSessionTurns`).
       previousInputTokens: null,
-      response: { clearedInputTokens: null, inferenceGeo: message ? 'us' : null, inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: message ? 'standard' : null, stopReason: message ? 'end_turn' : null, stopSequence: null },
+      response: messageResponse(message, 'us', 'standard', 'end_turn'),
       // Drawn once the events exist, since a trace names the move an event records.
       selection: null,
       // An answer's usage names the tier it ran on, and a token count's answer carries no usage. Every drawn answer ran
@@ -1493,7 +1507,7 @@ function storyRow(seed: StorySeed): RequestLog {
       overageInUse: oauth && !usageBased && !a.headless ? false : null,
       // Read off the day's rows once each stands as it ends (`walkSessionTurns`).
       previousInputTokens: null,
-      response: { clearedInputTokens: null, inferenceGeo: message ? (seed.geo ?? 'us') : null, inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: message ? (fast ? 'fast' : 'standard') : null, stopReason: message && !stopless ? 'end_turn' : null, stopSequence: null },
+      response: messageResponse(message, seed.geo ?? 'us', fast ? 'fast' : 'standard', stopless ? null : 'end_turn'),
       // The routing log's records write each story attempt's trace, so the drawer and the card read one decision.
       selection: null,
       // The tier is read off the answer's usage, which a token count's answer carries none of.
