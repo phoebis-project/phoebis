@@ -322,16 +322,16 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
           a.account.label.localeCompare(b.account.label),
       );
     let rank = 0;
-    let previous: { deferred: boolean; order: number; runway: number; score: number } | null = null;
+    let previous: { deferred: boolean; rung: number; runway: number; score: number } | null = null;
     for (const p of eligible) {
       const score = keyFor(p);
       const runway = runwayFor(p);
-      if (!previous || previous.order !== p.rung || previous.runway !== runway || previous.deferred !== p.deferred || previous.score !== score) rank += 1;
+      if (!previous || previous.rung !== p.rung || previous.runway !== runway || previous.deferred !== p.deferred || previous.score !== score) rank += 1;
       // Round robin and priority both score every member 0, so the rank moves across a rung's boundary, a runway's and
       // the deferred one alone: each member of a subtier is equally the next, and the router rotates the plan-funded
       // subtier on its own while it lasts, so an overage sibling ranks behind it rather than beside it.
       p.rank = rank;
-      previous = { deferred: p.deferred, order: p.rung, runway, score };
+      previous = { deferred: p.deferred, rung: p.rung, runway, score };
     }
     const ordered = [...eligible, ...placements.filter((p) => p.ineligible !== null).sort((a, b) => a.account.label.localeCompare(b.account.label))];
     // A refused member can share the settled rung and its rank, as one spent on its 7-day window beside one spent on
