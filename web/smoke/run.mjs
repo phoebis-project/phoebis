@@ -19558,7 +19558,7 @@ await forView('/routing-log', async () => {
     // A request held at the cap until its bound ran out, with no leg dialed, answers 429 without a dispatch: the Hold
     // row reads that it ran out, and the Answer row reads the status that the record carries, which is the request
     // row's.
-    const [id, seq] = ['req_77634945-72b', 2];
+    const [id, seq] = ['req_77634945-72b', 5];
     const { card, page, record } = await story(id, seq);
     scan('exhaustion after a hold', card);
     stripDrawn('exhaustion after a hold', card, modelPairs(record), record);

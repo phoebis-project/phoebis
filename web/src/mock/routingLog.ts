@@ -96,8 +96,8 @@ interface Spec {
   cacheMap?: { messages: number; staticSizes: number[] };
   /**
    * The selections whose in-flight draws the decision takes, set for a drawn probe that sent nothing, whose one answer
-   * takes the draws of every selection it drew. Unset, the count is one, and none for a probe's pinned answer after its
-   * leg.
+   * takes the draws of every selection it drew, and at none for the held record of a member that a run-out's answer
+   * passes over. Unset, the count is one, and none for a probe's pinned answer after its leg.
    */
   drawnSelections?: number;
   /** An exhaustion the story names, which the builder gives the status the router answers it with. */
@@ -2060,6 +2060,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
     walk,
   };
   const { by, fact: facts } = byAndFact(spec, record, pick, pool);
+  const ranOut = spec.holds?.find((h) => h.ranOut);
   const summary: DecisionSummary = {
     type: 'decision',
     accountId: spec.accountId,
@@ -2070,9 +2071,9 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
     by,
     cache: hit === null ? null : { hit, inputTokens: usage.input, promisedTokens: promised, readTokens: usage.cacheRead },
     exhaustion: outcome.exhaustion,
-    // The router adds the status it answered with where it held the request out, from the function that gives the
-    // record its status.
-    fact: [...(spec.fact ?? facts), ...(exhaustion !== null && heldOut(spec) ? [summaryFact('answer', exhaustion.status, 'count')] : [])],
+    // Where the router held the request out, the row names the hold that ran out ahead of the exhaustion's own fact,
+    // then the status it answered with, from the function that gives the record its status.
+    fact: exhaustion !== null && ranOut !== undefined ? [summaryFact('held', ranOut.heldMs, 'ms'), ...facts, summaryFact('answer', exhaustion.status, null)] : (spec.fact ?? facts),
     fast,
     fromAccountId: outcome.fromAccountId,
     hold,
@@ -2252,8 +2253,26 @@ function derivedSpecs(r: RequestLog): Spec[] {
     const funded = (id: string) => pool !== undefined && fundedBy(pool, fast ? creditsAt(id, answeredAt) : null);
     const servable = pool === undefined ? [] : pool.members.map((m) => m.accountId).filter((id) => obstacleOf(accountById.get(id)!, pool, answeredAt, r.canonicalModel, fast, []) === null && (!spent(id) || funded(id)));
     const passedOver = [...new Set([...attempted, ...waitedOn, ...servable])];
+    const before = passedOver.filter((id) => attempted.includes(id) || waitedOn.includes(id));
+    const left = passedOver.filter((id) => !before.includes(id));
+    // Each selection past the bound writes a held record and adds no wait to the request's holds. The record takes no
+    // in-flight draw, so each record built after it keeps the draws it reads without it.
+    const heldOn = (accountId: string, earlier: string[]): Spec => ({ ...base, accountId, at: answeredAt, attempt, attempted: [...before, ...earlier], drawnSelections: 0, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + waitedOn.length + earlier.length });
+    // With no cohort the selector holds on the account that `choose` answers, so the relay passes the members left over
+    // in the strategy's order: the best tier, then under Pace the best score of the pick. They stand at one instant, so
+    // one sort gives each pick in turn.
+    const first = left.length > 0 ? heldOn(left[0], []) : undefined;
+    const order =
+      pool === undefined || first === undefined
+        ? left
+        : candidatesOf(first, pool)
+            .filter((c) => left.includes(c.accountId))
+            .map((c) => ({ accountId: c.accountId, score: pool.strategy === 'pace' ? firstTierPaceOf(first, pool, c).score : 0, tier: c.tier }))
+            .sort((x, y) => (tierBefore(x.tier, y.tier) ? -1 : tierBefore(y.tier, x.tier) ? 1 : y.score - x.score))
+            .map((c) => c.accountId);
+    order.forEach((accountId, i) => specs.push(heldOn(accountId, order.slice(0, i))));
     // The builder names the exhaustion off the members' obstacles, which a block among them dates or explains.
-    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: passedOver, fact: [summaryFact('held', waits[waits.length - 1], 'ms')], holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length });
+    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...order], holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + order.length });
   };
   // A probe that found no live pin sent nothing: the selector answers the pinned obstacle `no_pin` at its selection.
   const noPinDraws = NO_PIN_DRAWS.get(r.id);

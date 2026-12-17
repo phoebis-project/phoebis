@@ -210,7 +210,7 @@ test("the story's records give their stations, states, host and termini", async 
     assert.deepEqual(terminiOf(hold), THREE_TERMINI(['held', 'held']), id);
   }
 
-  for (const [id, strategy, kind] of [['req_51d0e2b8-7a0/1', 'round robin', 'timed'], ['req_77634945-72b/2', 'Pace', 'untimed']]) {
+  for (const [id, strategy, kind] of [['req_51d0e2b8-7a0/1', 'round robin', 'timed'], ['req_77634945-72b/5', 'Pace', 'untimed']]) {
     const exhausted = modelOf(await recordOf(id));
     assert.deepEqual(read(exhausted), [...FRESH_LINE('none', 'none'), 'content: none (taken)', 'with main: none (taken)', 'static: none (taken)', 'Pick: none (taken)', 'Exhausted: exhausted (taken)', 'Reserve: none (taken)'], id);
     assert.deepEqual([exhausted.decisive, exhausted.host, stationOf(exhausted, 'eligible').tone, stationOf(exhausted, 'exhausted').tone], ['exhausted', 'pick', 'critical', 'critical'], id);
@@ -870,7 +870,7 @@ const STORY = [
   ...['1d9c3e55-0b2', '69e30548-32e', '2e7c90a1-6d4', '4b0e9d17-c31'].flatMap((id) => [`req_${id}/1`, `req_${id}/2`]),
   'req_03ddc3af-4d5/1',
   'req_03ddc3af-4d5/2',
-  'req_77634945-72b/2',
+  'req_77634945-72b/5',
   ...['9d4c1a73-e58/1', '9d4c1a73-e58/2', '5b2e8d47-c19/1', '6e1f3b98-a24/1', '2c7d9f15-b63/1', '7a3f0c26-d81/1', '4e8b1d36-f72/1', '9f2e7c5a-c49/1', '9f2e7c5a-c49/2', 'b8c3e9d4-e61/2', '5d6f1b3a-e27/1', '5d6f1b3a-e27/2'].map((id) => `req_${id}`),
 ];
 const chipText = (c) => (c.label ? `${c.label} ${c.value}` : c.value);
