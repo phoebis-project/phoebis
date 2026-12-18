@@ -2412,14 +2412,15 @@ function walkLivePins(visit: (r: RequestLog, live: LivePin | undefined, read: Pi
  * Whether the router's step 4 moves a live pin off its account before a renewal, to the account the request's drawn
  * head stands on, which holds allowance on a plan outside overage: nightly's overage hands a standard request back
  * where the pool prefers the plan, and an API key's pin returns once it has sat the pool's dwell there. The overage
- * reads the instant the drawn heads give, since the renewal pass runs ahead of nightly's own.
+ * reads the instant the drawn heads give, since the renewal pass runs ahead of nightly's own, and reads nightly in
+ * overage strictly after it, as `inOverageAt` does.
  */
 function stepFourMoves(r: RequestLog, live: LivePin, at: number, overageFrom: number): 'overage' | 'return_to_plan' | null {
   const pool = poolById.get(r.poolId ?? '');
   const head = r.attempts[0];
   if (!pool || r.kind === 'count_tokens' || r.shape.requestedSpeed === 'fast') return null;
   const kind = (id: string) => accountById.get(id)?.kind;
-  const inOverage = (id: string) => id === 'nightly' && at >= overageFrom;
+  const inOverage = (id: string) => id === 'nightly' && at > overageFrom;
   const known = head.windows.some((w) => w.id === '5h' && w.utilization !== null) && head.windows.some((w) => w.id === '7d' && w.utilization !== null);
   const toPlan = kind(head.accountId) === 'oauth' && !inOverage(head.accountId) && known && spentWindows(head.windows).length === 0;
   if (pool.overagePolicy === 'prefer_plan' && kind(live.accountId) === 'oauth' && inOverage(live.accountId)) return toPlan ? 'overage' : null;
