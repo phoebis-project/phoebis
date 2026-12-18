@@ -471,6 +471,10 @@ async fn every_400_sentence_is_answered_one_by_one() {
     let c = condition();
     let seventeen = vec![c.clone(); 17];
     let long = "x".repeat(257);
+    assert!(
+        Preset::at(SUMMARY, UNSHIPPED_VERSION).is_none(),
+        "the table lacks version {UNSHIPPED_VERSION}"
+    );
     let creates: Vec<(Value, &str)> = vec![
         (j!({"name": "G", "conditions": [c]}), "id is required"),
         (
@@ -536,7 +540,11 @@ async fn every_400_sentence_is_answered_one_by_one() {
         ),
         (
             j!({"id": "g1", "name": "G", "conditions": [c], "preset_version": 1}),
-            "preset_version applies on edit",
+            "preset_version needs preset",
+        ),
+        (
+            j!({"id": "g1", "name": "G", "conditions": [c], "preset": SUMMARY, "preset_version": UNSHIPPED_VERSION}),
+            "preset_version is not a shipped version of subagent-status-summary",
         ),
         (
             j!({"id": "g1", "name": "G", "conditions": [c], "color": "red"}),
@@ -1434,6 +1442,28 @@ async fn a_create_from_the_preset_with_the_bodys_own_conditions_and_description_
         "the stamp is the preset's, and customized says the conditions left it"
     );
     assert_eq!(show(app, &cookie, "/admin/guardrails/mine").await, answer);
+}
+
+#[tokio::test]
+async fn a_create_at_a_shipped_version_behind_the_current_one_takes_that_versions_conditions_and_stamp(
+) {
+    let (parts, cookie) = seeded().await;
+    let first = Preset::at(SUMMARY, 1).expect("the table keeps version 1");
+    let response = post(
+        &parts.app,
+        "/admin/guardrails",
+        &j!({"id": "older", "preset": SUMMARY, "preset_version": 1}).to_string(),
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let answer = json(response).await;
+    assert_eq!(answer["conditions"], views(&first.conditions));
+    assert_eq!(
+        answer["preset"],
+        j!({"id": SUMMARY, "version": 1, "current_version": 2, "customized": false}),
+        "the stamp is version 1's, with the update available"
+    );
 }
 
 #[tokio::test]

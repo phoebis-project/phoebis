@@ -10,6 +10,10 @@ the first release, 0.1.0.
   member's `fit` reads, and so do `POST /admin/pools`, `PATCH /admin/pools/{id}` and `PUT /admin/pools/{id}/members` in
   the pool they answer ([API reference](api-reference.md)). The releases up to 0.4.1 answer no such member, and a
   member with a spent window reads `spent` in its `fit` with no word of its line.
+- `POST /admin/guardrails` takes `preset_version` beside `preset`, a version of the preset that the router ships, and
+  the guardrail carries that version's stamp and, where the body leaves them out, its name, mode and conditions
+  ([API reference](api-reference.md)), where the releases up to 0.4.1 refuse the member on a create and stamp the
+  preset's current version.
 
 ## 0.4.1
 

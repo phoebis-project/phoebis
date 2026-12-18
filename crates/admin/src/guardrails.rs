@@ -72,15 +72,16 @@ pub(crate) struct GuardrailInput {
     /// index in this list.
     #[serde(default)]
     conditions: Option<Vec<ConditionView>>,
-    /// On a create alone, the id of a preset from `GET /admin/guardrails/presets`. Its current version supplies
-    /// `name`, `mode` and `conditions` where the body leaves them out, and the guardrail carries the preset's id and
-    /// version whatever the body changed.
+    /// On a create alone, the id of a preset from `GET /admin/guardrails/presets`. Its current version, or the one
+    /// `preset_version` names, supplies `name`, `mode` and `conditions` where the body leaves them out, and the
+    /// guardrail carries the preset's id and that version whatever the body changed.
     #[serde(default)]
     #[schema(example = "subagent-status-summary")]
     preset: Option<String>,
-    /// On an edit alone, of a guardrail created from a preset: a version this build ships of that preset, which the
-    /// guardrail's `preset.version` moves to. The update to the current preset sends it with that version's
-    /// `conditions`.
+    /// A version this build ships of a preset. On a create, a version of `preset`, which supplies what the body leaves
+    /// out and the guardrail's `preset.version` in place of the current version. On an edit of a guardrail created
+    /// from a preset, a version of that preset, which the guardrail's `preset.version` moves to. The update to the
+    /// current preset sends it with that version's `conditions`.
     #[serde(default)]
     preset_version: Option<u32>,
     /// The pools the guardrail is attached to. A pool newly named takes the guardrail at the end of its list, a pool
@@ -624,7 +625,7 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Response {
     request_body(content = GuardrailInput, content_type = "application/json"),
     responses(
         (status = 201, description = "The guardrail, the same shape as a row of `GET /admin/guardrails`.", body = Guardrail),
-        (status = 400, description = "- `action is block`\n- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `conditions holds 1 to 16 entries`\n- `conditions[{i}]: {reason}`: the condition's index and the reason it is refused (`conditions[1]: value is required`)\n- `description is at most 256 bytes`\n- `id is required`\n- `id is reserved`: `presets` and `test`, which the routes beside `GET /admin/guardrails/{id}` take\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `key {id} would hold more than 64 guardrails`, with nothing written\n- `keys lists {id} twice`\n- `mode is observe or enforce`\n- `name is at most 256 bytes`\n- `name is required`\n- `name must not contain \"{phrase}\"`: the phrase the name carries, `model:`, `OAuth token has been revoked` or `prompt is too long`, each matched in any case\n- `pool {id} would hold more than 64 guardrails`, with nothing written\n- `pools lists {id} twice`\n- `preset_version applies on edit`\n- `unknown preset {id}`: an id `GET /admin/guardrails/presets` does not list", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = "- `action is block`\n- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `conditions holds 1 to 16 entries`\n- `conditions[{i}]: {reason}`: the condition's index and the reason it is refused (`conditions[1]: value is required`)\n- `description is at most 256 bytes`\n- `id is required`\n- `id is reserved`: `presets` and `test`, which the routes beside `GET /admin/guardrails/{id}` take\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `key {id} would hold more than 64 guardrails`, with nothing written\n- `keys lists {id} twice`\n- `mode is observe or enforce`\n- `name is at most 256 bytes`\n- `name is required`\n- `name must not contain \"{phrase}\"`: the phrase the name carries, `model:`, `OAuth token has been revoked` or `prompt is too long`, each matched in any case\n- `pool {id} would hold more than 64 guardrails`, with nothing written\n- `pools lists {id} twice`\n- `preset_version is not a shipped version of {id}`: a version the build does not ship of the preset `preset` names\n- `preset_version needs preset`\n- `unknown preset {id}`: an id `GET /admin/guardrails/presets` does not list", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "- `key {id} not found`, with nothing written\n- `pool {id} not found`, with nothing written", body = ErrorBody, example = json!({"error": "pool {id} not found"})),
         (status = 409, description = "`a guardrail with this id exists`", body = ErrorBody, example = json!({"error": "a guardrail with this id exists"})),
         (status = 500, response = StorageFailure),
@@ -636,11 +637,10 @@ pub(crate) async fn create(
     body: Bytes,
 ) -> Result<Response, Response> {
     let input: GuardrailInput = parse_object(&body)?;
-    // A new guardrail takes its stamp from `preset`, so the member that moves the stamp applies to a saved one.
-    if input.preset_version.is_some() {
+    if input.preset_version.is_some() && input.preset.is_none() {
         return Err(failure(
             StatusCode::BAD_REQUEST,
-            "preset_version applies on edit",
+            "preset_version needs preset",
         ));
     }
     let Some(id) = &input.id else {
@@ -661,12 +661,22 @@ pub(crate) async fn create(
                 .preset
                 .as_deref()
                 .map(|preset_id| {
-                    Preset::current(phoebis_guardrails::presets(), preset_id).ok_or_else(|| {
-                        failure(
-                            StatusCode::BAD_REQUEST,
-                            &format!("unknown preset {preset_id}"),
-                        )
-                    })
+                    let current = Preset::current(phoebis_guardrails::presets(), preset_id)
+                        .ok_or_else(|| {
+                            failure(
+                                StatusCode::BAD_REQUEST,
+                                &format!("unknown preset {preset_id}"),
+                            )
+                        })?;
+                    match input.preset_version {
+                        None => Ok(current),
+                        Some(version) => Preset::at(preset_id, version).ok_or_else(|| {
+                            failure(
+                                StatusCode::BAD_REQUEST,
+                                &format!("preset_version is not a shipped version of {preset_id}"),
+                            )
+                        }),
+                    }
                 })
                 .transpose()?;
             let Some(name) = input.name.as_deref().or(preset.map(|preset| preset.name)) else {
