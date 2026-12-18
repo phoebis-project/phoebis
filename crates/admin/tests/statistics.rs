@@ -1704,6 +1704,58 @@ async fn a_plan_requests_equivalent_reads_null_where_its_serving_attempts_adviso
     assert_eq!(spend["shares"]["business"], shown["cost_shares"], "{spend}");
 }
 
+/// A plan-funded request whose serving attempt carries an advisor turn with no token reads the serving attempt's
+/// Pro-week figure, as its session does, even on a model with no weight. On the test tables in force at the clock
+/// Sonnet 5.5 weighs 2 and Opus 5 has no weight, so the attempt's 10 input and 1 output tokens are 2 x (10 + 1 x 10) =
+/// 40 units, 0.8 of the Pro week's 50.
+#[tokio::test]
+async fn a_plan_requests_equivalent_leaves_out_an_advisor_turn_with_no_token_as_its_session_does() {
+    let parts = common::admin_parts_full_test_tables(None).await;
+    let row = request(
+        "r-empty-advisor",
+        common::NOW - 60_000,
+        Some("desktop"),
+        "claude-sonnet-5-5",
+        "succeeded",
+        200,
+        "inference",
+    );
+    let served = AttemptRecord {
+        tier: Some("default_claude_max_20x".into()),
+        input_tokens: Some(10),
+        output_tokens: Some(1),
+        cache_read_tokens: None,
+        iterations: vec![IterationRecord {
+            place: 1,
+            canonical_model: "claude-opus-5".into(),
+            input_tokens: 0,
+            output_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_5m_tokens: 0,
+            cache_write_1h_tokens: 0,
+        }],
+        ..attempt("r-empty-advisor", "business", 200)
+    };
+    parts.db.insert_request(&row, &[served], None).unwrap();
+    let cookie = login(&parts.app, "admin-secret").await;
+    let shown = json(get(&parts.app, "/admin/requests/r-empty-advisor", Some(&cookie)).await).await
+        ["request"]
+        .clone();
+    let close = |got: &serde_json::Value, want: f64| {
+        got.as_f64().is_some_and(|got| (got - want).abs() < 1e-12)
+    };
+    assert!(close(&shown["cost_equivalent"], 0.8), "{shown}");
+    let sessions = json(get(&parts.app, "/admin/sessions", Some(&cookie)).await).await;
+    let spend = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|session| session["session_id"] == "s1")
+        .unwrap_or_else(|| panic!("no row for s1: {sessions}"))["spend"]
+        .clone();
+    assert!(close(&spend["equivalent"], 0.8), "{spend}");
+}
+
 /// The breakdown answers the shares only where a filter names one account, so the grouped read without one asserts
 /// the Pro-week figure and the filtered read the shares.
 #[tokio::test]

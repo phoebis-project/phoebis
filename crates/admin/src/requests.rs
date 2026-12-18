@@ -13,7 +13,9 @@ use phoebis_ledger::{
     Direction, Funding, LiveKeys, Patterns, PlanTables, PriceRevisions, Priced, RequestCursor,
     RequestFilter, RequestOrder, RequestRecord, RowKey, WindowShares,
 };
-use phoebis_routing::{UtilizationSample, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_OVERAGE_INCLUDED};
+use phoebis_routing::{
+    PinUsage, UtilizationSample, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_OVERAGE_INCLUDED,
+};
 use serde_json::Value;
 use utoipa::ToSchema;
 
@@ -172,10 +174,10 @@ pub(crate) struct RequestSummary {
     /// tier. A free call under `share_reason` lists the windows its account tier sizes alone, each at zero.
     pub cost_shares: Option<BTreeMap<String, Option<f64>>>,
     /// Null for a request billed in dollars, as `cost_shares`, and for a plan-funded request the cost model cannot
-    /// price, on a model without a weight or with an advisor turn of its serving attempt on one. Else the usage of the
-    /// serving attempt and of each advisor turn it carries as the share of the Pro 7-day window, a turn at its own
-    /// model and the band of its own prompt, the cost model's units over the Pro capacity under the request's regime,
-    /// whatever account tier served it.
+    /// price, on a model without a weight or with a serving attempt whose advisor turn on one holds a token. Else the
+    /// usage of the serving attempt and of each advisor turn it carries as the share of the Pro 7-day window, a turn at
+    /// its own model and the band of its own prompt, the cost model's units over the Pro capacity under the request's
+    /// regime, whatever account tier served it.
     pub cost_equivalent: Option<f64>,
     /// `client_classifier` where `cost_shares` and `cost_equivalent` read zero by rule and the attempts the plan paid
     /// add zero dollars to `cost_usd`, for a request whose `classifier` reads `client` under a subscription window.
@@ -636,6 +638,9 @@ pub(crate) fn request_summary(
             let turns: Vec<(RowKey<'_>, Priced)> = a
                 .iterations
                 .iter()
+                // A turn with no token prices nothing, and the session's sum skips such a row, so a model with no
+                // weight nulls neither figure for it.
+                .filter(|turn| turn.usage() != PinUsage::default())
                 .map(|turn| {
                     let usage = turn.usage();
                     let turn_key = RowKey {

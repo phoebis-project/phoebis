@@ -1039,7 +1039,7 @@ export interface RequestLog {
   /**
    * The usage of the serving attempt and of each advisor turn it carries as the share of the Pro 7-day window, a turn
    * at its own model, whatever account tier served it: the Pro-week figure. Null for a billed request and for a
-   * plan-funded request on a model without a weight or with an advisor turn of its serving attempt on one.
+   * plan-funded request on a model without a weight or with a serving attempt whose advisor turn on one holds a token.
    */
   costEquivalent: number | null;
   costShares: CostShares | null;
