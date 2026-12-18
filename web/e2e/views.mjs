@@ -13096,8 +13096,8 @@ async function tableColumns(theme, view, selector, fill, fixed = 0, { overflowRe
       return boxes.filter((b, i) => i > 0 && b.top >= boxes[i - 1].bottom - 1).length + 1;
     };
     // A wrapping cell's flex row drops its items under each other, so its need is its widest single item, a run of
-    // text among them (a figure before its badges), and a cell of the column without a flex row (its header) reads as
-    // any other.
+    // text among them (a figure before its badges), or the widest of the cell's lines beside that row (a sub line under
+    // the figure), which keep theirs whole. A cell of the column without a flex row (its header) reads as any other.
     const widestItem = (c) => {
       const flex = [c, ...c.children].find((n) => ['flex', 'inline-flex'].includes(getComputedStyle(n).display));
       if (!flex) return inlineWidth(c);
@@ -13110,7 +13110,8 @@ async function tableColumns(theme, view, selector, fill, fixed = 0, { overflowRe
         }
         return n.nodeType === Node.ELEMENT_NODE && !['absolute', 'fixed'].includes(getComputedStyle(n).position) ? [n.getBoundingClientRect().width] : [];
       });
-      return Math.max(0, ...widths);
+      const beside = flex === c ? [] : [...c.children].filter((n) => n !== flex && !['absolute', 'fixed'].includes(getComputedStyle(n).position)).map(inlineWidth);
+      return Math.max(0, ...widths, ...beside);
     };
     const columns = ths.map((th, i) => {
       const cells = [th, ...rows.map((r) => r.children[i])];
