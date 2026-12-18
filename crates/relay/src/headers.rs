@@ -397,11 +397,11 @@ const TOOL_PROVENANCE_FOLLOWS: [&str; 7] = [
     "mid-conversation-tool-changes-2026-07-01",
 ];
 
-/// Splits `value`, drops every `drop` entry, applies the OAuth claim (inserted for an OAuth account and
-/// stripped for an API key), then adds each `inject` item whose `wire_name` the list still lacks:
-/// `tool-provenance-2026-10-26` behind the last token of `TOOL_PROVENANCE_FOLLOWS` that the list holds, where the
-/// first-party client writes it, and each other item at the end. Returns the merged line and exactly the items it
-/// added, so a client-sent beta of the same name is never reported as the relay's own.
+/// Splits `value`, drops every `drop` entry, adds each `inject` item whose `wire_name` the list still lacks
+/// (`tool-provenance-2026-10-26` behind the last token of `TOOL_PROVENANCE_FOLLOWS` that the list holds, where the
+/// first-party client writes it, and each other item at the end), then applies the OAuth claim (inserted for an OAuth
+/// account and stripped for an API key). Returns the merged line and exactly the items it added, so a client-sent beta
+/// of the same name is never reported as the relay's own.
 fn betas(
     value: &str,
     kind: &CredentialKind,
