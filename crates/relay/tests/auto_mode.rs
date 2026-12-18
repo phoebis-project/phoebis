@@ -8,9 +8,8 @@ use fake_upstream::{FakeUpstream, RecordedRequest, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_profile::fixtures::{
     body, inference_head, with_dangerous_tool_use_beta, with_safeguards, BodyFixture, FixtureKind,
-    SAFEGUARDS_MEMBER,
+    DANGEROUS_TOOL_USE_BETA, SAFEGUARDS_MEMBER,
 };
-use phoebis_profile::DANGEROUS_TOOL_USE_BETA;
 use tower::ServiceExt;
 
 const OA: &str = "sk-ant-oat01-AAAA0001";

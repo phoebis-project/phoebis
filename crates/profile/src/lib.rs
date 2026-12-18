@@ -5,10 +5,6 @@ pub mod catalog;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 
-/// The beta that asks the upstream to review each tool use. It lives here, below the relay, so the relay's drop and
-/// the fixture heads that carry it name one value.
-pub const DANGEROUS_TOOL_USE_BETA: &str = "dangerous-tool-use-2026-09-03";
-
 /// The two TLS planes the measured client speaks, each with its own recorded hello and connector settings.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plane {

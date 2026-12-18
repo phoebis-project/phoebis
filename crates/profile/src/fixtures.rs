@@ -77,6 +77,10 @@ pub fn with_safeguards(body: &[u8]) -> Vec<u8> {
     [&body[..at], splice.as_bytes(), &body[at..]].concat()
 }
 
+/// The beta that asks the upstream to review each tool use. `with_dangerous_tool_use_beta` appends it to a head, and
+/// the relay and router suites look for this one value in what reaches the upstream.
+pub const DANGEROUS_TOOL_USE_BETA: &str = "dangerous-tool-use-2026-09-03";
+
 /// A raw fixture head (`inference_head` answers `&'static [u8]`) with the beta appended to its `anthropic-beta`
 /// line; the relay suites hand it to `request_from_fixture`, the router suite to `fake_upstream::parse_head`.
 pub fn with_dangerous_tool_use_beta(head: &[u8]) -> Vec<u8> {
@@ -93,7 +97,7 @@ pub fn with_dangerous_tool_use_beta(head: &[u8]) -> Vec<u8> {
                     .count();
             out.extend_from_slice(&line[..end]);
             out.push(b',');
-            out.extend_from_slice(crate::DANGEROUS_TOOL_USE_BETA.as_bytes());
+            out.extend_from_slice(DANGEROUS_TOOL_USE_BETA.as_bytes());
             out.extend_from_slice(&line[end..]);
             found = true;
         } else {

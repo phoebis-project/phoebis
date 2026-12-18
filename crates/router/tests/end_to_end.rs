@@ -5,7 +5,7 @@ mod common;
 use fake_upstream::{parse_head, Captured, FakeUpstream, Respond, Rule};
 use phoebis_profile::fixtures::{
     body, control_response, inference_head, with_dangerous_tool_use_beta, with_safeguards,
-    BodyFixture, ControlFixture, FixtureKind, SAFEGUARDS_MEMBER,
+    BodyFixture, ControlFixture, FixtureKind, DANGEROUS_TOOL_USE_BETA, SAFEGUARDS_MEMBER,
 };
 use std::net::TcpListener;
 use std::sync::Mutex;
@@ -1285,9 +1285,7 @@ async fn a_session_post_carries_the_safeguards_member_and_its_beta_to_the_upstre
             .collect();
         (
             r.body.windows(member.len()).any(|w| w == member),
-            betas
-                .iter()
-                .any(|b| b == phoebis_profile::DANGEROUS_TOOL_USE_BETA),
+            betas.iter().any(|b| b == DANGEROUS_TOOL_USE_BETA),
         )
     };
 
