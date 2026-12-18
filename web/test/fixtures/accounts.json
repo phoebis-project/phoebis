@@ -735,7 +735,19 @@
         "overage": null,
         "profile": null,
         "subscription": null,
-        "windows": [],
+        "windows": [
+          {
+            "id": "seven_day",
+            "utilization": 0.91,
+            "resets_at": 1791980200000,
+            "observed_at": 1791720880000,
+            "projection": 0.91,
+            "horizon": 1791739000000,
+            "burn": 0.0,
+            "demand": 0.0,
+            "lead": 0.33857142857142863
+          }
+        ],
         "slow_down": null,
         "fast_lane": null,
         "feature_grants": [
@@ -753,8 +765,8 @@
           "lifetime": 0
         },
         "usage": {
-          "error": "the poll has not read this account yet",
-          "fetched_at": null,
+          "error": null,
+          "fetched_at": 1791720880000,
           "held_until": null,
           "poll": null
         },

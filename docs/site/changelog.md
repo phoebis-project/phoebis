@@ -3,6 +3,14 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- `GET /admin/pools` answers each member's `line`, `at_ceiling` or `fable_reserved` where a line closes the member to a
+  new session of a model with no week of its own and null otherwise, from the router's close state whatever the
+  member's `fit` reads, and so do `POST /admin/pools`, `PATCH /admin/pools/{id}` and `PUT /admin/pools/{id}/members` in
+  the pool they answer ([API reference](api-reference.md)). The releases up to 0.4.1 answer no such member, and a
+  member with a spent window reads `spent` in its `fit` with no word of its line.
+
 ## 0.4.1
 
 - A pool's Delete on the Pools view advises a move or a delete of the pool's keys: its confirm reads "Deletes the pool

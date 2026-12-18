@@ -7003,7 +7003,7 @@
             "affinity_ttl_seconds": 3600,
             "overage_policy": "prefer_plan",
             "five_hour_ceiling": 0.95,
-            "weekly_ceiling": 1.0,
+            "weekly_ceiling": 0.9,
             "protect_fable_allowance": "off",
             "model_rules": [],
             "body_capture_hours": 0,

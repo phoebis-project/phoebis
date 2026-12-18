@@ -1557,6 +1557,10 @@ pub struct AccountProjection {
     /// week left, whatever the pool's `protect_fable_allowance`. `None` for a paid source, an account with no Fable
     /// reading and under a cost model with no week factor.
     pub fable_line: Option<f64>,
+    /// The line that `closed_at` names on the account for a request judged in `seven_day`, the request the fit reads,
+    /// whatever `base_fit` words: a spent window reads `spent` there ahead of the line. `None` for an account open to
+    /// that request, a paid source and an account with no prediction of a closing window.
+    pub line: Option<Line>,
     /// The slow-down entry in force for the account at the ask's instant, read through `slow_down_in_force`: `None`
     /// where the pool's switch is off, the account is an api_key one, an untiered one or one with no 5-hour reading,
     /// the entry was read before its window's passed reset, or no pinned selection has read it since the last purge or
@@ -3416,6 +3420,8 @@ fn projections(
                 pace_score: pace.score,
                 fable_reservation: pace.fable_reservation,
                 fable_line: fable_figure(state, snapshot, account_id, now),
+                line: closed_at(state, snapshot, pool, account_id, SEVEN_DAY, now)
+                    .map(|closed| closed.line),
                 slow_down: state
                     .slow_down_in_force(pool, account_id, now)
                     .map(|entry| AccountSlowDown {

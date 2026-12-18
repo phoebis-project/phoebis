@@ -19396,6 +19396,53 @@ async fn the_projection_words_a_closed_window_by_its_line() {
 }
 
 #[tokio::test]
+async fn a_spent_members_projection_names_the_line_its_noted_close_holds_within_the_margin() {
+    use phoebis_routing::Line;
+    let store = seeded_oauth(&["a", "b"]);
+    with_tier(&store, "a");
+    let mut pool = store.pool("p").unwrap().unwrap();
+    pool.weekly_ceiling = 0.9;
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    // a's 5-hour window is spent and its 7-day window stands at the ceiling, so the selection lands on b and notes a's
+    // close at the ceiling line.
+    handle.report(windows("a", 1.0, 0.90, 1_000)).await;
+    handle.report(windows("b", 0.1, 0.1, 1_000)).await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        landed_on(handle.select(request(&handle, None, 1_000)).await.unwrap()).0,
+        "b"
+    );
+    // a's fit, its line and its 7-day prediction.
+    let read = |projections: &[phoebis_routing::AccountProjection]| {
+        let a = projection_of_account(projections, "a");
+        let predicted = a.windows.get(SEVEN_DAY).map(|window| window.predicted);
+        (a.base_fit.fit, a.line, predicted)
+    };
+    now.store(2_000, Ordering::SeqCst);
+    handle.report(windows("a", 1.0, 0.89, 2_000)).await;
+    let within = handle.projections("p").await.unwrap();
+    let (fit, line, predicted) = read(&within);
+    assert!(close(predicted, 0.89), "{within:?}");
+    assert_eq!(
+        (fit, line),
+        ("spent", Some(Line::Ceiling)),
+        "within the margin the noted close holds: {within:?}"
+    );
+    now.store(3_000, Ordering::SeqCst);
+    handle.report(windows("a", 1.0, 0.87, 3_000)).await;
+    let past = handle.projections("p").await.unwrap();
+    let (fit, line, predicted) = read(&past);
+    assert!(close(predicted, 0.87), "{past:?}");
+    assert_eq!(
+        (fit, line),
+        ("spent", None),
+        "past the margin the account is open to the request: {past:?}"
+    );
+}
+
+#[tokio::test]
 async fn the_projections_ask_answers_the_slow_down_read_and_the_demand_beside_the_projection() {
     let now = Arc::new(AtomicI64::new(AT));
     let store = shedding_store(&["a"]);

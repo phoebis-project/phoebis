@@ -4070,15 +4070,16 @@ async fn every_route_is_captured_and_holds_its_shape() {
         .as_str()
         .expect("a created key answers its secret once")
         .to_string();
-    // The pool `runway` over `runway-plan` and `spare-plan` with its 5-hour ceiling named, and its key `laptop`, both
-    // created fourteen minutes back on a clock stepped there, so the key's generation stands apart from the capture's
-    // instant and the pool stands ahead of its key and of the placements in it. The step stays inside the admin
-    // session's idle limit of fifteen minutes, so the cookie answers again at the capture's instant. The pool's label
-    // sorts after Main's and the key's after Desktop's, so `main` and `desktop` stay their lists' first rows.
+    // The pool `runway` over `runway-plan` and `spare-plan` with its 5-hour ceiling named and its weekly ceiling at 0.9,
+    // which `spare-plan`'s 7-day reading below stands over, and its key `laptop`, both created fourteen minutes back on
+    // a clock stepped there, so the key's generation stands apart from the capture's instant and the pool stands ahead
+    // of its key and of the placements in it. The step stays inside the admin session's idle limit of fifteen minutes,
+    // so the cookie answers again at the capture's instant. The pool's label sorts after Main's and the key's after
+    // Desktop's, so `main` and `desktop` stay their lists' first rows.
     parts
         .clock_cell
         .store(now - 840_000, std::sync::atomic::Ordering::SeqCst);
-    let response = post(app, "/admin/pools", r#"{"id":"runway","label":"Runway","strategy":"priority","five_hour_ceiling":0.95,"members":[{"account_id":"runway-plan","priority":0},{"account_id":"spare-plan","priority":1}]}"#, Some(&cookie)).await;
+    let response = post(app, "/admin/pools", r#"{"id":"runway","label":"Runway","strategy":"priority","five_hour_ceiling":0.95,"weekly_ceiling":0.9,"members":[{"account_id":"runway-plan","priority":0},{"account_id":"spare-plan","priority":1}]}"#, Some(&cookie)).await;
     assert_eq!(response.status(), 201, "the runway pool is created");
     let laptop = json(
         post(
@@ -4520,6 +4521,32 @@ async fn every_route_is_captured_and_holds_its_shape() {
                 phoebis_routing::WindowReading {
                     utilization: 0.97,
                     reset: Some(now + 7_200_000),
+                    observed_at: now - 120_000,
+                    source: phoebis_routing::WindowSource::Head,
+                    plan: None,
+                    tier: None,
+                },
+            ),
+            incarnation: 1,
+            source_request_id: None,
+        })
+        .await;
+    // `spare-plan`'s 7-day window over the pool's weekly ceiling, so the pools answer holds a member at a line. No
+    // session stands on the account, so no session's runway moves. Read after the laptop session's placements, since
+    // the line would refuse the first of them on the account.
+    parts
+        .router
+        .report(phoebis_routing::Report::Sample {
+            account_id: "spare-plan".into(),
+            sample: phoebis_routing::UtilizationSample {
+                observed_at: now - 120_000,
+                ..Default::default()
+            }
+            .with(
+                phoebis_routing::SEVEN_DAY,
+                phoebis_routing::WindowReading {
+                    utilization: 0.91,
+                    reset: Some(now + 3 * DAY),
                     observed_at: now - 120_000,
                     source: phoebis_routing::WindowSource::Head,
                     plan: None,

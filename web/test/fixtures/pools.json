@@ -126,6 +126,7 @@
             "pace_score": 0.004642857142857143,
             "fable_reservation": 0.22,
             "fable_line": 0.22,
+            "line": null,
             "burn": null,
             "factor": null,
             "speed": null
@@ -161,6 +162,7 @@
             "pace_score": 1.0,
             "fable_reservation": null,
             "fable_line": null,
+            "line": null,
             "burn": null,
             "factor": null,
             "speed": null
@@ -190,6 +192,7 @@
             "pace_score": 1.0,
             "fable_reservation": null,
             "fable_line": null,
+            "line": null,
             "burn": null,
             "factor": null,
             "speed": null
@@ -566,6 +569,7 @@
             "pace_score": 42.0,
             "fable_reservation": null,
             "fable_line": null,
+            "line": null,
             "burn": 0.0,
             "factor": null,
             "speed": null
@@ -821,7 +825,7 @@
         "session_placement": "by_strategy",
         "min_shared_prefix_tokens": 20000,
         "five_hour_ceiling": 0.95,
-        "weekly_ceiling": 1.0,
+        "weekly_ceiling": 0.9,
         "protect_fable_allowance": "off",
         "model_rules": [],
         "load_shedding": true,
@@ -921,6 +925,7 @@
             "pace_score": 0.005952380952380952,
             "fable_reservation": null,
             "fable_line": null,
+            "line": null,
             "burn": null,
             "factor": null,
             "speed": null
@@ -947,10 +952,11 @@
             "budget_until": null,
             "spends": [],
             "active_pins": 0,
-            "pace_score": 0.005952380952380952,
+            "pace_score": 0.0012499999999999996,
             "fable_reservation": null,
             "fable_line": null,
-            "burn": null,
+            "line": "at_ceiling",
+            "burn": 0.0,
             "factor": null,
             "speed": null
           }
@@ -1310,6 +1316,7 @@
             "pace_score": 0.005952380952380952,
             "fable_reservation": null,
             "fable_line": null,
+            "line": null,
             "burn": null,
             "factor": 0.4430979057915315,
             "speed": 1.0
@@ -1681,6 +1688,7 @@
             "pace_score": 0.013888888888888888,
             "fable_reservation": null,
             "fable_line": null,
+            "line": null,
             "burn": null,
             "factor": null,
             "speed": null
