@@ -170,10 +170,9 @@ pub fn outbound_headers(
             .map_or(out.len(), |at| at + 1);
         out.insert(at, credential_header(kind.kind, &kind.secret));
     }
-    // The client writes its request id last of the `x-claude-` lines that follow `x-app`. An operator's `x-app`
-    // replaces the caller's line, so the generated id has no caller line to follow and goes right ahead of the
-    // credential line instead. A caller that wrote `x-app` twice gets the id behind the run after the first. The
-    // search runs afresh, since the credential insert above can land ahead of `x-app`.
+    // The client writes its request id last of the `x-claude-` lines that follow `x-app`. A caller that wrote
+    // `x-app` twice gets the id behind the run after the first. The search follows the credential insert above,
+    // which can land ahead of `x-app` and move it.
     if let Some(id) = generated {
         let at = match out
             .iter()
