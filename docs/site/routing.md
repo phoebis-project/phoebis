@@ -661,8 +661,8 @@ carries forward (see **Burn**, below). A burn the cost model cannot price adds n
 cost model does not price (a free organization, a Team or Enterprise organization whose tier the cost model does not
 hold, or a tier the profile has not named) projects its prediction alone. An API-key account has no plan window and no
 projection, and neither has a usage-based seat, so the plan readings a seat kept from before it converted project
-nothing. A pin whose agent ended (see **Shed**, below) adds no burn until its next request, since its agent sends no new
-turn, while the pin and its cache stay.
+nothing. A pin whose agent ended (see **Shed**, below) keeps its burn in the account's figures, where the burn decays as
+an idle pin's does (see **Burn**, below), while the pin and its cache stay.
 
 **The demand** What the slow-down holds back is still wanted: a session held before each request burns less than it asks
 to, and the moment the hold lifts it burns at its own pace again, so the router keeps two readings of a session's burn.
@@ -919,16 +919,16 @@ or warm. A pin a former pool left on the account is outside the round until it e
 a pin whose last refreshing request was sent in fast mode is out of the round: fast mode draws usage credits and no plan
 window, so the pin has no share to shed. In dollars, on an API-key account or one in overage, it stays in the round. A
 session that returns to standard requests brings its pin back with the plan burn it still carries. A pin whose agent
-ended is out of the round as well and out of every figure the router reads an account's pins for (the burn, a fresh
-session's prior, a move's fit, the projection and the slow-down's shares), and the round's record keeps its row under
-`ended`. A subagent ends where its last answer stopped with `end_turn`, and each agent ends where the companion mod
-released it, where the mod reported the end of its session, or where a new instance of the mod took its session over
-from a silent one. Its pin, its account and its cache stay, since the agent can come back with its whole context, a
-subagent when its main session respawns it and a main agent when its session goes on or is resumed, and the agent's next
-request brings the pin back into the walk and into every figure, the projection that fires a round among them (see **The
-projection**, above). The mark is stored with the pin, so a restart keeps such a pin out of every figure until the
-agent's next request. A pin whose session holds account state is out of the round as well (`account_bound`), since no
-round plans its move. A pin with no priced burn on the fired window is out of the round too (`no_burn`), since it has
+ended is out of the round as well: the round lists its row under `ended` in its record and walks it nowhere, while its
+burn stays in every figure the router reads an account's pins for (the burn, a fresh session's prior, a move's fit, the
+projection that fires a round and the slow-down's shares) and decays there as an idle pin's does. A subagent ends where
+its last answer stopped with `end_turn`, and each agent ends where the companion mod released it, where the mod reported
+the end of its session, or where a new instance of the mod took its session over from a silent one. Its pin, its account
+and its cache stay, since the agent can come back with its whole context, a subagent when its main session respawns it
+and a main agent when its session goes on or is resumed, and the agent's next request brings the pin back into the walk.
+The mark is stored with the pin, so it keeps the pin out of the round's walk behind a restart as well, until the agent's
+next request. A pin whose session holds account state is out of the round as well (`account_bound`), since no round
+plans its move. A pin with no priced burn on the fired window is out of the round too (`no_burn`), since it has
 nothing to shed. The round then walks the pins in that order while the burn it removed, each pin's burn on the fired
 window, is under the target. A pin with a standing mark counts its burn as removed and is skipped as `standing`, since
 its move is pending. The round never marks a pin whose mark would leave the account's other unmarked priced pins with

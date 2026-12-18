@@ -34,6 +34,10 @@ the first release, 0.1.0.
   ([The allowance route](relay.md#the-allowance-route)), where the releases up to 0.4.1 read the runway to the window's
   ceiling at each line and a move's minutes by its fit alone. A pin that the router renews in place at a line keeps its
   runway to the window's ceiling, and a lapsed pin's runways follow the placement of its next request.
+- An account's burn, projection and runways keep the decaying burn of a pin whose agent ended
+  ([Moves](routing.md#moves)), where the releases up to 0.4.1 drop that burn at the agent's end, so an account whose
+  usage short-lived subagents carry reads a higher burn and a nearer wall. On such an account a 5-hour round can fire
+  where 0.4.1 fires none, and a slow-down hold can run longer than in 0.4.1.
 
 ## 0.4.1
 

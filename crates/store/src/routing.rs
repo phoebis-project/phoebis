@@ -189,8 +189,8 @@ pub struct PinRow {
     pub effort: Option<String>,
     /// The pin's agent ended and its next request has not arrived: a subagent's turn answered with `end_turn`, an agent
     /// the companion released, or each agent of a session whose end the companion reported or that a new instance of
-    /// the companion took over from a silent one. The pool's keep leaves such a pin out of every figure until that
-    /// request.
+    /// the companion took over from a silent one. Until that request a round walks no such pin and the slow-down holds
+    /// none, while its burn decays in the account's figures as an idle pin's does.
     pub ended: bool,
     /// The thinking tokens each account produced for the session on the pin's model, by account id.
     pub thinking_sums: BTreeMap<String, ThinkingSum>,

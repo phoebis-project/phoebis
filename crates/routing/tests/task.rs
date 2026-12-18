@@ -11682,7 +11682,7 @@ fn round_among(events: &[phoebis_routing::RouterEvent]) -> phoebis_routing::Shed
 }
 
 #[tokio::test]
-async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again() {
+async fn a_round_fires_on_an_ended_agents_burn_and_leaves_its_pin_out_until_it_sends_again() {
     use phoebis_routing::{burn_average_ms, PinKeyFacts};
     let store = averaged(shedding_store(&["a", "b"]));
     with_tier(&store, "a");
@@ -11698,6 +11698,8 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
     };
     // Three pins on `a`: s1's main, the requester, s1's subagent, whose answer ended its turn, and s2's main, a live
     // sibling. The subagent burns the most and reads cold at the round, so a walk that priced it would mark it first.
+    // Over the 600 s average the requester's 1 000 input tokens burn 0.0167 of the 5-hour window an hour, the
+    // sibling's 2 000 burn 0.0333 and the subagent's 4 000 burn 0.0667.
     let requester = selected_pin(
         handle
             .select(request(&handle, Some("s1"), AT))
@@ -11742,7 +11744,7 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
         })
         .await;
     handle
-        .report(observed("a", sample_with(AT + 1_000, FIVE_HOUR, 0.9, None)))
+        .report(observed("a", sample_with(AT + 1_000, FIVE_HOUR, 0.8, None)))
         .await;
     handle.report(windows("b", 0.1, 0.1, AT + 1_000)).await;
     handle.samples().await.unwrap();
@@ -11771,7 +11773,9 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
         (session.to_string(), agent.to_string(), marked, skip, burn)
     };
 
-    // Ten minutes on, every cache but the requester's has lapsed.
+    // Ten minutes on, every cache but the requester's has lapsed, and each burn reads at e^(-599/600) of its fold.
+    // The live pins' 0.05 an hour reads 0.018 425, five hours of which over 0.8 stay under the ceiling at 0.892, so the
+    // round fires on the subagent's burn: with it the projection reads 1.015.
     let at = AT + 600_000;
     now.store(at, Ordering::SeqCst);
     handle
@@ -11790,7 +11794,18 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
             row("s1", "main", false, None, true),
             row("s1", "sub", false, Some("ended"), false),
         ],
-        "the ended pin leaves the walk before the order with no burn, and the walk marks the live sibling"
+        "the ended pin leaves the walk before the order with no burn, listed once, and the walk marks the live \
+         sibling"
+    );
+    assert!(
+        (round.burn_sum - 0.018_424_654_240).abs() < 1e-9,
+        "the burn sum is the walked pins' alone: {round:?}"
+    );
+    // The excess, (1.015 - 0.95) / 5 = 0.0130 an hour, holds the subagent's burn, and the cap's half of the burn sum
+    // lies under it.
+    assert!(
+        (round.target - 0.009_212_327_120).abs() < 1e-9,
+        "the target is the cap's share of the walked pins' burn: {round:?}"
     );
     assert_eq!(round.marks, vec![key("s2", "main")]);
     assert!(
@@ -11868,7 +11883,7 @@ async fn a_round_leaves_out_a_pin_whose_agent_ended_until_the_agent_sends_again(
 }
 
 #[tokio::test]
-async fn a_projection_leaves_out_the_burn_of_a_pin_whose_agent_ended_until_the_agent_sends_again() {
+async fn a_pin_whose_agent_ended_gives_its_account_the_burn_and_projection_it_gives_live() {
     let store = averaged(shedding_store(&["a", "b"]));
     with_tier(&store, "a");
     with_tier(&store, "b");
@@ -11934,24 +11949,21 @@ async fn a_projection_leaves_out_the_burn_of_a_pin_whose_agent_ended_until_the_a
         )
     };
 
-    // The sibling's request: five hours of its burn over 0.6 read under the ceiling, where the subagent's burn would
-    // carry the window to 1.0.
+    // The sibling's request reads both burns while the subagent's mark stands: 0.08 an hour, five hours of which
+    // carry the window from 0.6 to 1.0.
     let mut events = handle.subscribe_events();
     handle
         .select(request(&handle, Some("s2"), AT + 1_000))
         .await
         .unwrap();
     let (burn, projection) = on_a(&next_decision(&mut events).await.1);
+    assert!(close(burn, 0.08), "the burn counts the ended pin: {burn:?}");
     assert!(
-        close(burn, 0.02),
-        "the burn leaves the ended pin out: {burn:?}"
-    );
-    assert!(
-        close(projection, 0.7),
-        "the projection at the horizon leaves the ended pin out: {projection:?}"
+        close(projection, 1.0),
+        "the projection at the horizon counts the ended pin: {projection:?}"
     );
 
-    // The subagent's own request clears the mark, so its record counts the pin in both sums again.
+    // The subagent's own request at the same instant clears the mark, and its record reads the same figures.
     let mut events = handle.subscribe_events();
     handle.select(subagent(AT + 1_000)).await.unwrap();
     let (burn, projection) = on_a(&next_decision(&mut events).await.1);
@@ -11966,8 +11978,7 @@ async fn a_projection_leaves_out_the_burn_of_a_pin_whose_agent_ended_until_the_a
 }
 
 #[tokio::test]
-async fn the_slow_down_hold_divides_the_factor_among_the_live_pins_and_leaves_out_a_pin_whose_agent_ended(
-) {
+async fn the_slow_down_reads_an_ended_agents_burn_and_holds_the_live_pins_alone() {
     let now = Arc::new(AtomicI64::new(AT));
     let store = shedding_store(&["a"]);
     let mut pool = store.pool("p").unwrap().unwrap();
@@ -11977,13 +11988,14 @@ async fn the_slow_down_hold_divides_the_factor_among_the_live_pins_and_leaves_ou
     pool.shedding.burn_average_seconds = (SLOWED_AVERAGE_MS / 1_000) as u64;
     store.update_pool(&pool, pool.updated_at, "test").unwrap();
     with_tier(&store, "a");
-    // `slowed_router`'s s1, a tenth of the 5-hour window an hour on `a` at 0.9 with 40 minutes left, beside s2, whose
-    // agent burned nine times that and ended.
+    // On `a` at 0.9 with 40 minutes left, s1 burns 0.05 of the 5-hour window an hour, which stays under the ceiling
+    // until the reset, and s2 burns three times that. Together they pass the ceiling about a quarter of an hour in, a
+    // stretch under the pool's half-hour threshold, so no round fires.
     store
-        .upsert_pin(&stored_pin(&store, "s1", "a", 1, 10.0))
+        .upsert_pin(&stored_pin(&store, "s1", "a", 1, 5.0))
         .unwrap();
     store
-        .upsert_pin(&stored_pin(&store, "s2", "a", 2, 90.0))
+        .upsert_pin(&stored_pin(&store, "s2", "a", 2, 15.0))
         .unwrap();
     let handle = spawn(store, clock(&now), priced_config()).unwrap();
     handle
@@ -11992,17 +12004,14 @@ async fn the_slow_down_hold_divides_the_factor_among_the_live_pins_and_leaves_ou
             sample_with(AT, FIVE_HOUR, 0.9, Some(SLOWED_RESET)),
         ))
         .await;
-    handle
-        .report(Report::AgentEnded {
-            key_id: "k".into(),
-            session_id: "s2".into(),
-            agent_id: "main".into(),
-        })
-        .await;
     handle.samples().await.unwrap();
+    let s2_turn = |request_id: &str, at: i64| SelectRequest {
+        request_id: request_id.into(),
+        ..request(&handle, Some("s2"), at)
+    };
 
-    // The stamp one burn average back puts the ramp at 1, s1's first main turn starts its pace, and its second, 30 s
-    // on, gives it its cycle and waits.
+    // The stamp one burn average back puts the ramp at 1. s2's two main turns 30 s apart give its pin a cycle ahead of
+    // its agent's end. s1's first main turn starts its pace, and its second, 30 s on, gives it its cycle and waits.
     handle
         .select(SelectRequest {
             request_class: Some("quota".into()),
@@ -12010,6 +12019,15 @@ async fn the_slow_down_hold_divides_the_factor_among_the_live_pins_and_leaves_ou
         })
         .await
         .unwrap();
+    handle.select(s2_turn("r-s2-0", AT - 60_000)).await.unwrap();
+    handle.select(s2_turn("r-s2-1", AT - 30_000)).await.unwrap();
+    handle
+        .report(Report::AgentEnded {
+            key_id: "k".into(),
+            session_id: "s2".into(),
+            agent_id: "main".into(),
+        })
+        .await;
     handle
         .select(slowed_turn(&handle, "r-1", AT))
         .await
@@ -12033,29 +12051,23 @@ async fn the_slow_down_hold_divides_the_factor_among_the_live_pins_and_leaves_ou
         .hold
         .expect("a held outcome");
     let factor = outcome.factor.expect("the read's factor");
-
-    // s1 is the one live pin, so it takes the whole reduction: it waits its cycle over the factor, under the cap, and
-    // the account realizes the factor itself.
-    let held = (hold.until.expect("a deadline") - t2) as f64;
-    let wanted = 30_000.0 * (1.0 / factor - 1.0);
     assert!(
-        (held / wanted - 1.0).abs() < 1e-3,
-        "s1 waits its cycle over the factor, not the cap: {held} against {wanted} at {factor}"
+        factor < 0.75,
+        "the ended pin's burn carries the demand past the ceiling, to a factor under s2's three quarters of the \
+         weight: {factor}"
     );
+
+    // s2's three quarters of the weight run unheld, more than the factor leaves, so s1 alone waits the cap.
+    assert_eq!(
+        hold.until,
+        Some(t2 + 600_000),
+        "s1 waits the cap, and s2 holds no part of the plan"
+    );
+    // The account's speed counts s2 at full speed and s1 at 30 / (30 + 600): (3 x 1 + 1 x 1 / 21) / 4 = 16 / 21.
     let speed = outcome.speed.expect("the realized speed");
     assert!(
-        (speed / factor - 1.0).abs() < 1e-9,
-        "the ended pin adds no full-speed burn to the realized speed: {speed} against {factor}"
-    );
-    // The entry folds that speed into the full speed r-1's read stored, 30 s of the 30-minute average before.
-    let w = (-1.0_f64 / 60.0).exp();
-    let stored = projection_of_account(&handle.projections("p").await.unwrap(), "a")
-        .slow_down
-        .expect("the pinned reads wrote a's entry")
-        .speed;
-    assert!(
-        (stored / (w + (1.0 - w) * factor) - 1.0).abs() < 1e-9,
-        "the stored speed folds the live pins' speed alone: {stored}"
+        (speed - 0.761_904_761_905).abs() < 1e-9,
+        "the ended pin runs at full speed in the realized speed: {speed}"
     );
 }
 

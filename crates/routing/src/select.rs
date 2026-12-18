@@ -4613,34 +4613,24 @@ impl<'a> ReadContext<'a> {
 }
 
 /// The pins the account's pool keeps: a pin under a key of a pool the account left is retained until it ends and
-/// counts in neither a round nor a projection, so a former pool's pins never move this pool's figures. The keep leaves
-/// an ended agent's pin out of every figure as well, until the agent's next request.
+/// counts in neither a round nor a projection, so a former pool's pins never move this pool's figures. The keep holds
+/// an ended agent's pin, whose burn decays as an idle pin's does.
 fn in_pool<'a>(snapshot: &'a RegistrySnapshot, pool: &'a PoolRow) -> impl Fn(&PinRow) -> bool + 'a {
     in_pool_without(snapshot, pool, None)
 }
 
 /// The pool's pins without the request's own, the predicate a placement's own reads hand to the sums. `own` is the
-/// request's pin key under `Judge::Placement` and `None` on every other read. A pin whose agent ended is out, since
-/// its agent sends no new turn: its burn would hold up a projection nothing will fill, and marking it relieves
-/// nothing.
+/// request's pin key under `Judge::Placement` and `None` on every other read. A pin whose agent ended is in, so its
+/// burn decays in the sums as an idle pin's does, since the agent can come back with its whole context. A round walks
+/// no such pin and the slow-down holds none, because neither a mark nor a hold reaches a pin that sends no request.
 fn in_pool_without<'a>(
     snapshot: &'a RegistrySnapshot,
     pool: &'a PoolRow,
     own: Option<&'a PinKey>,
 ) -> impl Fn(&PinRow) -> bool + 'a {
     move |p: &PinRow| {
-        !p.ended
-            && keyed_in(snapshot, pool, p)
-            && own.is_none_or(|own| p.key_parts() != own.parts())
+        keyed_in(snapshot, pool, p) && own.is_none_or(|own| p.key_parts() != own.parts())
     }
-}
-
-/// The pool's pins whose agent ended, which the keep leaves out of every figure. A round lists them in its record.
-fn ended_in_pool<'a>(
-    snapshot: &'a RegistrySnapshot,
-    pool: &'a PoolRow,
-) -> impl Fn(&PinRow) -> bool + 'a {
-    move |p: &PinRow| p.ended && keyed_in(snapshot, pool, p)
 }
 
 /// A pin counts in its key's pool, so a former pool's pins never move this pool's figures.
@@ -4989,11 +4979,11 @@ pub struct SlowDownRead {
     /// The factor the plan received, `1 - (1 - factor) x ramp`: the hold's outcome names it.
     pub ramped: f64,
     pub speed: f64,
-    /// The holds of the pool's pins on the account whose pace has a cycle, every kept pin whose agent has not ended
-    /// weighted by its priced decayed rate on `five_hour`: a pin without a cycle runs unheld and a pin whose cycle is
-    /// too long for the cap is held at the cap, and the rest share the remaining reduction at one speed, so the
-    /// account's pins realize the ramped factor together as far as the cap lets them. Empty while no live pin on the
-    /// account has a cycle.
+    /// The holds of the pool's pins on the account whose pace has a cycle, every kept pin weighted by its priced
+    /// decayed rate on `five_hour`: a pin without a cycle runs unheld, as a pin whose agent ended does, and a pin whose
+    /// cycle is too long for the cap is held at the cap, and the rest share the remaining reduction at one speed, so
+    /// the account's pins realize the ramped factor together as far as the cap lets them. Empty while no live pin on
+    /// the account has a cycle.
     pub plan: Vec<PinHold>,
     /// The speed the account's pins realize under the plan, `sum(b x s) / sum(b)` over the pins `plan` weighs, with
     /// `s = c / (c + h)` and `s = 1` for a pin without a cycle, so 1 while the plan is empty: the one figure the
@@ -5110,7 +5100,8 @@ pub(crate) fn slow_down_of(
     let ramp = slow_down_ramp(state, pool, account_id, factor, now);
     let ramped = 1.0 - (1.0 - factor) * ramp;
     // Every kept pin, each weighted by its own priced burn on the window: a pin without a cycle is never held, but its
-    // burn runs at full speed and weighs in the speed the demand divides by.
+    // burn runs at full speed and weighs in the speed the demand divides by. A pin whose agent ended joins with no
+    // cycle whatever its pace kept, since no hold reaches a pin that sends no request.
     let pins: Vec<(PinKey, Option<f64>, f64)> = state
         .pins_on(account_id, &in_pool(snapshot, pool))
         .into_iter()
@@ -5118,7 +5109,7 @@ pub(crate) fn slow_down_of(
             let cycle = state
                 .pin_pace(&p.key())
                 .and_then(|pace| pace.cycle_ms)
-                .filter(|cycle| *cycle > 0.0);
+                .filter(|cycle| !p.ended && *cycle > 0.0);
             let weight = state
                 .share()
                 .rate(
@@ -7924,8 +7915,8 @@ fn left_out_as(
     if unit == BurnUnit::WindowShare && on_fast_lane {
         return Some(RoundSkip::FastLane);
     }
-    // The keep left a pin whose agent ended out of every figure, so the round lists it for its record and walks it
-    // nowhere, its pin and cache kept for a respawn. A fast-lane pin keeps its word whatever its agent did.
+    // A pin whose agent ended sends no new turn, so the round lists it for its record and walks it nowhere, its pin
+    // and cache kept for a respawn. A fast-lane pin keeps its word whatever its agent did.
     if pin.ended {
         return Some(RoundSkip::Ended);
     }
@@ -7984,21 +7975,23 @@ fn round_share(
 /// the rest by burn over the dropped thinking at the weight of output, then warm by burn over the rewrite plus that
 /// weighted drop, each move read at the pin's own destination, bounded by `warm_sessions`, a fast-lane pin out of a
 /// window-share round, a pin with no priced burn on the trigger's window out of any round, since it has no share of it
-/// to shed, a pin whose agent ended out of any round too, since its agent sends no new turn and marking its decayed
-/// burn relieves nothing, and a pin whose session holds account state out of any round (`account_bound`), since it
-/// stays on its account until a portable turn of the conversation, or until a request bound by web search results or
-/// advisor results alone leaves it because its account cannot serve in time), then walked while the removed burn is
-/// under the target, `min(excess, shed_cap x burn_sum)` on the trigger's window. Once one pin's burn covers what the
-/// target still asks, the walk marks the covering pin whose move costs the least, `cheapest` on the record, rather than
-/// the next in the order: a warm pin's rewrite plus the share of the thinking its move drops, and a cold pin's share of
-/// that thinking alone. Where no covering pin has a destination, the walk marks the pin at its position only where its
-/// burn covers `SHED_MARK_SHARE` of the rest, `sliver` otherwise. A standing mark is a move pending, so its burn counts
-/// as removed and the pin is skipped. A pin whose mark would leave the account's other unmarked priced pins under
-/// `SHED_MARK_SHARE` of the burn sum is never marked, `last_pin` before its gate is read, while no unpriced pin stands
-/// unmarked. An unpriced pin is never marked, and a pin with no fitting destination counts nothing. Each mark plans a
-/// reservation on its destination, which the next pin's fit counts, so a sibling's headroom is taken once. Each pin
-/// other than the request's own is read among the members that no obstacle holds off for its own model and lane speed.
-/// The current pin's warmth, lane and `account_bound` are this request's, every other pin's the stored ones.
+/// to shed, a pin whose agent ended out of any round too, since its agent sends no new turn that a mark could move, and
+/// a pin whose session holds account state out of any round (`account_bound`), since it stays on its account until a
+/// portable turn of the conversation, or until a request bound by web search results or advisor results alone leaves it
+/// because its account cannot serve in time), then walked while the removed burn is under the target,
+/// `min(excess, shed_cap x burn_sum)` on the trigger's window. The trigger and the excess read the keep's burn, an
+/// ended agent's decaying burn among it, while `burn_sum` sums the walked pins alone, so the cap bounds a share of the
+/// burn that a round can move. Once one pin's burn covers what the target still asks, the walk marks the covering pin
+/// whose move costs the least, `cheapest` on the record, rather than the next in the order: a warm pin's rewrite plus
+/// the share of the thinking its move drops, and a cold pin's share of that thinking alone. Where no covering pin has a
+/// destination, the walk marks the pin at its position only where its burn covers `SHED_MARK_SHARE` of the rest,
+/// `sliver` otherwise. A standing mark is a move pending, so its burn counts as removed and the pin is skipped. A pin
+/// whose mark would leave the account's other unmarked priced pins under `SHED_MARK_SHARE` of the burn sum is never
+/// marked, `last_pin` before its gate is read, while no unpriced pin stands unmarked. An unpriced pin is never marked,
+/// and a pin with no fitting destination counts nothing. Each mark plans a reservation on its destination, which the
+/// next pin's fit counts, so a sibling's headroom is taken once. Each pin other than the request's own is read among
+/// the members that no obstacle holds off for its own model and lane speed. The current pin's warmth, lane and
+/// `account_bound` are this request's, every other pin's the stored ones.
 #[allow(clippy::too_many_arguments)]
 fn shed_round(
     ctx: ReadContext<'_>,
@@ -8017,7 +8010,7 @@ fn shed_round(
     let in_pool = in_pool(ctx.snapshot, pool);
     let average_ms = burn_average_ms(pool);
     // A window-share round orders by the walk's own figure, filled in below, so it lists its pins unpriced.
-    let mut pins: Vec<(PinRow, Option<f64>)> = match unit {
+    let pins: Vec<(PinRow, Option<f64>)> = match unit {
         BurnUnit::WindowShare => ctx
             .state
             .pins_on(account_id, &in_pool)
@@ -8030,13 +8023,6 @@ fn shed_round(
                 .0
         }
     };
-    // The pins whose agent ended join with no burn for the record's rows alone, each written under its word below.
-    pins.extend(
-        ctx.state
-            .pins_on(account_id, &ended_in_pool(ctx.snapshot, pool))
-            .into_iter()
-            .map(|p| (p.clone(), None)),
-    );
     let is_pin = |p: &PinRow, key: &PinKey| p.key_parts() == key.parts();
     let current_key = current.key();
     let is_current = |p: &PinRow| is_pin(p, &current_key);

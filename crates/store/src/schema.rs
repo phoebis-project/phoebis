@@ -312,8 +312,8 @@ ALTER TABLE api_keys DROP COLUMN keepalive_opt_out;
 "#;
 
 /// The plan word the exchange built from two profile flags had no reader: the term resolves its plan from the
-/// stored document and the tier. A pin carries its agent's end, so a restart keeps an ended agent's pin out of the
-/// figures. No classifier call renews a pin, so the flag for one leaves, and the classifier copy names the model
+/// stored document and the tier. A pin carries its agent's end, so a restart keeps an ended agent's pin out of a
+/// round's walk. No classifier call renews a pin, so the flag for one leaves, and the classifier copy names the model
 /// its calls ran on, which prices it. A flagged pin's count is that call's small prompt, which the router would now
 /// trust as the pin's own, so the step zeroes it and the pin's next move sizes its rewrite by the request's body, as
 /// the flag had it. A saved keepalive agent whose cause is `released` leaves, since no build writes or reads that cause

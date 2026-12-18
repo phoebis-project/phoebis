@@ -2175,8 +2175,8 @@ impl RoutingState {
     /// Marks the pin whose agent ended (a subagent's `end_turn`, the companion's release, the end of its session that
     /// the companion reported, a new instance of the companion that took its session over from a silent one) and
     /// answers whether it marked one, so the caller writes the marked row: false where no pin stands under the key or
-    /// its mark stood already. The pool's keep reads the mark, the pin and its cache stay, and the pin's next request
-    /// clears it.
+    /// its mark stood already. A round and the slow-down read the mark, the pin and its cache stay, and the pin's next
+    /// request clears it.
     pub(crate) fn mark_ended(&mut self, key: &PinKey) -> bool {
         match self.pin_mut(key) {
             Some(pin) if !pin.ended => {
@@ -3941,10 +3941,9 @@ impl RoutingState {
         (pins, sum)
     }
 
-    /// The account's burn per plan window in share per second: the kept pins not named by a live reservation (the
-    /// pool's keep leaves a pin whose agent ended out), each `share.rate` of its plain average on `tier` at `now`
-    /// decayed with `average_ms`, plus the live reservations' `burn`. A window a pin's model does not draw is absent,
-    /// an unpriced pin adds nothing.
+    /// The account's burn per plan window in share per second: the kept pins not named by a live reservation, each
+    /// `share.rate` of its plain average on `tier` at `now` decayed with `average_ms`, plus the live reservations'
+    /// `burn`. A window a pin's model does not draw is absent, an unpriced pin adds nothing.
     pub fn burn_shares(
         &self,
         account_id: &str,

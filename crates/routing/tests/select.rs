@@ -21146,15 +21146,17 @@ fn a_fresh_sessions_prior_leaves_out_the_warm_pins_a_former_pool_left_on_the_acc
 }
 
 #[test]
-fn a_fresh_sessions_prior_leaves_out_the_warm_pin_of_an_agent_that_ended() {
+fn a_fresh_sessions_prior_reads_the_decayed_burn_of_the_warm_pin_of_an_agent_that_ended() {
     let s = tiered(Pool {
         members: vec![("a", 0)],
         ..Pool::default()
     });
+    // The ended pin's burn folded one default average of 1 800 s before the selection, so it reads at e^-1.
     let mut st = loaded(vec![
         burning("s1", "a", 10_000.0, true, T),
         PinRow {
             ended: true,
+            burn_at: Some(T - 1_800_000),
             ..burning("s2", "a", 30_000.0, true, T)
         },
     ]);
@@ -21172,9 +21174,13 @@ fn a_fresh_sessions_prior_leaves_out_the_warm_pin_of_an_agent_that_ended() {
         .reservation
         .as_ref()
         .expect("the placement books");
+    // The median of the live pin's 10 000 input tokens a second and the ended pin's 30 000 x e^-1 = 11 036.383.
     assert!(
-        close(booked.burn[FIVE_HOUR], 10_000.0 / 10_000_000.0 * 3_600.0),
-        "the live pin's burn alone, where the median of both would read twice it: {booked:?}"
+        close(
+            booked.burn[FIVE_HOUR],
+            10_518.191_617_571_636 / 10_000_000.0 * 3_600.0
+        ),
+        "the median of the live pin's burn and the ended pin's decayed burn: {booked:?}"
     );
 }
 
