@@ -86,6 +86,11 @@ export function conditionReason(c: Condition): string | null {
   return null;
 }
 
+/** The routes' refusal of a preset version that the presets list does not hold for the preset. */
+export function presetVersionRefusal(presetId: string, version: number): string | null {
+  return PRESETS.some((p) => p.id === presetId && p.version === version) ? null : `preset_version is not a shipped version of ${presetId}`;
+}
+
 /** The route's refusal of a whole list, the count without an index and a condition with its own. */
 export function conditionsRefusal(conditions: Condition[] | undefined): string | null {
   const list = conditions ?? [];

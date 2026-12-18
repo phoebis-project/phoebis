@@ -1047,11 +1047,6 @@ const agentPinOf = (row: Session, i: number, r: KeepaliveRecipe & { accountId: s
   const line = { ...own, effort: effortAt(j), ended, lastInputTokens: agentTokens(i, j), lastUsedAt: r.lastRequestAt, lifecycle: r.agentState, ...(moved === null ? {} : { pinnedAt: moved.at }) };
   return pinLine(line, row.keyId, row.sessionId, servedBeside(display, line, firstSighting.get(row) ?? null), line.lastUsedAt);
 };
-/**
- * Main's auxiliary pin by its row: the router holds it and the row lists no line for it, so the pools count it beside
- * the lines.
- */
-const UNLISTED_PINS = new Map<Session, UndatedLine[]>();
 // The route lists one line per pin: on a row a companion reports, one of an agent the engine holds and has not
 // released, main's reading the row's own pin, so a session the mod released whole lists none, and on any other row
 // every pin the listing keeps inside the non-companion timeout, released or not, so the session the mod ended lists its
@@ -1421,10 +1416,8 @@ const auxiliaryOnlyRow = writtenRow(
   },
   [auxiliaryOnlyLine],
 );
-// Main's auxiliary calls ride beside its subagent's turns, so its pin was last used at the subagent's last request. An
-// auxiliary call reports no prompt size, so the pin's burn and its move's size read none.
-const auxiliaryMain = { accountId: 'overflow', agentId: 'main', effort: null, ended: false, lastInputTokens: null, lastUsedAt: auxiliaryOnlyRecipe.lastRequestAt, lifecycle: null, model: HAIKU };
-UNLISTED_PINS.set(auxiliaryOnlyRow, [pinLine(auxiliaryMain, 'laptop', AUXILIARY_ONLY_SESSION_ID, { burn: null, dollars: null }, auxiliaryMain.lastUsedAt)]);
+// Main's auxiliary calls ride beside its subagent's turns, so its pin was last used at the subagent's last request.
+const auxiliaryMain = { accountId: 'overflow', agentId: 'main', model: HAIKU };
 const WRITTEN_SESSIONS = [
   auxiliaryOnlyRow,
   writtenRow({ accountId: 'contract', agentId: 'main', burn: NO_MOD_BURN, firstSeen: NO_MOD_CREATED_AT, keyId: 'fleet', sessionId: NO_MOD_SESSION_ID }, [noModMain, noModSubagent]),
@@ -1645,13 +1638,9 @@ export const sessionsListedAt = (now: number, sessions: readonly Session[], seco
 // inside its pool's affinity window, whether or not the ledger holds the request that wrote it. The pool view reads
 // every pin under the pool's keys as its figure and each member's own on the member, so a pin on an account that left
 // the pool counts in the figure and the dashboard's sum alone.
-const recipeLastUse = (r: Pick<KeepaliveRecipe, 'lastProbeAt' | 'lastRequestAt'>): number | null => {
-  const at = laterOf(r.lastRequestAt, r.lastProbeAt);
-  return at === null ? null : Date.parse(at);
-};
 const pinKept = (r: KeepaliveRecipe, poolId: string): boolean => {
-  const last = recipeLastUse(r);
-  return last !== null && NOW - last <= affinityTtlMsOf(poolId);
+  const last = laterOf(r.lastRequestAt, r.lastProbeAt);
+  return last !== null && NOW - Date.parse(last) <= affinityTtlMsOf(poolId);
 };
 type Pin = { agentId: string; keyId: string; sessionId: string };
 /** The pins by their account, keyed `key|session|agent|model` so a pin a recipe and a line name counts once. */
@@ -1667,7 +1656,7 @@ for (const r of RECIPES) {
 // no line.
 for (const s of SESSIONS) for (const line of s.agentContexts) pinOn(line.accountId, s.keyId, s.sessionId, line.agentId, line.model);
 // Main's auxiliary pin draws no line, but the router holds it, so the pools count it as they count every pin.
-for (const line of UNLISTED_PINS.get(auxiliaryOnlyRow) ?? []) pinOn(line.accountId, auxiliaryOnlyRow.keyId, auxiliaryOnlyRow.sessionId, line.agentId, line.model);
+pinOn(auxiliaryMain.accountId, auxiliaryOnlyRow.keyId, auxiliaryOnlyRow.sessionId, auxiliaryMain.agentId, auxiliaryMain.model);
 const underKeys = (pins: ReadonlyMap<string, Pin>, keyIds: ReadonlySet<string>) => [...pins.values()].filter((pin) => keyIds.has(pin.keyId));
 const pinsUnder = (keyIds: ReadonlySet<string>) => [...PINS.values()].flatMap((pins) => underKeys(pins, keyIds));
 /**

@@ -27,7 +27,7 @@ import { ACCOUNTS, NO_CREDENTIAL, QUOTA_HISTORY, USAGE_RATE_LIMITED_IDS, account
 import { RECONCILIATIONS, breakdownOf, burnOf, passesRequestMembers, placementsOf, reconciliationsOf, refusalCategoriesOf, reportedFromOf, rewritesOf, seriesOf, unusedAllowanceOf, wholeHoursOf } from './analytics';
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
-import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, repeatedId, sameConditions, withAttachments } from './guardrails';
+import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt } from './operations';
 import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, resolvedFor, servedFigures, type KeyRow, type PoolRow } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
@@ -1054,7 +1054,8 @@ export class MockApi implements Api {
     if (GUARDRAIL_RESERVED_IDS.includes(id)) throw new ApiError(400, 'id is reserved', null);
     if (this.guardrails.some((g) => g.id === id)) throw new ApiError(409, GUARDRAIL_TAKEN, null);
     if (input.preset !== undefined && preset === undefined) throw new ApiError(400, `unknown preset ${input.preset}`, null);
-    if (preset !== undefined && input.presetVersion !== undefined && !PRESETS.some((p) => p.id === preset.id && p.version === input.presetVersion)) throw new ApiError(400, `preset_version is not a shipped version of ${preset.id}`, null);
+    const versionRefusal = preset === undefined || input.presetVersion === undefined ? null : presetVersionRefusal(preset.id, input.presetVersion);
+    if (versionRefusal !== null) throw new ApiError(400, versionRefusal, null);
     const name = input.name ?? preset?.name;
     if (name === undefined) throw new ApiError(400, 'name is required', null);
     const fields = this.guardrailFieldRefusal({ ...input, name });
@@ -1747,8 +1748,8 @@ export class MockApi implements Api {
     let stamp = current.preset;
     if (input.presetVersion !== undefined) {
       if (stamp === null) throw new ApiError(400, 'guardrail has no preset', null);
-      const presetId = stamp.id;
-      if (!PRESETS.some((p) => p.id === presetId && p.version === input.presetVersion)) throw new ApiError(400, `preset_version is not a shipped version of ${presetId}`, null);
+      const versionRefusal = presetVersionRefusal(stamp.id, input.presetVersion);
+      if (versionRefusal !== null) throw new ApiError(400, versionRefusal, null);
       stamp = { ...stamp, version: input.presetVersion };
     }
     const refusal = this.guardrailFieldRefusal(input) ?? (input.conditions === undefined ? null : conditionsRefusal(input.conditions)) ?? subjectsTwice(input);

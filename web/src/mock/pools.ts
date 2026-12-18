@@ -18,7 +18,7 @@ import { DAY, DELETED_HOLDER_END, MINUTE, NOW, ago, ahead, clock, daysAgo, endOf
  * closes it, its Pace score, its factor, its speed and the list of its fit and its runway under each regime off the
  * account, as the route does, and its pins off the recipes once they are drawn.
  */
-type MemberSeed = Omit<PoolMember, 'activePins' | 'budgetUntil' | 'burn' | 'eligible' | 'fableLine' | 'fableReservation' | 'factor' | 'kind' | 'line' | 'paceScore' | 'regimeFits' | 'speed'>;
+type MemberSeed = Omit<PoolMember, 'activePins' | 'budgetUntil' | 'eligible' | 'kind' | keyof ServedFigures>;
 
 /** The worst live bucket of each API-key account, which the router reads as its room. */
 export const WORST_BUCKET: Readonly<Record<string, number>> = { annex: 0.02, overflow: 0.04, research: 0.1 };

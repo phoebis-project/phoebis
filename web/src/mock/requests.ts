@@ -2412,15 +2412,14 @@ function walkLivePins(visit: (r: RequestLog, live: LivePin | undefined, read: Pi
  * Whether the router's step 4 moves a live pin off its account before a renewal, to the account the request's drawn
  * head stands on, which holds allowance on a plan outside overage: nightly's overage hands a standard request back
  * where the pool prefers the plan, and an API key's pin returns once it has sat the pool's dwell there. The overage
- * reads the instant the drawn heads give, since the renewal pass runs ahead of nightly's own, and reads nightly in
- * overage strictly after it, as `inOverageAt` does.
+ * reads the instant the drawn heads give, since the renewal pass runs ahead of nightly's own.
  */
 function stepFourMoves(r: RequestLog, live: LivePin, at: number, overageFrom: number): 'overage' | 'return_to_plan' | null {
   const pool = poolById.get(r.poolId ?? '');
   const head = r.attempts[0];
   if (!pool || r.kind === 'count_tokens' || r.shape.requestedSpeed === 'fast') return null;
   const kind = (id: string) => accountById.get(id)?.kind;
-  const inOverage = (id: string) => id === 'nightly' && at > overageFrom;
+  const inOverage = (id: string) => nightlyInOverageAfter(id, at, overageFrom);
   const known = head.windows.some((w) => w.id === '5h' && w.utilization !== null) && head.windows.some((w) => w.id === '7d' && w.utilization !== null);
   const toPlan = kind(head.accountId) === 'oauth' && !inOverage(head.accountId) && known && spentWindows(head.windows).length === 0;
   if (pool.overagePolicy === 'prefer_plan' && kind(live.accountId) === 'oauth' && inOverage(live.accountId)) return toPlan ? 'overage' : null;
@@ -2452,6 +2451,15 @@ function answerNoPin(r: RequestLog) {
 }
 
 /**
+ * The start of the first attempt the day sends nightly at or after its spend cap raise, none where it sends none. Each
+ * caller reads the attempts where its pass stands in the module's load, since the passes between them move attempts.
+ */
+function firstNightlyHead(): number | undefined {
+  const after = REQUESTS.flatMap((r) => r.attempts).map((a) => (a.accountId === 'nightly' ? Date.parse(a.startedAt) : Number.NaN)).filter((at) => at >= NIGHTLY_CAP_RAISED);
+  return after.length ? Math.min(...after) : undefined;
+}
+
+/**
  * The drawn requests moved onto the pin their first selection found live on another account, by id, each with the
  * account its draw had chosen. The router renews a live pin on an account that can take the request ahead of any
  * placement, where step 4 moves the pin nowhere, so the request's one attempt lands there with the answer it drew. A
@@ -2462,8 +2470,7 @@ function answerNoPin(r: RequestLog) {
  */
 export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
   const renewed = new Map<string, string>();
-  const drawnHeads = REQUESTS.flatMap((r) => r.attempts).map((a) => (a.accountId === 'nightly' ? Date.parse(a.startedAt) : Number.NaN)).filter((at) => at >= NIGHTLY_CAP_RAISED);
-  const overageFrom = drawnHeads.length ? Math.min(...drawnHeads) : NIGHTLY_CAP_RAISED + MINUTE;
+  const overageFrom = firstNightlyHead() ?? NIGHTLY_CAP_RAISED + MINUTE;
   walkLivePins((r, live) => {
     const head = r.attempts[0];
     if (drawnRow(r) && r.kind === 'probe') {
@@ -2497,7 +2504,7 @@ export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
 // no cooldown and found no live pin moves to the first account of the engine's order at its start, as a renewal moves a
 // head. The pass runs ahead of nightly's overage instant, which reads the moved attempts.
 {
-  let firstHead = Math.min(...REQUESTS.flatMap((r) => r.attempts).map((a) => (a.accountId === 'nightly' ? Date.parse(a.startedAt) : Number.NaN)).filter((at) => at >= NIGHTLY_CAP_RAISED));
+  let firstHead = firstNightlyHead() ?? Number.POSITIVE_INFINITY;
   walkLivePins((r, live) => {
     const head = r.attempts[0];
     const at = Date.parse(head.startedAt);
@@ -2519,15 +2526,17 @@ export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
  * The head that first read nightly in plan overage: the first attempt the day sent it after its spend cap was raised
  * at 11:30:12, or a minute past the raise where the draws sent none. The account's own overage reads from it.
  */
-export const OVERAGE_FROM = ((): number => {
-  const after = REQUESTS.flatMap((r) => r.attempts).map((a) => (a.accountId === 'nightly' ? Date.parse(a.startedAt) : Number.NaN)).filter((at) => at >= NIGHTLY_CAP_RAISED);
-  return after.length ? Math.min(...after) : NIGHTLY_CAP_RAISED + MINUTE;
-})();
+export const OVERAGE_FROM = firstNightlyHead() ?? NIGHTLY_CAP_RAISED + MINUTE;
 /**
- * Whether an account reads in plan overage at `at`: nightly alone, strictly after `OVERAGE_FROM`, since the first head
- * carries the evidence the router's `in_overage` reads and that head's own selection precedes it.
+ * Whether an account reads in plan overage at `at` behind the head at `from`: nightly alone, strictly after the head,
+ * since that head carries the evidence the router's `in_overage` reads and its own selection precedes it. A
+ * declaration, since the renewal pass reads it while the module loads, above this line.
  */
-export const inOverageAt = (accountId: string, at: number): boolean => accountId === 'nightly' && at > OVERAGE_FROM;
+function nightlyInOverageAfter(accountId: string, at: number, from: number): boolean {
+  return accountId === 'nightly' && at > from;
+}
+/** Whether an account reads in plan overage at `at`, behind `OVERAGE_FROM`. */
+export const inOverageAt = (accountId: string, at: number): boolean => nightlyInOverageAfter(accountId, at, OVERAGE_FROM);
 const nightly = accountById.get('nightly');
 if (nightly?.overage) nightly.overage.since = iso(OVERAGE_FROM);
 // The attempt literals run before the instant exists, so nightly's heads from it on read their overage flag here.
@@ -2996,7 +3005,7 @@ function seedHolds() {
   // on. `derivedSpecs` of routingLog.ts writes the strategy's pick over it in the row.
   const untried = (r: RequestLog) => {
     const tried = drawnPart(r).map((a) => a.accountId);
-    const members = (poolById.get(r.poolId ?? '')?.members ?? []).map((m) => m.accountId).sort((x, y) => Number(x === UNPRICED_ACCOUNT) - Number(y === UNPRICED_ACCOUNT));
+    const members = (poolById.get(r.poolId ?? '')?.members ?? []).map((m) => m.accountId);
     return members.find((id) => !tried.includes(id) && serves(id, r.canonicalModel) && servableFor(r, heldAt(r))(id));
   };
   // A 429 fails the attempt over to a reselect, which can find every account at its cap. A 529 or a 502 is committed.
@@ -3093,7 +3102,14 @@ function costFiguresOf(r: RequestLog): Pick<RequestLog, 'costEquivalent' | 'cost
  * (`crates/relay/src/messages.rs`) completes such a request with no usage, no response facts and no published chunk,
  * and the ledger stores no response body for an empty assembly (`crates/ledger/src/assemble.rs`).
  */
-export const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean => servingAttempt(r)?.upstreamStatus === 200 && r.status !== 200;
+const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean => servingAttempt(r)?.upstreamStatus === 200 && r.status !== 200;
+
+/**
+ * Whether attempt `a` of `r` answered with the facts of an answer (its cache miss reason, its dropped blocks and its
+ * usage): a 200 on a request that is no token count, whose answer carries none of them, and that the relay did not
+ * answer itself (`answeredByRelay`).
+ */
+const answeredWithFacts = (r: RequestLog, a: Attempt | null): boolean => a?.upstreamStatus === 200 && r.kind !== 'count_tokens' && !answeredByRelay(r);
 
 /**
  * The serving attempt's two counts as the route answers them: none for a token count, whose answer the router stores
@@ -3101,7 +3117,7 @@ export const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boo
  * answered itself, and no output count for a stream that ended before its answer reported one.
  */
 function storedTokensOf(r: RequestLog, last: Attempt | null): RequestLog['storedTokens'] {
-  if (r.kind === 'count_tokens' || last?.upstreamStatus !== 200 || answeredByRelay(r)) return { input: null, output: null };
+  if (!answeredWithFacts(r, last)) return { input: null, output: null };
   return { input: r.usage.input, output: OUTPUT_UNREPORTED_IDS.has(r.id) ? null : r.usage.output };
 }
 
@@ -3231,7 +3247,7 @@ function walkSessionTurns() {
         a.entryExpired = a.previousInputTokens === null || warmUntil === null ? null : selectedAt >= warmUntil;
         releasedHere = a.previousInputTokens !== null && ended;
       }
-      if (a.upstreamStatus !== 200 || r.kind === 'count_tokens' || UNFILED_IDS.has(r.id) || answeredByRelay(r)) return;
+      if (!answeredWithFacts(r, a) || UNFILED_IDS.has(r.id)) return;
       const named = !firstTurn && r.kind !== 'probe' && (left === undefined || left === a.accountId);
       // As the relay closes an answered attempt: `not_requested` where its body carried no diagnostics member,
       // `not_returned` where it carried one and the answer drew no reason, else the reason the upstream compared. An
@@ -3352,7 +3368,7 @@ function fillDroppedBlocks() {
         carries = true;
       }
       let dropped: InputTransformations | null = null;
-      if (token !== null && r.kind !== 'count_tokens' && a.upstreamStatus === 200 && !answeredByRelay(r)) {
+      if (token !== null && answeredWithFacts(r, a)) {
         const binds = bindsThinking(r.canonicalModel);
         const away = binds && history.compacted && history.carriedBy !== a.accountId;
         const left = binds ? history.thinkers.filter((id) => id !== a.accountId).length : 0;
