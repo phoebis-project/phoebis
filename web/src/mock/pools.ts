@@ -14,11 +14,11 @@ import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay } from './time';
 
 /**
- * A member as the story seeds it. The mock reads its kind, its eligibility, its burn, its Fable line, its Pace score,
- * its factor, its speed and the list of its fit and its runway under each regime off the account, as the route does,
- * and its pins off the recipes once they are drawn.
+ * A member as the story seeds it. The mock reads its kind, its eligibility, its burn, its Fable line, the line that
+ * closes it, its Pace score, its factor, its speed and the list of its fit and its runway under each regime off the
+ * account, as the route does, and its pins off the recipes once they are drawn.
  */
-type MemberSeed = Omit<PoolMember, 'activePins' | 'budgetUntil' | 'burn' | 'eligible' | 'fableLine' | 'fableReservation' | 'factor' | 'kind' | 'paceScore' | 'regimeFits' | 'speed'>;
+type MemberSeed = Omit<PoolMember, 'activePins' | 'budgetUntil' | 'burn' | 'eligible' | 'fableLine' | 'fableReservation' | 'factor' | 'kind' | 'line' | 'paceScore' | 'regimeFits' | 'speed'>;
 
 /** The worst live bucket of each API-key account, which the router reads as its room. */
 export const WORST_BUCKET: Readonly<Record<string, number>> = { annex: 0.02, overflow: 0.04, research: 0.1 };
@@ -48,7 +48,7 @@ const priorBurnOf = (key: CostWindow, account: Account, regime: string | null, p
  * `line_on` words the 7-day window: the ceiling line where the window reads at the pool's `weekly_ceiling` under 1.0,
  * then the Fable line on a pool that protects the Fable allowance where the 7-day room reads under the figure.
  */
-function lineWordOf(account: Account, pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>): MemberFit | null {
+function lineWordOf(account: Account, pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>): PoolMember['line'] {
   const week = windowOf(account, '7d')?.utilization ?? null;
   if (week === null) return null;
   if (lineBinds('at_ceiling', pool, 'seven_day') && ceilingStandingOf(week, pool.weeklyCeiling) === 'at') return 'at_ceiling';
@@ -95,11 +95,11 @@ function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCe
   return { fit, regime, runwayMs: bindingOf(fit === 'least_bad' ? walls : bounded)?.runway ?? null };
 }
 
-type ServedFigures = Pick<PoolMember, 'burn' | 'fableLine' | 'fableReservation' | 'factor' | 'paceScore' | 'regimeFits' | 'speed'>;
-const NO_FIGURES: ServedFigures = { burn: null, fableLine: null, fableReservation: null, factor: null, paceScore: null, regimeFits: null, speed: null };
+type ServedFigures = Pick<PoolMember, 'burn' | 'fableLine' | 'fableReservation' | 'factor' | 'line' | 'paceScore' | 'regimeFits' | 'speed'>;
+const NO_FIGURES: ServedFigures = { burn: null, fableLine: null, fableReservation: null, factor: null, line: null, paceScore: null, regimeFits: null, speed: null };
 
 /**
- * A member's seven figures as the pools route serves them: the 7-day window's burn, the figure of its Fable line, the
+ * A member's eight figures as the pools route serves them: the 7-day window's burn, the figure of its Fable line, the
  * cost model's week factor times its Fable week left whatever the pool's option and null with no Fable reading, the
  * router's Pace score, the spare rate on the 7-day window for an OAuth member (`paceOf` with no model, its Fable
  * reservation held whatever the member's tier, since the route reads the score with no tier, the figure of the line on
@@ -107,8 +107,9 @@ const NO_FIGURES: ServedFigures = { burn: null, fableLine: null, fableReservatio
  * remaining worst bucket for an API-key member, which burns no plan window, the Fable reservation that score holds
  * back, null where none applies, the factor of the account's slow-down where the member's pool has the switch on, with
  * the realized speed while the entry holds a span, as the pools route's member and the sessions route's row answer it,
- * and `regimeFits`, one call of `memberFitOf` for each regime of the cost model in force, the base first and the named
- * ones by name. A member the router has not loaded reads none of the seven.
+ * the word of `lineWordOf` as `line`, null for a paid source, and `regimeFits`, one call of `memberFitOf` for each
+ * regime of the cost model in force, the base first and the named ones by name. A member the router has not loaded
+ * reads none of the eight.
  */
 export function servedFigures(accountId: string, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>): ServedFigures {
   const account = accountById.get(accountId);
@@ -142,7 +143,7 @@ export function servedFigures(accountId: string, now: number, pool: Pick<Pool, '
   const slowed = pool.slowDown ? account.slowDown : null;
   const factor = slowed?.factor ?? null;
   const speed = slowed !== null && slowed.since !== null ? slowed.speed : null;
-  return { burn: week?.burn ?? null, fableLine, fableReservation: pace.fableReservation, factor, paceScore: pace.score, regimeFits, speed };
+  return { burn: week?.burn ?? null, fableLine, fableReservation: pace.fableReservation, factor, line, paceScore: pace.score, regimeFits, speed };
 }
 
 type BudgetedSeed = Pick<PoolMember, 'budgetDailyUsd' | 'budgetMonthlyUsd' | 'spends'>;

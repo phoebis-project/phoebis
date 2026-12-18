@@ -7338,11 +7338,11 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   {
     // The serving table orders a tier by the score the route serves, so a member whose account row reads more of its
     // week left ranks behind one whose sessions leave it more spare rate: secondary out of its cooldown with a served
-    // score above primary's, though its 7-day window reads 88 % used to primary's 73 %. Both read the one fit, so the
-    // score alone orders them.
+    // score above primary's, though its 7-day window reads 88 % used to primary's 73 %. Both read the one fit at no
+    // line, where the mock serves secondary at all's weekly ceiling of 78 %, so the score alone orders them.
     const { listPools } = api;
     api.listPools = async () =>
-      (await listPools.call(api)).map((p) => (p.id === 'all' ? { ...p, members: p.members.map((x) => (x.accountId === 'secondary' ? { ...x, eligible: 'eligible', paceScore: 0.02, regimeFits: [{ fit: 'fits', regime: null, runwayMs: null }] } : x.accountId === 'primary' ? { ...x, paceScore: 0.0016, regimeFits: [{ fit: 'fits', regime: null, runwayMs: null }] } : x)) } : p));
+      (await listPools.call(api)).map((p) => (p.id === 'all' ? { ...p, members: p.members.map((x) => (x.accountId === 'secondary' ? { ...x, eligible: 'eligible', line: null, paceScore: 0.02, regimeFits: [{ fit: 'fits', regime: null, runwayMs: null }] } : x.accountId === 'primary' ? { ...x, paceScore: 0.0016, regimeFits: [{ fit: 'fits', regime: null, runwayMs: null }] } : x)) } : p));
     const served = await mount('/pools');
     api.listPools = listPools;
     const allCard = [...served.container.querySelectorAll('.pool')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'all');
@@ -7355,10 +7355,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     });
   }
   {
-    // Every member of all reads rewrite only or least bad, so the rewrite-only rung settles and the longest runway on
-    // it takes the next session: secondary's under the interactive regime, primary's under the base one. Nightly
-    // reads least bad in the base entry and rewrite only under the regime, and overflow's list holds the base entry
-    // alone, which it reads under either choice. The card starts on Interactive, since the lists name the regime.
+    // Every member of all reads rewrite only or least bad at no line, so the rewrite-only rung settles and the longest
+    // runway on it takes the next session: secondary's under the interactive regime, primary's under the base one.
+    // Nightly reads least bad in the base entry and rewrite only under the regime, and overflow's list holds the base
+    // entry alone, which it reads under either choice. The card starts on Interactive, since the lists name the regime.
     const HOUR = 3_600_000;
     const lists = {
       nightly: [{ fit: 'least_bad', regime: null, runwayMs: 0 }, { fit: 'rewrite_only', regime: 'interactive', runwayMs: HOUR / 2 }],
@@ -7367,7 +7367,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       secondary: [{ fit: 'rewrite_only', regime: null, runwayMs: HOUR }, { fit: 'rewrite_only', regime: 'interactive', runwayMs: 2 * HOUR }],
     };
     const { listPools } = api;
-    api.listPools = async () => (await listPools.call(api)).map((p) => (p.id === 'all' ? { ...p, members: p.members.map((x) => ({ ...x, eligible: 'eligible', regimeFits: lists[x.accountId] })) } : p));
+    api.listPools = async () => (await listPools.call(api)).map((p) => (p.id === 'all' ? { ...p, members: p.members.map((x) => ({ ...x, eligible: 'eligible', line: null, regimeFits: lists[x.accountId] })) } : p));
     const regimed = await mount('/pools');
     api.listPools = listPools;
     const allCard = () => [...regimed.container.querySelectorAll('.pool')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'all');

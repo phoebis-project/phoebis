@@ -1,7 +1,7 @@
 import type { Account, MemberEligibility, MemberFit, Pool, PoolMember, PoolStrategy, RegimeFit } from '@/api/types';
 import { LINE_LABEL, sentences } from './analytics';
 import { fmtAbsolute, fmtDuration, fmtPct, fmtPeriodEnd, fmtRelative, fmtShortTime, instant, noun, sameLocalDay } from './format';
-import { endOf, isPaidSource, minuteSpan, planExtraUsage, planOverage, slowedOf, type SlowedDown, windowOf } from './quota';
+import { endOf, isPaidSource, minuteSpan, planExtraUsage, planOverage, slowedOf, type SlowedDown } from './quota';
 import { MINUTE } from './time';
 
 export const STRATEGY_LABEL: Record<PoolStrategy, string> = { pace: 'Pace', priority: 'Priority, then random', round_robin: 'Round robin' };
@@ -43,8 +43,8 @@ export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
 /**
  * The rungs a fresh session lands on, best first. A member's worst word takes the order of `MEMBER_FIT_VALUES`, but
  * `fable_reserved` trails `spent` here: on a pool at `steer` the router passes a member at the Fable line over ahead of
- * the fit ladder while another member is open to the session, a spent one among them. A spent member whose 7-day
- * reading stands at that line shares the rung of `fable_reserved`, since the router passes it over with the members at
+ * the fit ladder while another member is open to the session, a spent one among them. A spent member that the pools
+ * route serves at that line shares the rung of `fable_reserved`, since the router passes it over with the members at
  * that line, and a member inside its wind-down ranks last on that rung, since the router lets the strategy pick among
  * the members it passed over and drops each one inside its wind-down while another is left.
  */
@@ -60,17 +60,12 @@ export const atWeeklyCeiling = (used: number, ceiling: number): boolean => ceili
 export const atFableLine = (week: number, fableLine: number | null): boolean => fableLine !== null && week < 1 && 1 - week < fableLine;
 
 /**
- * Whether the router refuses a fresh session on an eligible member of this fit: at the ceiling line, at the Fable line
- * of a pool at `refuse`, and at a spent window where the member's 7-day reading also stands at either such line, since
- * the fit words a spent window ahead of a line and the line's partition refuses the member under `spent`.
+ * Whether the router refuses a fresh session on an eligible member, by the line that the pools route serves on it: at
+ * the ceiling line, and at the Fable line of a pool at `refuse`. The line is the router's close, which the fit words a
+ * spent window ahead of, so a member whose fit reads `spent` is refused at its line too.
  */
-const refusedAt = (pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>, member: Pick<PoolMember, 'fableLine'>, account: Account, fit: LastResort | null): boolean => {
-  const refusesFable = pool.protectFableAllowance === 'refuse';
-  if (fit !== 'spent') return fit === 'at_ceiling' || (fit === 'fable_reserved' && refusesFable);
-  const week = windowOf(account, '7d')?.utilization ?? null;
-  if (week === null) return false;
-  return atWeeklyCeiling(week, pool.weeklyCeiling) || (refusesFable && atFableLine(week, member.fableLine));
-};
+const refusedAt = (pool: Pick<Pool, 'protectFableAllowance'>, member: Pick<PoolMember, 'line'>): boolean =>
+  member.line === 'at_ceiling' || (member.line === 'fable_reserved' && pool.protectFableAllowance === 'refuse');
 
 /**
  * `deferred`: eligible but in overage under prefer_plan, so ranked after the plan-funded members of its tier. `end`:
@@ -257,13 +252,12 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
    * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's place in
    * `PLACEMENT_RUNGS`, and a placement with none among the fitting ones. The router lands on the best rung before it
    * picks a tier, so a member trails every better member of every tier. On a pool at `steer` a spent member whose
-   * 7-day reading stands at its Fable line takes the place of `fable_reserved`, and a placement on that rung inside its
+   * served line reads `fable_reserved` takes the place of `fable_reserved`, and a placement on that rung inside its
    * wind-down takes half a step past it, behind the rung's other placements.
    */
-  const rungOf = (member: PoolMember, account: Account, lastResort: LastResort | null, end: number | null) => {
+  const rungOf = (member: Pick<PoolMember, 'line'>, lastResort: LastResort | null, end: number | null) => {
     if (lastResort === null) return 0;
-    const week = windowOf(account, '7d')?.utilization ?? null;
-    const lined = lastResort === 'spent' && pool.protectFableAllowance === 'steer' && week !== null && atFableLine(week, member.fableLine);
+    const lined = lastResort === 'spent' && pool.protectFableAllowance === 'steer' && member.line === 'fable_reserved';
     const word = lined ? 'fable_reserved' : lastResort;
     const rung = PLACEMENT_RUNGS.indexOf(word);
     return word === 'fable_reserved' && windingDown(pool, end, now) ? rung + 0.5 : rung;
@@ -290,8 +284,8 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
             // counts more than once, as the pool's Active pins does.
             pins: m.activePins,
             rank: null,
-            refused: ineligible === null && refusedAt(pool, m, account, lastResort),
-            rung: rungOf(m, account, lastResort, end),
+            refused: ineligible === null && refusedAt(pool, m),
+            rung: rungOf(m, lastResort, end),
           },
         ];
       });

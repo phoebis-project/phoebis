@@ -522,6 +522,8 @@ export type MemberEligibility = (typeof ELIGIBILITY_VALUES)[number];
  */
 export const MEMBER_FIT_VALUES = ['fits', 'rewrite_only', 'least_bad', 'ending', 'fable_reserved', 'at_ceiling', 'spent'] as const;
 export type MemberFit = (typeof MEMBER_FIT_VALUES)[number];
+/** The lines that close a pool member, the weekly ceiling line and the Fable line, as the pools route words them. */
+export const MEMBER_LINE_VALUES = ['at_ceiling', 'fable_reserved'] as const;
 /** A fresh session's fit on a member under one regime of the cost model in force. */
 export interface RegimeFit {
   /** The worst word of the member's 5-hour and 7-day windows under the regime, null for a word outside
@@ -579,6 +581,12 @@ export interface PoolMember {
   /** The factor the pool's slow-down computed for the account, null where the account route answers no `slowDown`. */
   factor: number | null;
   kind: AccountKind;
+  /**
+   * The line that closes the member to a fresh session of a model with no week of its own, from the router's close
+   * state whatever `regimeFits` reads, so a member whose fit reads `spent` still names its line. Null for a member open
+   * to such a session, an API-key member, a usage-based seat and a member the router has no projection of.
+   */
+  line: (typeof MEMBER_LINE_VALUES)[number] | null;
   /**
    * The router's Pace score for the member whatever its kind: the spare rate for an OAuth member, the remaining
    * worst bucket for an API-key member.

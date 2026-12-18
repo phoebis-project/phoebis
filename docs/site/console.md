@@ -607,36 +607,36 @@ then `rewrite only`, `least bad`, `winding down`, `at ceiling`, `window spent` a
 first among the `rewrite only` and among the `least bad` members, and the strategy's order after that, with a member
 inside its wind-down last on the rung of `Fable reserved`. `Fable reserved` trails `window spent`, since on a pool set
 to Steer the router passes a member at the Fable line over while another member is open to the session, and lands on a
-member at that line only where no other member is open. On a pool set to Steer a member that reads `window spent` while
-its 7-day window stands at the Fable line ranks on the rung of `Fable reserved`, since the router passes it over with
-the members at that line. Standing reads `next` alone for the member a fresh session lands on, `eligible`, `after plan
-quota` for a member in overage ranked after the plan-funded ones, `winding down {left}` (on hover `Winding down to the
-plan's end at {time}`) for a member inside the pool's wind-down, and for a member passed over `cooldown {left}` (on
-hover `In a cooldown that ends {time}`), `overage until {time}` (`overage` where the reset is unknown), `spend cap until
-{time}` (`spend cap reached` where the reset is unknown) for a usage-based seat at its spend cap, `at budget` or `at
-budget until {time}` with the spend against the budget, `budget unknown` while the ledger is degraded, `subscription
-ended` for a member whose subscription ended, `unavailable` with the account's status on hover, and `unknown` (on hover
-`The router has not loaded this member, or does not answer`) for a member the router answers no reading of. After the
-standing word, a member on which a fresh session's burn would carry a shared window past its ceiling before the window
-resets reads `rewrite only`, titled "A fresh session's burn would carry a shared window past its ceiling before it
-resets", and a member whose shared window stands at or past its ceiling reads `least bad`, titled "A shared window
-stands at or past its ceiling", both in the warning tone. A member whose 7-day room stands under the room its Fable week
-left needs, on a pool whose Protect Fable allowance is Steer or Refuse, reads `Fable reserved` in the warning tone,
-titled "Its 7-day room stands under the room its Fable week left needs, which the pool holds for Fable", and a member
-whose 7-day window stands at a weekly ceiling under 100 % reads `at ceiling` in the serious tone, titled "A weekly
-window stands at the pool's weekly ceiling" ([The ceiling line and the Fable
-line](routing.md#the-ceiling-line-and-the-fable-line)). A member whose 5-hour or 7-day window stands at 100 % or more
-reads `window spent` in the same place in the serious tone, titled "A shared window has no allowance left", a ground of
-its own beside a seat's spend cap. The row's hover reads "{label}: {word}, taken only once no account fits a fresh
-session" for `rewrite only` and `least bad`, "{label}: winding down, taken only once no other account can take a fresh
-session" for a member inside its wind-down, "{label}: Fable reserved, taken only once its 7-day room passes the room its
-Fable week left needs, or under Steer once no other account is open to the session" and "{label}: at ceiling, taken only
-once its weekly windows read under the pool's weekly ceiling again" for a member at a line, and "{label}: window spent,
-taken only once no other account has allowance left, or each one that has stands at a line" for a spent one. `next`
-stands on the best of these rungs that an eligible member reaches, leaving out a member at the ceiling line and, on a
-pool set to Refuse, one at the Fable line, since the router refuses a fresh session there. A member that reads `window
-spent` while its 7-day window stands at such a line is left out too. On the rung of the members that fit, of `winding
-down`, of `Fable reserved` or of `window spent`, it is the lead member of the first tier that holds one, so a pool whose
+member at that line only where no other member is open. The card reads the line a member stands at from the pools route,
+whatever the member's fit reads. On a pool set to Steer a member that reads `window spent` at the Fable line ranks on
+the rung of `Fable reserved`, since the router passes it over with the members at that line. Standing reads `next` alone
+for the member a fresh session lands on, `eligible`, `after plan quota` for a member in overage ranked after the
+plan-funded ones, `winding down {left}` (on hover `Winding down to the plan's end at {time}`) for a member inside the
+pool's wind-down, and for a member passed over `cooldown {left}` (on hover `In a cooldown that ends {time}`), `overage
+until {time}` (`overage` where the reset is unknown), `spend cap until {time}` (`spend cap reached` where the reset is
+unknown) for a usage-based seat at its spend cap, `at budget` or `at budget until {time}` with the spend against the
+budget, `budget unknown` while the ledger is degraded, `subscription ended` for a member whose subscription ended,
+`unavailable` with the account's status on hover, and `unknown` (on hover `The router has not loaded this member, or
+does not answer`) for a member the router answers no reading of. After the standing word, a member on which a fresh
+session's burn would carry a shared window past its ceiling before the window resets reads `rewrite only`, titled "A
+fresh session's burn would carry a shared window past its ceiling before it resets", and a member whose shared window
+stands at or past its ceiling reads `least bad`, titled "A shared window stands at or past its ceiling", both in the
+warning tone. A member whose 7-day room stands under the room its Fable week left needs, on a pool whose Protect Fable
+allowance is Steer or Refuse, reads `Fable reserved` in the warning tone, titled "Its 7-day room stands under the room
+its Fable week left needs, which the pool holds for Fable", and a member whose 7-day window stands at a weekly ceiling
+under 100 % reads `at ceiling` in the serious tone, titled "A weekly window stands at the pool's weekly ceiling" ([The
+ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)). A member whose 5-hour or 7-day window
+stands at 100 % or more reads `window spent` in the same place in the serious tone, titled "A shared window has no
+allowance left", a ground of its own beside a seat's spend cap. The row's hover reads "{label}: {word}, taken only once
+no account fits a fresh session" for `rewrite only` and `least bad`, "{label}: winding down, taken only once no other
+account can take a fresh session" for a member inside its wind-down, "{label}: Fable reserved, taken only once its 7-day
+room passes the room its Fable week left needs, or under Steer once no other account is open to the session" and
+"{label}: at ceiling, taken only once its weekly windows read under the pool's weekly ceiling again" for a member at a
+line, and "{label}: window spent, taken only once no other account has allowance left, or each one that has stands at a
+line" for a spent one. `next` stands on the best of these rungs that an eligible member reaches, leaving out a member at
+the ceiling line and, on a pool set to Refuse, one at the Fable line, since the router refuses a fresh session there. A
+member that reads `window spent` at such a line is left out too. On the rung of the members that fit, of `winding down`,
+of `Fable reserved` or of `window spent`, it is the lead member of the first tier that holds one, so a pool whose
 eligible members all read `window spent` at no such line still names one. On the rung of `rewrite only` or of `least
 bad`, it is the member of that rung with the longest runway across the pool, whatever its tier, and the first tier's
 lead where several share it. The card's status sentence counts the members that take fresh sessions without the members

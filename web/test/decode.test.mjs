@@ -659,7 +659,7 @@ test("a pool body carries none of the six names the route refuses as unknown fie
   assert.deepEqual(old.filter((f) => f in back), []);
 });
 
-test("a pool decodes its warnings and a member's pace score, burn, Fable reservation, fit and runway", () => {
+test("a pool decodes its warnings and a member's pace score, burn, line, Fable reservation, fit and runway", () => {
   const row = fixture('pools').pools[0];
   const p = d.decodePool(row);
   assert.deepEqual(p.warnings, row.warnings.map((w) => ({ code: w.code, fields: w.fields, text: w.text })));
@@ -668,7 +668,12 @@ test("a pool decodes its warnings and a member's pace score, burn, Fable reserva
   delete bare.warnings;
   assert.deepEqual(d.decodePool(bare).warnings, [], 'a row without the member reads none');
   assert.deepEqual(d.decodePool({ ...row, warnings: [{ code: 'warm_never', fields: ['warm_sessions'] }, 'stray'] }).warnings, [{ code: 'warm_never', fields: ['warm_sessions'], text: '' }], 'an entry that is no object is left out');
-  assert.deepEqual(p.members.map((m) => [m.accountId, m.paceScore, m.burn]), row.members.map((m) => [m.account_id, m.pace_score, m.burn]));
+  // Over each captured pool, since `spare-plan` of the pool `runway` alone stands at a line, its fit reading `fits`.
+  const captured = fixture('pools').pools;
+  assert.deepEqual(
+    captured.flatMap((r) => d.decodePool(r).members.map((m) => [m.accountId, m.paceScore, m.burn, m.line])),
+    captured.flatMap((r) => r.members.map((m) => [m.account_id, m.pace_score, m.burn, m.line])),
+  );
   const keyed = p.members.find((m) => m.kind === 'api_key');
   assert.deepEqual([typeof keyed.paceScore, keyed.burn], ['number', null], "an API-key member's score is its remaining allowance, with no burn");
   assert.deepEqual([typeof row.members[0].fable_reservation, p.members[0].fableReservation], ['number', row.members[0].fable_reservation], "the captured first member's reservation reads as the number the route answered");

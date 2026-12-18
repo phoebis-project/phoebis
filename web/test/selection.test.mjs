@@ -32,9 +32,12 @@ const window7d = (resetsAt, utilization = 0.5) => [{ id: '7d', label: '7-day', o
 const extraUsageOn = { credits: { limit: 100, used: 10 }, disabledReason: null, enabled: true, inUse: true };
 // The eligibility verdict, the Pace score, the fit and its runway ride on the member, because the router computes them
 // against its own live state. A case states them there rather than re-deriving them from the account.
-const member = (accountId, priority, eligible = 'eligible', paceScore = null) => ({ accountId, eligible, paceScore, priority, regimeFits: null });
-/** An eligible member whose fit reads `fit` with the runway `runwayMs`, at `priority` with the served `paceScore`. */
-const fitted = (accountId, priority, fit, runwayMs, paceScore = null) => ({ ...member(accountId, priority, 'eligible', paceScore), regimeFits: [{ fit, regime: null, runwayMs }] });
+const member = (accountId, priority, eligible = 'eligible', paceScore = null) => ({ accountId, eligible, line: null, paceScore, priority, regimeFits: null });
+/**
+ * An eligible member whose fit reads `fit` with the runway `runwayMs`, at `priority` with the served `paceScore` and the
+ * served `line`.
+ */
+const fitted = (accountId, priority, fit, runwayMs, paceScore = null, line = null) => ({ ...member(accountId, priority, 'eligible', paceScore), line, regimeFits: [{ fit, regime: null, runwayMs }] });
 /** An eligible member at priority 0 whose served Pace score is `paceScore`. */
 const scored = (accountId, paceScore) => member(accountId, 0, 'eligible', paceScore);
 const pool = (strategy, overagePolicy, members, over = {}) => {
@@ -421,13 +424,13 @@ test('a spent window ranks behind the wind-down, and a pool of spent members sti
 
 test('a member at a refusing line is never next, a member at a steering line is, and a pool of one refused member names none', () => {
   const pair = [account('ceiling'), account('fable')];
-  const members = [fitted('ceiling', 0, 'at_ceiling', null, 0.05), fitted('fable', 0, 'fable_reserved', null, 0.01)];
+  const members = [fitted('ceiling', 0, 'at_ceiling', null, 0.05, 'at_ceiling'), fitted('fable', 0, 'fable_reserved', null, 0.01, 'fable_reserved')];
   const refusing = at(pool('pace', 'allow', members, { protectFableAllowance: 'refuse' }), 'active');
   assert.deepEqual(selectionOrder(refusing, pair, NOW, null)[0].next, [], 'the router refuses a fresh session at the ceiling line and at the Fable line under refuse');
   assert.equal(read(refusing, pair), 'Active: no listed member takes fresh sessions.');
   const steering = { ...refusing, protectFableAllowance: 'steer' };
   assert.deepEqual(selectionOrder(steering, pair, NOW, null)[0].next, ['fable'], 'a steering line lets the session through where no member is open');
-  const single = at(pool('pace', 'allow', [fitted('ceiling', 0, 'at_ceiling', null)]), 'active');
+  const single = at(pool('pace', 'allow', [fitted('ceiling', 0, 'at_ceiling', null, null, 'at_ceiling')]), 'active');
   assert.equal(read(single, pair), 'Active: no listed member takes fresh sessions.', 'the one member stands at its ceiling, so it takes none');
 });
 
@@ -437,28 +440,30 @@ test('under steer a member at the Fable line trails a spent one, whatever its sc
   assert.deepEqual(selectionOrder(steering, pair, NOW, null)[0].next, ['spent'], 'the router passes the member at the Fable line over while the spent one is open');
 });
 
-test('a spent member whose 7-day reading stands at a refusing line is never next, and a steering line ranks it with the members at the line, where one spent on its 5-hour window alone is next', () => {
-  // Both read the fit `spent`, which words a spent window ahead of a line. The better score is week's.
-  const pair = [account('week', { windows: window7d(hoursFromNow(24), 1) }), account('five', { windows: window7d(hoursFromNow(24), 0.3) })];
-  const members = [fitted('week', 0, 'spent', null, 0.05), fitted('five', 0, 'spent', null, 0.01)];
-  assert.deepEqual(selectionOrder(pool('pace', 'allow', members, { weeklyCeiling: 0.9 }), pair, NOW, null)[0].next, ['five'], 'the ceiling line refuses the member spent on its 7-day window');
-  assert.deepEqual(selectionOrder(pool('pace', 'allow', members, { weeklyCeiling: 1 }), pair, NOW, null)[0].next, ['week'], 'at a ceiling of 1 no line binds, so the better score leads');
-  // A 7-day room of 0.2 under a Fable line of 0.25.
-  const room = [account('week', { windows: window7d(hoursFromNow(24), 0.8) }), pair[1]];
-  const lined = [{ ...members[0], fableLine: 0.25 }, { ...members[1], fableLine: 0.25 }];
-  assert.deepEqual(selectionOrder(pool('pace', 'allow', lined, { protectFableAllowance: 'refuse', weeklyCeiling: 1 }), room, NOW, null)[0].next, ['five'], 'the Fable line under refuse refuses it too');
-  const steering = (members, accounts) => selectionOrder(pool('pace', 'allow', members, { protectFableAllowance: 'steer', weeklyCeiling: 1 }), accounts, NOW, null)[0].next;
-  assert.deepEqual(steering(lined, room), ['five'], 'the router passes the member at the Fable line over while the one spent on its 5-hour window alone is open');
+test('a spent member that the route serves at a refusing line is never next, and at a steering line it ranks with the members at the line, whatever its reported 7-day reading', () => {
+  // Both read the fit `spent`, which words a spent window ahead of a line, and each reported 7-day room of 0.7 stands
+  // above the Fable line's figure of 0.25, so no reported reading stands at a line. The better score is week's.
+  const pair = [account('week', { windows: window7d(hoursFromNow(24), 0.3) }), account('five', { windows: window7d(hoursFromNow(24), 0.3) })];
+  const week = (line) => ({ ...fitted('week', 0, 'spent', null, 0.05, line), fableLine: 0.25 });
+  const five = { ...fitted('five', 0, 'spent', null, 0.01), fableLine: 0.25 };
+  const nextOf = (members, accounts, over) => selectionOrder(pool('pace', 'allow', members, over), accounts, NOW, null)[0].next;
+  assert.deepEqual(nextOf([week('at_ceiling'), five], pair), ['five'], 'the ceiling line that the route serves refuses the spent member');
+  // A reported 7-day reading at the default weekly ceiling of 0.95.
+  const full = [account('week', { windows: window7d(hoursFromNow(24), 0.95) }), pair[1]];
+  assert.deepEqual(nextOf([week(null), five], full), ['week'], 'a spent member that the route serves at no line is open whatever its reported reading, so the better score leads');
+  assert.deepEqual(nextOf([week('fable_reserved'), five], pair, { protectFableAllowance: 'refuse' }), ['five'], 'the Fable line under refuse refuses it too');
+  const steering = (members, accounts) => nextOf(members, accounts, { protectFableAllowance: 'steer' });
+  assert.deepEqual(steering([week('fable_reserved'), five], pair), ['five'], 'the router passes the member at the Fable line over while the one spent at no line is open');
   // Ten minutes from its end, inside the default half-hour wind-down.
   const ending = account('fable', { canceled: true, subscription: { billingType: 'monthly', endsAt: new Date(NOW + 10 * MINUTE).toISOString(), organizationType: 'claude_max', plan: 'max', rateLimitTier: 'max_5x', since: null, trialEndsAt: null }, windows: window7d(hoursFromNow(24), 0.5) });
-  assert.deepEqual(steering([lined[0], fitted('fable', 0, 'fable_reserved', null, 0.09)], [room[0], ending]), ['week'], 'a steering line ranks the spent member with the members at the line, among which the router drops one inside its wind-down while another is left');
-  const weekEnding = account('week', { canceled: true, subscription: ending.subscription, windows: room[0].windows });
-  assert.deepEqual(steering([lined[0], fitted('fable', 0, 'fable_reserved', null, 0.01)], [weekEnding, account('fable')]), ['fable'], 'the router drops the spent member at the line inside its wind-down the same way, so the steady member at the line leads the better score');
+  assert.deepEqual(steering([week('fable_reserved'), fitted('fable', 0, 'fable_reserved', null, 0.09, 'fable_reserved')], [pair[0], ending]), ['week'], 'a steering line ranks the spent member with the members at the line, among which the router drops one inside its wind-down while another is left');
+  const weekEnding = account('week', { canceled: true, subscription: ending.subscription, windows: pair[0].windows });
+  assert.deepEqual(steering([week('fable_reserved'), fitted('fable', 0, 'fable_reserved', null, 0.01, 'fable_reserved')], [weekEnding, account('fable')]), ['fable'], 'the router drops the spent member at the line inside its wind-down the same way, so the steady member at the line leads the better score');
 });
 
 test('the count of members that take fresh sessions leaves out a member at a refusing line', () => {
   const pair = [account('open'), account('ceiling')];
-  const refusing = at(pool('pace', 'allow', [fitted('open', 0, 'fits', null, 0.01), fitted('ceiling', 0, 'at_ceiling', null, 0.05)]), 'active');
+  const refusing = at(pool('pace', 'allow', [fitted('open', 0, 'fits', null, 0.01), fitted('ceiling', 0, 'at_ceiling', null, 0.05, 'at_ceiling')]), 'active');
   assert.equal(read(refusing, pair), 'Active: 1 of 2 members takes fresh sessions, and the next one goes to open.');
 });
 
