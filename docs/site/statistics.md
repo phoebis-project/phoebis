@@ -58,21 +58,20 @@ markers, and the summed tool durations of the turn before), the turn origin off 
 standing as admission read it: `server` for a request that asked for a server-side check, `stripped` for one whose
 `safeguards` member a release up to 0.4.1 dropped, or `body_shape` for a refusal for the body's shape before any
 upstream saw it. It names its classifier standing, `client` for the client's own auto-mode classifier call (the class
-`auxiliary` with the beta),
-`client_off` for one whose committed attempt ran off its judged turn's account, or one with no turn to judge, and the
-item or the header fault that a `client_contract` refusal named. The request's shape is recorded as the effort, the
-thinking mode and budget, the output limit, the tool, system-block and message counts, the context edits, the
-temperature, and the requested speed and service tier. The row also names a session that branched from another
-conversation: that conversation's root and the matched depth. The session the row names is the client's own, and the
-Sessions view groups a row by it. The request row records who put the cache diagnostics member on the body the upstream
-compared: the client, the router, or none. It records the same for the thinking-binding token: the client, the router,
-or none where no token went out. It records whether the body carried a `cache_control` marker or the pool's cache TTL
-policy added one, so the hit ratio can leave out a request that could not read a cache. The request row carries its
-serving attempt's account, speed, outcome, token counts and the thinking blocks its answer listed, written when the
-request lands. A row an earlier version wrote fills in slices of up to 10,000 rows, the newest first. Each start fills
-one slice, and its log line names the rows it filled and the rows left. While the router runs, the hourly purge fills
-the rest, slice after slice, each ending after the row in progress once a write is waiting, and a log line names the
-rows it filled once no row is left.
+`auxiliary` with the beta), `client_off` for one whose committed attempt ran off its judged turn's account, or one with
+no turn to judge, and the item or the header fault that a `client_contract` refusal named. The request's shape is
+recorded as the effort, the thinking mode and budget, the output limit, the tool, system-block and message counts, the
+context edits, the temperature, and the requested speed and service tier. The row also names a session that branched
+from another conversation: that conversation's root and the matched depth. The session the row names is the client's
+own, and the Sessions view groups a row by it. The request row records who put the cache diagnostics member on the body
+the upstream compared: the client, the router, or none. It records the same for the thinking-binding token: the client,
+the router, or none where no token went out. It records whether the body carried a `cache_control` marker or the pool's
+cache TTL policy added one, so the hit ratio can leave out a request that could not read a cache. The request row
+carries its serving attempt's account, speed, outcome, token counts and the thinking blocks its answer listed, written
+when the request lands. A row an earlier version wrote fills in slices of up to 10,000 rows, the newest first. Each
+start fills one slice, and its log line names the rows it filled and the rows left. While the router runs, the hourly
+purge fills the rest, slice after slice, each ending after the row in progress once a write is waiting, and a log line
+names the rows it filled once no row is left.
 
 The attempt row names the account and its kind, whether the account is a usage-based seat, the upstream status, request
 id and message id, the outcome, the cooldown the attempt set, the stop reason, the model the answer names when it

@@ -20,10 +20,9 @@ A request body arrives as `gzip` or identity, and the router inflates a gzip bod
 check and every edit sees the plain bytes. A token count gets the cut of a fallback credit token
 ([Admission](#admission)), the model fold, the credential and the OAuth claim, and none of the uuid splice, the cache
 TTL rewrite, the `diagnostics` member, the billing restoration or `x-client-request-id`: its public schema has no
-`metadata` member for the identity to go in, and it is not billed. Fast mode changes no byte:
-`speed` travels as sent, and a fast request differs in its cache lane key and in the fast lane's own cooldown. The
-models listing is not relayed at all: the router builds it from the accounts' catalogs ([The models
-listing](client.md#the-models-listing)).
+`metadata` member for the identity to go in, and it is not billed. Fast mode changes no byte: `speed` travels as sent,
+and a fast request differs in its cache lane key and in the fast lane's own cooldown. The models listing is not relayed
+at all: the router builds it from the accounts' catalogs ([The models listing](client.md#the-models-listing)).
 
 ## Admission
 
