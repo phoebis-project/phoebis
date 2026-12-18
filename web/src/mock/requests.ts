@@ -2957,7 +2957,8 @@ function seedHolds() {
     const last = drawnAttempts[drawnAttempts.length - 1] as Attempt | undefined;
     return last ? attemptEnd(last) : Date.parse(r.at);
   };
-  // The reselect after the draws' last 429 meets the members left untried, the first of which it waits on.
+  // The reselect after the draws' last 429 meets the members left untried, the first of which the request could wait
+  // on. `derivedSpecs` of routingLog.ts writes the strategy's pick over it in the row.
   const untried = (r: RequestLog) => {
     const tried = drawnPart(r).map((a) => a.accountId);
     const members = (poolById.get(r.poolId ?? '')?.members ?? []).map((m) => m.accountId).sort((x, y) => Number(x === UNPRICED_ACCOUNT) - Number(y === UNPRICED_ACCOUNT));
