@@ -29,16 +29,11 @@ fn header_bytes(headers: &[(String, String)]) -> usize {
     headers.iter().map(|(n, v)| n.len() + v.len()).sum()
 }
 
-/// The first-party fixture with its fixed thinking budget swapped for adaptive thinking, the shape a recipe
-/// retains; it keeps the client's stamp over the unedited body.
+/// The first-party fixture, whose adaptive thinking is the shape a recipe retains, with the client's stamp over it.
 fn stamped_adaptive() -> String {
     let stamped =
         phoebis_profile::fixtures::body(phoebis_profile::fixtures::BodyFixture::FirstParty);
-    String::from_utf8(stamped.to_vec()).unwrap().replacen(
-        r#""thinking":{"budget_tokens":31999,"type":"enabled","display":"omitted"}"#,
-        r#""thinking":{"type":"adaptive"}"#,
-        1,
-    )
+    String::from_utf8(stamped.to_vec()).unwrap()
 }
 
 fn with(path: &str, value: Value) -> Vec<u8> {
@@ -149,8 +144,8 @@ fn a_retained_body_loses_its_safeguards_member_and_a_stamped_one_is_resigned() {
             .body,
         "the cut takes the member and one comma and nothing else"
     );
-    // The cut body's 84,135 bytes, the 17 of the model and the 110 of the headers with the beta.
-    assert_eq!(recipe.size, 84_262, "the retained size reads the cut body");
+    // The cut body's 54,390 bytes, the 17 of the model and the 110 of the headers with the beta.
+    assert_eq!(recipe.size, 54_517, "the retained size reads the cut body");
     assert_eq!(
         recipe.headers,
         headers_with_beta(),
@@ -180,7 +175,7 @@ fn a_body_without_the_member_yields_the_recipe_it_did() {
     );
     let plain = stamped_adaptive();
     let edited = plain
-        .replacen(r#""max_tokens":32000"#, r#""max_tokens":0"#, 1)
+        .replacen(r#""max_tokens":128000"#, r#""max_tokens":0"#, 1)
         .replacen(r#""stream":true"#, r#""stream":false"#, 1);
     assert_eq!(
         make_recipe(&headers(), plain.as_bytes(), "claude-sonnet-4-5", 8 << 20)

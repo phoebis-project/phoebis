@@ -255,7 +255,7 @@ async fn a_non_portable_request_gets_the_upstream_429_and_keeps_its_pin() {
         outcome(
             &h.app
                 .clone()
-                .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+                .oneshot(request_for(KEY, "claude-fable-5-2", "s1"))
                 .await
                 .unwrap()
         )
@@ -3322,7 +3322,7 @@ async fn a_committed_answer_the_relay_drained_renews_its_pin_where_the_answer_en
     let resp = h
         .app
         .clone()
-        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .oneshot(request_for(KEY, "claude-fable-5-2", "s1"))
         .await
         .unwrap();
     assert_eq!(resp.status(), 400, "the client's own rejection, committed");
@@ -3649,10 +3649,10 @@ async fn a_move_back_prices_the_thinking_each_account_produced_from_the_answers_
 fn drifted_first_party_bodies() -> [(Vec<u8>, &'static str); 2] {
     use phoebis_profile::fixtures::{body, BodyFixture};
     let fixture = String::from_utf8(body(BodyFixture::FirstParty).to_vec()).unwrap();
-    let hash = fixture.replacen("cch=91984", "cch=91985", 1).into_bytes();
+    let hash = fixture.replacen("cch=a0d9b", "cch=a0d9c", 1).into_bytes();
     let suffix = phoebis_cch::sign(
         fixture
-            .replacen("cc_version=2.1.310.077", "cc_version=2.1.310.abc", 1)
+            .replacen("cc_version=2.1.352.877", "cc_version=2.1.352.abc", 1)
             .as_bytes(),
     )
     .unwrap();
@@ -3741,7 +3741,7 @@ async fn a_drifted_stamp_is_refused_at_admission_before_any_account_is_selected(
                 row.session_id.as_deref(),
                 row.agent_id.as_deref()
             ),
-            ("claude-sonnet-4-5", Some(FIRST_PARTY_SESSION), Some("main"))
+            ("claude-fable-5-2", Some(FIRST_PARTY_SESSION), Some("main"))
         );
         assert!(up.requests().is_empty(), "{trigger}: nothing was dialled");
         up.shutdown().await;
@@ -3814,7 +3814,7 @@ async fn a_drift_refusal_emits_one_decision_with_the_client_trigger_and_version(
                 .iter()
                 .map(|f| (f.key, &f.value))
                 .collect::<Vec<_>>(),
-            [("client", &FactValue::Text("2.1.310".into()))],
+            [("client", &FactValue::Text("2.1.352".into()))],
             "{trigger}: the version rides the summary's own fact"
         );
         assert_eq!(
@@ -3847,7 +3847,7 @@ async fn a_billing_line_with_no_stamp_is_not_refused_for_its_version_suffix() {
     // The reduced shape, its suffix one this build does not reproduce, and no `cch=` claiming a hash.
     let reduced = String::from_utf8(body(BodyFixture::Oauth).to_vec())
         .unwrap()
-        .replacen("cc_version=2.1.310.077", "cc_version=2.1.310.abc", 1);
+        .replacen("cc_version=2.1.352.877", "cc_version=2.1.352.abc", 1);
     assert_eq!(phoebis_cch::decoded_stamp_count(reduced.as_bytes()), 0);
     let resp = h
         .app
@@ -3884,7 +3884,7 @@ async fn a_drifted_stamp_under_a_key_that_refuses_the_model_gets_the_model_refus
     .await;
     let fixture = String::from_utf8(body(BodyFixture::FirstParty).to_vec()).unwrap();
     // A stamp this build does not compute, and one only the decoded walk reaches.
-    let drifted = fixture.replacen("cch=91984", "cch=91985", 1);
+    let drifted = fixture.replacen("cch=a0d9b", "cch=a0d9c", 1);
     let escaped = fixture.replacen(
         r#""text":"x-anthropic-billing-header"#,
         r#""te\u0078t":"x-anthropic-billing-header"#,
@@ -4304,9 +4304,9 @@ async fn a_failover_replaces_the_booking_and_a_usage_a_refusal_or_an_exhaustion_
         "the failover's selection took the booking off a"
     );
     let on_b = five_hour(&h, "b").await;
-    // The fixture body's 84,390 bytes over four are 21,097 tokens, a ten-millionth of the window each.
+    // The fixture body under this model, 54,692 bytes, over four is 13,673 tokens, a ten-millionth of the window each.
     assert!(
-        (on_b - (0.5 + 0.002_109_7)).abs() < 1e-9,
+        (on_b - (0.5 + 0.001_367_3)).abs() < 1e-9,
         "and placed the body's estimate on b: {on_b}"
     );
     up.release();

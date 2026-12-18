@@ -16,7 +16,7 @@ use http_body_util::BodyExt;
 use phoebis_bus::Bus;
 use phoebis_oauth::Clock;
 use phoebis_profile::{
-    claude_code_2_1_310_linux_x64,
+    claude_code_2_1_352_linux_x64,
     fixtures::{body, inference_head, BodyFixture, FixtureKind},
 };
 use phoebis_relay::{
@@ -891,7 +891,7 @@ async fn build(
     shutdown_mark: Option<ShutdownMark>,
     connector_host: Option<&FakeUpstream>,
 ) -> Harness {
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     if store.accounts().unwrap().is_empty() {
         for (n, account) in accounts.iter().enumerate() {
             // Every extra account gets its own uuid; the one-account wrapper is the only caller that names one.
@@ -1289,7 +1289,7 @@ pub async fn feature_listener_under(
         listener,
         h.relay.clone(),
         h.control.clone(),
-        &claude_code_2_1_310_linux_x64().features,
+        &claude_code_2_1_352_linux_x64().features,
         stop_rx,
         limits,
         Arc::new(acceptor),
@@ -1655,7 +1655,7 @@ pub fn request_for(key: &str, model: &str, session: &str) -> Request<Body> {
     let native = String::from_utf8(body(BodyFixture::Oauth).to_vec())
         .unwrap()
         .replacen(
-            r#""model":"claude-sonnet-4-5""#,
+            r#""model":"claude-fable-5-2""#,
             &format!(r#""model":"{model}""#),
             1,
         );

@@ -6,7 +6,7 @@ use phoebis_oauth::{
     CredentialManager,
 };
 use phoebis_profile::{
-    claude_code_2_1_310_linux_x64,
+    claude_code_2_1_352_linux_x64,
     fixtures::{control_head, control_response, ControlFixture},
 };
 use phoebis_store::{
@@ -25,7 +25,7 @@ use std::sync::{
 };
 
 fn refresh_body_matches_measured_key_order() {
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     let b = refresh_body(p, "sk-ant-ort01-PLACEHOLDER", "user:profile user:inference");
     assert_eq!(
         String::from_utf8(b).unwrap(),
@@ -44,7 +44,7 @@ async fn wire_of(req: &RawRequest) -> Vec<u8> {
 #[tokio::test]
 async fn control_requests_serialize_to_the_fixture_heads() {
     refresh_body_matches_measured_key_order();
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     let fixture = control_head(ControlFixture::Roles);
     let req = control_request(
         p,
@@ -89,7 +89,7 @@ async fn control_requests_serialize_to_the_fixture_heads() {
 
 #[test]
 fn the_code_grant_body_matches_the_captured_fixture() {
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     let raw = control_head(ControlFixture::TokenCode);
     let terminator = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     let captured = &raw[terminator..];
@@ -140,7 +140,7 @@ async fn manager_with_store(
     store: Store,
 ) -> (CredentialManager, Arc<Store>, FakeUpstream) {
     let up = FakeUpstream::start(rules).await;
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(p, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
@@ -1024,7 +1024,7 @@ async fn refresh_now_for_a_row_of_an_earlier_sign_in_rotates_nothing() {
 
 /// A manager whose resolver never yields an address, so every refresh fails before a byte is written.
 async fn manager_without_upstream(now: Arc<AtomicI64>) -> (CredentialManager, Arc<Store>) {
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     let resolver: Resolver = Arc::new(|_| Box::pin(async { None }) as ResolveFuture);
     let control = Arc::new(ControlClient::new(
         p,

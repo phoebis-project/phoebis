@@ -180,41 +180,38 @@ the committed file differs from the engine's table. After a capture, `npm run sy
 fixtures into `web/src/mock/generated/` as one module, so every mock row starts from a real answer and a test tells a
 stale copy from a fresh one byte for byte.
 
-The profile fixtures under `crates/profile/fixtures/` are the pinned client build's wire shape, but for the three count
-heads, which hold the wire shape of build 2.1.332. `scripts/build-fixtures.py` writes them from a capture, as
-[Re-pinning](#re-pinning) describes, and nothing else does. The exception is the four files under `responses/`, the
-control receiver's canned answers, kept by hand.
+The profile fixtures under `crates/profile/fixtures/` are the pinned client build's wire shape.
+`scripts/build-fixtures.py` writes them from a capture, as [Re-pinning](#re-pinning) describes, and nothing else does.
+The exception is the four files under `responses/`, the control receiver's canned answers, kept by hand.
 
 ## The pinned client build
 
-The router is measured against one Claude Code release, the profile `claude-code-2.1.310-linux-x64` compiled into the
+The router is measured against one Claude Code release, the profile `claude-code-2.1.352-linux-x64` compiled into the
 build, and reproduces the client's own billing stamp after its edits. The binary the profile was measured from:
 
 | Field | Value |
 | --- | --- |
-| Path | `~/.local/share/claude/versions/2.1.310` |
-| SHA-256 | `b73676430af12f97316a798b8371f81d640f90a58bdcb8f3ce56a835bb47df56` |
+| Path | `~/.local/share/claude/versions/2.1.352` |
+| SHA-256 | `8bc94a846d365351c589c3e249b3c15de0f4fa7b17e32b903ad137d9cfdfa2fa` |
 
 `phoebis` links BoringSSL through the `boring` and `boring-sys` crates, both pinned at 5.2.0. `boring-sys` vendors its
 own copy of BoringSSL under `deps/boringssl/` rather than linking a system build, and that vendored tree carries no
 revision id of the BoringSSL project: no commit file exists anywhere under it. `include/openssl/base.h` in it declares
 `BORINGSSL_API_VERSION 41`, the only revision marker the vendored source carries.
 
-Every fixture under `crates/profile/fixtures/` but the three count heads belongs to one capture of 2026-10-27 of the
-pinned 2.1.310 binary running against loopback receivers with dummy credentials, never against `api.anthropic.com`:
-`scripts/build-fixtures.py` wrote the 16 captured fixtures of that capture, the count body included, and the four files
-under `responses/` are the canned answers the control receiver read during the capture, kept by hand. The inference
-plane (the TLS ClientHello, the `HEAD /api/hello` probe and the `/v1/messages` request head and body) came from `-p`
-print-mode runs pointed at loopback receivers over `ANTHROPIC_BASE_URL`, once per credential mode: an API key, an OAuth
-token, and an OAuth token with the first-party override. The count body (the one `/v1/messages/count_tokens` body that
-the three modes send) came from three more print-mode runs past a receiver that answers with a canned tool call. The
-three count heads come from a second capture, three runs of the same kind with build 2.1.332 on 2026-11-30, again
-against loopback receivers with dummy credentials, and the body of those runs equals the committed one byte for byte.
-The count heads are ahead of the pinned build so that the relay's count cases grade the router against a count as a
-later build sends it. The control plane (the OAuth code and refresh grants and the profile, roles and usage reads) came
-from a scripted `/login`, `/status` and `/usage` session driven in a pseudo-terminal and a print-mode run started on an
-expired token, every control call tunneled through `HTTPS_PROXY` to a TLS-terminating receiver that answered with canned
-responses while recording what it received.
+Every fixture under `crates/profile/fixtures/` but the four files under `responses/` belongs to one capture of
+2026-12-18 of the pinned 2.1.352 binary running against loopback receivers with dummy credentials, never against
+`api.anthropic.com`, its client runs on the model `claude-fable-5-2` (`CAPTURE_MODEL` of `scripts/capture/lib.sh`):
+`scripts/build-fixtures.py` wrote the 19 captured fixtures of that capture, and the four files under `responses/` are
+the canned answers the control receiver read during the capture, kept by hand. The inference plane (the TLS ClientHello,
+the `HEAD /api/hello` probe and the `/v1/messages` request head and body) came from `-p` print-mode runs pointed at
+loopback receivers over `ANTHROPIC_BASE_URL`, once per credential mode: an API key, an OAuth token, and an OAuth token
+with the first-party override. The count fixtures (the one `/v1/messages/count_tokens` body that the three modes send
+and the three heads) came from three more print-mode runs past a receiver that answers with a canned tool call. The
+control plane (the OAuth code and refresh grants and the profile, roles and usage reads) came from a scripted `/login`,
+`/status` and `/usage` session driven in a pseudo-terminal and a print-mode run started on an expired token, every
+control call tunneled through `HTTPS_PROXY` to a TLS-terminating receiver that answered with canned responses while
+recording what it received.
 
 `scripts/capture-baseline.sh` reproduces the inference-plane half of this recipe in one command. It re-executes itself
 under `unshare -rnm`, so the client runs with loopback as its only route and looks names up in the hosts file alone. A
@@ -284,11 +281,10 @@ upload's hello with both pinned files and prints, ahead of the last compare, a s
 verdict line, each of which names the file the hello equals, or says that it equals neither or was not recorded. It
 exits with the compare of the hello toward `mcp-proxy.anthropic.com` against the fetch path's: 0 where the two are
 equal under the masks, 3 where they differ, and 4 where one of them was not recorded. Its log ends with one verdict
-line. Measured on 2.1.325, the two are equal, which is why the router's inference connector serves the connectors'
-sessions toward `mcp-proxy.anthropic.com` as it serves `api.anthropic.com`. Measured on 2.1.327, the socket's hello
-equals `hello_inference.hex` under the masks, so it is the hello of the router's inference connector. Measured on
-2.1.339, the upload's hello equals `hello_control.hex` under the masks, so it is the hello of the router's control
-connector.
+line. Measured on 2.1.352, the two are equal, which is why the router's inference connector serves the connectors'
+sessions toward `mcp-proxy.anthropic.com` as it serves `api.anthropic.com`. Measured on the same build, the socket's
+hello equals `hello_inference.hex` under the masks, so it is the hello of the router's inference connector, and the
+upload's hello equals `hello_control.hex` under the masks, so it is the hello of the router's control connector.
 
 The written fixtures are redacted. `scripts/build-fixtures.py` puts a placeholder in for the device id, the session id
 (one value in the session header and in `metadata.user_id`), the prompt id (one value in the prompt id header and in
@@ -306,25 +302,25 @@ cd crates/profile/fixtures && find . -type f | sort | sed 's#^\./##' | xargs sha
 
 | File | SHA-256 |
 | --- | --- |
-| `body_apikey.json` | `a8aa3aa4b83e909eb7df934dec2553764f1631fd6602c0f4a203c3637270fa8a` |
-| `body_fp.json` | `a073ed29531f8d777285d18aab110aa28806691987a5f3c3bda2cfd1bb325cf4` |
-| `body_fp_again.json` | `a0be4f94581d4199c89a2384b88d241f905733cb73aed085489e9553c65aa3e3` |
-| `body_oauth.json` | `473aab1ddb91fb4fa2359378fa3d3b80644b3a9889d9b4d385440cfe6a5e4c9d` |
-| `control_profile.http` | `8042397ee11372e47913b4743311ba50a03fe04f9a31a648bd89eb61f3b3700e` |
-| `control_roles.http` | `75afaf1421eeea4c8908abe70138f99d7661595e4e68d59e9917af6c486c013d` |
+| `body_apikey.json` | `a21f077f8af427e70e1e44941509fccdad872211606266fc25c940957e1f1ac9` |
+| `body_fp.json` | `d9f5dd43756372b30f850ebbe28daae4bfa546cb93b4956a8795b4018f49ded5` |
+| `body_fp_again.json` | `404ab4a62a7be0b4516d6cca8004766629ca8e022cd516cd2be71c16d79c2235` |
+| `body_oauth.json` | `9f5c4c707b27f33f263278cae1eae560015f6c2a1c270634f8846bcba4822893` |
+| `control_profile.http` | `0362dbe5b12fbf78f4440b8182344cacde641ac55714192021b9cef1b44e6012` |
+| `control_roles.http` | `1c30916e233a61dd438e7a4579664bfce4825708e86ea9595000072ed18e341e` |
 | `control_token.http` | `a010fa9435cfd0c3b103751d4739afd323454b00ea3f5b09bcf41bc3216a07dc` |
 | `control_token_code.http` | `6b925cc82048bd4743ebaa82e3b9b2698002bd84d312f11e19be1c490bfc6a8c` |
-| `control_usage.http` | `9fef06d79ab932613248946901a0dfdac614d6aa033b640398ebe993ab8a1000` |
-| `count.json` | `171d74dd208d02a3a50dd278e9e3c1d475abddd6399fc5a0a8cf8f472dae3308` |
-| `count_apikey.http` | `76dd8e32eea272b775be4482f8c9195886e69ba1406de2d91187cb3fdfc9808e` |
-| `count_oauth.http` | `0b4ac60fe54cb50f1b134cc66ea546dc5a87b2139d04ca60a1c734b331d91435` |
-| `count_oauth_fp.http` | `f1fffbb7a002b68fe32b577efd79e16439603fa1516e6647014d499d732d5672` |
-| `hello.http` | `6b61af42d21e09f7335e0e261e1aa07188c629f81a0495536ad0537a968842ed` |
-| `hello_control.hex` | `4e5a40ed1ab57eeb0a042ca58a5d7d0f0e38faa426d09203adf27334e2728d9e` |
-| `hello_inference.hex` | `84023a66ef29a0c1cfac63d4d47a93dfba67bca2f5f8b3729e54469f855e69d1` |
-| `inference_apikey.http` | `8b4d2c6b6944b97c870596c1c3cb497b7e31364835345abb18a06c4f8e8e2663` |
-| `inference_oauth.http` | `bec3836345b6987859163efeb7f18f362877c3ee76e9d0c18db554976a6b57bc` |
-| `inference_oauth_fp.http` | `20fc2e4bcb4f60fd36e02e61bffd20bd4afe249fa53a3eee36e675c5a2a3492c` |
+| `control_usage.http` | `170ea8cb185bc2877fa2cf0c3df6b20fbbfb0d677a21dbae4a77733e0b3cdc0b` |
+| `count.json` | `aea854e5d707d36ee87255efb89d0a9992bfb2454d785160d01c77c587baa2db` |
+| `count_apikey.http` | `6632158a9f3cf3a9451cb71d9ef4e43017385e6097755144ff53e0a4f049a0a2` |
+| `count_oauth.http` | `e38373252267a2fd3c8257192089a1577cbe5355ef733d1179f766fc436f6ab5` |
+| `count_oauth_fp.http` | `70f57326e9df700482d683f04d9ada18947d03358f7b399103d9138784d5a30f` |
+| `hello.http` | `a58379eb09dc23d51fb37676e328e371791a898878e42fd2d9cc53c62cddcd39` |
+| `hello_control.hex` | `ffe9fb0f2552ad1bc062dccd86615a518101cb474292df0e1e4599a650da4ac2` |
+| `hello_inference.hex` | `11b2ed08a41d9a03cdb2add752c9b0fcb9a04dfdd61f7a64afb83ed759cf2bb5` |
+| `inference_apikey.http` | `d3b02de7aba2d4bc73d569790e5cfcaf1dd65b94f5312f5026dd73084fb61de9` |
+| `inference_oauth.http` | `3d82f1831be68decbb02d5cc6fa564f13ffc21a072d2e9fdb72be2183e26e696` |
+| `inference_oauth_fp.http` | `6f5b1e4f706b786d66d704772d8f49cceff2409bbec6cf8616f10b3cab07a07d` |
 | `responses/profile.json` | `d7a6b9a21e3bfca907fbfaa1174e9eb702bc238e53a82fb0d00bbb0b6d900523` |
 | `responses/roles.json` | `37c38c5aba8ccfc67152aed9b511b1e3e688b314ac9f4c3544c8402e0a7c155e` |
 | `responses/token.json` | `d76c5a74acdf3855eea8c5f745de13fe13e5e66c798a0de5596c42a195c3f668` |
@@ -364,6 +360,10 @@ the table after any accepted re-pin.
   `https://claude.ai/oauth/authorize?` with a query of 45 characters and no client id, scope list or `state` parameter,
   where the router's pairing builds the profile's authorize address with its client id, its login scopes and a state.
   No capture shows which of the two the upstream takes.
+- The split of a request head and body between the model of a capture and the build. The beta tokens
+  `per-turn-control-2026-07-01`, `mid-conversation-tool-changes-2026-07-01` and `effort-2025-11-24`, the member
+  `output_config` and the adaptive thinking form stand in each head and body of the capture, whose runs all used one
+  model, `claude-fable-5-2`, so no capture tells whether the model or the build brings them.
 - The usage read under `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. With the switch set the `/usage` dialog opens on
   the row `Error: Failed to load usage data` and no request reaches the wire, so `control_usage.http` is the read of
   the capture variant without the switch.
@@ -379,7 +379,7 @@ A profile records the measured build's wire constants: its CLI user agent, its A
 the TLS curves, cipher list and signature algorithms, each a field of the `Profile` value in
 `crates/profile/src/lib.rs`, with the fixtures under `crates/profile/fixtures/` as its record. The router's own calls
 send them: the control-plane calls go to the profile's URLs, the token call with its Axios user agent, the profile and
-roles reads with its `claude-code/2.1.310` agent and the usage call, the read of the limit resets and the use of a reset
+roles reads with its `claude-code/2.1.352` agent and the usage call, the read of the limit resets and the use of a reset
 with its CLI user agent, the token exchange and the refresh carry its client id in their bodies as the authorize URL
 does in its query, and the connections toward the upstream offer its curves and signature algorithms, with its cipher
 list on the control plane. The client's Stainless headers and beta lists are recorded in the fixtures alone, which the

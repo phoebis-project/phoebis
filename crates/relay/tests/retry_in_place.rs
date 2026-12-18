@@ -1127,9 +1127,9 @@ async fn a_retry_in_place_sends_no_ended_between_its_attempts_and_one_usage_for_
     let o = outcome(&resp);
     assert_eq!((resp.status().as_u16(), o.attempt), (200, 2));
     let standing = five_hour(&h, "a").await;
-    // The fixture body's 84,390 bytes over four are 21,097 tokens, a ten-millionth of the window each.
+    // The fixture body under this model, 54,692 bytes, over four is 13,673 tokens, a ten-millionth of the window each.
     assert!(
-        (standing - (0.5 + 0.002_109_7)).abs() < 1e-9,
+        (standing - (0.5 + 0.001_367_3)).abs() < 1e-9,
         "the booking of attempt 1's selection, the body's estimate, stands while attempt 2 streams: {standing}"
     );
     up.release();

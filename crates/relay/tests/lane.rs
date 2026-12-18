@@ -16,7 +16,7 @@ use phoebis_store::{PinRow, StorageKey, Store};
 use tower::ServiceExt;
 
 const A: &str = "sk-ant-oat01-AAAA";
-const SPELLING: &str = "claude-sonnet-4-5";
+const SPELLING: &str = "claude-fable-5-2";
 
 /// A listing that names the fixture's model undated, so the request's canonical model stays the spelling the
 /// fixture sends and the lanes below read it.
@@ -29,7 +29,7 @@ fn undated_listing() -> Vec<Rule> {
             body: serde_json::json!({
                 "data": [{
                     "id": SPELLING,
-                    "display_name": "Claude Sonnet 4.5",
+                    "display_name": "Claude Fable 5.2",
                     "created_at": "2025-09-29",
                     "max_input_tokens": 1_000_000,
                     "max_tokens": 128_000,
@@ -108,9 +108,10 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
         PoolSpec::default(),
     )
     .await;
-    // Every profile body carries `thinking` with a budget and no `output_config`.
-    let standard = lane_key(SPELLING, "standard", "enabled:31999", "-");
-    let fast = lane_key(SPELLING, "fast", "enabled:31999", "-");
+    // Every profile body carries adaptive thinking, and the profile head the per-turn beta, under which the effort
+    // leaves the lane.
+    let standard = lane_key(SPELLING, "standard", "adaptive", "*");
+    let fast = lane_key(SPELLING, "fast", "adaptive", "*");
 
     let first = body(BodyFixture::Oauth);
     let resp = h.app.clone().oneshot(turn(first)).await.unwrap();
@@ -195,7 +196,7 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
     assert_eq!(resp.status(), 200);
     assert_eq!(
         pin_at(&h, third_at).await.lane,
-        lane_key(SPELLING, "fast", "enabled:31999", "*"),
+        lane_key(SPELLING, "fast", "adaptive", "*"),
         "under the per-turn beta the effort leaves the lane"
     );
 
@@ -266,8 +267,14 @@ async fn the_pin_carries_the_effort_its_turn_named_by_the_newest_control_entry_o
         serde_json::to_vec(&value).unwrap()
     };
 
-    // The profile body carries no `output_config` and no control entry.
-    let first = body(BodyFixture::Oauth).to_vec();
+    // The profile body without its control entry and its top-level `output_config`, so the turn names no effort.
+    let mut first: serde_json::Value = serde_json::from_slice(body(BodyFixture::Oauth)).unwrap();
+    first["messages"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|message| message["role"] != "system");
+    first.as_object_mut().unwrap().remove("output_config");
+    let first = serde_json::to_vec(&first).unwrap();
     answered(h.app.clone().oneshot(turn(&first)).await.unwrap()).await;
     assert_eq!(
         pin_at(&h, NOW).await.effort,

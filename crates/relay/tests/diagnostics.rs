@@ -13,7 +13,7 @@ use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_relay::{CACHE_DIAGNOSIS_BETA, EXTENDED_TTL_BETA};
 use phoebis_routing::{
     DecisionRecord, Report, RouterConfig, RouterEvent, UtilizationSample, WindowReading,
-    WindowSource, FIVE_HOUR, SEVEN_DAY,
+    WindowSource, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_FABLE,
 };
 use tokio::sync::broadcast;
 use tower::ServiceExt;
@@ -132,7 +132,7 @@ fn assert_diagnosed_shape(r: &fake_upstream::RecordedRequest, previous: Option<&
     assert!(d_at < s_at, "diagnostics precedes stream: {text}");
 }
 
-const SONNET: &str = "claude-sonnet-4-5";
+const FABLE: &str = "claude-fable-5-2";
 
 /// Forces a round trip through the router's command queue: a report reaches the affinity map only when the router
 /// drains it, and the map is read directly, so a map read or a later session's conversation climb sees an earlier
@@ -737,7 +737,7 @@ async fn a_client_sent_member_on_a_body_without_tools_passes_through_as_sent_and
     let fresh = [user("Summary of the conversation so far, then u2")];
     turn(
         &h,
-        conversation_request(KEY, SONNET, FIRST_PARTY_SESSION, &fresh),
+        conversation_request(KEY, FABLE, FIRST_PARTY_SESSION, &fresh),
     )
     .await;
     assert_eq!(
@@ -768,7 +768,7 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
     let r1 = h
         .app
         .clone()
-        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .oneshot(request_for(KEY, FABLE, "s1"))
         .await
         .unwrap();
     assert_eq!(r1.status(), 200);
@@ -790,7 +790,7 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
     assert!(!has_diagnostics(&up.requests()[1].body));
     // A history no turn wrote names the memory's answer.
     let fresh = [user("Summary of the conversation so far, then u2")];
-    turn(&h, conversation_request(KEY, SONNET, "s1", &fresh)).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &fresh)).await;
     assert_eq!(
         named(&up),
         Some(Some("msg_01".into())),
@@ -800,7 +800,7 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
     // that carried the member leaves its id there.
     settle(&h).await;
     assert_eq!(
-        id_at(&h, SONNET, &fixture_tail()).as_deref(),
+        id_at(&h, FABLE, &fixture_tail()).as_deref(),
         Some("msg_01"),
         "the gated turn's answer never reaches the map"
     );
@@ -808,7 +808,7 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
     let r3 = h
         .app
         .clone()
-        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .oneshot(request_for(KEY, FABLE, "s1"))
         .await
         .unwrap();
     assert_eq!(r3.status(), 200);
@@ -1198,7 +1198,7 @@ fn carries_the_thinking_beta(r: &fake_upstream::RecordedRequest) -> bool {
 
 /// `request_for`'s turn under `session` with its body's `thinking` set to `{"type": kind}`.
 async fn thinking_turn(kind: &str, session: &str) -> Request<Body> {
-    let (parts, body) = request_for(KEY, SONNET, session).into_parts();
+    let (parts, body) = request_for(KEY, FABLE, session).into_parts();
     let mut value: serde_json::Value =
         serde_json::from_slice(&body.collect().await.unwrap().to_bytes()).unwrap();
     value["thinking"] = serde_json::json!({ "type": kind });
@@ -1316,7 +1316,7 @@ async fn a_400_naming_the_thinking_beta_strips_it_alone_retries_once_on_the_same
     let resp = h
         .app
         .clone()
-        .oneshot(request_for(KEY, SONNET, "s1"))
+        .oneshot(request_for(KEY, FABLE, "s1"))
         .await
         .unwrap();
     let status = resp.status();
@@ -1355,7 +1355,7 @@ async fn a_400_naming_the_thinking_beta_strips_it_alone_retries_once_on_the_same
         "the answering pass carried the router's member and no thinking beta"
     );
 
-    completed_turn(&h, &mut sub, request_for(KEY, SONNET, "s1")).await;
+    completed_turn(&h, &mut sub, request_for(KEY, FABLE, "s1")).await;
     let sent = up.requests();
     assert_eq!(
         sent.len(),
@@ -1455,7 +1455,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
     let resp = h
         .app
         .clone()
-        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .oneshot(request_for(KEY, FABLE, "s1"))
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
@@ -1487,21 +1487,15 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
         "the hash is re-signed over the null"
     );
 
-    let resp = h
-        .relay
-        .probe(probe(), request_for(KEY, "claude-sonnet-4-5", "s1"))
-        .await;
+    let resp = h.relay.probe(probe(), request_for(KEY, FABLE, "s1")).await;
     assert_eq!(resp.status(), 200);
     assert_diagnosed_turn(&up.requests()[2], None);
-    let resp = h
-        .relay
-        .probe(probe(), request_for(KEY, "claude-sonnet-4-5", "s1"))
-        .await;
+    let resp = h.relay.probe(probe(), request_for(KEY, FABLE, "s1")).await;
     assert_eq!(resp.status(), 200);
     assert_diagnosed_turn(&up.requests()[3], None);
     // A history no turn wrote names the memory's answer.
     let fresh = [user("Summary of the conversation so far, then u2")];
-    turn(&h, conversation_request(KEY, SONNET, "s1", &fresh)).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &fresh)).await;
     assert_eq!(
         named(&up),
         Some(Some("msg_turn".into())),
@@ -1509,7 +1503,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
     );
     settle(&h).await;
     assert_eq!(
-        id_at(&h, SONNET, &fixture_tail()).as_deref(),
+        id_at(&h, FABLE, &fixture_tail()).as_deref(),
         Some("msg_turn"),
         "the probes refresh the turn's tail and leave its answer there"
     );
@@ -1518,7 +1512,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
     let resp = h
         .app
         .clone()
-        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .oneshot(request_for(KEY, FABLE, "s1"))
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
@@ -1538,17 +1532,17 @@ async fn a_continuation_names_the_answer_to_its_prefix_found_on_the_third_probe(
     let h = answering(&up, &["msg_a1", "msg_a2"]).await;
     let second = [user("u1"), assistant("a1"), user("u2")];
 
-    turn(&h, conversation_request(KEY, SONNET, "s1", &second[..1])).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &second[..1])).await;
     assert_eq!(named(&up), Some(None), "a first turn has no answer to name");
     settle(&h).await;
     // Read before the second turn, whose own report writes its boundaries: the walk from its tail meets no entry
     // at `u2` or at `a1`, and the first turn's answer at `u1`.
     let walked = boundaries_of(&second);
-    assert!(entry_at(&h, SONNET, &walked[2]).is_none());
-    assert!(entry_at(&h, SONNET, &walked[1]).is_none());
-    assert_eq!(id_at(&h, SONNET, &walked[0]).as_deref(), Some("msg_a1"));
+    assert!(entry_at(&h, FABLE, &walked[2]).is_none());
+    assert!(entry_at(&h, FABLE, &walked[1]).is_none());
+    assert_eq!(id_at(&h, FABLE, &walked[0]).as_deref(), Some("msg_a1"));
 
-    turn(&h, conversation_request(KEY, SONNET, "s1", &second)).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &second)).await;
     assert_eq!(named(&up), Some(Some("msg_a1".into())));
     up.shutdown().await;
 }
@@ -1565,12 +1559,12 @@ async fn a_rewind_names_the_answer_at_the_rewind_point() {
         user("u3"),
     ];
     for depth in [1, 3, 5] {
-        turn(&h, conversation_request(KEY, SONNET, "s1", &third[..depth])).await;
+        turn(&h, conversation_request(KEY, FABLE, "s1", &third[..depth])).await;
     }
 
     // The user edits `u2` and resends: the conversation continues `a1`'s answer, not the newest one.
     let rewound = [user("u1"), assistant("a1"), user("u2 edited")];
-    turn(&h, conversation_request(KEY, SONNET, "s1", &rewound)).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &rewound)).await;
     assert_eq!(
         named(&up),
         Some(Some("msg_a1".into())),
@@ -1591,11 +1585,7 @@ async fn a_forks_first_request_names_the_parents_tail_answer_at_the_fork_point()
         user("u3"),
     ];
     for depth in [1, 3] {
-        turn(
-            &h,
-            conversation_request(KEY, SONNET, "s1", &forked[..depth]),
-        )
-        .await;
+        turn(&h, conversation_request(KEY, FABLE, "s1", &forked[..depth])).await;
     }
     // A request with a session header waits on its own session's report alone, so the parent's last report has to
     // be applied before the fork's conversation climb looks for the conversation it branched from.
@@ -1603,7 +1593,7 @@ async fn a_forks_first_request_names_the_parents_tail_answer_at_the_fork_point()
 
     turn(
         &h,
-        as_agent(conversation_request(KEY, SONNET, "s2", &forked), "fork-1"),
+        as_agent(conversation_request(KEY, FABLE, "s2", &forked), "fork-1"),
     )
     .await;
     assert_eq!(
@@ -1619,7 +1609,7 @@ async fn a_forks_first_request_names_the_parents_tail_answer_at_the_fork_point()
 fn under_another_system_prompt(session: &str, messages: &[serde_json::Value]) -> Request<Body> {
     let mut value: serde_json::Value =
         serde_json::from_slice(body(BodyFixture::Oauth)).expect("the fixture body is valid JSON");
-    value["model"] = serde_json::Value::from(SONNET);
+    value["model"] = serde_json::Value::from(FABLE);
     value["messages"] = serde_json::Value::Array(messages.to_vec());
     value["system"][2]["text"] = serde_json::Value::from("You review the fork's changes.");
     let native = serde_json::to_vec(&value).expect("a Value always re-encodes");
@@ -1637,7 +1627,7 @@ async fn a_fork_that_regenerates_its_parents_tail_names_its_own_answer_on_its_ne
         assistant("a2 of the fork"),
         user("u3"),
     ];
-    turn(&h, conversation_request(KEY, SONNET, "s1", &next[..3])).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &next[..3])).await;
     settle(&h).await;
 
     let fork = |messages: &[serde_json::Value]| {
@@ -1651,7 +1641,7 @@ async fn a_fork_that_regenerates_its_parents_tail_names_its_own_answer_on_its_ne
     );
     settle(&h).await;
     assert_eq!(
-        id_at(&h, SONNET, &boundaries_of(&next[..3])[2]).as_deref(),
+        id_at(&h, FABLE, &boundaries_of(&next[..3])[2]).as_deref(),
         Some("msg_p"),
         "the shared tail keeps the parent's answer under the parent's root"
     );
@@ -1678,7 +1668,7 @@ async fn the_describe_helper_of_a_member_less_client_names_the_subagents_last_an
         user("u3"),
     ];
     let subagent = |messages: &[serde_json::Value]| {
-        as_agent(conversation_request(KEY, SONNET, "s1", messages), "sub-1")
+        as_agent(conversation_request(KEY, FABLE, "s1", messages), "sub-1")
     };
     for depth in [1, 3] {
         turn(&h, subagent(&next[..depth])).await;
@@ -1691,7 +1681,7 @@ async fn the_describe_helper_of_a_member_less_client_names_the_subagents_last_an
     assert_eq!(named(&up), Some(Some("msg_a2".into())));
     settle(&h).await;
     assert_eq!(
-        id_at(&h, SONNET, &boundaries_of(&helper)[0]).as_deref(),
+        id_at(&h, FABLE, &boundaries_of(&helper)[0]).as_deref(),
         Some("msg_h"),
         "the helper's answer lands on its own tail"
     );
@@ -1710,10 +1700,10 @@ async fn the_first_turn_after_a_compaction_names_the_memorys_newest_answer() {
     let up = FakeUpstream::start(vec![]).await;
     let h = answering(&up, &["msg_a2", "msg_c1"]).await;
     let before = [user("u1"), assistant("a1"), user("u2")];
-    turn(&h, conversation_request(KEY, SONNET, "s1", &before)).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &before)).await;
 
     let compacted = [user("Summary of the conversation so far, then u3")];
-    turn(&h, conversation_request(KEY, SONNET, "s1", &compacted)).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &compacted)).await;
     assert_eq!(
         named(&up),
         Some(Some("msg_a2".into())),
@@ -1727,7 +1717,7 @@ async fn a_turn_that_switches_the_model_names_the_memorys_last_id_for_that_model
     const OPUS: &str = "claude-opus-4-1";
     let up = FakeUpstream::start(vec![]).await;
     let h = answering(&up, &["msg_s1", "msg_o1", "msg_o2"]).await;
-    turn(&h, conversation_request(KEY, SONNET, "s1", &[user("u1")])).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &[user("u1")])).await;
 
     turn(&h, conversation_request(KEY, OPUS, "s1", &[user("u1")])).await;
     assert_eq!(
@@ -1769,16 +1759,12 @@ async fn an_account_move_names_the_new_accounts_memory_id_and_its_answer_replace
         user("u4"),
     ];
     for depth in [1, 3] {
-        let served = turn(
-            &h,
-            conversation_request(KEY, SONNET, "s1", &fourth[..depth]),
-        )
-        .await;
+        let served = turn(&h, conversation_request(KEY, FABLE, "s1", &fourth[..depth])).await;
         assert_eq!(served, "a");
     }
 
     let third = &fourth[..5];
-    let served = turn(&h, conversation_request(KEY, SONNET, "s1", third)).await;
+    let served = turn(&h, conversation_request(KEY, FABLE, "s1", third)).await;
     assert_eq!(served, "b");
     let sent = up.requests();
     assert_eq!(sent.len(), 4, "a's 429 and b's answer both count");
@@ -1795,7 +1781,7 @@ async fn an_account_move_names_the_new_accounts_memory_id_and_its_answer_replace
     settle(&h).await;
     let entries: Vec<phoebis_routing::AffinityEntry> = boundaries_of(third)
         .iter()
-        .map(|boundary| entry_at(&h, SONNET, boundary).expect("every boundary has an entry"))
+        .map(|boundary| entry_at(&h, FABLE, boundary).expect("every boundary has an entry"))
         .collect();
     assert_eq!(
         entries
@@ -1812,7 +1798,7 @@ async fn an_account_move_names_the_new_accounts_memory_id_and_its_answer_replace
         "each of the third turn's five boundaries is b's, and the tail alone names b's answer"
     );
 
-    let served = turn(&h, conversation_request(KEY, SONNET, "s1", &fourth)).await;
+    let served = turn(&h, conversation_request(KEY, FABLE, "s1", &fourth)).await;
     assert_eq!(served, "b");
     assert_eq!(named(&up), Some(Some("msg_b3".into())));
     up.shutdown().await;
@@ -1822,14 +1808,14 @@ async fn an_account_move_names_the_new_accounts_memory_id_and_its_answer_replace
 async fn a_first_turn_whose_first_message_another_session_shares_names_nothing() {
     let up = FakeUpstream::start(vec![]).await;
     let h = answering(&up, &["msg_a1", "msg_b1"]).await;
-    turn(&h, conversation_request(KEY, SONNET, "s1", &[user("u1")])).await;
+    turn(&h, conversation_request(KEY, FABLE, "s1", &[user("u1")])).await;
     settle(&h).await;
     assert_eq!(
-        id_at(&h, SONNET, &boundaries_of(&[user("u1")])[0]).as_deref(),
+        id_at(&h, FABLE, &boundaries_of(&[user("u1")])[0]).as_deref(),
         Some("msg_a1")
     );
 
-    turn(&h, conversation_request(KEY, SONNET, "s2", &[user("u1")])).await;
+    turn(&h, conversation_request(KEY, FABLE, "s2", &[user("u1")])).await;
     assert_eq!(
         named(&up),
         Some(None),
@@ -2027,7 +2013,8 @@ async fn a_client_member_is_detached_on_the_first_turn_after_a_spent_move() {
             })
     })
     .await;
-    // A poll reads b's allowance, which the spent rule has to know before it moves the pin there.
+    // A poll reads b's allowance, the Fable week of the fixture's model among it, which the spent rule has to know
+    // before it moves the pin there.
     let reading = |utilization: f64, reset: i64| WindowReading {
         utilization,
         reset: Some(reset),
@@ -2041,7 +2028,8 @@ async fn a_client_member_is_detached_on_the_first_turn_after_a_spent_move() {
             account_id: "b".into(),
             sample: UtilizationSample::default()
                 .with(FIVE_HOUR, reading(0.3, NOW + 3 * 3_600_000))
-                .with(SEVEN_DAY, reading(0.1, NOW + 72 * 3_600_000)),
+                .with(SEVEN_DAY, reading(0.1, NOW + 72 * 3_600_000))
+                .with(SEVEN_DAY_FABLE, reading(0.1, NOW + 72 * 3_600_000)),
             incarnation: 1,
             source_request_id: None,
         })
@@ -2336,15 +2324,15 @@ const RESUME_PLACEHOLDER: &str = "[Orphaned tool result removed due to conversat
 /// The drift warning's own words, which pick its line out of the capture.
 const DRIFT_WARNING: &str = "a caller stamped a billing line this build cannot reproduce";
 
-/// The first-party fixture stamped `cc_version=2.1.310.{suffix}`, its one user message replaced by the resume
-/// placeholder where `resumed`, and re-signed so the hash check passes and the suffix check decides. The fixture's
-/// own `077` is the empty prompt's suffix under 2.1.310.
+/// The first-party fixture stamped `cc_version=2.1.352.{suffix}`, its messages replaced by one user message of the
+/// resume placeholder where `resumed`, and re-signed so the hash check passes and the suffix check decides. The
+/// fixture's own `877` is its prompt's suffix under 2.1.352, and `b90` is the empty prompt's.
 fn stamped(suffix: &str, resumed: bool) -> Vec<u8> {
     let mut text = String::from_utf8(body(BodyFixture::FirstParty).to_vec())
         .unwrap()
         .replacen(
-            "cc_version=2.1.310.077",
-            &format!("cc_version=2.1.310.{suffix}"),
+            "cc_version=2.1.352.877",
+            &format!("cc_version=2.1.352.{suffix}"),
             1,
         );
     if resumed {
@@ -2440,7 +2428,7 @@ async fn a_resumed_conversation_stamped_over_the_empty_prompt_relays() {
     let resp = h
         .app
         .clone()
-        .oneshot(first_party_request(&stamped("077", true), "s1"))
+        .oneshot(first_party_request(&stamped("b90", true), "s1"))
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -2454,14 +2442,16 @@ async fn a_resumed_conversation_stamped_over_the_empty_prompt_relays() {
 /// nothing, so the stamp reproduces from no text block of the body and the empty prompt alone admits it.
 #[tokio::test]
 async fn a_fresh_conversation_stamped_over_the_empty_prompt_relays() {
-    let mut text = String::from_utf8(body(BodyFixture::FirstParty).to_vec()).unwrap();
+    let mut text = String::from_utf8(body(BodyFixture::FirstParty).to_vec())
+        .unwrap()
+        .replacen("cc_version=2.1.352.877", "cc_version=2.1.352.b90", 1);
     let open = r#""messages":["#;
     let start = text.find(open).expect("the fixture carries messages") + open.len();
     let end = text
         .find(r#"],"system":"#)
         .expect("the system blocks follow the messages");
-    // Units 4, 7 and 20 of this text are `r`, a space and `e`, so the block yields a suffix other than the fixture's
-    // `077`, the empty prompt's under 2.1.310. The fixture's own blocks would yield `077` and pass on their own.
+    // Units 4, 7 and 20 of this text are `r`, a space and `e`, so the block yields a suffix other than `b90`, the
+    // empty prompt's under 2.1.352, which the line carries in place of the fixture's own `877`.
     text.replace_range(
         start..end,
         r#"{"role":"user","content":[{"type":"text","text":"a first prompt long enough to sample"}]}"#,
@@ -2522,7 +2512,7 @@ async fn a_fresh_conversations_suffix_that_does_not_reproduce_names_the_anchors_
 /// for the operator reading the journal.
 #[tokio::test]
 async fn a_resumed_conversations_drifted_hash_keeps_the_hash_words_and_warns_the_resume() {
-    let mut native = stamped("077", true);
+    let mut native = stamped("b90", true);
     let at = phoebis_cch::find_cch(&native)
         .expect("the line carries a hash")
         .digits_start;

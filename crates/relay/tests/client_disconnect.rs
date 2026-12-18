@@ -198,9 +198,9 @@ async fn a_canceled_request_sends_one_ended_report_with_the_cause_canceled() {
     assert_eq!(response.status(), 200);
     let id = outcome(&response).request_id;
     let booked = five_hour(&h, "a").await;
-    // The fixture body's 84,390 bytes over four are 21,097 tokens, a ten-millionth of the window each.
+    // The fixture body under this model, 54,692 bytes, over four is 13,673 tokens, a ten-millionth of the window each.
     assert!(
-        (booked - (0.5 + 0.002_109_7)).abs() < 1e-9,
+        (booked - (0.5 + 0.001_367_3)).abs() < 1e-9,
         "the body's estimate stands in the prediction while the answer streams: {booked}"
     );
     // The client leaves with the head read and the body unread: the stream ends with no usage.

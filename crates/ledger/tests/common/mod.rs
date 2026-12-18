@@ -14,7 +14,7 @@ use phoebis_ledger::{
 };
 use phoebis_oauth::Clock;
 use phoebis_profile::{
-    claude_code_2_1_310_linux_x64,
+    claude_code_2_1_352_linux_x64,
     fixtures::{body, inference_head, BodyFixture, FixtureKind},
 };
 use phoebis_relay::{router, Accounting, CatalogService, Limits, Relay, UpstreamGzip};
@@ -179,7 +179,7 @@ pub async fn feature_listener(h: &Harness) -> FeatureListener {
         listener,
         h.relay.clone(),
         h.control.clone(),
-        &claude_code_2_1_310_linux_x64().features,
+        &claude_code_2_1_352_linux_x64().features,
         stop_rx,
         phoebis_relay::ListenLimits {
             drain_timeout: Duration::from_secs(30),
@@ -360,7 +360,7 @@ pub async fn harness_on_tables(
     prices: PriceRevisions,
     costs: PlanTables,
 ) -> Harness {
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     if store.accounts().unwrap().is_empty() {
         for (n, account) in accounts.iter().enumerate() {
             let identity = matches!(account.kind, AccountKind::Oauth).then(|| Identity {
@@ -671,7 +671,7 @@ pub fn request_for_fixture(
 ) -> Request<Body> {
     let head = head_of(&fixture);
     let native = String::from_utf8(body(fixture).to_vec()).unwrap().replacen(
-        r#""model":"claude-sonnet-4-5""#,
+        r#""model":"claude-fable-5-2""#,
         &format!(r#""model":"{model}""#),
         1,
     );

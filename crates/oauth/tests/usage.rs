@@ -237,7 +237,7 @@ mod service {
         PollOutcome, Refused, UsageError, UsageService, UsageSnapshot,
     };
     use phoebis_profile::{
-        claude_code_2_1_310_linux_x64,
+        claude_code_2_1_352_linux_x64,
         fixtures::{control_response, ControlFixture},
     };
     use phoebis_store::{
@@ -319,7 +319,7 @@ mod service {
         now: &Arc<AtomicI64>,
         monotonic: MonotonicClock,
     ) -> UsageService {
-        let p = claude_code_2_1_310_linux_x64();
+        let p = claude_code_2_1_352_linux_x64();
         let mut b = connector_builder(p, Plane::Control).unwrap();
         phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
         let addr = up.addr();

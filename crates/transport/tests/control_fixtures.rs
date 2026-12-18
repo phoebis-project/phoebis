@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use fake_upstream::{acceptor_for, generate_pair, parse_head, FakeUpstream, Respond, Rule};
 use phoebis_profile::{
-    claude_code_2_1_310_linux_x64,
+    claude_code_2_1_352_linux_x64,
     fixtures::{control_head, control_response, ControlFixture},
 };
 use phoebis_transport::request::RawRequest;
@@ -37,7 +37,7 @@ async fn control_requests_reach_the_upstream_byte_identical() {
         },
     ])
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
@@ -92,7 +92,7 @@ fn token_request() -> RawRequest {
 
 #[tokio::test]
 async fn a_request_that_never_leaves_reports_an_unreachable_upstream() {
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
 
     let unresolved: Resolver = Arc::new(|_| Box::pin(async { None }) as ResolveFuture);
     let client = ControlClient::new(
@@ -143,7 +143,7 @@ async fn a_timeout_after_the_body_was_handed_over_is_not_unreachable() {
         respond: Respond::Gated(Box::new(Respond::CloseAfterRequest)),
     }])
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
@@ -188,7 +188,7 @@ async fn a_zstd_bomb_response_is_refused_at_the_control_bound() {
         },
     }])
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
@@ -222,7 +222,7 @@ async fn a_streamed_answer_past_the_buffered_bound_arrives_whole() {
         },
     }])
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
@@ -276,7 +276,7 @@ async fn a_peer_that_closes_before_the_answer_head_is_named_a_cut() {
         respond: Respond::CloseAfterRequest,
     }])
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
@@ -309,7 +309,7 @@ async fn bytes_that_are_no_answer_head_are_named_unreadable() {
         },
     }])
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
@@ -380,7 +380,7 @@ async fn a_peer_that_resets_before_the_answer_head_is_named_a_cut() {
         drop(tls);
     })
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, &ca_pem).unwrap();
     let resolver: Resolver =
@@ -409,7 +409,7 @@ async fn a_peer_that_closes_inside_the_answer_head_is_named_a_cut() {
         tls.shutdown().await.unwrap();
     })
     .await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, &ca_pem).unwrap();
     let resolver: Resolver =

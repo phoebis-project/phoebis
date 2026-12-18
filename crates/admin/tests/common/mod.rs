@@ -21,7 +21,7 @@ use phoebis_ledger::{
 };
 use phoebis_oauth::{Clock, CredentialManager, PairingSessions, UsageService};
 use phoebis_profile::{
-    claude_code_2_1_310_linux_x64,
+    claude_code_2_1_352_linux_x64,
     fixtures::{control_response, ControlFixture},
 };
 use phoebis_relay::{AccountingSource, CatalogService, Limits, Relay, UpstreamGzip};
@@ -1398,7 +1398,7 @@ async fn build_app_bounded(
     session_caps: SessionCaps,
 ) -> Parts {
     let up = fake_control_plane(upstream_uuid).await;
-    let p = claude_code_2_1_310_linux_x64();
+    let p = claude_code_2_1_352_linux_x64();
     let (store, clock_cell) = store.unwrap_or_else(|| {
         let clock_cell = Arc::new(AtomicI64::new(NOW));
         let store = Store::open_in_memory(&StorageKey::generate(), clock_of(&clock_cell)).unwrap();

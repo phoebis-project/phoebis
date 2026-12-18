@@ -2,12 +2,14 @@
 
 use crate::Plane;
 
-/// The request heads `inference_head` answers. The count heads come from a capture of build 2.1.332 and the inference
-/// heads from the pinned build's capture, so a difference between the two belongs to the count path or to the later
-/// build. Every count head carries no `X-Stainless-Timeout` and none of the `advanced-tool-use-2025-11-20`,
-/// `extended-cache-ttl-2025-04-11`, `prompt-caching-scope-2026-01-05` and `thinking-token-count-2026-05-13` betas, the
-/// first-party one also none of `cache-diagnosis-2026-04-07` and `thinking-binding-controls-2026-08-01`, and all three
-/// append `token-counting-2024-11-01`.
+/// The request heads `inference_head` answers, each from the pinned build's capture, so a difference between a count
+/// head and its inference head belongs to the count path. Each count head carries `X-Stainless-Timeout: 26` where its
+/// inference head carries `600`, none of the `advanced-tool-use-2025-11-20`, `effort-2025-11-24`,
+/// `extended-cache-ttl-2025-04-11`, `mid-conversation-tool-changes-2026-07-01`, `per-turn-control-2026-07-01` and
+/// `thinking-token-count-2026-05-13` betas, and appends `token-counting-2024-11-01`. The first-party one also carries
+/// none of the `cache-diagnosis-2026-04-07`, `prompt-caching-scope-2026-01-05`, `thinking-binding-controls-2026-08-01`
+/// and `tool-provenance-2026-10-26` betas and none of the `x-claude-1p-request-class`, `x-claude-code-prompt-id` and
+/// `x-claude-code-sandy-plover` headers, and names the class `auxiliary` where its inference head names `main`.
 pub enum FixtureKind {
     OauthNonFirstParty,
     OauthFirstParty,

@@ -1,6 +1,6 @@
 use boring::ssl::SslConnector;
 use fake_upstream::{wait_for, FakeUpstream};
-use phoebis_profile::claude_code_2_1_310_linux_x64;
+use phoebis_profile::claude_code_2_1_352_linux_x64;
 use phoebis_transport::control::{ResolveFuture, Resolver};
 use phoebis_transport::pool::{Pool, PoolKey};
 use phoebis_transport::{connector_builder, trust_extra_ca, Plane};
@@ -16,7 +16,7 @@ fn resolving_to(addr: SocketAddr) -> Resolver {
 }
 
 fn connector(up: &FakeUpstream) -> SslConnector {
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut builder = connector_builder(profile, Plane::Inference).unwrap();
     trust_extra_ca(&mut builder, up.ca_pem()).unwrap();
     builder.build()
@@ -26,7 +26,7 @@ fn connector(up: &FakeUpstream) -> SslConnector {
 async fn checkout_reports_whether_the_connection_came_from_the_idle_list() {
     let up = FakeUpstream::start(vec![]).await;
     let connector = || {
-        let profile = claude_code_2_1_310_linux_x64();
+        let profile = claude_code_2_1_352_linux_x64();
         let mut builder = connector_builder(profile, Plane::Inference).unwrap();
         trust_extra_ca(&mut builder, up.ca_pem()).unwrap();
         builder.build()
@@ -66,7 +66,7 @@ async fn checkout_reports_whether_the_connection_came_from_the_idle_list() {
 #[tokio::test]
 async fn an_idle_connection_serves_a_host_that_stopped_resolving() {
     let up = FakeUpstream::start(vec![]).await;
-    let profile = claude_code_2_1_310_linux_x64();
+    let profile = claude_code_2_1_352_linux_x64();
     let mut builder = connector_builder(profile, Plane::Inference).unwrap();
     trust_extra_ca(&mut builder, up.ca_pem()).unwrap();
     let key = PoolKey {

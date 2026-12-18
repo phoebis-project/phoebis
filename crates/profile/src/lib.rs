@@ -1,5 +1,6 @@
-//! Pinned wire constants of Claude Code 2.1.310 on Linux x64 and the fixture files measured from it. One capture
-//! of that build recorded each fixture but the three count heads, which a capture of build 2.1.332 recorded.
+//! Pinned wire constants of Claude Code 2.1.352 on Linux x64 and the fixture files measured from it. One capture of
+//! that build on 2026-12-18, its client runs on the model `claude-fable-5-2`, recorded each fixture but the canned
+//! answers under `fixtures/responses/`.
 
 pub mod catalog;
 #[cfg(any(test, feature = "test-support"))]
@@ -155,9 +156,9 @@ const PROFILE_READ: ControlEndpoint = ControlEndpoint {
     target: "/api/oauth/profile",
 };
 
-static PROFILE_2_1_310: Profile = Profile {
-    name: "claude-code-2.1.310-linux-x64",
-    user_agent_cli: "claude-cli/2.1.310 (external, cli)",
+static PROFILE_2_1_352: Profile = Profile {
+    name: "claude-code-2.1.352-linux-x64",
+    user_agent_cli: "claude-cli/2.1.352 (external, cli)",
     control: Control {
         authorize_claude_ai: "https://claude.com/cai/oauth/authorize",
         authorize_console: "https://platform.claude.com/oauth/authorize",
@@ -183,7 +184,7 @@ static PROFILE_2_1_310: Profile = Profile {
         },
         axios_user_agent: "axios/1.15.2",
         default_login_scopes: "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins",
-        read_user_agent: "claude-code/2.1.310",
+        read_user_agent: "claude-code/2.1.352",
         refresh_fallback_scopes: "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins",
     },
     // The client names no scope past inference for Artifacts, and opens the connectors under the MCP servers' scope.
@@ -283,9 +284,9 @@ static PROFILE_2_1_310: Profile = Profile {
             path: "/api/frame/sync",
             plane: Plane::Inference,
         }],
-        // The upload of a file input to the artifacts server, a call measured on 2.1.337. A capture on 2.1.339 found
-        // the upload's hello equal to `hello_control.hex`, so the upload leaves on the control plane, whatever the
-        // plane of the server's own calls.
+        // The upload of a file input to the artifacts server. A capture on 2.1.352 recorded the call and found its
+        // hello equal to `hello_control.hex`, so the upload leaves on the control plane, whatever the plane of the
+        // server's own calls.
         uploads: &[UploadRow {
             feature: "artifacts",
             host: "api.anthropic.com",
@@ -296,13 +297,13 @@ static PROFILE_2_1_310: Profile = Profile {
     tls: TlsProfiles {
         curves: "X25519MLKEM768:X25519:P-256:P-384",
         control_cipher_list: "ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES128-SHA256:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-AES128-SHA:ECDHE-RSA-AES128-SHA:ECDHE-ECDSA-AES256-SHA:ECDHE-RSA-AES256-SHA:AES128-GCM-SHA256:AES256-GCM-SHA384:AES128-SHA:AES256-SHA",
-        signature_algorithms: "ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:ed25519:ecdsa_secp521r1_sha512:rsa_pkcs1_sha1",
+        signature_algorithms: "mldsa65:mldsa87:mldsa44:ecdsa_secp256r1_sha256:rsa_pss_rsae_sha256:rsa_pkcs1_sha256:ecdsa_secp384r1_sha384:rsa_pss_rsae_sha384:rsa_pkcs1_sha384:rsa_pss_rsae_sha512:rsa_pkcs1_sha512:ed25519:ecdsa_secp521r1_sha512:rsa_pkcs1_sha1",
     },
 };
 
 /// The one profile this build carries: every reader takes it from here, and a re-pin changes it with the rebuild.
-pub fn claude_code_2_1_310_linux_x64() -> &'static Profile {
-    &PROFILE_2_1_310
+pub fn claude_code_2_1_352_linux_x64() -> &'static Profile {
+    &PROFILE_2_1_352
 }
 
 #[cfg(test)]

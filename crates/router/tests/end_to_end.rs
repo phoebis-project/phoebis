@@ -828,8 +828,8 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_
             tokio::time::sleep(std::time::Duration::from_millis(10)).await;
         }
     }
-    // The fixture body asks for fixed-budget thinking, which no probe may replay. An adaptive block is the
-    // probe-capable shape, so the engine keeps the body as the agent's recipe.
+    // The fixture body asks for adaptive thinking, the probe-capable shape, so the engine keeps the body as the
+    // agent's recipe.
     let adaptive = adaptive_body();
     let held = fixture_request(&client, proxy_port, &secret, "e2e-stalled-body")
         .body(adaptive)
@@ -1779,7 +1779,7 @@ fn opus_5_5_body(fast: bool) -> Vec<u8> {
     let spliced = String::from_utf8(body(BodyFixture::ApiKey).to_vec())
         .unwrap()
         .replacen(
-            r#"{"model":"claude-sonnet-4-5""#,
+            r#"{"model":"claude-fable-5-2""#,
             &format!(r#"{{{speed}"model":"claude-opus-5-5""#),
             1,
         );
@@ -1787,20 +1787,14 @@ fn opus_5_5_body(fast: bool) -> Vec<u8> {
     spliced.into_bytes()
 }
 
-/// The API-key fixture body with its fixed-budget thinking member turned adaptive, the shape that a probe may
-/// replay.
+/// The API-key fixture body, whose thinking member is adaptive, the shape that a probe may replay.
 fn adaptive_body() -> String {
     let fixture = String::from_utf8(body(BodyFixture::ApiKey).to_vec()).unwrap();
-    let spliced = fixture.replacen(
-        r#""thinking":{"budget_tokens":31999,"type":"enabled","display":"omitted"}"#,
-        r#""thinking":{"type":"adaptive"}"#,
-        1,
-    );
     assert!(
-        spliced != fixture,
-        "the API-key fixture holds no fixed-budget thinking member to turn adaptive"
+        fixture.contains(r#""thinking":{"type":"adaptive","display":"omitted"}"#),
+        "the API-key fixture holds an adaptive thinking member"
     );
-    spliced
+    fixture
 }
 
 /// A 200 served fast under the upstream id `request_id`: the six `anthropic-fast-*` headers, both buckets with
@@ -2698,7 +2692,7 @@ fn keepalive_limits_are_validated_with_the_go_engines_bounds() {
 async fn the_binary_ledgers_serves_statistics_and_metrics_and_lands_the_ledger_on_shutdown() {
     let up = FakeUpstream::start(vec![
         Rule { path_prefix: "/v1/messages".into(), respond: Respond::Json { status: 200, headers: vec![("anthropic-ratelimit-unified-5h-utilization".into(), "0.25".into())], body: br#"{"id":"msg_1","type":"message","usage":{"input_tokens":12,"output_tokens":3}}"#.to_vec() } },
-        Rule { path_prefix: "/v1/models".into(), respond: Respond::Json { status: 200, headers: vec![], body: br#"{"data":[{"id":"claude-sonnet-4-5","type":"model"}]}"#.to_vec() } },
+        Rule { path_prefix: "/v1/models".into(), respond: Respond::Json { status: 200, headers: vec![], body: br#"{"data":[{"id":"claude-fable-5-2","type":"model"}]}"#.to_vec() } },
     ])
     .await;
     let dir = tempfile::tempdir().unwrap();
@@ -2708,7 +2702,7 @@ async fn the_binary_ledgers_serves_statistics_and_metrics_and_lands_the_ledger_o
         "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     )
     .unwrap();
-    std::fs::write(dir.path().join("api_prices.yaml"), "revisions:\n  - effective: 2026-10-01\n    models:\n      claude-sonnet-4-5: {input: 3, cache_write_5m: 3.75, cache_write_1h: 6, cache_read: 0.3, output: 15}\n").unwrap();
+    std::fs::write(dir.path().join("api_prices.yaml"), "revisions:\n  - effective: 2026-10-01\n    models:\n      claude-fable-5-2: {input: 3, cache_write_5m: 3.75, cache_write_1h: 6, cache_read: 0.3, output: 15}\n").unwrap();
     // The cost fixture's first entry alone, so the router's wall clock reads it in force.
     std::fs::write(
         dir.path().join("subscription_costs.yaml"),
@@ -2811,7 +2805,7 @@ async fn the_binary_ledgers_serves_statistics_and_metrics_and_lands_the_ledger_o
         .json()
         .await
         .unwrap();
-    assert_eq!(bodies["request"]["model"], "claude-sonnet-4-5");
+    assert_eq!(bodies["request"]["model"], "claude-fable-5-2");
     let breakdown: serde_json::Value = client
         .get(admin("/analytics/breakdown?range=1h&group_by=key"))
         .send()
@@ -2897,7 +2891,7 @@ async fn the_binary_ledgers_serves_statistics_and_metrics_and_lands_the_ledger_o
         ),
         "{text}"
     );
-    assert!(text.contains(r#"phoebis_attempts_total{account="console",model="claude-sonnet-4-5",outcome="succeeded"} 3"#));
+    assert!(text.contains(r#"phoebis_attempts_total{account="console",model="claude-fable-5-2",outcome="succeeded"} 3"#));
     assert!(
         text.contains(r#"phoebis_pins_active{pool="main"} 3"#),
         "three sessions, three pins: {text}"
@@ -2988,7 +2982,7 @@ async fn a_start_after_a_band_threshold_moved_re_prices_the_hour_at_the_new_band
             respond: Respond::Json {
                 status: 200,
                 headers: vec![],
-                body: br#"{"data":[{"id":"claude-sonnet-4-5","type":"model"}]}"#.to_vec(),
+                body: br#"{"data":[{"id":"claude-fable-5-2","type":"model"}]}"#.to_vec(),
             },
         },
     ])
@@ -3005,7 +2999,7 @@ async fn a_start_after_a_band_threshold_moved_re_prices_the_hour_at_the_new_band
         std::fs::write(
             dir.path().join("api_prices.yaml"),
             format!(
-                "revisions:\n  - effective: 2026-10-01\n    models:\n      claude-sonnet-4-5:\n        \
+                "revisions:\n  - effective: 2026-10-01\n    models:\n      claude-fable-5-2:\n        \
                  input: 3\n        cache_write_5m: 3.75\n        cache_write_1h: 6\n        cache_read: 0.3\n        \
                  output: 15\n        long_context: {{over: {over}, input: 6, cache_write_5m: 7.5, \
                  cache_write_1h: 12, cache_read: 0.6, output: 22.5}}\n"
@@ -4521,8 +4515,7 @@ async fn the_binary_retains_a_session_probes_it_and_serves_the_keepalive_views()
         .await
         .unwrap();
     let secret = key["secret"].as_str().unwrap().to_string();
-    // The fixture body asks for fixed-budget thinking, which no probe may replay; an adaptive block is the
-    // probe-capable shape.
+    // The fixture body asks for adaptive thinking, the probe-capable shape.
     let adaptive = adaptive_body();
     let mut req = fixture_request(&client, proxy_port, &secret, "e2e-warm");
     req = req.body(adaptive.clone());
@@ -4891,8 +4884,7 @@ async fn the_ui_passes_the_browser_pass_over_every_view_in_both_themes() {
         .await
         .unwrap();
     let secret = key["secret"].as_str().unwrap().to_string();
-    // The fixture body asks for fixed-budget thinking, which no probe may replay; an adaptive block is the
-    // probe-capable shape.
+    // The fixture body asks for adaptive thinking, the probe-capable shape.
     let adaptive = adaptive_body();
     let relayed = fixture_request(&client, proxy_port, &secret, "e2e-ui")
         .body(adaptive.clone())

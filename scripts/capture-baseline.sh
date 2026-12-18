@@ -28,15 +28,15 @@
 #   4. OAuth token with the first-party override again, which is the second CCH vector
 #   5. OAuth token without CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, recorded into <output-dir>/probe/ and its modes
 #      file moved to <output-dir>/probe_modes.json, where scripts/build-fixtures.py reads the hello probe. The
-#      2.1.310 client sends HEAD <ANTHROPIC_BASE_URL>/api/hello only without that variable, behind no proxy and
-#      with a first-party provider. Leaving it out also frees calls the namespace refuses (the version lookup, the
-#      Cloudflare probe, the bootstrap reads), which fail without reaching anything. The run's inference body
-#      differs from the compared runs', so its post stays out of clean_modes.json, and its config name pr is new,
-#      so no compared body changes.
+#      client sends HEAD <ANTHROPIC_BASE_URL>/api/hello only without that variable, as the runs of 2.1.352 show,
+#      and only behind no proxy and with a first-party provider, as measured on 2.1.310. Leaving it out also frees
+#      calls the namespace refuses (the version lookup, the Cloudflare probe, the bootstrap reads), which fail
+#      without reaching anything. The run's inference body differs from the compared runs', so its post stays out
+#      of clean_modes.json, and its config name pr is new, so no compared body changes.
 #   6. one run with HTTPS_PROXY pointed at connect_capture.py and no ANTHROPIC_BASE_URL, so the client sends
 #      CONNECT api.anthropic.com:443 and the recorded ClientHello carries the server name api.anthropic.com,
 #      which is what makes it comparable to hello_inference.hex. This step depends on the client honoring
-#      HTTPS_PROXY, measured on 2.1.269 and 2.1.310. A run that records no ClientHello fails the script.
+#      HTTPS_PROXY, measured on 2.1.269, 2.1.310 and 2.1.352. A run that records no ClientHello fails the script.
 #
 # Runs 1 to 5 point ANTHROPIC_BASE_URL at http_raw.py. The client's working directory is fixed at
 # /tmp/cc-capture/cwd and its config directory at /tmp/cc-capture/cfg-<name>, wiped before each run. The system

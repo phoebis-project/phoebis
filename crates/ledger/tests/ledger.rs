@@ -854,7 +854,7 @@ async fn the_answers_thinking_tool_counts_and_facts_reach_the_attempt_row_and_th
             row.web_fetch_requests,
             row.effort.as_str()
         ),
-        (1, 1, 0, "none")
+        (1, 1, 0, "medium")
     );
     up.shutdown().await;
 }
@@ -1121,7 +1121,7 @@ fn request_with_native_body(
 }
 
 /// The recorded first-party fixture's shape reaches the request row from the parse the relay already performs;
-/// a second request with an effort spliced into the same fixture carries it into the row and the rollup key.
+/// a second request with another effort spliced into the same fixture carries it into the row and the rollup key.
 #[tokio::test]
 async fn the_recorded_first_party_fixtures_shape_reaches_the_row_and_its_effort_the_rollup() {
     let up = FakeUpstream::start(vec![Rule {
@@ -1136,7 +1136,7 @@ async fn the_recorded_first_party_fixtures_shape_reaches_the_row_and_its_effort_
         .oneshot(request_for_fixture(
             BodyFixture::FirstParty,
             KEY,
-            "claude-sonnet-4-5",
+            "claude-fable-5-2",
             "s1",
         ))
         .await
@@ -1151,22 +1151,22 @@ async fn the_recorded_first_party_fixtures_shape_reaches_the_row_and_its_effort_
             row.thinking_budget,
             row.max_tokens
         ),
-        (Some("enabled"), Some(31_999), Some(32_000))
+        (Some("adaptive"), None, Some(128_000))
     );
     assert_eq!(
         (row.tool_count, row.system_blocks, row.message_count),
-        (12, 4, 1)
+        (12, 4, 2)
     );
     assert_eq!(row.context_edits, "clear_thinking_20251015");
-    assert_eq!(row.effort, None);
+    assert_eq!(row.effort.as_deref(), Some("medium"));
 
+    // The fixture names its effort twice, on its control entry and at the top level, so both take the new one.
     let spliced =
         String::from_utf8(phoebis_profile::fixtures::body(BodyFixture::FirstParty).to_vec())
             .unwrap()
-            .replacen(
-                r#""model":"claude-sonnet-4-5""#,
-                r#""model":"claude-sonnet-4-5","output_config":{"effort":"high"}"#,
-                1,
+            .replace(
+                r#""output_config":{"effort":"medium"}"#,
+                r#""output_config":{"effort":"high"}"#,
             );
     // The fixture carries a first-party client's billing stamp over its own bytes; a hand-spliced body needs
     // its own stamp, or the relay's drift check refuses it as tampered.
@@ -1213,7 +1213,7 @@ async fn a_version_suffix_drift_refusal_is_recorded_on_the_request_row() {
     let native =
         String::from_utf8(phoebis_profile::fixtures::body(BodyFixture::FirstParty).to_vec())
             .unwrap()
-            .replacen("cc_version=2.1.310.077", "cc_version=2.1.310.abc", 1);
+            .replacen("cc_version=2.1.352.877", "cc_version=2.1.352.abc", 1);
     let drifted = String::from_utf8(phoebis_cch::sign(native.as_bytes()).unwrap()).unwrap();
     let resp = h
         .app

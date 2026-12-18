@@ -852,11 +852,11 @@ mod tests {
                 shape.thinking_budget,
                 shape.max_tokens
             ),
-            (Some("enabled"), Some(31_999), Some(32_000))
+            (Some("adaptive"), None, Some(128_000))
         );
         assert_eq!(
             (shape.tool_count, shape.system_blocks, shape.message_count),
-            (12, 4, 1)
+            (12, 4, 2)
         );
         assert_eq!(
             shape.context_edits,
@@ -869,8 +869,8 @@ mod tests {
                 shape.speed,
                 shape.service_tier
             ),
-            (None, None, None, None),
-            "the recorded client sends none of these"
+            (Some("medium".to_string()), None, None, None),
+            "the recorded client names its effort and sends none of the others"
         );
     }
 

@@ -169,7 +169,7 @@ async fn absent_fields_are_restored_in_native_order_and_present_ones_are_left_al
     );
     assert_eq!(
         field(&line, "cc_version"),
-        Some("2.1.310.077"),
+        Some("2.1.352.877"),
         "the client's own value is untouched"
     );
     assert_eq!(
@@ -248,7 +248,7 @@ async fn the_restored_placeholder_is_signed_when_the_switch_is_on() {
 async fn a_client_sent_placeholder_on_a_full_shape_line_is_relayed_intact() {
     let placeholder = String::from_utf8(body(BodyFixture::FirstParty).to_vec())
         .unwrap()
-        .replacen("cch=91984", "cch=00000", 1)
+        .replacen("cch=a0d9b", "cch=00000", 1)
         .into_bytes();
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let off = relay_with(AccountKind::Oauth, &up).await;
@@ -714,7 +714,7 @@ async fn a_probe_on_an_api_key_account_carries_the_empty_uuid_too() {
         PoolSpec::default(),
     )
     .await;
-    pin_session(&h, FIRST_PARTY_SESSION, "main", "claude-sonnet-4-5").await;
+    pin_session(&h, FIRST_PARTY_SESSION, "main", "claude-fable-5-2").await;
     let native = naming_an_account();
     let probe = phoebis_relay::Probe {
         key_id: "desktop".into(),
@@ -1372,8 +1372,8 @@ async fn a_failover_leg_reads_the_saved_record_back_before_it_builds() {
 fn cut_first_party_body(container: bool) -> Vec<u8> {
     let fixture = String::from_utf8(body(BodyFixture::FirstParty).to_vec()).unwrap();
     let mut native = fixture.replacen(
-        "Today's date is 2026-10-27.",
-        "Today's date is 2026-10-27. \\ud83d",
+        "Today's date is 2026-12-18.",
+        "Today's date is 2026-12-18. \\ud83d",
         1,
     );
     assert!(native.contains("\\ud83d"), "the cut landed");

@@ -270,12 +270,12 @@ async fn a_non_portable_request_keeps_the_upstreams_404_and_records_the_cooldown
     let pinning = h
         .app
         .clone()
-        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .oneshot(request_for(KEY, "claude-fable-5-2", "s1"))
         .await
         .unwrap();
     assert_eq!(pinning.status(), 200);
     assert_eq!(outcome(&pinning).account_id, "a");
-    let rejection = json_404_model("claude-sonnet-4-5");
+    let rejection = json_404_model("claude-fable-5-2");
     let (expected_status, expected_body) = status_and_body(&rejection);
     up.add_credential_rule(A, "/v1/messages", rejection);
     let resp = h
@@ -305,14 +305,13 @@ async fn a_non_portable_request_keeps_the_upstreams_404_and_records_the_cooldown
         rows.iter()
             .any(|c| {
                 c.account_id == "a"
-                    && c.scope
-                        == phoebis_store::CooldownScope::Model("claude-sonnet-4-5-20250929".into())
+                    && c.scope == phoebis_store::CooldownScope::Model("claude-fable-5-2".into())
             })
             .then_some(rows)
     })
     .await;
     assert!(cooldowns.iter().any(|c| c.account_id == "a"
-        && c.scope == phoebis_store::CooldownScope::Model("claude-sonnet-4-5-20250929".into())
+        && c.scope == phoebis_store::CooldownScope::Model("claude-fable-5-2".into())
         && c.reason == "model_rejected"));
     let pins = h.router.pins().await.unwrap();
     assert_eq!(

@@ -831,7 +831,7 @@ mod tests {
 
     #[test]
     fn a_body_that_already_names_the_account_and_the_model_keeps_its_bytes() {
-        let mut body = native(UUID, "claude-sonnet-4-5");
+        let mut body = native(UUID, "claude-fable-5-2");
         let before = body.clone();
         let edits = edit_body(
             &mut body,
@@ -847,7 +847,7 @@ mod tests {
 
     #[test]
     fn an_oauth_body_with_no_account_uuid_target_is_refused() {
-        let mut body = br#"{"model":"claude-sonnet-4-5","messages":[]}"#.to_vec();
+        let mut body = br#"{"model":"claude-fable-5-2","messages":[]}"#.to_vec();
         assert!(matches!(
             edit_body(
                 &mut body,
@@ -867,7 +867,7 @@ mod tests {
             edit_body(&mut body, &drop_edit()),
             Err(RelayError::BodyShape(BodyMember::Model))
         ));
-        let mut oauth = String::from_utf8(native(UUID, "claude-sonnet-4-5"))
+        let mut oauth = String::from_utf8(native(UUID, "claude-fable-5-2"))
             .unwrap()
             .replacen(r#""model""#, r#""mdl""#, 1)
             .into_bytes();
@@ -885,15 +885,15 @@ mod tests {
 
     #[test]
     fn a_token_count_body_needs_no_account_uuid() {
-        let mut body = br#"{"model":"claude-sonnet-4-5","messages":[]}"#.to_vec();
+        let mut body = br#"{"model":"claude-fable-5-2","messages":[]}"#.to_vec();
         edit_body(&mut body, &drop_edit())
             .expect("a token count's body has no slot for the account identity");
-        assert_eq!(body, br#"{"model":"claude-sonnet-4-5","messages":[]}"#);
+        assert_eq!(body, br#"{"model":"claude-fable-5-2","messages":[]}"#);
     }
 
     #[test]
     fn the_uuid_and_the_model_are_spliced_in_place() {
-        let mut body = br#"{"model":"claude-sonnet-4-5[1m]","metadata":{"user_id":"{\"account_uuid\":\"\",\"session_id\":\"s-1\"}"}}"#.to_vec();
+        let mut body = br#"{"model":"claude-fable-5-2[1m]","metadata":{"user_id":"{\"account_uuid\":\"\",\"session_id\":\"s-1\"}"}}"#.to_vec();
         edit_body(
             &mut body,
             &NativeEdit {
@@ -904,7 +904,7 @@ mod tests {
         .expect("a JSON object is editable");
         assert_eq!(
             String::from_utf8(body).unwrap(),
-            r#"{"model":"claude-sonnet-4-5","metadata":{"user_id":"{\"account_uuid\":\"acct-uuid\",\"session_id\":\"s-1\"}"}}"#
+            r#"{"model":"claude-fable-5-2","metadata":{"user_id":"{\"account_uuid\":\"acct-uuid\",\"session_id\":\"s-1\"}"}}"#
         );
     }
 
@@ -1322,7 +1322,7 @@ mod tests {
     fn drop_edit() -> NativeEdit<'static> {
         NativeEdit {
             account_uuid: AccountUuidEdit::Keep,
-            upstream_model: "claude-sonnet-4-5",
+            upstream_model: "claude-fable-5-2",
             restore: None,
             diagnostics: None,
             cache_ttl: None,
@@ -1406,8 +1406,8 @@ mod tests {
     #[test]
     fn blank_on_a_body_without_metadata_and_on_a_user_id_without_the_key_leaves_the_body_as_sent() {
         for sent in [
-            br#"{"model":"claude-sonnet-4-5","messages":[]}"#.as_slice(),
-            br#"{"model":"claude-sonnet-4-5","metadata":{"user_id":"{\"device_id\":\"d-1\",\"session_id\":\"s-1\"}"},"messages":[]}"#.as_slice(),
+            br#"{"model":"claude-fable-5-2","messages":[]}"#.as_slice(),
+            br#"{"model":"claude-fable-5-2","metadata":{"user_id":"{\"device_id\":\"d-1\",\"session_id\":\"s-1\"}"},"messages":[]}"#.as_slice(),
         ] {
             let mut body = sent.to_vec();
             edit_body(&mut body, &blank_edit())
@@ -1420,7 +1420,7 @@ mod tests {
     /// the pair's second backslash and the member's own closing quote read as the value's `\"`.
     #[test]
     fn blank_on_a_user_id_ending_in_an_escaped_backslash_leaves_the_body_well_formed() {
-        let sent = br#"{"model":"claude-sonnet-4-5","metadata":{"user_id":"{\"account_uuid\":\"abc\\"},"messages":[]}"#;
+        let sent = br#"{"model":"claude-fable-5-2","metadata":{"user_id":"{\"account_uuid\":\"abc\\"},"messages":[]}"#;
         serde_json::from_slice::<serde_json::Value>(sent).expect("the body as sent parses");
         let mut body = sent.to_vec();
         edit_body(&mut body, &blank_edit())

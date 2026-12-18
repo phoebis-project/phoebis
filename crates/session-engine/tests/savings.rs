@@ -1895,7 +1895,7 @@ async fn an_api_key_account_s_credit_settlement_and_skip_rows_file_under_billed(
 /// A due probe a gate withholds files one skip row under the keys its recipe held when the hold placed it, the key and
 /// its generation, the pool, the account, the model, the speed, the client and the user agent, and counts once under
 /// the pool and the state the hold leaves. The rig's request carries the fixture head's agent,
-/// `claude-cli/2.1.310 (external, sdk-cli)`, which the relay classes `claude-code/sdk-cli`.
+/// `claude-cli/2.1.352 (external, sdk-cli)`, which the relay classes `claude-code/sdk-cli`.
 #[tokio::test]
 async fn a_withheld_probe_files_its_skip_row_under_the_keys_its_recipe_held() {
     let mut r = rig(RigSpec {
@@ -1945,7 +1945,7 @@ async fn a_withheld_probe_files_its_skip_row_under_the_keys_its_recipe_held() {
             "standard",
             "billed",
             "claude-code/sdk-cli",
-            "claude-cli/2.1.310",
+            "claude-cli/2.1.352",
             1
         )]
     );

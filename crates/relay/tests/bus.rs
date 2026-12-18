@@ -136,12 +136,7 @@ async fn a_streamed_request_publishes_observed_selected_head_chunks_and_complete
             observed.stream,
             observed.canonical_model.as_str()
         ),
-        (
-            Some("desktop"),
-            Some("main"),
-            true,
-            "claude-sonnet-4-5-20250929"
-        )
+        (Some("desktop"), Some("main"), true, "claude-fable-5-2")
     );
     assert!(observed.headers.iter().any(|(n, _)| n == "user-agent"));
     assert!(observed
@@ -1736,7 +1731,7 @@ async fn the_observation_carries_the_class_and_the_chains_and_a_refusal_carries_
     let bus = Bus::new();
     let mut sub = bus.subscribe("test", Delivery::Durable);
     let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
-    let mut req = request_for(KEY, "claude-sonnet-4-5", "s1");
+    let mut req = request_for(KEY, "claude-fable-5-2", "s1");
     set_header(&mut req, "x-claude-code-request-class", "main");
     h.app.clone().oneshot(req).await.unwrap();
     let (events, _) = drain_until_complete(&mut sub).await;

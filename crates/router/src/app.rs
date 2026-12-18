@@ -1017,7 +1017,7 @@ fn live_pair(serving: tls::Serving, now: i64) -> Option<tls::Live> {
 
 /// The client build the router relays as, which the start serves and `check-config` names.
 pub fn profile() -> &'static phoebis_profile::Profile {
-    phoebis_profile::claude_code_2_1_310_linux_x64()
+    phoebis_profile::claude_code_2_1_352_linux_x64()
 }
 
 /// The storage key, refused under the line the start and `check-config` both print.

@@ -183,8 +183,8 @@ async fn model_suffix_is_stripped_without_changing_the_cch() {
     let app = relay_with(AccountKind::Oauth, &up).await;
     let native = body(BodyFixture::FirstParty);
     let suffixed = String::from_utf8(native.to_vec()).unwrap().replacen(
-        r#""model":"claude-sonnet-4-5""#,
-        r#""model":"claude-sonnet-4-5[1m]""#,
+        r#""model":"claude-fable-5-2""#,
+        r#""model":"claude-fable-5-2[1m]""#,
         1,
     );
     // Same splice-and-sign oracle as the byte-equality test: the suffix must leave no trace in the body.
@@ -314,7 +314,7 @@ async fn ready_answers_503_naming_what_the_readiness_source_reads_dead() {
 async fn an_uppercase_cch_counts_as_drift() {
     let drifted = String::from_utf8(body(BodyFixture::FirstPartyAgain).to_vec())
         .unwrap()
-        .replacen("cch=2c366", "cch=2C366", 1)
+        .replacen("cch=78ffc", "cch=78FFC", 1)
         .into_bytes();
     assert_ne!(
         drifted,
@@ -330,7 +330,7 @@ async fn an_uppercase_cch_counts_as_drift() {
 async fn a_lowercase_hash_this_build_does_not_compute_counts_as_drift() {
     let drifted = String::from_utf8(body(BodyFixture::FirstParty).to_vec())
         .unwrap()
-        .replacen("cch=91984", "cch=91985", 1)
+        .replacen("cch=a0d9b", "cch=a0d9c", 1)
         .into_bytes();
     a_drifted_stamp_is_refused(drifted, "hash").await;
 }
@@ -343,13 +343,13 @@ fn resigned(from: &str, to: &str) -> Vec<u8> {
     phoebis_cch::sign(edited.as_bytes()).unwrap()
 }
 
-/// The fixture's line carries `cc_version=2.1.310.077`, the suffix of a prompt of three zeros under 2.1.310. A
-/// suffix the client computed by another rule is refused before any account is tried, as a drifted hash is;
-/// the body carries a valid hash, so the refusal is the suffix check's own.
+/// The fixture's line carries `cc_version=2.1.352.877`, the suffix of its prompt under 2.1.352. A suffix the client
+/// computed by another rule is refused before any account is tried, as a drifted hash is; the body carries a valid
+/// hash, so the refusal is the suffix check's own.
 #[tokio::test]
 async fn a_version_suffix_this_build_cannot_reproduce_is_refused() {
     a_drifted_stamp_is_refused(
-        resigned("cc_version=2.1.310.077", "cc_version=2.1.310.abc"),
+        resigned("cc_version=2.1.352.877", "cc_version=2.1.352.abc"),
         "version_suffix",
     )
     .await;
@@ -361,8 +361,8 @@ async fn a_version_suffix_this_build_cannot_reproduce_is_refused() {
 async fn a_line_holding_a_lone_surrogate_escape_is_checked_for_its_version_suffix() {
     a_drifted_stamp_is_refused(
         resigned(
-            "cc_version=2.1.310.077;",
-            r"cc_version=2.1.310.abc; cc_workload=\udc00;",
+            "cc_version=2.1.352.877;",
+            r"cc_version=2.1.352.abc; cc_workload=\udc00;",
         ),
         "version_suffix",
     )
@@ -378,7 +378,7 @@ async fn a_bare_version_with_no_suffix_is_not_drift() {
     }])
     .await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    let bare = resigned("cc_version=2.1.310.077", "cc_version=2.1.310");
+    let bare = resigned("cc_version=2.1.352.877", "cc_version=2.1.352");
     let resp = app
         .oneshot(request_from_fixture(
             inference_head(FixtureKind::OauthFirstParty),
@@ -395,8 +395,8 @@ async fn a_bare_version_with_no_suffix_is_not_drift() {
 
 /// A supplementary-plane character ahead of a sampled position shifts the client's own UTF-16 indexing, not
 /// the relay's: a suffix computed the client's way for such a prompt still relays rather than being refused as
-/// drift. The fixture's own prompt is `hi`, too short to sample anything but padding, so this splices a longer
-/// one in to exercise the shift.
+/// drift. The fixture's own prompt holds no supplementary-plane character, so this splices one in to exercise the
+/// shift.
 #[tokio::test]
 async fn a_suffix_over_a_supplementary_character_prompt_relays() {
     let up = FakeUpstream::start(vec![Rule {
@@ -406,15 +406,15 @@ async fn a_suffix_over_a_supplementary_character_prompt_relays() {
     .await;
     let app = relay_with(AccountKind::Oauth, &up).await;
     // "a\u{1D11E}bcdefghijklmnopqrstuvwxyz": UTF-16 units 4, 7, and 20 are 'c', 'f', 's'; sha256 of
-    // "59cf53e54c78" + "cfs" + "2.1.310", first three hex characters, is "7cf".
+    // "59cf53e54c78" + "cfs" + "2.1.352", first three hex characters, is "4d6".
     let spliced = String::from_utf8(body(BodyFixture::FirstParty).to_vec())
         .unwrap()
         .replacen(
-            "\"text\":\"hi\"",
+            "\"text\":\"answer briefly with a single color name\"",
             "\"text\":\"a\u{1D11E}bcdefghijklmnopqrstuvwxyz\"",
             1,
         )
-        .replacen("cc_version=2.1.310.077", "cc_version=2.1.310.7cf", 1);
+        .replacen("cc_version=2.1.352.877", "cc_version=2.1.352.4d6", 1);
     let signed = phoebis_cch::sign(spliced.as_bytes()).unwrap();
     let resp = app
         .oneshot(request_from_fixture(
