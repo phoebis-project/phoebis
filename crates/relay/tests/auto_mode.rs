@@ -151,7 +151,9 @@ async fn passed_through_unchanged(kind: FixtureKind, sent_body: &[u8]) -> Vec<u8
         "the member travels verbatim where the client put it"
     );
     // The restoration adds `tool-provenance-2026-10-26` to the reduced list at its first-party place, which the
-    // restoration suite grades, so each other token is compared here.
+    // restoration suite grades, so each other token is compared here. The cut also leaves the first-party client's
+    // own token uncompared, and `the_first_party_body_relays_as_the_base_commit_relayed_it` in `regression_guard.rs`
+    // reads that head byte for byte.
     let without_restored = |list: Vec<String>| -> Vec<String> {
         list.into_iter()
             .filter(|token| token != "tool-provenance-2026-10-26")
