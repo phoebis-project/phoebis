@@ -11554,49 +11554,6 @@ const measureSelect = (label) =>
   }, label);
 
 /**
- * The key dialog's Access select in the expert view: the Server-side auto mode select is the Expiry select's box on
- * a full row, with the Pool field's hint type.
- */
-async function keyAccessSelects(theme) {
-  const say = (what) => failures.push(`${theme} /keys: ${what}`);
-  const dialog = page.locator('dialog[open]');
-  try {
-    await expertView(true);
-    await page.getByRole('button', { name: 'Create key', exact: true }).first().click();
-    await dialog.waitFor({ state: 'visible', timeout: 15_000 });
-  } catch (error) {
-    say(`the create dialog never opened (${error instanceof Error ? error.message : String(error)})`);
-    await expertView(false).catch(() => {});
-    return;
-  }
-  // A hidden group measures no box, so each control is read while its group shows.
-  const show = async (label) => {
-    await railEntry(dialog, label).click();
-    await settle();
-  };
-  const hintOf = (label) =>
-    dialog.evaluate((el, text) => {
-      const node = [...el.querySelectorAll('.field')].find((f) => f.querySelector('.field__label')?.textContent?.trim() === text)?.querySelector('.field__hint');
-      return node ? `${getComputedStyle(node).fontSize} ${getComputedStyle(node).color} ${getComputedStyle(node).lineHeight}` : null;
-    }, label);
-  await show('Access');
-  // A field under the pointer draws the hover border, so the pointer leaves the dialog before the selects are compared.
-  await page.mouse.move(0, 0);
-  const expiry = await measureSelect('Expiry');
-  const autoMode = await measureSelect('Server-side auto mode');
-  const hints = { autoMode: await hintOf('Server-side auto mode') };
-  await show('Key');
-  hints.pool = await hintOf('Pool');
-  measurements.push(`${theme} /keys Server-side auto mode select ${JSON.stringify({ expiry, hints, select: autoMode })}`);
-  for (const finding of compare(autoMode, expiry, ['background', 'border', 'font', 'height', 'padding', 'width'], 'the Server-side auto mode select against the Expiry select')) say(finding);
-  if (!hints.autoMode || hints.autoMode !== hints.pool) say(`the Server-side auto mode hint reads ${hints.autoMode} against the Pool hint's ${hints.pool}`);
-  await page.keyboard.press('Escape');
-  await dialog.waitFor({ state: 'detached', timeout: 5_000 }).catch(() => say('the dialog stayed open after Escape'));
-  await expertView(false).catch(() => {});
-  await atRest();
-}
-
-/**
  * The key dialog on the grouped frame, on create and on edit, in the plain view and then in the expert view: the frame
  * and a flat rail that fits it, its groups 8 px apart with no line between them and a refusal dot 6 px after its
  * label on its line, each group inside one window of the body with the layout `groupGeometry` reads, the derived id
@@ -14566,7 +14523,6 @@ try {
       if (view.path === '/keys') {
         await tableColumns(theme, 'keys', '.card--table table', ['Name', 'Models', 'Status']);
         await keyBadges(theme);
-        await keyAccessSelects(theme);
         await keyDialogGeometry(theme);
         // Its load ends on the bare view, so the measures after it read the view as it first drew.
         if (mock) await keyCompanionPermissions(theme);

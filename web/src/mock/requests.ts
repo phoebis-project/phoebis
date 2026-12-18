@@ -799,10 +799,11 @@ function buildRequests(): RequestLog[] {
   const rows: RequestLog[] = [];
   const span = 24 * HOUR;
   // The eligible rows take in turn what the drawer and the refusal views read, without a draw of their own, so no later
-  // draw moves: the drawer's refusal line first, then a row of each auto-mode standing the relay publishes, then the
-  // refusals the Refusals by category card ranks and the Requests filters keep, `cyber` three times in all, `harmful`
-  // twice and one the upstream gave no category. The standings keep the second and the third eligible rows, so the row
-  // the stripped standing moves to notebook, which the passes after the loop draw less for, stays the one it is.
+  // draw moves: the drawer's refusal line first, then a row of `server` and one of `stripped`, the standing of a record
+  // that a release up to 0.4.1 stored, then the refusals the Refusals by category card ranks and the Requests filters
+  // keep, `cyber` three times in all, `harmful` twice and one the upstream gave no category. The standings keep the
+  // second and the third eligible rows, so the row the stripped standing moves to notebook, which the passes after the
+  // loop draw less for, stays the one it is.
   const owed: ({ autoMode: AutoMode } | { refusal: string | null })[] = [
     { refusal: 'cyber' },
     { autoMode: 'server' },
@@ -928,12 +929,12 @@ function buildRequests(): RequestLog[] {
     if (head === undefined) Object.assign(rows[rows.length - 1], unservedAnswer());
     else if (!whole) Object.assign(rows[rows.length - 1], endedAnswer(tried, atMs));
     else if (counted !== null) COUNTED_BODY_TOKENS.set(id, counted);
-    // A dropped check belongs under notebook, the one key under a pool that turned the check off, and that pool's
-    // one member served it; notebook captures no bodies. The row keeps every other value it drew on the laptop
-    // lane, so this loop's later draws stay where they were, and the model the lane drew rather than the one
-    // `secondary` serves, which stays on `secondary`. The passes after the loop draw per row by its key and pool (a
-    // lane in `LANES`, which has none for notebook, and the pool's cache warming), so they draw less for this row and
-    // their later draws move.
+    // A dropped check is a record that a release up to 0.4.1 stored under a key whose auto-mode setting stood off. In
+    // the story that key is notebook, whose pool's one member served it, and notebook captures no bodies. The row keeps
+    // every other value it drew on the laptop lane, so this loop's later draws stay where they were, and the model the
+    // lane drew rather than the one `secondary` serves, which stays on `secondary`. The passes after the loop draw per
+    // row by its key and pool (a lane in `LANES`, which has none for notebook, and the pool's cache warming), so they
+    // draw less for this row and their later draws move.
     if (autoMode === 'stripped') {
       const moved = rows[rows.length - 1];
       // The pool's one member takes the request once: the answering attempt is the request's only one.

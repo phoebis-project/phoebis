@@ -6940,7 +6940,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       JSON.stringify(strip('jobs')) === JSON.stringify([shedding('jobs', 95)]) &&
       JSON.stringify(strip('work')) ===
         JSON.stringify([
-          ['server-side auto mode off', '/pools?edit=work&group=autoMode', 'Opens the pool dialog on Auto mode'],
           shedding('work', 95),
           ['slows above 30 min', '/pools?edit=work&group=fiveHour', 'Opens the pool dialog on 5-hour window'],
           ['cache TTL', '/pools?edit=work&group=cacheTtl', 'Opens the pool dialog on Cache TTL'],
@@ -6987,8 +6986,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       missing: [...read.map(String), String(slowed)],
     });
   }
-  const badged = [...cards.entries()].filter(([, c]) => [...c.querySelectorAll('.badge')].some((b) => b.textContent?.trim() === 'server-side auto mode off')).map(([name]) => name);
-  results.push({ name: '/pools the card of a pool with server-side auto mode off carries the badge, and no other card does', ok: JSON.stringify(badged) === '["work"]', missing: badged });
   const origin = new Date(CLOCK_ORIGIN);
   const dayEnd = new Date(Date.UTC(origin.getUTCFullYear(), origin.getUTCMonth(), origin.getUTCDate() + 1)).toLocaleString('en-US', { day: '2-digit', hour: '2-digit', hourCycle: 'h23', minute: '2-digit', month: 'short' });
   const status = (name) => card(name)?.querySelector('.pool__status');
@@ -7910,7 +7907,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   results.push({ name: '/pools keys section is not a multi-select', ok: keysGroup !== undefined && keysMulti.length === 0, missing: keysGroup === undefined ? ['no Keys group'] : keysMulti });
 
   // Grouped dialog: a two-level rail beside one group at a time, one heading per group.
-  const groupLabels = ['Identity', 'Members', 'Keys', 'Models', 'Guardrails', 'Auto mode', 'claude.ai features', 'Selection', 'Placement', 'Pinning', 'Burn', '5-hour window', 'Weekly windows', 'Failover', 'Overage and plan end', 'Cache TTL', 'Keepalive', 'Body capture', 'Diagnostics'];
+  const groupLabels = ['Identity', 'Members', 'Keys', 'Models', 'Guardrails', 'claude.ai features', 'Selection', 'Placement', 'Pinning', 'Burn', '5-hour window', 'Weekly windows', 'Failover', 'Overage and plan end', 'Cache TTL', 'Keepalive', 'Body capture', 'Diagnostics'];
   const headings = [...(dlg?.querySelectorAll('.dialog-group__title') ?? [])].map((h) => h.textContent?.trim());
   results.push({ name: '/pools dialog body repeats the groups in order', ok: JSON.stringify(headings) === JSON.stringify(groupLabels), missing: headings });
   results.push({ name: '/pools dialog body is the only scroller', ok: (dlg?.querySelectorAll('.dialog__rail-split > .dialog__body').length ?? 0) === 1, missing: [] });
@@ -8961,8 +8958,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       // Back into the pool it left, for the stale move check below, which reads the key there.
       const scratch = (await api.listKeys()).find((k) => k.id === 'from-pool');
       if (scratch) {
-        const { autoModeServer, bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes } = scratch;
-        await api.updateKey(scratch.id, { autoModeServer, bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes, poolId: 'all' });
+        const { bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes } = scratch;
+        await api.updateKey(scratch.id, { bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes, poolId: 'all' });
       }
     }
   }
@@ -9423,8 +9420,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   await m.settle(200);
   const moveDlg = [...m.container.querySelectorAll('dialog[open]')].pop();
   if (mover) {
-    const { autoModeServer, bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes, poolId } = mover;
-    await api.updateKey(mover.id, { autoModeServer, bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes, poolId });
+    const { bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes, poolId } = mover;
+    await api.updateKey(mover.id, { bodyCaptureHours, companionPermissions, enabled, longContextTwins, modelRules, modelRulesMode, name, notes, poolId });
   }
   footButton(moveDlg, 'Move key')?.click();
   await m.settle(600);
@@ -9566,15 +9563,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       name: '/pools create dialog starts with 5-hour shedding on under ceilings of 95 % and 100 %, and lists no warnings',
       ok: shedSwitch?.getAttribute('aria-checked') === 'true' && JSON.stringify(ceilings) === '["95","100"]' && dlg?.querySelector('.pool-warnings') === null,
       missing: [String(shedSwitch?.getAttribute('aria-checked')), JSON.stringify(ceilings), dlg?.querySelector('.pool-warnings')?.textContent ?? 'no warnings line'],
-    });
-  }
-  {
-    const autoMode = group(dlg, 'Auto mode');
-    const toggle = autoMode?.querySelector('[role="switch"][aria-label="Support server-side auto mode"]');
-    results.push({
-      name: '/pools Auto mode group holds the switch on by default with its hint',
-      ok: toggle !== null && toggle !== undefined && toggle.getAttribute('aria-checked') === 'true' && (autoMode?.textContent ?? '').includes('classifier requests of its own'),
-      missing: [toggle ? String(toggle.getAttribute('aria-checked')) : 'no switch', (autoMode?.textContent ?? 'no group').slice(0, 120)],
     });
   }
   const status = () => dlg?.querySelector('.dialog__status');
@@ -9939,7 +9927,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   const laptop = (await api.listKeys()).find((k) => k.id === 'laptop');
   const moveLaptop = (poolId) =>
     api.updateKey('laptop', {
-      autoModeServer: laptop.autoModeServer,
       bodyCaptureHours: laptop.bodyCaptureHours,
       companionPermissions: laptop.companionPermissions,
       enabled: laptop.enabled,
@@ -10401,12 +10388,6 @@ await forView('/pools', async () => {
   const shownOf = (select) => select?.selectedOptions[0]?.textContent ?? null;
   const story = (await api.listPools()).find((x) => x.id === 'all');
   let dlg = await open('all');
-  const railGroups = [...(dlg?.querySelectorAll('.dialog-rail__group .dialog-rail__label') ?? [])].map((s) => s.textContent?.trim());
-  results.push({
-    name: '/pools with the expert groups shown the claude.ai features group stands behind Auto mode on the rail',
-    ok: railGroups.includes('Auto mode') && railGroups.indexOf('claude.ai features') === railGroups.indexOf('Auto mode') + 1,
-    missing: railGroups,
-  });
   // The mock's zenith stores a sign-in that never asked for the connectors' scope and holds the artifacts' one.
   const zenith = [optionOf(selectOf(dlg, 'Connectors'), 'zenith'), optionOf(selectOf(dlg, 'Artifacts'), 'zenith')];
   results.push({
@@ -10885,7 +10866,6 @@ await forView(['/keys', '/pools'], async () => {
   };
   // With the mode on, the groups that hold an expert field read every one of them.
   const EXPERT_FIELDS = {
-    'Auto mode': ['Support server-side auto mode'],
     Placement: ['Subagent placement', 'Session placement', 'Minimum shared prefix, tokens'],
     Pinning: ['Session affinity', 'Pin sessions'],
     Burn: ['Burn average (s)'],
@@ -11069,8 +11049,7 @@ await forView(['/keys', '/pools'], async () => {
   foot(dlg, 'Cancel')?.click();
   await p.settle(200);
 
-  // The shedding badge opens the 5-hour window with the mode off, since the group draws its switch in the plain view,
-  // while the badge for an expert-only group turns the mode on before it opens the dialog there.
+  // The shedding badge opens the 5-hour window with the mode off, since the group draws its switch in the plain view.
   localStorage.removeItem('phoebis.expertView');
   p.unmount();
   p = await mount('/pools');
@@ -11079,16 +11058,13 @@ await forView(['/keys', '/pools'], async () => {
   await p.settle(300);
   dlg = p.container.querySelector('dialog[open]');
   const plainShed = [localStorage.getItem('phoebis.expertView') ?? 'unset', group(dlg, '5-hour window')?.hidden, rail(dlg, 'fiveHour')?.getAttribute('aria-current'), !!group(dlg, '5-hour window')?.querySelector('button[role="switch"][aria-label="5-hour shedding"]')];
+  results.push({
+    name: '/pools the shedding badge opens its group with the mode off',
+    ok: JSON.stringify(plainShed) === JSON.stringify(['unset', false, 'true', true]),
+    missing: [JSON.stringify(plainShed)],
+  });
   foot(dlg, 'Cancel')?.click();
   await p.settle(200);
-  badgeOf('work', 'autoMode')?.click();
-  await p.settle(300);
-  dlg = p.container.querySelector('dialog[open]');
-  results.push({
-    name: "/pools the shedding badge opens its group with the mode off, and the auto mode badge turns the mode on and opens the dialog on its group",
-    ok: JSON.stringify(plainShed) === JSON.stringify(['unset', false, 'true', true]) && localStorage.getItem('phoebis.expertView') === 'on' && group(dlg, 'Auto mode')?.hidden === false && rail(dlg, 'autoMode')?.getAttribute('aria-current') === 'true',
-    missing: [JSON.stringify(plainShed), localStorage.getItem('phoebis.expertView') ?? 'unset', dlg?.querySelector('section.dialog-group:not([hidden])')?.getAttribute('aria-label') ?? 'no group shown'],
-  });
   p.unmount();
 
   // A warning links to the group of its first field. jobs keeps spent moves off, whose warning links to Weekly windows,
@@ -11136,7 +11112,7 @@ await forView(['/keys', '/pools'], async () => {
   const plainKey = keyRead(keyDlg);
   const plainKeyWanted = {
     Key: [['Name', 'Pool', 'Notes'], null],
-    Access: [['Expiry'], '1 more setting in the '],
+    Access: [['Expiry'], null],
     Models: [['Model rules'], '2 more settings in the '],
     Guardrails: [['Guardrails'], null],
     'claude.ai features': [['Artifacts', 'Connectors'], null],
@@ -11144,18 +11120,17 @@ await forView(['/keys', '/pools'], async () => {
     Capture: [['Capture request and response bodies'], null],
   };
   results.push({
-    name: '/keys with the mode off each group reads its plain fields, and the line counts the expert ones in Access and Models',
-    ok: JSON.stringify(plainKey) === JSON.stringify(plainKeyWanted) && keyDlg?.querySelector('select[aria-label="Server-side auto mode"], .segmented, button[role="switch"][aria-label="List [1m] twins in the models listing"]') === null,
+    name: '/keys with the mode off each group reads its plain fields, and the line counts the expert ones in Models',
+    ok: JSON.stringify(plainKey) === JSON.stringify(plainKeyWanted) && keyDlg?.querySelector('.segmented, button[role="switch"][aria-label="List [1m] twins in the models listing"]') === null,
     missing: [JSON.stringify(plainKey)],
   });
   group(keyDlg, 'Models')?.querySelector('.dialog-group__more button')?.click();
   await k.settle(150);
   const expertKey = keyRead(keyDlg);
   results.push({
-    name: '/keys with the mode on Access draws Server-side auto mode and Models the Pool rules and the twins switch, with no line',
+    name: '/keys with the mode on Models draws the Pool rules and the twins switch, with no line',
     ok:
       localStorage.getItem('phoebis.expertView') === 'on' &&
-      JSON.stringify(expertKey.Access) === JSON.stringify([['Expiry', 'Server-side auto mode'], null]) &&
       JSON.stringify(expertKey.Models) === JSON.stringify([['Model rules', 'Pool rules', 'List [1m] twins in the models listing'], null]) &&
       keyDlg?.querySelector('.dialog-group__more') === null,
     missing: [JSON.stringify(expertKey)],
@@ -11172,8 +11147,8 @@ await forView(['/keys', '/pools'], async () => {
   keyDlg = [...k.container.querySelectorAll('dialog[open]')].pop();
   const editAccess = [labelsIn(group(keyDlg, 'Access')), lineIn(group(keyDlg, 'Access'))];
   results.push({
-    name: '/keys the edit dialog with the mode off reads Enabled and Expiry in Access and the line for the one more',
-    ok: localStorage.getItem('phoebis.expertView') === 'off' && JSON.stringify(editAccess) === JSON.stringify([['Enabled', 'Expiry'], '1 more setting in the ']),
+    name: '/keys the edit dialog with the mode off reads Enabled and Expiry in Access with no line',
+    ok: localStorage.getItem('phoebis.expertView') === 'off' && JSON.stringify(editAccess) === JSON.stringify([['Enabled', 'Expiry'], null]),
     missing: [localStorage.getItem('phoebis.expertView') ?? 'unset', JSON.stringify(editAccess)],
   });
   foot(keyDlg, 'Cancel')?.click();
@@ -11650,10 +11625,10 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
     await m.settle(100);
   }
   {
-    // Access holds who may use the key: on create, Expiry, then Server-side auto mode.
+    // Access holds who may use the key: on create, Expiry alone.
     const access = group(dlg, 'Access');
     const labels = [...(access?.querySelectorAll('.field__label') ?? [])].map((l) => l.textContent?.trim());
-    results.push({ name: '/keys Access reads Expiry and Server-side auto mode', ok: JSON.stringify(labels) === JSON.stringify(['Expiry', 'Server-side auto mode']), missing: labels });
+    results.push({ name: '/keys Access reads Expiry', ok: JSON.stringify(labels) === JSON.stringify(['Expiry']), missing: labels });
     const sessions = group(dlg, 'Sessions');
     const sessionLabels = [...(sessions?.querySelectorAll('.field__label') ?? [])].map((l) => l.textContent?.trim());
     results.push({ name: '/keys Sessions holds Allowance tool and Cache warming', ok: JSON.stringify(sessionLabels) === JSON.stringify(['Allowance tool', 'Cache warming']), missing: sessionLabels });
@@ -11814,7 +11789,7 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
     const labels = [...(group(editDlg, 'Access')?.querySelectorAll('.field__label') ?? [])].map((l) => l.textContent?.trim());
     results.push({
       name: '/keys edit dialog draws the Enabled switch and an expiry that keeps the current one by default',
-      ok: toggle !== null && toggle?.disabled === false && group(editDlg, 'Access')?.contains(toggle) && JSON.stringify(labels) === JSON.stringify(['Enabled', 'Expiry', 'Server-side auto mode']) && expiry?.value === 'keep' && JSON.stringify(options) === JSON.stringify(['keep', '7', '30', '60', '90', '365', 'never']),
+      ok: toggle !== null && toggle?.disabled === false && group(editDlg, 'Access')?.contains(toggle) && JSON.stringify(labels) === JSON.stringify(['Enabled', 'Expiry']) && expiry?.value === 'keep' && JSON.stringify(options) === JSON.stringify(['keep', '7', '30', '60', '90', '365', 'never']),
       missing: [toggle ? String(toggle.getAttribute('aria-checked')) : 'no switch', JSON.stringify(labels), expiry?.value ?? 'no expiry select', options.join(',')],
     });
   }
@@ -11911,30 +11886,6 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
     foot(desktop, 'Cancel')?.click();
     await m.settle(200);
   }
-  // A new key opens on its first pool, which is on; notebook sets its own off under a pool that is off.
-  const autoModeOf = (dlg) => group(dlg, 'Access')?.querySelector('select[aria-label="Server-side auto mode"]');
-  [...m.container.querySelectorAll('button')].find((b) => b.textContent?.includes('Create key'))?.click();
-  await m.settle(200);
-  const fresh = [...m.container.querySelectorAll('dialog[open]')].pop();
-  const freshOptions = [...(autoModeOf(fresh)?.options ?? [])].map((o) => `${o.value}:${o.textContent?.trim()}`);
-  const freshValue = autoModeOf(fresh)?.value;
-  foot(fresh, 'Cancel')?.click();
-  await m.settle(200);
-  const notebook = await editOf('notebook');
-  const notebookValue = autoModeOf(notebook)?.value;
-  const notebookInherit = autoModeOf(notebook)?.options[0]?.textContent?.trim();
-  foot(notebook, 'Cancel')?.click();
-  await m.settle(200);
-  results.push({
-    name: "/keys Server-side auto mode offers Inherit, On and Off and starts on Inherit naming the pool's value",
-    ok: JSON.stringify(freshOptions) === JSON.stringify(["inherit:Inherit (on, the pool's setting)", 'on:On', 'off:Off']) && freshValue === 'inherit' && notebookValue === 'off',
-    missing: [JSON.stringify(freshOptions), String(freshValue), String(notebookValue)],
-  });
-  results.push({
-    name: "/keys Server-side auto mode's Inherit names off for a key under a pool that turned it off",
-    ok: notebookInherit === "Inherit (off, the pool's setting)",
-    missing: [String(notebookInherit)],
-  });
 }
 {
   // The pool checks moved laptop to jobs. Its own dialog moves it back, drawing the gray rows of the pool the
@@ -12018,7 +11969,7 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
     return [...m.container.querySelectorAll('dialog[open]')].pop();
   };
   const laptop = (await api.listKeys()).find((k) => k.id === 'laptop');
-  const input = { autoModeServer: laptop.autoModeServer, bodyCaptureHours: laptop.bodyCaptureHours, companionPermissions: laptop.companionPermissions, enabled: laptop.enabled, longContextTwins: laptop.longContextTwins, modelRules: laptop.modelRules, modelRulesMode: laptop.modelRulesMode, name: 'laptop (written)', notes: laptop.notes, poolId: laptop.poolId };
+  const input = { bodyCaptureHours: laptop.bodyCaptureHours, companionPermissions: laptop.companionPermissions, enabled: laptop.enabled, longContextTwins: laptop.longContextTwins, modelRules: laptop.modelRules, modelRulesMode: laptop.modelRulesMode, name: 'laptop (written)', notes: laptop.notes, poolId: laptop.poolId };
   const stale = await edit('laptop');
   // Through the API, which the mock stamps later than the row the dialog opened with.
   await api.updateKey('laptop', input);
@@ -12100,7 +12051,7 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
     missing: [JSON.stringify(reopened)],
   });
   // With its feature accounts, since the route keeps a word the input leaves out.
-  await api.updateKey('laptop', { autoModeServer: laptop.autoModeServer, bodyCaptureHours: laptop.bodyCaptureHours, companionPermissions: laptop.companionPermissions, enabled: laptop.enabled, featureAccounts: laptop.featureAccounts, longContextTwins: laptop.longContextTwins, modelRules: laptop.modelRules, modelRulesMode: laptop.modelRulesMode, name: laptop.name, notes: laptop.notes, poolId: laptop.poolId });
+  await api.updateKey('laptop', { bodyCaptureHours: laptop.bodyCaptureHours, companionPermissions: laptop.companionPermissions, enabled: laptop.enabled, featureAccounts: laptop.featureAccounts, longContextTwins: laptop.longContextTwins, modelRules: laptop.modelRules, modelRulesMode: laptop.modelRulesMode, name: laptop.name, notes: laptop.notes, poolId: laptop.poolId });
 
   dlg = await edit('laptop');
   const before = firstOf(selectOf(dlg, 'Artifacts'));
@@ -12156,7 +12107,7 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
   dlg = await edit('laptop');
   const laptop = (await api.listKeys()).find((k) => k.id === 'laptop');
   // Another operator's write through the API: the same fields under a later stamp.
-  await api.updateKey('laptop', { autoModeServer: laptop.autoModeServer, bodyCaptureHours: laptop.bodyCaptureHours, companionPermissions: laptop.companionPermissions, enabled: laptop.enabled, longContextTwins: laptop.longContextTwins, modelRules: laptop.modelRules, modelRulesMode: laptop.modelRulesMode, name: laptop.name, notes: laptop.notes, poolId: laptop.poolId });
+  await api.updateKey('laptop', { bodyCaptureHours: laptop.bodyCaptureHours, companionPermissions: laptop.companionPermissions, enabled: laptop.enabled, longContextTwins: laptop.longContextTwins, modelRules: laptop.modelRules, modelRulesMode: laptop.modelRulesMode, name: laptop.name, notes: laptop.notes, poolId: laptop.poolId });
   foot(dlg, 'Save')?.click();
   await page.settle(600);
   const held = [dlg?.querySelector('.dialog__status')?.textContent ?? '', toast()];
@@ -12185,7 +12136,7 @@ columnsMarked('/keys every header cell is fit or fill, and Name, Models and Stat
 {
   // The key routes refuse a body member outside the key input with 400, so the dialog's own save is read against the
   // members the routes take.
-  const KEY_INPUT_MEMBERS = new Set(['autoModeServer', 'bodyCaptureHours', 'companionPermissions', 'enabled', 'expiresAt', 'featureAccounts', 'guardrails', 'longContextTwins', 'modelRules', 'modelRulesMode', 'name', 'notes', 'poolId']);
+  const KEY_INPUT_MEMBERS = new Set(['bodyCaptureHours', 'companionPermissions', 'enabled', 'expiresAt', 'featureAccounts', 'guardrails', 'longContextTwins', 'modelRules', 'modelRulesMode', 'name', 'notes', 'poolId']);
   const page = await mount('/keys');
   const rows = () => [...page.container.querySelectorAll('.card--table tbody tr')];
   const listed = (name) => rows().some((r) => r.children[0]?.querySelector('b')?.textContent?.trim() === name);
@@ -14822,10 +14773,10 @@ expect('/requests/:desktop drawer', m.text(), ['Not captured for this key']);
   const server = requests.find((r) => r.autoMode === 'server');
   const dropped = requests.find((r) => r.autoMode === 'stripped');
   results.push({ name: 'fixture: a server-side check and a dropped check', ok: server !== undefined && dropped !== undefined, missing: [server?.id ?? 'no server row', dropped?.id ?? 'no dropped row'] });
-  results.push({ name: 'fixture: the dropped check sits under notebook, the key whose setting is off', ok: dropped?.keyId === 'notebook' && dropped?.poolId === 'work', missing: [`${dropped?.keyId} under ${dropped?.poolId}`] });
+  results.push({ name: 'fixture: the dropped check sits under notebook in work, a record that a release up to 0.4.1 stored', ok: dropped?.keyId === 'notebook' && dropped?.poolId === 'work', missing: [`${dropped?.keyId} under ${dropped?.poolId}`] });
   for (const [r, name, words] of [
-    [server, '/requests drawer reads a check asked for under an on setting', 'asked for a server-side check under an on setting'],
-    [dropped, '/requests drawer reads a member carried under an off setting', 'carried the safeguards member under an off setting, which the dispatch drops'],
+    [server, '/requests drawer reads a server-side check asked for', 'asked for a server-side check'],
+    [dropped, '/requests drawer reads a member that a release up to 0.4.1 dropped', 'carried the safeguards member, which a release up to 0.4.1 dropped'],
   ]) {
     if (!r) continue;
     await m.navigate(`/requests/${r.id}`);

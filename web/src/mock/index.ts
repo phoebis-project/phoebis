@@ -161,7 +161,7 @@ const keyRulesRefusal = (input: Partial<Pick<KeyInput, 'modelRules' | 'modelRule
  * The key routes refuse a body with a member outside `KeyInput` before they read any member, so the mock answers the
  * pool routes' sentence first.
  */
-const KEY_INPUT_MEMBERS: ReadonlySet<string> = new Set(['autoModeServer', 'bodyCaptureHours', 'companionPermissions', 'enabled', 'expiresAt', 'featureAccounts', 'guardrails', 'longContextTwins', 'modelRules', 'modelRulesMode', 'name', 'notes', 'poolId']);
+const KEY_INPUT_MEMBERS: ReadonlySet<string> = new Set(['bodyCaptureHours', 'companionPermissions', 'enabled', 'expiresAt', 'featureAccounts', 'guardrails', 'longContextTwins', 'modelRules', 'modelRulesMode', 'name', 'notes', 'poolId']);
 const unknownKeyMember = (input: object): string | null => (Object.keys(input).some((k) => !KEY_INPUT_MEMBERS.has(k)) ? 'body must be a JSON object' : null);
 
 /**
@@ -1115,7 +1115,6 @@ export class MockApi implements Api {
       prefix: secret.slice(0, 16),
       poolId: input.poolId,
       // The route's defaults for a body that leaves these fields out, which a caller outside the console may.
-      autoModeServer: input.autoModeServer ?? null,
       companionPermissions: input.companionPermissions ?? [...COMPANION_PERMISSION_VALUES],
       featureAccounts,
       longContextTwins: input.longContextTwins ?? true,

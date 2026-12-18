@@ -123,7 +123,7 @@ const WHOLE_POOL_ROW = {
   label: 'All', enabled: true, strategy: 'pace', affinity_ttl_seconds: 600, overage_policy: 'prefer_plan', shed_ahead_of_pace: 0.9, select_below_utilization: null, model_rules: [],
   body_capture_hours: 24, prefer_subscription: true, shed_share: 0.5, burn_window_seconds: 600, source_dwell_seconds: 900, migrate_when_spent: true, warm_sessions: 'when_needed',
   retry_in_place_seconds: 60, in_flight_cap: 16, pace_floor: 0.05, overage_move_grace_minutes: 30, wind_down_minutes: 30, cache_ttl: {}, cache_diagnostics: false, affinity_mode: 'always',
-  subagent_placement: 'by_cohort', session_placement: 'by_strategy', min_shared_prefix_tokens: 20_000, auto_mode_server: true,
+  subagent_placement: 'by_cohort', session_placement: 'by_strategy', min_shared_prefix_tokens: 20_000,
 };
 
 /** One case per row of the event table: the event as its writer stores it, and the words the row draws. */

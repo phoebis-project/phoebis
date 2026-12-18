@@ -2,8 +2,8 @@ import type { AutoMode } from '@/api/types';
 
 const AUTO_MODE_LABEL: Record<AutoMode, string> = {
   body_shape: 'refused for its body shape',
-  server: 'asked for a server-side check under an on setting',
-  stripped: 'carried the safeguards member under an off setting, which the dispatch drops',
+  server: 'asked for a server-side check',
+  stripped: 'carried the safeguards member, which a release up to 0.4.1 dropped',
 };
 
 /** The Request shape row's text. */

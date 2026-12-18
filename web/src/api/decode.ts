@@ -327,7 +327,6 @@ export function decodeKey(v: unknown): ApiKey {
   const enabled = bool(k.enabled, true);
   const features = rec(k.feature_accounts);
   return {
-    autoModeServer: boolOrNull(k.auto_mode_server),
     bodyCaptureHours: numOrNull(k.body_capture_hours),
     companionPermissions: COMPANION_PERMISSION_VALUES.filter((p) => list(k.companion_permissions).includes(p)),
     createdAt: isoOr(k.created_at, epoch),
@@ -411,7 +410,6 @@ export function decodePool(v: unknown): Pool {
     activePins: num(p.active_pins),
     affinityMode: oneOf(AFFINITY_MODE_VALUES, p.affinity_mode) ?? POOL_AFFINITY_DEFAULTS.affinityMode,
     affinityTtlSeconds: num(p.affinity_ttl_seconds),
-    autoModeServer: bool(p.auto_mode_server, true),
     bodyCaptureHours: num(p.body_capture_hours),
     burnAverageSeconds: num(p.burn_average_seconds, POOL_ENGINE_DEFAULTS.burnAverageSeconds),
     cacheDiagnostics: bool(p.cache_diagnostics),
@@ -1228,7 +1226,7 @@ const encodeKeyFeature = (c: KeyFeatureAccount) => ({ account_id: c.accountId, m
 
 export const encodeAccountPatch = (p: AccountPatch) => ({ canceled: p.canceled, subscription_ends_at: p.subscriptionEndsAt === null ? null : Date.parse(p.subscriptionEndsAt) });
 export const encodeKey = (i: KeyInput) => ({
-  auto_mode_server: i.autoModeServer, body_capture_hours: i.bodyCaptureHours,
+  body_capture_hours: i.bodyCaptureHours,
   companion_permissions: i.companionPermissions,
   enabled: i.enabled,
   ...(i.expiresAt === undefined ? {} : { expires_at: i.expiresAt === null ? null : Date.parse(i.expiresAt) }),
@@ -1238,7 +1236,7 @@ export const encodeKey = (i: KeyInput) => ({
   ...(i.guardrails === undefined ? {} : { guardrails: i.guardrails }),
 });
 export const encodePool = (i: PoolInput) => ({
-  affinity_mode: i.affinityMode, affinity_ttl_seconds: i.affinityTtlSeconds, auto_mode_server: i.autoModeServer, body_capture_hours: i.bodyCaptureHours,
+  affinity_mode: i.affinityMode, affinity_ttl_seconds: i.affinityTtlSeconds, body_capture_hours: i.bodyCaptureHours,
   cache_diagnostics: i.cacheDiagnostics,
   cache_ttl: { enabled: i.cacheTtl.enabled, inject_when_absent: i.cacheTtl.injectWhenAbsent, metered: encodeTtlRules(i.cacheTtl.metered), plan: encodeTtlRules(i.cacheTtl.plan) },
   enabled: i.status === 'active', feature_accounts: perFeature((f) => i.featureAccounts[f]), model_rules: encodeModelRules(i.modelRules),

@@ -96,15 +96,15 @@ at the next start ([The cost reference](#the-cost-reference)).
 
 The expert view, whose switch carries the title "Shows every field of the pool and key dialogs, the advanced ones
 included.", is stored in the browser under `phoebis.expertView` and starts off. With it on, the pool dialog's rail gains
-the groups Auto mode, Placement, Burn, Failover and Diagnostics, and its other groups show the fields Pin sessions, the
-5-hour window's slow-down with its Preview, its 5-hour shedding's Preset, Shed cap (%), Shed dwell (s), Warm sessions
-and Preview, Weekly windows' Migrate when spent, Overage grace (min), Return to plan, Return dwell (s), Wind down (min),
-Add a cache marker to a request without one and the cache TTL's per-model overrides. The key dialog gains Server-side
-auto mode, Pool rules and List [1m] twins in the models listing, and the sidebar a Diagnostics group of its own. With
-the mode off, a group with hidden fields closes on `{n} more settings in the expert view` (`1 more setting` for one),
-whose link turns the mode on, and a hidden field that holds a refusal shows anyway. Closing a dialog with unsaved
-changes asks "Discard changes?" with "This dialog has changes that are not saved.", "Keep editing" and "Discard". A
-dialog draws its fields afresh at each opening, so a picker's search text starts empty.
+the groups Placement, Burn, Failover and Diagnostics, and its other groups show the fields Pin sessions, the 5-hour
+window's slow-down with its Preview, its 5-hour shedding's Preset, Shed cap (%), Shed dwell (s), Warm sessions and
+Preview, Weekly windows' Migrate when spent, Overage grace (min), Return to plan, Return dwell (s), Wind down (min), Add
+a cache marker to a request without one and the cache TTL's per-model overrides. The key dialog gains Pool rules and
+List [1m] twins in the models listing, and the sidebar a Diagnostics group of its own. With the mode off, a group with
+hidden fields closes on `{n} more settings in the expert view` (`1 more setting` for one), whose link turns the mode on,
+and a hidden field that holds a refusal shows anyway. Closing a dialog with unsaved changes asks "Discard changes?" with
+"This dialog has changes that are not saved.", "Keep editing" and "Discard". A dialog draws its fields afresh at each
+opening, so a picker's search text starts empty.
 
 ## Dashboard
 
@@ -581,22 +581,21 @@ Each card carries the pool's name, its status badge (active, degraded, disabled 
 keys yet", "1 key", `{n} keys`, or "Keys unavailable" when the keys read failed), an edit button and "Delete". The edit
 button and "Delete" stay together at the row's right, and on a phone's width where the name, the badge and the keys link
 leave them no room, both move to a line of their own at the right. A strip of badges names the features the pool has on
-and the state of its 5-hour shedding, in the rail's order: `1 guardrail` or `{n} guardrails` with any attached,
-"server-side auto mode off", `sheds above 95 % (5-hour)` (the pool's 5-hour ceiling) with the pool's 5-hour shedding on
-or `shedding off` with it off, `slows above 2 h 30 min` (the pool's stretch threshold as a span, `slows above 30 min` on
-a pool set to 1800) with its slow-down on, "cache TTL" and "keepalive", each opening the dialog on the group that edits
-it, the last followed by the pool's resolved ceilings in whole hours, `idle {h} · parked {h} · horizon {h}` (a range
-such as `44h to 71h` where the pool's combinations differ). One sentence says what the status means, and attention rows
-under it list the dashboard's conditions filtered to this pool, one row per condition with its badge, its subject linked
-where it is fixed and its detail, ending with its age, the whole on hover. On a narrow card the detail and the age take
-a line of their own under the badge. The pool's own exhausted row and its Rounds without a destination row open the
-[routing log](#routing-log) on its exhausted decisions or its shedding rounds since the condition began, and an
-account's Destination spent within the hour row opens it on the account's moves and spent windows, its Wall reached row
-on its spent windows, and its Slowed past twice the stretch row on its slow-down starts and ends. An account's Meter
-drift against the table row opens the [Meter](#meter) view on the account. An account's Reset ending row reads `a reset
-ends in 4 days (Sep 21, 2026, 02:30:00) and clears 5h and Fable: Launch reset`, the end, the windows the reset clears
-and its label, and opens the account's card on the [Quota](#quota) view, as does a Wall reached row whose words carry `,
-a reset can clear it`.
+and the state of its 5-hour shedding, in the rail's order: `1 guardrail` or `{n} guardrails` with any attached, `sheds
+above 95 % (5-hour)` (the pool's 5-hour ceiling) with the pool's 5-hour shedding on or `shedding off` with it off,
+`slows above 2 h 30 min` (the pool's stretch threshold as a span, `slows above 30 min` on a pool set to 1800) with its
+slow-down on, "cache TTL" and "keepalive", each opening the dialog on the group that edits it, the last followed by the
+pool's resolved ceilings in whole hours, `idle {h} · parked {h} · horizon {h}` (a range such as `44h to 71h` where the
+pool's combinations differ). One sentence says what the status means, and attention rows under it list the dashboard's
+conditions filtered to this pool, one row per condition with its badge, its subject linked where it is fixed and its
+detail, ending with its age, the whole on hover. On a narrow card the detail and the age take a line of their own under
+the badge. The pool's own exhausted row and its Rounds without a destination row open the [routing log](#routing-log) on
+its exhausted decisions or its shedding rounds since the condition began, and an account's Destination spent within the
+hour row opens it on the account's moves and spent windows, its Wall reached row on its spent windows, and its Slowed
+past twice the stretch row on its slow-down starts and ends. An account's Meter drift against the table row opens the
+[Meter](#meter) view on the account. An account's Reset ending row reads `a reset ends in 4 days (Sep 21, 2026,
+02:30:00) and clears 5h and Fable: Launch reset`, the end, the windows the reset clears and its label, and opens the
+account's card on the [Quota](#quota) view, as does a Wall reached row whose words carry `, a reset can clear it`.
 
 The serving table lists who serves next: Tier (`P{n}`, or `plan P{n}`, `overage P{n}` and `metered P{n}` where the pool
 prefers subscription accounts, the metered tier holding the API-key accounts and the usage-based seats), Account,
@@ -666,7 +665,7 @@ members yet." The groups by rail parent, with what the expert view adds:
 
 | Rail parent | Groups | In the expert view alone |
 | --- | --- | --- |
-| Pool | Identity, Members, Keys, Models, Guardrails, Auto mode, claude.ai features | Auto mode |
+| Pool | Identity, Members, Keys, Models, Guardrails, claude.ai features | None |
 | Routing | Selection, Placement, Pinning | Placement, and Pin sessions under Pinning |
 | Quota | Burn, 5-hour window, Weekly windows, Failover, Overage and plan end | Burn, Failover, the slow-down part of 5-hour window (Slow-down, Stretch (s), Hold (s) and Preview), Preset, Shed cap (%), Shed dwell (s), Warm sessions and Preview under its 5-hour shedding, Migrate when spent under Weekly windows, and Overage grace (min), Return to plan, Return dwell (s) and Wind down (min) under Overage and plan end |
 | Caching | Cache TTL, Keepalive | Add a cache marker to a request without one and the per-model overrides, both under Cache TTL |
@@ -956,24 +955,22 @@ button under "Copy the secret now. The router stores only a hash, so it cannot b
 `CLAUDE_CODE_OAUTH_TOKEN` on the client. The Settings page has the full snippet.", and closes on "Done".
 
 The key dialog, "Create key" or `Edit {name}`, is grouped like the pool dialog, with the rail "Key settings" and the
-groups Key (Name, Pool, Notes), Access (Enabled on an existing key, Expiry, and Server-side auto mode with Inherit, On
-or Off), Models (Model rules, with Pool rules as Extend pool rules or Replace pool rules, and List [1m] twins in the
-models listing), Guardrails (the pool's guardrails first in gray, each marked "inherited", then the key's own in their
-order with move up, move down, remove and "Attach guardrail", a box over every guardrail of the registry the pool does
-not attach with the key's own ones checked, which stays open while the operator picks: a check adds its guardrail to the
-end of the list at once and an uncheck removes it, "Select all" adds every guardrail the box lists and its uncheck
-removes them all, and Escape or a click outside closes the box, the save writing the list as it stands, the control
-disabled with "No other guardrail is left to attach" on hover while the registry holds nothing beyond the pool's, under
-the hint "The pool's guardrails run first and cannot be dropped here. This key's own run after them." and the link
-"Manage guardrails", reading "Guardrails can be attached once the key is saved." on create), claude.ai features
-(Artifacts and Connectors, below), Sessions (the key's two companion permissions as toggles, Allowance tool with the
-hint "The model may read the pool's allowance through the companion, and the companion draws its session line." and
-Cache warming with "The router warms this key's sessions' caches.", both on for a new key) and Capture (Capture request
-and response bodies as Inherit from pool, an override in hours or off for this key). Server-side auto mode, Pool rules
-and List [1m] twins show in the expert view. While the view's pool list is out, Server-side auto mode's Inherit reads
-`Inherit (waiting for the pool list)` and Capture's `Inherit from pool (waiting for the pool list)`, in place of the
-pool's setting. While the key captures, the Capture group warns what the bodies hold, the warning
-[Keys](routing.md#keys) quotes.
+groups Key (Name, Pool, Notes), Access (Enabled on an existing key and Expiry), Models (Model rules, with Pool rules as
+Extend pool rules or Replace pool rules, and List [1m] twins in the models listing), Guardrails (the pool's guardrails
+first in gray, each marked "inherited", then the key's own in their order with move up, move down, remove and "Attach
+guardrail", a box over every guardrail of the registry the pool does not attach with the key's own ones checked, which
+stays open while the operator picks: a check adds its guardrail to the end of the list at once and an uncheck removes
+it, "Select all" adds every guardrail the box lists and its uncheck removes them all, and Escape or a click outside
+closes the box, the save writing the list as it stands, the control disabled with "No other guardrail is left to attach"
+on hover while the registry holds nothing beyond the pool's, under the hint "The pool's guardrails run first and cannot
+be dropped here. This key's own run after them." and the link "Manage guardrails", reading "Guardrails can be attached
+once the key is saved." on create), claude.ai features (Artifacts and Connectors, below), Sessions (the key's two
+companion permissions as toggles, Allowance tool with the hint "The model may read the pool's allowance through the
+companion, and the companion draws its session line." and Cache warming with "The router warms this key's sessions'
+caches.", both on for a new key) and Capture (Capture request and response bodies as Inherit from pool, an override in
+hours or off for this key). Pool rules and List [1m] twins show in the expert view. While the view's pool list is out,
+Capture's Inherit reads `Inherit from pool (waiting for the pool list)` in place of the pool's setting. While the key
+captures, the Capture group warns what the bodies hold, the warning [Keys](routing.md#keys) quotes.
 
 claude.ai features holds two selects, Artifacts and Connectors, the key's side of the selection that [Whose claude.ai a
 key acts under](claude-ai-features.md#whose-claudeai-a-key-acts-under) explains. Each lists `Inherit ({label})`, a new

@@ -64,7 +64,6 @@ import { FAILOVER_PRESETS, SHEDDING_PRESETS } from '@/lib/presets';
 export type AccountPatch = { canceled: false; subscriptionEndsAt: null } | { canceled: true; subscriptionEndsAt: string };
 
 export interface KeyInput {
-  autoModeServer: boolean | null;
   bodyCaptureHours: number | null;
   /** The words that are on, replacing the stored set. */
   companionPermissions: CompanionPermission[];
@@ -155,7 +154,6 @@ export const POOL_AFFINITY_DEFAULTS: PoolAffinityFields = {
 
 export interface PoolInput extends PoolEngineFields, PoolAffinityFields {
   affinityTtlSeconds: number;
-  autoModeServer: boolean;
   bodyCaptureHours: number;
   cacheDiagnostics: boolean;
   cacheTtl: PoolCacheTtl;

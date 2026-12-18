@@ -342,7 +342,6 @@ const POOL_ROWS: PoolSeed[] = [
     // Three plan members on the hour (Haiku's five-minute override lands inside the range) and the API-key
     // `overflow` on the metered five minutes, which brings the low end: 46 minutes to 44.1 hours.
     keepaliveResolved: merged(FIGURES.plan['1h'], FIGURES.dollars['5m']),
-    autoModeServer: true,
     // Both features under accounts outside the pool, since a selection is bound to none: studio, a member of work,
     // and reserve, in no pool.
     featureAccounts: { artifacts: 'studio', connectors: 'reserve' },
@@ -432,7 +431,6 @@ const POOL_ROWS: PoolSeed[] = [
       idleShare: { max: 28.8, min: 1.334 },
       parkedSeconds: { max: 61_560, min: 2_760 },
     },
-    autoModeServer: true,
     cacheDiagnostics: false,
     cacheTtl: { ...CACHE_TTL_DEFAULTS },
     bodyCaptureHours: 0,
@@ -475,8 +473,6 @@ const POOL_ROWS: PoolSeed[] = [
     // low end.
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: true },
     keepaliveResolved: merged(FIGURES.plan['1h'], FIGURES.dollars['5m']),
-    // Off, so the pool card's badge and the key dialog's Inherit label each read both states in the story.
-    autoModeServer: false,
     // The connectors alone, under the account all selects too, so two pools name one account.
     featureAccounts: { artifacts: null, connectors: 'reserve' },
     cacheDiagnostics: false,
@@ -582,7 +578,6 @@ export const KEYS: KeyRow[] = [
   {
     ...KEY_SAMPLE,
     id: 'desktop',
-    autoModeServer: null,
     name: 'desktop',
     prefix: 'phoebis-8f2a1c4e',
     poolId: 'all',
@@ -613,7 +608,6 @@ export const KEYS: KeyRow[] = [
   {
     ...KEY_SAMPLE,
     id: 'laptop',
-    autoModeServer: null,
     name: 'laptop',
     prefix: 'phoebis-c41d7b09',
     poolId: 'all',
@@ -647,7 +641,6 @@ export const KEYS: KeyRow[] = [
   {
     ...KEY_SAMPLE,
     id: 'batch',
-    autoModeServer: null,
     name: 'batch',
     prefix: 'phoebis-5b70e3a2',
     poolId: 'jobs',
@@ -675,7 +668,6 @@ export const KEYS: KeyRow[] = [
   {
     ...KEY_SAMPLE,
     id: 'ci',
-    autoModeServer: null,
     name: 'ci',
     prefix: 'phoebis-19e7f6d4',
     poolId: 'jobs',
@@ -706,8 +698,6 @@ export const KEYS: KeyRow[] = [
   {
     ...KEY_SAMPLE,
     id: 'notebook',
-    // Off under a pool that is off, so the key dialog reads an explicit key value beside the pool's.
-    autoModeServer: false,
     name: 'notebook',
     prefix: 'phoebis-a07c2e58',
     poolId: 'work',
@@ -731,7 +721,6 @@ export const KEYS: KeyRow[] = [
   {
     ...KEY_SAMPLE,
     id: 'fleet',
-    autoModeServer: null,
     name: 'fleet',
     prefix: 'phoebis-6d2e9a14',
     poolId: 'contract',
@@ -755,7 +744,6 @@ export const KEYS: KeyRow[] = [
   {
     ...KEY_SAMPLE,
     id: 'bench',
-    autoModeServer: null,
     name: 'bench',
     prefix: 'phoebis-3b8d5f71',
     poolId: 'workshop',

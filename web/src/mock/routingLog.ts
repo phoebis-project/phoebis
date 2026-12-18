@@ -3101,7 +3101,6 @@ function poolRow(p: PoolSeed): Record<string, unknown> {
   return {
     affinity_mode: p.affinityMode,
     affinity_ttl_seconds: p.affinityTtlSeconds,
-    auto_mode_server: p.autoModeServer,
     body_capture_hours: p.bodyCaptureHours,
     burn_average_seconds: p.burnAverageSeconds,
     cache_diagnostics: p.cacheDiagnostics,

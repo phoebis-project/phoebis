@@ -497,25 +497,12 @@ test('a key edit sends enabled every time and expires_at only when the dialog ch
 test('a key decodes only the members the console knows, and a write sends only the ones it reads', () => {
   const row = fixture('keys').keys[0];
   assert.equal('nickname' in d.decodeKey({ ...row, nickname: 'desk' }), false, 'a row member the console does not know reads as nothing');
-  const input = { autoModeServer: false, bodyCaptureHours: null, enabled: true, featureAccounts: INHERITED_FEATURES, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'strict', notes: null, poolId: 'main' };
+  const input = { bodyCaptureHours: null, enabled: true, featureAccounts: INHERITED_FEATURES, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'strict', notes: null, poolId: 'main' };
   assert.equal('nickname' in d.encodeKey({ ...input, nickname: 'desk' }), false, 'a write sends no member the console does not read');
 });
 
-test("a key decodes its server-side auto mode override as on, off, or inheriting, and a write sends it as set", () => {
-  const row = fixture('keys').keys[0];
-  assert.equal(d.decodeKey(row).autoModeServer, null, 'the captured key inherits its pool');
-  assert.equal(d.decodeKey({ ...row, auto_mode_server: true }).autoModeServer, true);
-  assert.equal(d.decodeKey({ ...row, auto_mode_server: false }).autoModeServer, false);
-  const bare = { ...row };
-  delete bare.auto_mode_server;
-  assert.equal(d.decodeKey(bare).autoModeServer, null, 'a row without the field inherits');
-  const input = { autoModeServer: null, bodyCaptureHours: null, enabled: true, featureAccounts: INHERITED_FEATURES, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'desktop', notes: null, poolId: 'main' };
-  assert.equal(d.encodeKey(input).auto_mode_server, null, 'inherit is sent as null so a patch clears an override');
-  assert.equal(d.encodeKey({ ...input, autoModeServer: true }).auto_mode_server, true);
-});
-
 test("encodeKey sends the feature accounts under the wire's names", () => {
-  const input = { autoModeServer: null, bodyCaptureHours: null, enabled: true, featureAccounts: { artifacts: { accountId: 'studio', mode: 'account' }, connectors: { accountId: null, mode: 'none' } }, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'desktop', notes: null, poolId: 'main' };
+  const input = { bodyCaptureHours: null, enabled: true, featureAccounts: { artifacts: { accountId: 'studio', mode: 'account' }, connectors: { accountId: null, mode: 'none' } }, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'desktop', notes: null, poolId: 'main' };
   assert.deepEqual(d.encodeKey(input).feature_accounts, { artifacts: { account_id: 'studio', mode: 'account' }, connectors: { account_id: null, mode: 'none' } });
 });
 
@@ -530,7 +517,7 @@ test('a key decodes each feature word the route writes as the choice it names', 
 test('decodeKey reads the companion permissions and encodeKey writes the words that are on', () => {
   const key = d.decodeKey({ ...fixture('keys').keys[0], companion_permissions: ['allowance'] });
   assert.deepEqual(key.companionPermissions, ['allowance']);
-  const input = { autoModeServer: null, bodyCaptureHours: null, enabled: true, featureAccounts: INHERITED_FEATURES, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'Laptop', notes: null, poolId: 'main' };
+  const input = { bodyCaptureHours: null, enabled: true, featureAccounts: INHERITED_FEATURES, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'Laptop', notes: null, poolId: 'main' };
   const both = d.encodeKey({ ...input, companionPermissions: ['allowance', 'keepalive'] });
   assert.deepEqual(both.companion_permissions, ['allowance', 'keepalive']);
 });
@@ -1293,18 +1280,6 @@ test("a pool's cache TTL decodes the two rule sets and encodes them back", () =>
   // Off beside a neighbor that reads on, so a switch read or sent off the neighbor's member fails.
   assert.equal(d.decodePool({ ...wire, thinking_diagnostics: false }).thinkingDiagnostics, false);
   assert.equal(d.encodePool({ ...p, name: p.name, thinkingDiagnostics: false, status: 'active' }).thinking_diagnostics, false, 'the thinking switch is sent off as it is sent on');
-});
-
-test('a pool decodes its server-side auto mode switch, on when the row carries none, and encodes it back', () => {
-  const row = fixture('pools').pools[0];
-  const p = d.decodePool(row);
-  assert.equal(p.autoModeServer, true, 'the captured pool is on');
-  assert.equal(d.decodePool({ ...row, auto_mode_server: false }).autoModeServer, false);
-  const bare = { ...row };
-  delete bare.auto_mode_server;
-  assert.equal(d.decodePool(bare).autoModeServer, true, 'a row without the field reads the store default');
-  assert.equal(d.encodePool({ ...p, name: p.name, status: 'active' }).auto_mode_server, true);
-  assert.equal(d.encodePool({ ...p, autoModeServer: false, name: p.name, status: 'active' }).auto_mode_server, false);
 });
 
 test('encodePool sends the feature accounts with a null kept', () => {

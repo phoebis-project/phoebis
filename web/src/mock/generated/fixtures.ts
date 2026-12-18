@@ -20511,8 +20511,6 @@ export const FIXTURES: Record<string, Fixture> = {
       ],
       "body_capture_hours": null,
       "effective_body_capture_hours": 24,
-      "auto_mode_server": null,
-      "effective_auto_mode_server": true,
       "feature_accounts": {
         "artifacts": {
           "mode": "account",
@@ -20572,8 +20570,6 @@ export const FIXTURES: Record<string, Fixture> = {
       ],
       "body_capture_hours": 12,
       "effective_body_capture_hours": 12,
-      "auto_mode_server": true,
-      "effective_auto_mode_server": true,
       "feature_accounts": {
         "artifacts": {
           "mode": "inherit",
@@ -20656,8 +20652,6 @@ export const FIXTURES: Record<string, Fixture> = {
       ],
       "body_capture_hours": 12,
       "effective_body_capture_hours": 12,
-      "auto_mode_server": true,
-      "effective_auto_mode_server": true,
       "feature_accounts": {
         "artifacts": {
           "mode": "inherit",
@@ -20724,8 +20718,6 @@ export const FIXTURES: Record<string, Fixture> = {
           ],
           "body_capture_hours": null,
           "effective_body_capture_hours": 24,
-          "auto_mode_server": null,
-          "effective_auto_mode_server": true,
           "feature_accounts": {
             "artifacts": {
               "mode": "account",
@@ -20797,8 +20789,6 @@ export const FIXTURES: Record<string, Fixture> = {
           ],
           "body_capture_hours": null,
           "effective_body_capture_hours": 0,
-          "auto_mode_server": null,
-          "effective_auto_mode_server": true,
           "feature_accounts": {
             "artifacts": {
               "mode": "inherit",
@@ -20854,8 +20844,6 @@ export const FIXTURES: Record<string, Fixture> = {
           ],
           "body_capture_hours": null,
           "effective_body_capture_hours": 0,
-          "auto_mode_server": null,
-          "effective_auto_mode_server": true,
           "feature_accounts": {
             "artifacts": {
               "mode": "inherit",
@@ -20911,8 +20899,6 @@ export const FIXTURES: Record<string, Fixture> = {
           ],
           "body_capture_hours": 12,
           "effective_body_capture_hours": 12,
-          "auto_mode_server": true,
-          "effective_auto_mode_server": true,
           "feature_accounts": {
             "artifacts": {
               "mode": "inherit",
@@ -21579,7 +21565,6 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "cache_diagnostics": false,
           "thinking_diagnostics": false,
-          "auto_mode_server": true,
           "feature_accounts": {
             "artifacts": null,
             "connectors": "business"
@@ -22028,7 +22013,6 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "cache_diagnostics": false,
           "thinking_diagnostics": false,
-          "auto_mode_server": true,
           "feature_accounts": {
             "artifacts": null,
             "connectors": null
@@ -22384,7 +22368,6 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "cache_diagnostics": false,
           "thinking_diagnostics": false,
-          "auto_mode_server": true,
           "feature_accounts": {
             "artifacts": null,
             "connectors": null
@@ -22775,7 +22758,6 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "cache_diagnostics": false,
           "thinking_diagnostics": false,
-          "auto_mode_server": true,
           "feature_accounts": {
             "artifacts": null,
             "connectors": null
@@ -23136,7 +23118,6 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "cache_diagnostics": false,
           "thinking_diagnostics": false,
-          "auto_mode_server": true,
           "feature_accounts": {
             "artifacts": null,
             "connectors": null
@@ -33481,7 +33462,6 @@ export const FIXTURES: Record<string, Fixture> = {
               ],
               "body_capture_hours": null,
               "prefix": "sBgDh8Hg",
-              "auto_mode_server": null,
               "feature_accounts": {
                 "artifacts": {
                   "mode": "inherit",
@@ -33579,7 +33559,6 @@ export const FIXTURES: Record<string, Fixture> = {
               "subagent_placement": "by_strategy",
               "session_placement": "by_strategy",
               "min_shared_prefix_tokens": 20000,
-              "auto_mode_server": true,
               "feature_accounts": {
                 "artifacts": null,
                 "connectors": null
@@ -33621,7 +33600,6 @@ export const FIXTURES: Record<string, Fixture> = {
               ],
               "body_capture_hours": null,
               "prefix": "gYLv-ByO",
-              "auto_mode_server": null,
               "feature_accounts": {
                 "artifacts": {
                   "mode": "inherit",
@@ -33713,7 +33691,6 @@ export const FIXTURES: Record<string, Fixture> = {
               "subagent_placement": "by_strategy",
               "session_placement": "by_strategy",
               "min_shared_prefix_tokens": 20000,
-              "auto_mode_server": true,
               "feature_accounts": {
                 "artifacts": null,
                 "connectors": null
@@ -34083,7 +34060,6 @@ export const FIXTURES: Record<string, Fixture> = {
               ],
               "body_capture_hours": 12,
               "prefix": "GsNUtPJ1",
-              "auto_mode_server": true,
               "feature_accounts": {
                 "artifacts": {
                   "mode": "inherit",
@@ -34175,7 +34151,6 @@ export const FIXTURES: Record<string, Fixture> = {
               "subagent_placement": "by_strategy",
               "session_placement": "by_strategy",
               "min_shared_prefix_tokens": 20000,
-              "auto_mode_server": true,
               "feature_accounts": {
                 "artifacts": null,
                 "connectors": null
@@ -34394,7 +34369,6 @@ export const FIXTURES: Record<string, Fixture> = {
               "subagent_placement": "by_strategy",
               "session_placement": "by_strategy",
               "min_shared_prefix_tokens": 20000,
-              "auto_mode_server": true,
               "feature_accounts": {
                 "artifacts": null,
                 "connectors": null
@@ -34441,7 +34415,6 @@ export const FIXTURES: Record<string, Fixture> = {
               ],
               "body_capture_hours": null,
               "prefix": "KxtrG2cq",
-              "auto_mode_server": null,
               "feature_accounts": {
                 "artifacts": {
                   "mode": "account",
@@ -34550,7 +34523,6 @@ export const FIXTURES: Record<string, Fixture> = {
               "subagent_placement": "by_strategy",
               "session_placement": "by_strategy",
               "min_shared_prefix_tokens": 20000,
-              "auto_mode_server": true,
               "feature_accounts": {
                 "artifacts": null,
                 "connectors": "business"
@@ -35073,7 +35045,6 @@ export const FIXTURES: Record<string, Fixture> = {
               ],
               "body_capture_hours": null,
               "prefix": "fc8xy9Vf",
-              "auto_mode_server": null,
               "feature_accounts": {
                 "artifacts": {
                   "mode": "inherit",
@@ -35171,7 +35142,6 @@ export const FIXTURES: Record<string, Fixture> = {
               "subagent_placement": "by_strategy",
               "session_placement": "by_strategy",
               "min_shared_prefix_tokens": 20000,
-              "auto_mode_server": true,
               "feature_accounts": {
                 "artifacts": null,
                 "connectors": null

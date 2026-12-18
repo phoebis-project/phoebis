@@ -10,7 +10,7 @@ import { IconPlus } from '@/components/ui/icons';
 import { Badge, Button, CopyButton, Dialog, ErrorState, Expert, Field, GroupedDialog, Input, NumberInput, PageLink, ReadNotice, Refusal, RowActions, Segmented, Select, Skeleton, StaleRefusal, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { clock } from '@/lib/clock';
 import { messageOf, plural } from '@/lib/format';
-import { accountListState, FEATURE_LABEL, FEATURE_NONE, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailsChange, KEY_GROUPS, keyFeatureChoice, keyFeatureValue, keyFormOf, keyInputOf, keyRefusals, poolListWords, refusalsView, sameValues, saveStatus, unlistedWords, type AccountListState, type AutoModeOverride, type KeyForm, type KeyGroup } from '@/lib/forms';
+import { accountListState, FEATURE_LABEL, FEATURE_NONE, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailsChange, KEY_GROUPS, keyFeatureChoice, keyFeatureValue, keyFormOf, keyInputOf, keyRefusals, poolListWords, refusalsView, sameValues, saveStatus, unlistedWords, type AccountListState, type KeyForm, type KeyGroup } from '@/lib/forms';
 import { MODE_TONE } from '@/lib/guardrails';
 import { failedFirst, useAsync, useNow, type Loaded } from '@/lib/hooks';
 
@@ -48,10 +48,10 @@ export function SecretDialog({ children, onClose, secret, title }: { children?: 
 }
 
 /**
- * What the key dialog reads of a pool: its auto mode and capture defaults, the rules, guardrails and feature accounts a
- * key inherits, and whose catalogs to suggest from.
+ * What the key dialog reads of a pool: its capture default, the rules, guardrails and feature accounts a key inherits,
+ * and whose catalogs to suggest from.
  */
-export type KeyDialogPool = Pick<Pool, 'autoModeServer' | 'bodyCaptureHours' | 'featureAccounts' | 'guardrails' | 'id' | 'modelRules' | 'name'> & { members: Pick<Pool['members'][number], 'accountId'>[] };
+export type KeyDialogPool = Pick<Pool, 'bodyCaptureHours' | 'featureAccounts' | 'guardrails' | 'id' | 'modelRules' | 'name'> & { members: Pick<Pool['members'][number], 'accountId'>[] };
 
 const KEY_GROUP_LABEL: Record<KeyGroup, string> = { access: 'Access', capture: 'Capture', features: 'claude.ai features', guardrails: 'Guardrails', key: 'Key', models: 'Models', sessions: 'Sessions' };
 const KEY_GUARDRAILS_HINT = "The pool's guardrails run first and cannot be dropped here. This key's own run after them.";
@@ -160,7 +160,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
   // A field written again unchanged, as the override's focus writes its mode, keeps the form, so it keeps the server's
   // words too.
   const set = <K extends keyof KeyForm>(key: K, value: KeyForm[K]) => setForm((f) => (f[key] === value ? f : { ...f, [key]: value }));
-  const { allowance, autoModeServer, captureHours, captureMode, enabled, expiry, featureAccounts, guardrails, keepalive, longContextTwins, modelRules, modelRulesMode, name, notes, poolId } = form;
+  const { allowance, captureHours, captureMode, enabled, expiry, featureAccounts, guardrails, keepalive, longContextTwins, modelRules, modelRulesMode, name, notes, poolId } = form;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [stale, setStale] = useState<string | null>(null);
@@ -321,15 +321,6 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
             {existing && <option value="never">No expiration</option>}
           </Select>
         </Field>
-        <Expert>
-          <Field label="Server-side auto mode" hint="Inherit follows the pool. Off drops the client's server-side tool-use checks on this key, so the client reviews with classifier requests of its own. On keeps them whatever the pool says.">
-            <Select value={autoModeServer} onChange={(e) => set('autoModeServer', e.target.value as AutoModeOverride)} aria-label="Server-side auto mode">
-              <option value="inherit">{inheritLabel('Inherit', `${pool?.autoModeServer === false ? 'off' : 'on'}, the pool's setting`)}</option>
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </Select>
-          </Field>
-        </Expert>
       </div>
     ),
     models: (

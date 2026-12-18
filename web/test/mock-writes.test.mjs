@@ -18,7 +18,7 @@ const signedIn = async () => {
  */
 const poolInputOf = ({ guardrails: _, ...p }) => ({ ...p, members: p.members.map((m) => ({ accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd, budgetMonthlyUsd: m.budgetMonthlyUsd, priority: m.priority })) });
 const storyPool = async (api) => poolInputOf((await api.listPools()).find((p) => p.id === 'all'));
-const keyInput = { autoModeServer: null, bodyCaptureHours: null, enabled: true, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'fresh', notes: null, poolId: 'all' };
+const keyInput = { bodyCaptureHours: null, enabled: true, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'fresh', notes: null, poolId: 'all' };
 
 const refusedAs = (status, message) => (e) => e instanceof d.ApiError && e.status === status && e.message === message && e.code === null;
 
@@ -452,25 +452,6 @@ test('a rotation or a revocation moves the key\'s stamp, so an edit read before 
     await assert.rejects(() => api.updateKey(id, { ...keyInput, enabled: before.enabled, expiresAt: undefined, name: 'moved', poolId: before.poolId }, before.revision), staleAs(KEY_STALE), id);
     assert.equal((await storyKey(api, id)).name, before.name, id);
   }
-});
-
-test("a key write stores the server-side auto mode override and a pool write stores the switch", async () => {
-  const api = await signedIn();
-  const { key: inheriting } = await api.createKey({ ...keyInput, name: 'inheriting' });
-  assert.equal(inheriting.autoModeServer, null, 'the mock answers the inherit it was sent');
-  const { key: pinned } = await api.createKey({ ...keyInput, autoModeServer: false, name: 'pinned' });
-  assert.equal(pinned.autoModeServer, false);
-  const edited = await api.updateKey('pinned', { ...keyInput, autoModeServer: true, expiresAt: undefined, name: 'pinned' });
-  assert.equal(edited.autoModeServer, true);
-  const plain = { ...keyInput, name: 'plain' };
-  delete plain.autoModeServer;
-  assert.equal((await api.createKey(plain)).key.autoModeServer, null, "a body without the field takes the route's default");
-  const pool = await storyPool(api);
-  await api.updatePool('all', { ...pool, autoModeServer: false });
-  assert.equal((await api.listPools()).find((p) => p.id === 'all').autoModeServer, false);
-  const { autoModeServer: _dropped, ...unset } = pool;
-  const created = await api.createPool({ ...unset, members: [], name: 'fresh' });
-  assert.equal(created.autoModeServer, true, "a new pool without the field takes the route's default");
 });
 
 test('a pool write with an unknown spelling or a budget the route refuses is refused with the route\'s text', async () => {

@@ -644,8 +644,6 @@ export interface Pool {
   affinityMode: AffinityMode;
   /** Idle seconds before a session's pin to an account expires; 0 disables affinity. */
   affinityTtlSeconds: number;
-  /** Whether the client's server-side auto mode checks travel; off drops them. */
-  autoModeServer: boolean;
   /** Hours of captured request and response bodies for keys with no override; 0 is off. */
   bodyCaptureHours: number;
   /** The time constant of each session's burn average, which the projection and the shedding round read. */
@@ -755,8 +753,6 @@ export type CompanionPermission = (typeof COMPANION_PERMISSION_VALUES)[number];
 export interface KeyFigures extends FundedSum { requests: number }
 
 export interface ApiKey {
-  /** Null inherits the pool's `autoModeServer`; true or false overrides it for this key. */
-  autoModeServer: boolean | null;
   /** Hours of captured bodies for this key. `null` inherits the pool's hours, and 0 turns capture off here. */
   bodyCaptureHours: number | null;
   /** The companion routes the key permits, in the order `allowance`, `keepalive`: both for a new key. */
@@ -804,9 +800,9 @@ export interface CreatedApiKey {
 }
 
 /**
- * A request's auto-mode standing. Admission reads `server` (a server-side check asked for under an on setting) or
- * `stripped` (the `safeguards` member carried under an off setting, which the dispatch drops) whether or not the
- * request reaches an upstream; `body_shape` is a refusal for its body shape before any upstream saw it.
+ * A request's auto-mode standing. Admission reads `server` for a request that asked for a server-side check, whether
+ * or not the request reaches an upstream. `stripped` stands on a request whose `safeguards` member a release up to
+ * 0.4.1 dropped, and `body_shape` on one refused for its body shape before any upstream saw it.
  */
 export type AutoMode = (typeof AUTO_MODE_VALUES)[number];
 export const AUTO_MODE_VALUES = ['body_shape', 'server', 'stripped'] as const;

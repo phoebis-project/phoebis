@@ -78,7 +78,7 @@ function prefixThresholdRefusal(value: number): string | null {
 }
 
 /** The pool dialog's groups in rail order; a refusal names the one its control sits in. */
-export const POOL_GROUPS = ['identity', 'members', 'keys', 'models', 'guardrails', 'autoMode', 'features', 'selection', 'placement', 'pinning', 'burn', 'fiveHour', 'weekly', 'failover', 'overage', 'cacheTtl', 'keepalive', 'bodyCapture', 'cacheDiagnostics'] as const;
+export const POOL_GROUPS = ['identity', 'members', 'keys', 'models', 'guardrails', 'features', 'selection', 'placement', 'pinning', 'burn', 'fiveHour', 'weekly', 'failover', 'overage', 'cacheTtl', 'keepalive', 'bodyCapture', 'cacheDiagnostics'] as const;
 export type PoolGroup = (typeof POOL_GROUPS)[number];
 
 /** A member row's refused control. */
@@ -432,14 +432,11 @@ export function featureStandingLine(account: Account, now: number): string | nul
   return account.routingEnabled ? null : `${label} is paused. The pause stops its model requests, and its claude.ai features keep working.`;
 }
 
-export type AutoModeOverride = 'inherit' | 'off' | 'on';
-
 export type CaptureMode = 'inherit' | 'off' | 'override';
 
 /** The key dialog's fields as the operator leaves them. */
 export interface KeyForm {
   allowance: boolean;
-  autoModeServer: AutoModeOverride;
   /**
    * The override's hours as the number field reports them, null for an emptied field and NaN for text the browser
    * cannot parse.
@@ -484,7 +481,6 @@ export const INHERITED_FEATURE: KeyFeatureAccount = { accountId: null, mode: 'in
 export function keyFormOf(existing: ApiKey | null, poolId: string): KeyForm {
   return {
     allowance: existing?.companionPermissions.includes('allowance') ?? true,
-    autoModeServer: existing?.autoModeServer == null ? 'inherit' : existing.autoModeServer ? 'on' : 'off',
     captureHours: existing?.bodyCaptureHours || 6,
     captureMode: existing ? (existing.bodyCaptureHours === null ? 'inherit' : existing.bodyCaptureHours === 0 ? 'off' : 'override') : 'inherit',
     // The stored switch rather than `status`: every edit sends it, and an expired or revoked key's status would
@@ -505,7 +501,6 @@ export function keyFormOf(existing: ApiKey | null, poolId: string): KeyForm {
 
 export function keyInputOf(form: KeyForm, now: number): KeyInput & { guardrails?: never } {
   return {
-    autoModeServer: form.autoModeServer === 'inherit' ? null : form.autoModeServer === 'on',
     bodyCaptureHours: form.captureMode === 'inherit' ? null : form.captureMode === 'off' ? 0 : form.captureHours,
     // The form's switches carry the words' own names.
     companionPermissions: COMPANION_PERMISSION_VALUES.filter((p) => form[p]),

@@ -435,16 +435,6 @@ test('the key dialog carries the rules, the mode, and the twins switch from the 
   assert.deepEqual([fresh.modelRules, fresh.modelRulesMode, fresh.longContextTwins], [[], 'extend', true], 'a new key starts where the route defaults one');
 });
 
-test("the key dialog maps the server-side auto mode override to inherit, on, or off and back", () => {
-  const row = fixture('keys').keys[0];
-  const read = (wire) => d.keyFormOf(d.decodeKey({ ...row, auto_mode_server: wire }), 'unused').autoModeServer;
-  assert.deepEqual([read(null), read(true), read(false)], ['inherit', 'on', 'off']);
-  assert.equal(d.keyFormOf(null, 'all').autoModeServer, 'inherit', 'a new key inherits its pool');
-  const form = d.keyFormOf(d.decodeKey(row), 'unused');
-  const sent = (choice) => d.keyInputOf({ ...form, autoModeServer: choice }, NOW).autoModeServer;
-  assert.deepEqual([sent('inherit'), sent('on'), sent('off')], [null, true, false]);
-});
-
 const camel = (s) => s.replace(/_([a-z0-9])/g, (_, c) => c.toUpperCase());
 // A probe may send fields beside the probed one, which the capture names under `with` and the replay sends the same
 // way.

@@ -2,7 +2,6 @@ import type { PoolGroup } from './forms';
 
 /** Each pool dialog group's rail label and the parent it sits under; `POOL_GROUPS` holds their order. */
 export const POOL_RAIL: Record<PoolGroup, { label: string; parent: string }> = {
-  autoMode: { label: 'Auto mode', parent: 'Pool' },
   bodyCapture: { label: 'Body capture', parent: 'Visibility' },
   burn: { label: 'Burn', parent: 'Quota' },
   cacheDiagnostics: { label: 'Diagnostics', parent: 'Visibility' },

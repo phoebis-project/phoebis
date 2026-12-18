@@ -47,7 +47,7 @@ import { GROUP_LABEL, INELIGIBLE_LABEL, LAST_RESORT_LABEL, LAST_RESORT_TONE, RUL
 const POOL_STATUS_TONE = { active: 'good', degraded: 'warning', disabled: 'neutral', exhausted: 'critical' } as const;
 // Every field of these groups belongs to the expert view, so with the mode off a group has nothing to show and leaves
 // the rail.
-const EXPERT_ONLY: ReadonlySet<PoolGroup> = new Set(['autoMode', 'burn', 'cacheDiagnostics', 'failover', 'placement']);
+const EXPERT_ONLY: ReadonlySet<PoolGroup> = new Set(['burn', 'cacheDiagnostics', 'failover', 'placement']);
 const percentOf = (share: number) => Math.round(share * 10_000) / 100;
 /** A share's field in percent, and the share a percent field reports, null for an emptied field either way. */
 const percentField = (share: number | null) => (share === null ? null : percentOf(share));
@@ -67,7 +67,6 @@ const KNOWN_MOVE_REASONS: ReadonlySet<string> = new Set([...RULE_MOVE_REASONS, .
 const FEATURES: { group: PoolGroup; on: (pool: Pool) => boolean; word: (pool: Pool) => string }[] = [
   // Every attached guardrail, a disabled one too, since its attachment stands either way.
   { group: 'guardrails', on: (p) => p.guardrails.length > 0, word: (p) => plural(p.guardrails.length, 'guardrail') },
-  { group: 'autoMode', on: (p) => !p.autoModeServer, word: () => 'server-side auto mode off' },
   // Drawn on every pool, so a pool whose switch is off says so on its card.
   { group: 'fiveHour', on: () => true, word: (p) => (p.fiveHourShedding ? `sheds above ${percentOf(p.fiveHourCeiling)} % (5-hour)` : 'shedding off') },
   { group: 'fiveHour', on: (p) => p.slowDown, word: (p) => `slows above ${minuteSpan(p.slowDownStretchSeconds * 1_000)}` },
@@ -1115,7 +1114,6 @@ const previewInput = (input: CreatePoolInput, form: PoolForm, opened: PoolForm):
 interface PoolForm {
   affinity: number | null;
   affinityMode: AffinityMode;
-  autoModeServer: boolean;
   /** Each member's daily and monthly budget, null for none, and kept for an unticked member too. */
   budgets: Record<string, { daily: number | null; monthly: number | null }>;
   cacheDiagnostics: boolean;
@@ -1162,7 +1160,6 @@ const isPreset = (seconds: number) => AFFINITY_PICKS.some((p) => p.seconds === s
 const blankForm = (): PoolForm => ({
   affinity: 3_600,
   affinityMode: POOL_AFFINITY_DEFAULTS.affinityMode,
-  autoModeServer: true,
   budgets: {},
   cacheDiagnostics: false,
   cacheTtl: { ...CACHE_TTL_DEFAULTS },
@@ -1196,7 +1193,6 @@ const blankForm = (): PoolForm => ({
 const formFrom = (pool: Pool): PoolForm => ({
   affinity: pool.affinityTtlSeconds,
   affinityMode: pool.affinityMode,
-  autoModeServer: pool.autoModeServer,
   budgets: Object.fromEntries(pool.members.map((m) => [m.accountId, { daily: m.budgetDailyUsd, monthly: m.budgetMonthlyUsd }])),
   cacheDiagnostics: pool.cacheDiagnostics,
   cacheTtl: {
@@ -1383,8 +1379,8 @@ function PoolDialog({
     () =>
       pool || pools.some((p) => p.id === draftPoolId)
         ? pools
-        : [...pools, { autoModeServer: form.autoModeServer, bodyCaptureHours: draftCaptureHours, featureAccounts: form.featureAccounts, guardrails: [], id: draftPoolId, members: Object.keys(form.members).map((accountId) => ({ accountId })), modelRules: form.modelRules, name: draftName }],
-    [pool, pools, draftCaptureHours, draftPoolId, draftName, form.autoModeServer, form.featureAccounts, form.members, form.modelRules],
+        : [...pools, { bodyCaptureHours: draftCaptureHours, featureAccounts: form.featureAccounts, guardrails: [], id: draftPoolId, members: Object.keys(form.members).map((accountId) => ({ accountId })), modelRules: form.modelRules, name: draftName }],
+    [pool, pools, draftCaptureHours, draftPoolId, draftName, form.featureAccounts, form.members, form.modelRules],
   );
   const keyIds = useMemo(() => new Set([...keys, ...localKeys].map((k) => k.id)), [keys, localKeys]);
   const suggestions = useCatalogSuggestions(Object.keys(form.members), open);
@@ -1415,7 +1411,6 @@ function PoolDialog({
     ...engineInput(form.engine),
     affinityMode: form.affinityMode,
     affinityTtlSeconds: affinity,
-    autoModeServer: form.autoModeServer,
     bodyCaptureHours: form.capture ? held(form.captureHours) : 0,
     cacheDiagnostics: form.cacheDiagnostics,
     cacheTtl: form.cacheTtl,
@@ -1822,23 +1817,6 @@ function PoolDialog({
           >
             <GuardrailList onChange={(ids) => set('guardrails', ids)} pending={pool ? undefined : 'Guardrails can be attached once the pool is saved.'} refs={pool?.guardrails ?? []} registry={guardrailRegistry} value={form.guardrails} />
           </Field>
-        </div>
-      ),
-      autoMode: (
-        <div className="cells">
-          <Expert>
-            <Field
-              label="Support server-side auto mode"
-              beside
-              hint={
-                <>
-                  Claude Code asks the upstream to review each tool use on the model&apos;s own turn. Off, the router drops that request from every message of this pool&apos;s keys, and the client reviews with classifier requests of its own, billed to the account&apos;s windows. A key can override this. The Client page of the documentation explains what the client does in each state.
-                </>
-              }
-            >
-              <Toggle checked={form.autoModeServer} onChange={(v) => set('autoModeServer', v)} label="Support server-side auto mode" />
-            </Field>
-          </Expert>
         </div>
       ),
       features: (
