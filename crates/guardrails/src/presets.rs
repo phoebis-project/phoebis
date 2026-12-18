@@ -13,9 +13,9 @@ pub struct Preset {
 }
 
 // A shipped entry's conditions are never edited: a change to them is a new entry with the next version, since a
-// stamped guardrail compares its conditions against the version it was created from. The other fields read from the
-// current entry (the name and the suggested mode are copied at creation and never compared, the description and the
-// measured range are the listing's text), so they are edited in place.
+// stamped guardrail compares its conditions against the version it was created from. A create copies the name and the
+// suggested mode from the entry that it stamps and never compares them, and the description and the measured range are
+// the listing's text, which reads the current entry, so these fields are edited in place.
 static PRESETS: LazyLock<Vec<Preset>> = LazyLock::new(|| {
     vec![
         Preset {
