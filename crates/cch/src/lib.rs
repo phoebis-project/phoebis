@@ -131,16 +131,15 @@ fn first_field(line: &str) -> Option<usize> {
 }
 
 /// Whether the field the scan reads at `location` is the first field of `line`, the decoded billing line: the raw
-/// bytes ahead of its digits decode to as many bytes as stand ahead of the first field's digits, and the five digits
-/// are the same.
+/// bytes ahead of its digits decode to as many bytes as stand ahead of the first field's digits. The length alone
+/// decides, since the scanned digits are literal hex, which no decode changes.
 fn is_first_field(body: &[u8], location: &CchLocation, line: &str) -> bool {
     let Some(first) = first_field(line) else {
         return false;
     };
-    let digits = location.digits_start;
     // The walk stands on a byte behind a whole escape, so the prefix closed with a quote is a string a decoder reads.
-    decode_token_prefix(body, location.line.0, digits).is_some_and(|ahead| ahead.len() == first)
-        && line.as_bytes()[first..first + LEN] == body[digits..digits + LEN]
+    decode_token_prefix(body, location.line.0, location.digits_start)
+        .is_some_and(|ahead| ahead.len() == first)
 }
 
 pub fn stamp(body: &[u8]) -> Stamp {
@@ -177,13 +176,12 @@ fn placeholder_alone(body: &[u8], location: &CchLocation) -> bool {
     if body[location.digits_start..location.digits_start + LEN] != *PLACEHOLDER {
         return false;
     }
-    // The placeholder vouches for nothing where a decoder reads another field first, and beside a second `cch=`,
-    // which the scan may have skipped or not reached, the line claims a hash. Both reads take the strict decode, so a
-    // field spelled with an escape counts as the server reads it, and a line the strict decoder refuses is not taken
-    // for the placeholder.
+    // Beside a second `cch=`, which the scan may have skipped or not reached, the line claims a hash. The count reads
+    // the strict decode, so a field spelled with an escape counts as the server reads it, and a line the strict
+    // decoder refuses is not taken for the placeholder.
     let (start, end) = location.line;
     serde_json::from_slice::<String>(&body[start..end])
-        .is_ok_and(|line| is_first_field(body, location, &line) && line.matches(FIELD).count() == 1)
+        .is_ok_and(|line| line.matches(FIELD).count() == 1)
 }
 
 /// The array and object walk every span helper needs before reading its own terminal value; kept in one place
