@@ -14,7 +14,8 @@ the first release, 0.1.0.
 - `POST /admin/guardrails` takes `preset_version` beside `preset`, a version of the preset that the router ships, and
   the guardrail carries that version's stamp and, where the body leaves them out, its name, mode and conditions
   ([API reference](api-reference.md)), where the releases up to 0.4.1 refuse the member on a create and stamp the
-  preset's current version.
+  preset's current version. The console's Duplicate sends the version of its source, so the copy of a guardrail stamped
+  with an earlier version keeps that stamp and its offer of the update ([Guardrails](console.md#guardrails)).
 - On the Pools card a member that reads `window spent` inside the pool's wind-down ranks behind the steady members that
   read it ([Pools](console.md#pools)), where the releases up to 0.4.1 rank it by the strategy alone.
 - The pool option `load_shedding` reads `five_hour_shedding` in the pool body, in the pool answer and in `fields` of the

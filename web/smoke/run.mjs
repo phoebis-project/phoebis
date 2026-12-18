@@ -12960,6 +12960,39 @@ await forView('/guardrails', async () => {
   page.unmount();
 });
 await forView('/guardrails', async () => {
+  // A Duplicate of a guardrail whose stamp is behind the build sends the stamp's version beside the preset's id, so the
+  // copy keeps the stamp and its offer of the update. The page's two reads stage the build at version 3 as the stale
+  // stamp's check does, since the mock ships the story's version alone and its create refuses another. The copy leaves
+  // after the read, so the checks after this one read the story's guardrails.
+  const { createGuardrail, listGuardrailPresets, listGuardrails } = api;
+  const [stored] = (await api.listGuardrails()).filter((g) => g.id === 'subagent-status-summary');
+  const preset = (await api.listGuardrailPresets()).find((p) => p.id === 'subagent-status-summary');
+  const sent = [];
+  api.listGuardrails = async () => (await listGuardrails.call(api)).map((g) => (g.id === stored.id ? { ...g, preset: { ...g.preset, currentVersion: 3 } } : g));
+  api.listGuardrailPresets = async () => (await listGuardrailPresets.call(api)).map((p) => (p.id === preset.id ? { ...preset, version: 3 } : p));
+  api.createGuardrail = async (input) => {
+    sent.push(input);
+    return createGuardrail.call(api, input);
+  };
+  const page = await mount('/guardrails');
+  await page.settle(400);
+  const dlg = await duplicateGuardrail(page, stored.name);
+  buttonIn(dlg, 'Create guardrail')?.click();
+  await page.settle(500);
+  api.createGuardrail = createGuardrail;
+  api.listGuardrails = listGuardrails;
+  api.listGuardrailPresets = listGuardrailPresets;
+  const copy = (await api.listGuardrails()).find((g) => g.name === `${stored.name} copy`);
+  if (copy !== undefined) await api.deleteGuardrail(copy.id);
+  const stamps = sent.map((input) => ({ preset: input.preset, presetVersion: input.presetVersion }));
+  results.push({
+    name: "/guardrails Duplicate of a guardrail whose stamp is behind the build sends the source's preset and its version",
+    ok: JSON.stringify(stamps) === JSON.stringify([{ preset: 'subagent-status-summary', presetVersion: 2 }]),
+    missing: [JSON.stringify(stamps), copy === undefined ? 'no copy created' : `copy stamped v${copy.preset?.version}`],
+  });
+  page.unmount();
+});
+await forView('/guardrails', async () => {
   // The story's Large auxiliary requests: its second row reads the body's max_tokens over 4096. A move to Header and
   // back to Body takes each subject's first operator, so the value cell leaves with it, and the path the move to Header
   // cleared stays empty.

@@ -1042,16 +1042,19 @@ export class MockApi implements Api {
 
   /**
    * The create route's checks in its order. A preset supplies the name, the mode and the conditions the input leaves
-   * out, never the description, and stamps the row whatever the input changed.
+   * out, never the description, and stamps the row whatever the input changed, at `presetVersion` where the input
+   * names one. The presets list holds each preset's current version alone, so a version it takes is the one `preset`
+   * reads.
    */
   async createGuardrail(input: CreateGuardrailInput): Promise<Guardrail> {
-    if (input.presetVersion !== undefined) throw new ApiError(400, 'preset_version applies on edit', null);
+    if (input.presetVersion !== undefined && input.preset === undefined) throw new ApiError(400, 'preset_version needs preset', null);
     const preset = input.preset === undefined ? undefined : PRESETS.find((p) => p.id === input.preset);
     // The client sends the id it derives from the name, so a name already taken is an id already taken.
     const id = slug(input.name ?? preset?.name ?? '');
     if (GUARDRAIL_RESERVED_IDS.includes(id)) throw new ApiError(400, 'id is reserved', null);
     if (this.guardrails.some((g) => g.id === id)) throw new ApiError(409, GUARDRAIL_TAKEN, null);
     if (input.preset !== undefined && preset === undefined) throw new ApiError(400, `unknown preset ${input.preset}`, null);
+    if (preset !== undefined && input.presetVersion !== undefined && !PRESETS.some((p) => p.id === preset.id && p.version === input.presetVersion)) throw new ApiError(400, `preset_version is not a shipped version of ${preset.id}`, null);
     const name = input.name ?? preset?.name;
     if (name === undefined) throw new ApiError(400, 'name is required', null);
     const fields = this.guardrailFieldRefusal({ ...input, name });
@@ -1080,7 +1083,7 @@ export class MockApi implements Api {
       revision: stampToken((this.buriedGuardrails.get(id) ?? 0) + 1, at),
       updatedAt: at,
     };
-    const stamp = preset === undefined ? null : { currentVersion: preset.version, customized: false, id: preset.id, version: preset.version };
+    const stamp = preset === undefined ? null : { currentVersion: preset.version, customized: false, id: preset.id, version: input.presetVersion ?? preset.version };
     const row: Guardrail = { ...blank, keys: this.attached(blank, 'keys', input.keys), pools: this.attached(blank, 'pools', input.pools), preset: this.presetStateOf(stamp, blank.conditions) };
     this.guardrails = [...this.guardrails, row];
     this.restampSubjects(new Set(row.pools.map((a) => a.id)), new Set(row.keys.map((a) => a.id)));

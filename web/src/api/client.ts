@@ -86,9 +86,7 @@ export interface CreateKeyInput extends KeyInput {
   guardrails?: never;
 }
 
-export interface CreateGuardrailInput extends GuardrailInput {
-  presetVersion?: never;
-}
+export type CreateGuardrailInput = GuardrailInput;
 
 export interface CreatePoolInput extends PoolInput {
   guardrails?: never;
@@ -181,8 +179,9 @@ export interface PoolInput extends PoolEngineFields, PoolAffinityFields {
 /**
  * A guardrail as the dialog sends it. `pools` and `keys` attach from the guardrail's side: a subject newly named
  * joins the end of its list, one already attached keeps its place, one left out is detached. `preset` applies on a
- * create alone, where the preset supplies the name, the mode and the conditions the input leaves out, and
- * `presetVersion` on an edit alone, moving the stamp to that version.
+ * create alone, where the preset supplies the name, the mode and the conditions the input leaves out. `presetVersion`
+ * beside `preset` on a create names the version that supplies them and the stamp, and alone on an edit the version
+ * that the stamp moves to.
  */
 export interface GuardrailInput {
   conditions: Condition[];

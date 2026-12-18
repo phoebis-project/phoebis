@@ -346,8 +346,9 @@ function Picker({ empty, label, one, onChange, options, value }: { empty: string
 
 /**
  * Create, edit or copy a guardrail. `existing` switches the dialog to edit mode. `source` opens a create filled from
- * another guardrail or a preset, whose stamp the create sends as `preset`. `existingIds` are the listed guardrails'
- * ids, which a create's derived id is checked against before the route's 409.
+ * another guardrail or a preset, whose stamp the create sends as `preset` and `presetVersion`, so a copy keeps its
+ * source's version. `existingIds` are the listed guardrails' ids, which a create's derived id is checked against before
+ * the route's 409.
  */
 function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, pools, presets, source }: { existing: Guardrail | null; existingIds: ReadonlySet<string>; keys: ApiKey[]; onClose: () => void; onSaved: (g: Guardrail) => void; open: boolean; pools: Pool[]; presets: GuardrailPreset[]; source?: Guardrail }): JSX.Element {
   const [chosen, setChosen] = useState<GuardrailGroup>('identity');
@@ -442,7 +443,7 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
         };
         saved = await api.updateGuardrail(existing.id, input, existing.revision);
       } else {
-        saved = await api.createGuardrail({ ...fields, keys: form.keys, pools: form.pools, ...(source?.preset ? { preset: source.preset.id } : {}) });
+        saved = await api.createGuardrail({ ...fields, keys: form.keys, pools: form.pools, ...(source?.preset ? { preset: source.preset.id, presetVersion: source.preset.version } : {}) });
       }
       setBusy(false);
       onSaved(saved);
