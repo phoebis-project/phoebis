@@ -225,8 +225,8 @@ an item's first build leaves without that item and keeps the rest of the restora
 before the build the router starts at. Both items go on a request of the class `main` alone: the client pairs its other
 classes with other values of the header, as `auxiliary` with `summary-extraction` and `subagent` with
 `blocking-subagent`, which the request does not give, and each recorded first-party head with the token is an OAuth
-request of the class `main`. A request of another class leaves without either item, and a leg toward an API-key account
-without the token.
+request of the class `main`. The router writes neither item on a request of another class and no token toward an API-key
+account, and an item that the client sent travels as sent.
 
 The generated `x-client-request-id` goes behind the last of the `x-claude-` lines that follow the client's `x-app` line,
 the restored `x-claude-1p-request-class` among them, and right behind `x-app` where no such line follows, as the
