@@ -8532,19 +8532,29 @@ async fn at_the_fable_line(
     members: &[(&str, f64)],
     now: &Arc<AtomicI64>,
 ) -> (Arc<Store>, RouterHandle) {
+    at_the_fable_line_beside(members, |_| Vec::new(), now).await
+}
+
+/// `at_the_fable_line` with the pins that `beside` writes next to its two.
+async fn at_the_fable_line_beside(
+    members: &[(&str, f64)],
+    beside: impl FnOnce(&Store) -> Vec<PinRow>,
+    now: &Arc<AtomicI64>,
+) -> (Arc<Store>, RouterHandle) {
     let ids: Vec<&str> = members.iter().map(|(id, _)| *id).collect();
     let store = shedding_store(&ids);
     for id in &ids {
         with_tier(&store, id);
     }
-    for pin in [
+    let pins = [
         stored_pin(&store, "s1", "a", 1, 10.0),
         PinRow {
             model: FABLE.into(),
             lane: lane_key(FABLE, "standard", "none", "-"),
             ..stored_pin(&store, "s2", "a", 2, 0.0)
         },
-    ] {
+    ];
+    for pin in pins.into_iter().chain(beside(&store)) {
         store.upsert_pin(&pin).unwrap();
     }
     now.store(AT, Ordering::SeqCst);
@@ -8626,13 +8636,38 @@ async fn a_pins_runway_reads_0_at_a_refusing_line_and_its_runway_where_the_selec
 }
 
 #[tokio::test]
-async fn a_pins_runway_reads_0_at_a_steering_line_where_the_spent_rule_moves_it_to_an_open_sibling()
-{
+async fn a_pins_runway_reads_0_at_a_steering_line_where_the_spent_rule_moves_it_to_an_open_sibling_and_a_held_pin_keeps_its_runway(
+) {
     use phoebis_store::ProtectFableAllowance;
     let now = Arc::new(AtomicI64::new(AT));
-    let (store, handle) = at_the_fable_line(&[("a", 0.70), ("b", 0.70), ("c", 0.20)], &now).await;
+    // s3's session holds account state, so the selector renews its pin on a whatever the spent rule finds.
+    let held = |store: &Store| {
+        vec![PinRow {
+            bind: Some(PinBind {
+                class: BindClass::Hold,
+                start: None,
+            }),
+            ..stored_pin(store, "s3", "a", 3, 0.0)
+        }]
+    };
+    let (store, handle) =
+        at_the_fable_line_beside(&[("a", 0.70), ("b", 0.70), ("c", 0.20)], held, &now).await;
     line_rule(&store, &handle, ProtectFableAllowance::Steer, true).await;
-    assert_eq!(standing_runway_of(&handle, "s1").await, zero_on_the_week());
+    // s1's burn of 0.1 of the 5-hour window an hour fills a's 0.85 under its ceiling in eight and a half hours.
+    assert_eq!(
+        (
+            standing_runway_of(&handle, "s1").await,
+            standing_runway_of(&handle, "s3").await
+        ),
+        (
+            zero_on_the_week(),
+            (
+                Some(8 * HOUR + HOUR / 2),
+                Some(true),
+                Some(FIVE_HOUR.to_string())
+            )
+        )
+    );
 }
 
 #[tokio::test]
@@ -22983,6 +23018,41 @@ mod session_standing {
                 runway_ms: Some(0),
             }],
             "the destination gate drops a sibling that a line closes"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_fast_pin_reads_its_runway_and_its_move_onto_a_sibling_at_a_refusing_line() {
+        use phoebis_store::ProtectFableAllowance;
+        let now = Arc::new(AtomicI64::new(AT));
+        // A fast request draws usage credits and no plan window, so neither line binds s3's next request.
+        let fast = |store: &Store| {
+            vec![PinRow {
+                lane: lane_key("claude-sonnet-5", "fast", "none", "-"),
+                ..stored_pin(store, "s3", "a", 3, 0.0)
+            }]
+        };
+        let (store, handle) =
+            at_the_fable_line_beside(&[("a", 0.70), ("b", 0.70)], fast, &now).await;
+        line_rule(&store, &handle, ProtectFableAllowance::Refuse, true).await;
+        // The pin reads a's runway, which s1's burn of 0.1 of the 5-hour window an hour ends at the 0.85 under its
+        // ceiling in eight and a half hours. It burns nothing, so its move onto b, where no pin burns, fills no window.
+        assert_eq!(
+            (
+                standing_runway_of(&handle, "s3").await,
+                standing(&handle, "s3").await.display.unwrap().moves
+            ),
+            (
+                (
+                    Some(8 * HOUR + HOUR / 2),
+                    Some(true),
+                    Some(FIVE_HOUR.to_string())
+                ),
+                vec![MoveRunway {
+                    account_id: "b".into(),
+                    runway_ms: None,
+                }]
+            )
         );
     }
 
