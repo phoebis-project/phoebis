@@ -199,14 +199,11 @@ pub fn test_account_row(account: &TestAccount) -> AccountRow {
 
 pub struct PoolSpec {
     pub affinity_ttl_seconds: u64,
-    pub auto_mode_server: bool,
     pub cache_diagnostics: bool,
     pub cache_ttl: &'static str,
     pub failover: Failover,
     /// The pool's account for each claude.ai feature, none for both by default.
     pub feature_accounts: PoolFeatureAccounts,
-    /// The harness key's own override of `auto_mode_server`; `None` inherits the pool's.
-    pub key_auto_mode_server: Option<bool>,
     /// The harness key's own value for each feature, inherit for both by default.
     pub key_feature_accounts: KeyFeatureAccounts,
     /// How many idle connections the relay's pool and the catalog's pool each keep per key. A case that dials
@@ -225,12 +222,10 @@ impl Default for PoolSpec {
     fn default() -> Self {
         PoolSpec {
             affinity_ttl_seconds: 3600,
-            auto_mode_server: true,
             cache_diagnostics: false,
             cache_ttl: "{}",
             failover: Failover::default(),
             feature_accounts: PoolFeatureAccounts::default(),
-            key_auto_mode_server: None,
             key_feature_accounts: KeyFeatureAccounts::default(),
             max_idle_per_key: 4,
             model_rules: Vec::new(),
@@ -959,7 +954,6 @@ async fn build(
                     cache_ttl_json: pool.cache_ttl.into(),
                     cache_diagnostics: pool.cache_diagnostics,
                     thinking_diagnostics: pool.thinking_diagnostics,
-                    auto_mode_server: pool.auto_mode_server,
                     feature_accounts: pool.feature_accounts,
                     created_at: NOW,
                     updated_at: NOW,
@@ -1006,7 +1000,6 @@ async fn build(
                     rotated_at: None,
                     last_used_at: None,
                     retired_secret_last_used_at: None,
-                    auto_mode_server: pool.key_auto_mode_server,
                     feature_accounts: pool.key_feature_accounts,
                 },
                 "test",

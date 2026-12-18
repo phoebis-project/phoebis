@@ -380,7 +380,6 @@ mod tests {
                 rotated_at: None,
                 last_used_at: None,
                 retired_secret_last_used_at: None,
-                auto_mode_server: None,
                 feature_accounts: phoebis_store::KeyFeatureAccounts::default(),
             }],
             members: vec![member("a"), member("o")],

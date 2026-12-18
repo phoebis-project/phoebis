@@ -17,8 +17,6 @@
     ],
     "body_capture_hours": 12,
     "effective_body_capture_hours": 12,
-    "auto_mode_server": true,
-    "effective_auto_mode_server": true,
     "feature_accounts": {
       "artifacts": {
         "mode": "inherit",

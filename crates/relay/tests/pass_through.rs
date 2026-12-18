@@ -527,7 +527,6 @@ async fn an_lf_terminated_head_ends_where_hyper_ends_it() {
                 rotated_at: None,
                 last_used_at: None,
                 retired_secret_last_used_at: None,
-                auto_mode_server: None,
                 feature_accounts: KeyFeatureAccounts::default(),
             },
             "test",

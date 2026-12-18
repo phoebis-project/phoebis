@@ -85,7 +85,6 @@
         },
         "cache_diagnostics": false,
         "thinking_diagnostics": false,
-        "auto_mode_server": true,
         "feature_accounts": {
           "artifacts": null,
           "connectors": "business"
@@ -534,7 +533,6 @@
         },
         "cache_diagnostics": false,
         "thinking_diagnostics": false,
-        "auto_mode_server": true,
         "feature_accounts": {
           "artifacts": null,
           "connectors": null
@@ -890,7 +888,6 @@
         },
         "cache_diagnostics": false,
         "thinking_diagnostics": false,
-        "auto_mode_server": true,
         "feature_accounts": {
           "artifacts": null,
           "connectors": null
@@ -1281,7 +1278,6 @@
         },
         "cache_diagnostics": false,
         "thinking_diagnostics": false,
-        "auto_mode_server": true,
         "feature_accounts": {
           "artifacts": null,
           "connectors": null
@@ -1642,7 +1638,6 @@
         },
         "cache_diagnostics": false,
         "thinking_diagnostics": false,
-        "auto_mode_server": true,
         "feature_accounts": {
           "artifacts": null,
           "connectors": null

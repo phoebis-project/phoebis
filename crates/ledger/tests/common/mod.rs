@@ -452,7 +452,6 @@ pub async fn harness_on_tables(
                     rotated_at: None,
                     last_used_at: None,
                     retired_secret_last_used_at: None,
-                    auto_mode_server: None,
                     feature_accounts: KeyFeatureAccounts::default(),
                 },
                 "test",

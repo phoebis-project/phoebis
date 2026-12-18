@@ -89,7 +89,6 @@ outside its bound gets:
 | `cache_ttl` | off | a policy object, `inject_when_absent` off by default. See Cache TTL |
 | `cache_diagnostics` | `false` | `true` or `false`: `cache_diagnostics must be true or false` |
 | `thinking_diagnostics` | `false` | `true` or `false`: `thinking_diagnostics must be true or false` |
-| `auto_mode_server` | `true` | `true` or `false`: `auto_mode_server must be true or false`. See below |
 | `body_capture_hours` | `0` (off) | at most `stats.body_capture_max_hours`: `body_capture_hours exceeds stats.body_capture_max_hours`. The console proposes 24 |
 | `guardrails` | unchanged when absent | an ordered list of at most 64 ids, refused on a create, the refusals in the paragraph below |
 | `expected_revision` | unset | the `revision` the pool was read at, a non-negative integer: `expected_revision is the revision the row was read at`. An edit lands only while the pool still carries it, else `409 the pool changed while it was being edited, so reload and try again` with the code `stale_edit` and nothing written. A create accepts it and ignores it |
@@ -175,10 +174,6 @@ or let pass. The token changes nothing the model receives, and the router never 
 naming the token strips it for one retry and latches it off for the account, apart from the cache diagnostics' latch.
 How the router reads the report on a move is under [What a move drops](#what-a-move-drops). Off by default.
 
-`auto_mode_server` is whether a Claude Code session's server-side auto mode checks travel to the upstream, on by
-default, and a key's own `auto_mode_server` overrides the pool's ([Keys](#keys)). What the router cuts under the off
-setting and what the client does then are on [Auto mode behind the router](relay.md#auto-mode-behind-the-router).
-
 ### Cache TTL
 
 A pool can set the prompt cache TTL of every request it serves toward `api.anthropic.com`. The policy object carries
@@ -232,7 +227,6 @@ Every field, in the order the key's JSON body lists them, with the answer a valu
 | `long_context_twins` | `true` | `true` or `false`, whether the [models listing](client.md#the-models-listing) carries the `[1m]` twins |
 | `companion_permissions` | `["allowance", "keepalive"]` | the words that are on, from `allowance` (the companion may read the allowance route and the session route) and `keepalive` (the router warms the key's sessions' caches): `companion_permissions holds allowance and keepalive, not {word}` for any other word. A repeated word is read once, and the answer lists the words that are on in that order ([The key's permissions](companion-mod.md#the-keys-permissions)) |
 | `body_capture_hours` | unset, inheriting the pool's | `0` turns capture off, else at most `stats.body_capture_max_hours`: `body_capture_hours exceeds stats.body_capture_max_hours`. `null` inherits again |
-| `auto_mode_server` | unset, inheriting the pool's | `true`, `false` or `null`: `auto_mode_server must be true, false, or null`. `null` inherits again |
 | `guardrails` | unchanged when absent | an ordered list of at most 64 ids, refused on a create, the refusals in the paragraph below |
 | `expected_revision` | unset | the `revision` the key was read at, a non-negative integer: `expected_revision is the revision the row was read at`. An edit lands only while the key still carries it, else `409 the key changed while it was being edited, so reload and try again` with the code `stale_edit` and nothing written, but an edit naming a pool that does not exist answers `404 pool not found` first. A create accepts it and ignores it |
 
@@ -272,8 +266,8 @@ version is not spelled as the client spells one, or that lacks the headers and t
 refused `403` `client_contract` before any account is chosen, the client page naming them ([The required
 set](client.md#the-required-set)).
 
-With the pool's `auto_mode_server` on, or a key's override on, the upstream reviews a Claude Code session's tool uses on
-the model's own turn. Off, the client reviews them with classifier requests of its own, which the router routes as
+For each key the upstream reviews a Claude Code session's tool uses in auto mode on the model's own turn. The client
+also sends classifier requests of its own, for a tool input a PreToolUse hook rewrote, which the router routes as
 requests of the session: they carry its id, on the client's Sonnet default. A request that carries the classifier marker
 ([Auto mode behind the router](relay.md#auto-mode-behind-the-router)) runs without a pin: the router looks up, creates,
 renews and moves no pin for it and writes nothing to a conversation's pin but the classifier copy. It judges the

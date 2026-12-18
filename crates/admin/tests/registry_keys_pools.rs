@@ -190,100 +190,32 @@ async fn pools_are_created_edited_and_deleted_with_their_members_and_validation(
 }
 
 #[tokio::test]
-async fn the_auto_mode_setting_round_trips_on_the_pool_and_the_key_and_a_wrong_type_is_refused() {
+async fn a_pool_body_and_a_key_body_with_auto_mode_server_are_refused_as_an_unknown_member() {
     let (app, _up) = common::admin_app().await;
     let cookie = login(&app, "admin-secret").await;
-    let pool = json(
-        post(
-            &app,
-            "/admin/pools",
-            r#"{"id":"main","label":"Main","strategy":"priority"}"#,
-            Some(&cookie),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(pool["auto_mode_server"], true, "a new pool is on");
-    let pool = json(
-        patch(
-            &app,
-            "/admin/pools/main",
-            r#"{"auto_mode_server":false}"#,
-            Some(&cookie),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(pool["auto_mode_server"], false);
-    let key = json(
-        post(
-            &app,
-            "/admin/keys",
-            r#"{"id":"desktop","label":"Desktop","pool_id":"main"}"#,
-            Some(&cookie),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(
-        (&key["auto_mode_server"], &key["effective_auto_mode_server"]),
-        (&serde_json::Value::Null, &serde_json::json!(false)),
-        "a new key inherits the pool's"
-    );
-    let key = json(
-        patch(
-            &app,
-            "/admin/keys/desktop",
-            r#"{"auto_mode_server":true}"#,
-            Some(&cookie),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(
-        (&key["auto_mode_server"], &key["effective_auto_mode_server"]),
-        (&serde_json::json!(true), &serde_json::json!(true)),
-        "on overrides a pool off"
-    );
-    let key = json(
-        patch(
-            &app,
-            "/admin/keys/desktop",
-            r#"{"auto_mode_server":null}"#,
-            Some(&cookie),
-        )
-        .await,
-    )
-    .await;
-    assert_eq!(
-        (&key["auto_mode_server"], &key["effective_auto_mode_server"]),
-        (&serde_json::Value::Null, &serde_json::json!(false)),
-        "null inherits the pool's again"
-    );
-    let refused = patch(
+    post(
         &app,
-        "/admin/keys/desktop",
-        r#"{"auto_mode_server":"yes"}"#,
+        "/admin/pools",
+        r#"{"id":"main","label":"Main","strategy":"priority"}"#,
         Some(&cookie),
     )
     .await;
-    assert_eq!(refused.status(), 400);
-    assert_eq!(
-        json(refused).await["error"].as_str(),
-        Some("auto_mode_server must be true, false, or null")
-    );
-    let refused = patch(
+    post(
         &app,
-        "/admin/pools/main",
-        r#"{"auto_mode_server":null}"#,
+        "/admin/keys",
+        r#"{"id":"desktop","label":"Desktop","pool_id":"main"}"#,
         Some(&cookie),
     )
     .await;
-    assert_eq!(refused.status(), 400);
-    assert_eq!(
-        json(refused).await["error"].as_str(),
-        Some("auto_mode_server must be true or false")
-    );
+    for path in ["/admin/pools/main", "/admin/keys/desktop"] {
+        let refused = patch(&app, path, r#"{"auto_mode_server":false}"#, Some(&cookie)).await;
+        assert_eq!(refused.status(), 400, "{path}");
+        assert_eq!(
+            json(refused).await["error"].as_str(),
+            Some("body must be a JSON object"),
+            "{path}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -992,7 +924,6 @@ async fn sessions_list_live_pins_and_leave_out_a_pin_older_than_the_expiry() {
                 rotated_at: None,
                 last_used_at: None,
                 retired_secret_last_used_at: None,
-                auto_mode_server: None,
                 feature_accounts: phoebis_store::KeyFeatureAccounts::default(),
             },
             "test",

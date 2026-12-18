@@ -1256,8 +1256,6 @@ async fn a_session_post_carries_the_safeguards_member_and_its_beta_to_the_upstre
         .await
         .unwrap();
     assert_eq!(pool.status(), 201);
-    let pool: serde_json::Value = pool.json().await.unwrap();
-    assert_eq!(pool["auto_mode_server"], true, "on by default");
     let key: serde_json::Value = client
         .post(admin("/keys"))
         .json(&serde_json::json!({ "id": "desktop", "label": "Desktop", "pool_id": "main" }))
@@ -1267,11 +1265,6 @@ async fn a_session_post_carries_the_safeguards_member_and_its_beta_to_the_upstre
         .json()
         .await
         .unwrap();
-    assert_eq!(
-        (&key["auto_mode_server"], &key["effective_auto_mode_server"]),
-        (&serde_json::Value::Null, &serde_json::json!(true)),
-        "a new key inherits the pool's setting"
-    );
     let secret = key["secret"].as_str().unwrap().to_string();
 
     let head = with_dangerous_tool_use_beta(inference_head(FixtureKind::OauthFirstParty));
@@ -3615,7 +3608,6 @@ async fn a_changed_listing_lands_a_catalog_row_and_the_released_first_purge_expi
                     rotated_at: None,
                     last_used_at: None,
                     retired_secret_last_used_at: None,
-                    auto_mode_server: None,
                     feature_accounts: phoebis_store::KeyFeatureAccounts::default(),
                 },
                 "test",
@@ -4270,7 +4262,6 @@ async fn a_startup_poll_the_endpoint_refuses_routes_the_first_request_from_the_p
                     rotated_at: None,
                     last_used_at: None,
                     retired_secret_last_used_at: None,
-                    auto_mode_server: None,
                     feature_accounts: phoebis_store::KeyFeatureAccounts::default(),
                 },
                 "test",

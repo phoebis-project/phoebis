@@ -5340,7 +5340,6 @@
             ],
             "body_capture_hours": null,
             "prefix": "sBgDh8Hg",
-            "auto_mode_server": null,
             "feature_accounts": {
               "artifacts": {
                 "mode": "inherit",
@@ -5438,7 +5437,6 @@
             "subagent_placement": "by_strategy",
             "session_placement": "by_strategy",
             "min_shared_prefix_tokens": 20000,
-            "auto_mode_server": true,
             "feature_accounts": {
               "artifacts": null,
               "connectors": null
@@ -5480,7 +5478,6 @@
             ],
             "body_capture_hours": null,
             "prefix": "gYLv-ByO",
-            "auto_mode_server": null,
             "feature_accounts": {
               "artifacts": {
                 "mode": "inherit",
@@ -5572,7 +5569,6 @@
             "subagent_placement": "by_strategy",
             "session_placement": "by_strategy",
             "min_shared_prefix_tokens": 20000,
-            "auto_mode_server": true,
             "feature_accounts": {
               "artifacts": null,
               "connectors": null
@@ -5942,7 +5938,6 @@
             ],
             "body_capture_hours": 12,
             "prefix": "GsNUtPJ1",
-            "auto_mode_server": true,
             "feature_accounts": {
               "artifacts": {
                 "mode": "inherit",
@@ -6034,7 +6029,6 @@
             "subagent_placement": "by_strategy",
             "session_placement": "by_strategy",
             "min_shared_prefix_tokens": 20000,
-            "auto_mode_server": true,
             "feature_accounts": {
               "artifacts": null,
               "connectors": null
@@ -6253,7 +6247,6 @@
             "subagent_placement": "by_strategy",
             "session_placement": "by_strategy",
             "min_shared_prefix_tokens": 20000,
-            "auto_mode_server": true,
             "feature_accounts": {
               "artifacts": null,
               "connectors": null
@@ -6300,7 +6293,6 @@
             ],
             "body_capture_hours": null,
             "prefix": "KxtrG2cq",
-            "auto_mode_server": null,
             "feature_accounts": {
               "artifacts": {
                 "mode": "account",
@@ -6409,7 +6401,6 @@
             "subagent_placement": "by_strategy",
             "session_placement": "by_strategy",
             "min_shared_prefix_tokens": 20000,
-            "auto_mode_server": true,
             "feature_accounts": {
               "artifacts": null,
               "connectors": "business"
@@ -6932,7 +6923,6 @@
             ],
             "body_capture_hours": null,
             "prefix": "fc8xy9Vf",
-            "auto_mode_server": null,
             "feature_accounts": {
               "artifacts": {
                 "mode": "inherit",
@@ -7030,7 +7020,6 @@
             "subagent_placement": "by_strategy",
             "session_placement": "by_strategy",
             "min_shared_prefix_tokens": 20000,
-            "auto_mode_server": true,
             "feature_accounts": {
               "artifacts": null,
               "connectors": null

@@ -420,9 +420,6 @@ pub struct PoolRow {
     pub cache_ttl_json: String,
     pub cache_diagnostics: bool,
     pub thinking_diagnostics: bool,
-    /// Whether the client's server-side auto mode checks travel; off, the relay drops them so the client
-    /// falls back to its own classifier requests.
-    pub auto_mode_server: bool,
     pub feature_accounts: PoolFeatureAccounts,
     pub affinity: Affinity,
     /// How many times this id has held a pool. A deletion leaves the count behind in a tombstone and a pool created
@@ -457,7 +454,6 @@ impl PoolRow {
             cache_ttl_json: "{}".into(),
             cache_diagnostics: false,
             thinking_diagnostics: false,
-            auto_mode_server: true,
             feature_accounts: PoolFeatureAccounts::default(),
             affinity: Affinity::default(),
             incarnation: 1,
@@ -615,8 +611,6 @@ pub struct ApiKeyRow {
     pub last_used_at: Option<i64>,
     /// When the secret a rotation retired last authenticated; cleared by the next rotation.
     pub retired_secret_last_used_at: Option<i64>,
-    /// `None` inherits the pool's `auto_mode_server`; `Some` overrides it for this key.
-    pub auto_mode_server: Option<bool>,
     pub feature_accounts: KeyFeatureAccounts,
 }
 
@@ -1114,15 +1108,19 @@ fn word_error(word: &str) -> FromSqlError {
 
 /// The pool columns the insert and the update write, in the order `pool_params!` binds them. `POOL_SELECT` reads
 /// them in this order too, so `row_to_pool` indexes each column by its bind.
+///
+/// The column `auto_mode_server` of `pools` and of `api_keys` stays out of every statement here: an insert leaves it
+/// at its default and an update leaves it as it stands, so a release up to 0.4.1 that opens the registry again reads
+/// each pool's and key's setting as it stood.
 macro_rules! pool_columns {
     () => {
         "id, label, enabled, strategy, affinity_ttl_seconds, overage_policy, five_hour_ceiling, model_rules_json, \
          keepalive_json, body_capture_hours, prefer_subscription, shed_cap, burn_average_seconds, shed_dwell_seconds, \
          load_shedding, migrate_when_spent, warm_sessions, retry_in_place_seconds, in_flight_cap, \
          overage_move_grace_minutes, wind_down_minutes, cache_ttl_json, cache_diagnostics, affinity_mode, \
-         subagent_placement, session_placement, min_shared_prefix_tokens, auto_mode_server, slow_down, \
-         slow_down_stretch_seconds, slow_down_hold_seconds, return_to_plan, return_to_plan_dwell_seconds, \
-         thinking_diagnostics, weekly_ceiling, protect_fable_allowance, feature_accounts_json"
+         subagent_placement, session_placement, min_shared_prefix_tokens, slow_down, slow_down_stretch_seconds, \
+         slow_down_hold_seconds, return_to_plan, return_to_plan_dwell_seconds, thinking_diagnostics, weekly_ceiling, \
+         protect_fable_allowance, feature_accounts_json"
     };
 }
 
@@ -1176,7 +1174,6 @@ macro_rules! pool_params {
             $row.affinity.subagent_placement,
             $row.affinity.session_placement,
             $row.affinity.min_shared_prefix_tokens as i64,
-            $row.auto_mode_server,
             $row.slow_down.slow_down,
             $row.slow_down.slow_down_stretch_seconds,
             $row.slow_down.slow_down_hold_seconds,
@@ -1526,8 +1523,8 @@ impl Store {
         let incarnation = crate::accounts::next_incarnation_in(&tx, Tombstones::ApiKey, &row.id)?;
         check_feature_accounts(&tx, row.feature_accounts.accounts())?;
         tx.execute(
-            "INSERT INTO api_keys (id, label, notes, pool_id, enabled, revoked_at, expires_at, model_rules_json, model_rules_mode, long_context_twins, companion_permissions_json, body_capture_hours, secret_digest, prefix, auto_mode_server, feature_accounts_json, created_at, updated_at, rotated_at, last_used_at, retired_secret_last_used_at, incarnation) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?17, NULL, NULL, NULL, ?18)",
+            "INSERT INTO api_keys (id, label, notes, pool_id, enabled, revoked_at, expires_at, model_rules_json, model_rules_mode, long_context_twins, companion_permissions_json, body_capture_hours, secret_digest, prefix, feature_accounts_json, created_at, updated_at, rotated_at, last_used_at, retired_secret_last_used_at, incarnation) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?16, NULL, NULL, NULL, ?17)",
             params![
                 row.id,
                 row.label,
@@ -1543,7 +1540,6 @@ impl Store {
                 row.body_capture_hours,
                 row.secret_digest,
                 row.prefix,
-                row.auto_mode_server,
                 row.feature_accounts,
                 now,
                 incarnation as i64
@@ -1604,7 +1600,7 @@ impl Store {
             .ok_or_else(|| StoreError::KeyNotFound(row.id.clone()))?;
         let at = stamp_past(self.now_ms(), expected_updated_at);
         let updated = tx.execute(
-            "UPDATE api_keys SET label = ?2, notes = ?3, pool_id = ?4, enabled = ?5, expires_at = ?6, model_rules_json = ?7, model_rules_mode = ?8, long_context_twins = ?9, companion_permissions_json = ?10, body_capture_hours = ?11, auto_mode_server = ?12, feature_accounts_json = ?13, updated_at = ?14 WHERE id = ?1 AND updated_at = ?15 AND incarnation = ?16",
+            "UPDATE api_keys SET label = ?2, notes = ?3, pool_id = ?4, enabled = ?5, expires_at = ?6, model_rules_json = ?7, model_rules_mode = ?8, long_context_twins = ?9, companion_permissions_json = ?10, body_capture_hours = ?11, feature_accounts_json = ?12, updated_at = ?13 WHERE id = ?1 AND updated_at = ?14 AND incarnation = ?15",
             params![
                 row.id,
                 row.label,
@@ -1617,7 +1613,6 @@ impl Store {
                 row.long_context_twins,
                 row.companion_permissions,
                 row.body_capture_hours,
-                row.auto_mode_server,
                 row.feature_accounts,
                 at,
                 expected_updated_at,
@@ -2371,7 +2366,7 @@ static POOL_UPDATE: LazyLock<String> = LazyLock::new(|| {
 const MEMBER_SELECT: &str =
     "SELECT pool_id, account_id, priority, budget_daily_usd, budget_monthly_usd FROM pool_members";
 const GUARDRAIL_SELECT: &str = "SELECT id, name, description, enabled, mode, action, conditions_json, preset_id, preset_version, incarnation, created_at, updated_at FROM guardrails";
-const KEY_SELECT: &str = "SELECT id, label, notes, pool_id, enabled, revoked_at, expires_at, companion_permissions_json, body_capture_hours, secret_digest, prefix, created_at, rotated_at, last_used_at, retired_secret_last_used_at, model_rules_json, model_rules_mode, long_context_twins, auto_mode_server, updated_at, incarnation, feature_accounts_json FROM api_keys";
+const KEY_SELECT: &str = "SELECT id, label, notes, pool_id, enabled, revoked_at, expires_at, companion_permissions_json, body_capture_hours, secret_digest, prefix, created_at, rotated_at, last_used_at, retired_secret_last_used_at, model_rules_json, model_rules_mode, long_context_twins, updated_at, incarnation, feature_accounts_json FROM api_keys";
 
 fn all_pools(conn: &rusqlite::Connection) -> Result<Vec<PoolRow>, StoreError> {
     let mut stmt = conn.prepare(&format!("{POOL_SELECT} ORDER BY label, id"))?;
@@ -2429,8 +2424,8 @@ fn row_to_pool(r: &rusqlite::Row<'_>) -> rusqlite::Result<PoolRow> {
         affinity_ttl_seconds: r.get::<_, i64>(4)? as u64,
         overage_policy: r.get(5)?,
         five_hour_ceiling: r.get(6)?,
-        weekly_ceiling: r.get(34)?,
-        protect_fable_allowance: r.get(35)?,
+        weekly_ceiling: r.get(33)?,
+        protect_fable_allowance: r.get(34)?,
         model_rules: json_column(r, 7)?,
         keepalive_json: r.get(8)?,
         body_capture_hours: r.get(9)?,
@@ -2450,25 +2445,24 @@ fn row_to_pool(r: &rusqlite::Row<'_>) -> rusqlite::Result<PoolRow> {
             in_flight_cap: r.get(18)?,
             overage_move_grace_minutes: r.get(19)?,
             wind_down_minutes: r.get(20)?,
-            return_to_plan: r.get(31)?,
-            return_to_plan_dwell_seconds: r.get(32)?,
+            return_to_plan: r.get(30)?,
+            return_to_plan_dwell_seconds: r.get(31)?,
         },
         slow_down: SlowDown {
-            slow_down: r.get(28)?,
-            slow_down_stretch_seconds: r.get(29)?,
-            slow_down_hold_seconds: r.get(30)?,
+            slow_down: r.get(27)?,
+            slow_down_stretch_seconds: r.get(28)?,
+            slow_down_hold_seconds: r.get(29)?,
         },
         cache_ttl_json: r.get(21)?,
         cache_diagnostics: r.get::<_, bool>(22)?,
-        thinking_diagnostics: r.get(33)?,
+        thinking_diagnostics: r.get(32)?,
         affinity: Affinity {
             mode: r.get(23)?,
             subagent_placement: r.get(24)?,
             session_placement: r.get(25)?,
             min_shared_prefix_tokens: r.get::<_, i64>(26)? as u64,
         },
-        auto_mode_server: r.get(27)?,
-        feature_accounts: r.get(36)?,
+        feature_accounts: r.get(35)?,
         incarnation: r.get::<_, i64>("incarnation")? as u64,
     })
 }
@@ -2499,14 +2493,13 @@ fn row_to_key(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApiKeyRow> {
         body_capture_hours: r.get::<_, Option<u32>>(8)?,
         secret_digest: r.get(9)?,
         prefix: r.get(10)?,
-        incarnation: r.get::<_, i64>(20)? as u64,
+        incarnation: r.get::<_, i64>(19)? as u64,
         created_at: r.get(11)?,
-        updated_at: r.get(19)?,
+        updated_at: r.get(18)?,
         rotated_at: r.get(12)?,
         last_used_at: r.get(13)?,
         retired_secret_last_used_at: r.get(14)?,
-        auto_mode_server: r.get::<_, Option<bool>>(18)?,
-        feature_accounts: r.get(21)?,
+        feature_accounts: r.get(20)?,
     })
 }
 
@@ -2586,7 +2579,6 @@ fn pool_fields(row: &PoolRow) -> serde_json::Value {
         "subagent_placement": row.affinity.subagent_placement.as_str(),
         "session_placement": row.affinity.session_placement.as_str(),
         "min_shared_prefix_tokens": row.affinity.min_shared_prefix_tokens,
-        "auto_mode_server": row.auto_mode_server,
         "feature_accounts": Feature::ALL
             .into_iter()
             .map(|feature| {
@@ -2622,7 +2614,6 @@ fn key_fields(row: &ApiKeyRow) -> serde_json::Value {
         "companion_permissions": row.companion_permissions.words(),
         "body_capture_hours": row.body_capture_hours,
         "prefix": row.prefix,
-        "auto_mode_server": row.auto_mode_server,
         "feature_accounts": Feature::ALL
             .into_iter()
             .map(|feature| {

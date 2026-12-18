@@ -19,20 +19,19 @@ other, and its probe goes out only while the session's pin stands on the account
 Shortly before the retained request's prompt cache would expire, the router sends a probe built from it through the same
 failover loop a real request takes, under the headers the bus published for the request: the same body with `max_tokens`
 set to `0`, `stream` set to `false` and the client's `safeguards` member removed (the request for a server-side auto
-mode check on the turn's tool use, which a replayed turn has no use for, whatever the pool's `auto_mode_server` says).
-The request's `anthropic-beta` line travels as kept, and the router edits it as it edits the line of any request (see
-[The betas](relay.md#the-betas)). The probe follows the session's pin and
-renews it, and it never moves the pin. A probe goes out only while the pin stands on the account that last answered its
-recipe. Once a real request has moved the pin, the recipe reads `pin_moved` under `held` and waits for the session's
-next request that writes the cache on the pin's account. Where the pinned member can serve, the probe goes to it, and a
-rule that would move the pin, a standing shed mark among them, waits for the session's next real request. Where the
-pinned member cannot serve, the probe is answered rather than placed on a sibling, since a sibling would move the
-session's pin onto a member no request asked for. The agent then reads `budget` at a spend budget, `paused` on an
-account the operator disabled, on a deleted account and on one in a state other than ready that the probe did not try,
-`ineligible_credential` past the subscription's end, `retryable_probe_error` on a member this probe already tried or on
-one with a budget while the ledger is degraded (`budget_unknown`), and `probe_quota_exhausted` under a cooldown, a
-credits block, overage under `never` or a seat at its spend cap that the hold below did not read in time, with the wait
-the answer names. With no eligible sibling the probe gets the pool's own answer ([When nothing can
+mode check on the turn's tool use, which a replayed turn has no use for). The request's `anthropic-beta` line travels as
+kept, and the router edits it as it edits the line of any request (see [The betas](relay.md#the-betas)). The probe
+follows the session's pin and renews it, and it never moves the pin. A probe goes out only while the pin stands on the
+account that last answered its recipe. Once a real request has moved the pin, the recipe reads `pin_moved` under `held`
+and waits for the session's next request that writes the cache on the pin's account. Where the pinned member can serve,
+the probe goes to it, and a rule that would move the pin, a standing shed mark among them, waits for the session's next
+real request. Where the pinned member cannot serve, the probe is answered rather than placed on a sibling, since a
+sibling would move the session's pin onto a member no request asked for. The agent then reads `budget` at a spend
+budget, `paused` on an account the operator disabled, on a deleted account and on one in a state other than ready that
+the probe did not try, `ineligible_credential` past the subscription's end, `retryable_probe_error` on a member this
+probe already tried or on one with a budget while the ledger is degraded (`budget_unknown`), and `probe_quota_exhausted`
+under a cooldown, a credits block, overage under `never` or a seat at its spend cap that the hold below did not read in
+time, with the wait the answer names. With no eligible sibling the probe gets the pool's own answer ([When nothing can
 serve](routing.md#when-nothing-can-serve)), and the wait that answer names holds up to the ladder's five-minute cap. A
 probe whose session holds no pin, because the pin idled out or its account left the pool, places nothing either, and the
 recipe pauses under `no_pin` until the next real request lands. A probe's own 429 cools the account and leaves the pin,

@@ -76,10 +76,6 @@ pub(crate) struct KeyInput {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = Option<u32>, nullable)]
     body_capture_hours: Option<Option<u32>>,
-    /// `true`, `false`, or null to inherit the pool's, default null.
-    #[serde(default, deserialize_with = "double_option")]
-    #[schema(value_type = Option<bool>, nullable)]
-    auto_mode_server: Option<Option<Value>>,
     /// The features to change, each the object of the key row: `account` with an OAuth account of the router, whatever
     /// its pool, `inherit` for the pool's, or `none`. A feature left out keeps its stored value, and a new key starts
     /// at `inherit` for both.
@@ -147,10 +143,6 @@ pub(crate) struct Key {
     pub body_capture_hours: Option<u32>,
     /// Falls back to the pool's value when the key's own is unset.
     pub effective_body_capture_hours: u32,
-    /// `true`, `false`, or null.
-    pub auto_mode_server: Option<bool>,
-    /// The key's own where set, else the pool's.
-    pub effective_auto_mode_server: bool,
     /// The key's own value for each claude.ai feature.
     pub feature_accounts: KeyFeatureAccountsView,
     /// The account each claude.ai feature of the key acts under, null for none: the key's own where it names an
@@ -306,19 +298,6 @@ fn apply(state: &AdminState, row: &mut ApiKeyRow, input: &KeyInput) -> Result<()
             ));
         }
         row.body_capture_hours = hours;
-    }
-    if let Some(value) = &input.auto_mode_server {
-        row.auto_mode_server = value
-            .as_ref()
-            .map(|v| {
-                v.as_bool().ok_or_else(|| {
-                    failure(
-                        StatusCode::BAD_REQUEST,
-                        "auto_mode_server must be true, false, or null",
-                    )
-                })
-            })
-            .transpose()?;
     }
     if let Some(words) = &input.feature_accounts {
         for (feature, value) in [
@@ -519,7 +498,7 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Result<Respons
     request_body(content = KeyInput, content_type = "application/json"),
     responses(
         (status = 201, description = "The created key.", body = KeyCreated),
-        (status = 400, description = "- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `id, label, and pool_id are required`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `notes is at most 256 bytes`\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `auto_mode_server must be true, false, or null`\n- `feature_accounts.{feature} must be an object with mode and account_id`: a `null`, or a value that is no such object\n- `feature_accounts.{feature}.mode must be account, inherit, or none`\n- `feature_accounts.{feature}.account_id is an account id under the mode account and null under each other`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `companion_permissions holds allowance and keepalive, not {word}`: the first unknown word of the list\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `model_rules_mode is extend or replace`\n- `guardrails applies on edit`: a new key starts with none of its own", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = "- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `id, label, and pool_id are required`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `notes is at most 256 bytes`\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `feature_accounts.{feature} must be an object with mode and account_id`: a `null`, or a value that is no such object\n- `feature_accounts.{feature}.mode must be account, inherit, or none`\n- `feature_accounts.{feature}.account_id is an account id under the mode account and null under each other`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `companion_permissions holds allowance and keepalive, not {word}`: the first unknown word of the list\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `model_rules_mode is extend or replace`\n- `guardrails applies on edit`: a new key starts with none of its own", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "`pool not found`", body = ErrorBody, example = json!({"error": "pool not found"})),
         (status = 409, description = "`a key with this id exists`", body = ErrorBody, example = json!({"error": "a key with this id exists"})),
         (status = 500, response = StorageFailure),
@@ -575,7 +554,6 @@ pub(crate) async fn create(
             rotated_at: None,
             last_used_at: None,
             retired_secret_last_used_at: None,
-            auto_mode_server: None,
             feature_accounts: KeyFeatureAccounts::default(),
         };
         apply(state, &mut row, &input)?;
@@ -615,7 +593,7 @@ pub(crate) async fn create(
     request_body(content = KeyInput, content_type = "application/json"),
     responses(
         (status = 200, description = "The key's fields, the same shape as `POST /admin/keys` without `secret`.", body = Key),
-        (status = 400, description = "- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n- `label is at most 256 bytes`\n- `notes is at most 256 bytes`\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `auto_mode_server must be true, false, or null`\n- `feature_accounts.{feature} must be an object with mode and account_id`: a `null`, or a value that is no such object\n- `feature_accounts.{feature}.mode must be account, inherit, or none`\n- `feature_accounts.{feature}.account_id is an account id under the mode account and null under each other`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `companion_permissions holds allowance and keepalive, not {word}`: the first unknown word of the list\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `model_rules_mode is extend or replace`\n- `guardrails lists {id} twice`\n- `key {id} would hold more than 64 guardrails`, with nothing written, also where a `pool_id` change alone moves the key under a pool whose guardrails take it over the bound", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = "- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n- `label is at most 256 bytes`\n- `notes is at most 256 bytes`\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `feature_accounts.{feature} must be an object with mode and account_id`: a `null`, or a value that is no such object\n- `feature_accounts.{feature}.mode must be account, inherit, or none`\n- `feature_accounts.{feature}.account_id is an account id under the mode account and null under each other`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `companion_permissions holds allowance and keepalive, not {word}`: the first unknown word of the list\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `model_rules_mode is extend or replace`\n- `guardrails lists {id} twice`\n- `key {id} would hold more than 64 guardrails`, with nothing written, also where a `pool_id` change alone moves the key under a pool whose guardrails take it over the bound", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "- `key not found`\n- `pool not found`\n- `guardrail {id} not found`, with nothing written", body = ErrorBody, example = json!({"error": "key not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
@@ -843,8 +821,6 @@ fn key_json(
             .collect(),
         body_capture_hours: row.body_capture_hours,
         effective_body_capture_hours: snapshot.body_capture_hours(row),
-        auto_mode_server: row.auto_mode_server,
-        effective_auto_mode_server: snapshot.auto_mode_server(row),
         feature_accounts: (&row.feature_accounts).into(),
         effective_feature_accounts: FeatureAccountIdsView {
             artifacts: snapshot

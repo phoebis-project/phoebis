@@ -155,10 +155,6 @@ pub(crate) struct PoolInput {
     #[serde(default, deserialize_with = "double_option")]
     #[schema(value_type = bool)]
     thinking_diagnostics: Option<Option<bool>>,
-    /// `true` or `false`, default `true`.
-    #[serde(default, deserialize_with = "double_option")]
-    #[schema(value_type = bool)]
-    auto_mode_server: Option<Option<Value>>,
     /// The features to change, each an OAuth account of the router, whatever its pool, or null for none. A feature
     /// left out keeps its stored account, and a new pool starts at none for both.
     #[serde(default)]
@@ -459,14 +455,6 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
     if let Some(value) = input.thinking_diagnostics {
         row.thinking_diagnostics = switch(value, "thinking_diagnostics must be true or false")?;
     }
-    if let Some(value) = &input.auto_mode_server {
-        row.auto_mode_server = value.as_ref().and_then(Value::as_bool).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "auto_mode_server must be true or false",
-            )
-        })?;
-    }
     if let Some(words) = &input.feature_accounts {
         for (feature, account) in [
             (Feature::Artifacts, &words.artifacts),
@@ -631,7 +619,7 @@ pub(crate) async fn list(State(state): State<Arc<AdminState>>) -> Result<Respons
 // A macro, since each `400`'s description joins it through `concat!`, which takes literals and no `const`.
 macro_rules! pool_field_refusals {
     () => {
-        "- `label is at most 256 bytes`\n- `strategy must be pace, priority, or round_robin`\n- `affinity_ttl_seconds is 0 or at least 60`\n- `overage_policy must be prefer_plan, allow, or never`\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `keepalive is not a policy object: {detail}`: the keepalive policy's own sentence for a bad shape, or for a field the policy does not hold (`keepalive is not a policy object: unknown field ...`)\n- `keepalive.{field} must be between {min} and {max}, not {value}`: an out-of-range field (`keepalive.max_parked_seconds must be between 60 and 604800, not 59`)\n- `cache_ttl is not a policy object: {detail}`: the cache TTL policy's own sentence for a bad shape or an unknown field\n- `{set}[].model must be a model id`: an empty model id, `{set}` naming the rule set's list (`cache_ttl.plan.models` or `cache_ttl.metered.models`)\n- `{set} lists {model} twice`: a model listed twice\n- `cache_diagnostics must be true or false`\n- `thinking_diagnostics must be true or false`\n- `auto_mode_server must be true or false`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `keepalive.enabled requires affinity_ttl_seconds of at least 300: a probe follows the session pin, and a pin shorter than the shortest cache TTL cannot keep the session on the account it warmed`\n- `burn_average_seconds is between 600 and 7200`\n- `shed_cap is between 0.1 and 1.0`\n- `shed_dwell_seconds is between 300 and 7200`\n- `five_hour_ceiling is between 0.5 and 1.0`\n- `weekly_ceiling is between 0.5 and 1.0`\n- `protect_fable_allowance must be off, refuse, or steer`\n- `warm_sessions must be always, never, or when_needed`\n- `retry_in_place_seconds is 0 to 300`\n- `in_flight_cap is at least 1`\n- `overage_move_grace_minutes is 0 to 300`\n- `wind_down_minutes is at most 10080 (one week)`\n- `return_to_plan must be always, when_cold, or never`\n- `return_to_plan_dwell_seconds is between 0 and 86400`\n- `slow_down_hold_seconds is between 1 and 300`\n- `slow_down_stretch_seconds is between 60 and 18000`\n- `affinity_mode must be always or when_cached`\n- `subagent_placement must be by_cohort, by_strategy, or with_main`\n- `session_placement must be by_strategy or by_warm_prefix`\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`"
+        "- `label is at most 256 bytes`\n- `strategy must be pace, priority, or round_robin`\n- `affinity_ttl_seconds is 0 or at least 60`\n- `overage_policy must be prefer_plan, allow, or never`\n- `model_rules holds at most 256 entries`\n- `model_rules[{i}]: {reason}`: the entry's index and the grammar's own text\n- `keepalive is not a policy object: {detail}`: the keepalive policy's own sentence for a bad shape, or for a field the policy does not hold (`keepalive is not a policy object: unknown field ...`)\n- `keepalive.{field} must be between {min} and {max}, not {value}`: an out-of-range field (`keepalive.max_parked_seconds must be between 60 and 604800, not 59`)\n- `cache_ttl is not a policy object: {detail}`: the cache TTL policy's own sentence for a bad shape or an unknown field\n- `{set}[].model must be a model id`: an empty model id, `{set}` naming the rule set's list (`cache_ttl.plan.models` or `cache_ttl.metered.models`)\n- `{set} lists {model} twice`: a model listed twice\n- `cache_diagnostics must be true or false`\n- `thinking_diagnostics must be true or false`\n- `feature_accounts names account {id}, which does not exist`, with nothing written\n- `feature_accounts names account {id}, which is an API-key account`, with nothing written\n- `body_capture_hours exceeds stats.body_capture_max_hours`\n- `keepalive.enabled requires affinity_ttl_seconds of at least 300: a probe follows the session pin, and a pin shorter than the shortest cache TTL cannot keep the session on the account it warmed`\n- `burn_average_seconds is between 600 and 7200`\n- `shed_cap is between 0.1 and 1.0`\n- `shed_dwell_seconds is between 300 and 7200`\n- `five_hour_ceiling is between 0.5 and 1.0`\n- `weekly_ceiling is between 0.5 and 1.0`\n- `protect_fable_allowance must be off, refuse, or steer`\n- `warm_sessions must be always, never, or when_needed`\n- `retry_in_place_seconds is 0 to 300`\n- `in_flight_cap is at least 1`\n- `overage_move_grace_minutes is 0 to 300`\n- `wind_down_minutes is at most 10080 (one week)`\n- `return_to_plan must be always, when_cold, or never`\n- `return_to_plan_dwell_seconds is between 0 and 86400`\n- `slow_down_hold_seconds is between 1 and 300`\n- `slow_down_stretch_seconds is between 60 and 18000`\n- `affinity_mode must be always or when_cached`\n- `subagent_placement must be by_cohort, by_strategy, or with_main`\n- `session_placement must be by_strategy or by_warm_prefix`\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`"
     };
 }
 
@@ -968,7 +956,6 @@ pub(crate) struct Pool {
     /// `true` or `false`: whether the relay adds the beta `thinking-binding-controls-2026-08-01` to a request that
     /// thinks and whose client sent none.
     pub thinking_diagnostics: bool,
-    pub auto_mode_server: bool,
     /// The account each claude.ai feature of the pool's keys acts under, null for none. A key may override it.
     pub feature_accounts: crate::openapi::FeatureAccountIdsView,
     pub body_capture_hours: u32,
@@ -1677,7 +1664,6 @@ pub(crate) fn pool_json_from(context: &PoolContext, row: &PoolRow) -> Pool {
         cache_ttl,
         cache_diagnostics: row.cache_diagnostics,
         thinking_diagnostics: row.thinking_diagnostics,
-        auto_mode_server: row.auto_mode_server,
         feature_accounts: (&row.feature_accounts).into(),
         body_capture_hours: row.body_capture_hours,
         created_at: row.created_at,

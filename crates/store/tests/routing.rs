@@ -559,7 +559,6 @@ fn seed_key(store: &Store, id: &str) {
                 rotated_at: None,
                 last_used_at: None,
                 retired_secret_last_used_at: None,
-                auto_mode_server: None,
                 feature_accounts: KeyFeatureAccounts::default(),
             },
             "test",

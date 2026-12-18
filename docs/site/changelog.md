@@ -27,7 +27,12 @@ the first release, 0.1.0.
 - The router passes the `safeguards` member and the beta `dangerous-tool-use-2026-09-03` through for each key, so a
   pool or key whose `auto_mode_server` stood off sends both upstream from the upgrade on and its sessions' tool uses
   are reviewed upstream ([Auto mode behind the router](relay.md#auto-mode-behind-the-router)), where the releases up to
-  0.4.1 cut both under an off setting and record such a request `stripped`.
+  0.4.1 cut both under an off setting and record such a request `stripped`. The pool's and the key's `auto_mode_server`
+  leave the body and the answer with the key's `effective_auto_mode_server`, and a pool or key body that sends
+  `auto_mode_server` gets the `400` of an unknown member ([Pools](routing.md#pools), [Keys](routing.md#keys)), where the
+  releases up to 0.4.1 take and answer the members. The registry stays at schema 18 and keeps each pool's and key's
+  setting in a column that this release neither reads nor writes, so a return to 0.4.1 reads each pool and key as it
+  stood at the upgrade.
 - A pin's runway and a move's minutes read `0` at a line where the router moves the session or refuses its next
   request, with the line's window as the window that binds the pin: `runway_minutes` and `binding_window` of a pin on
   the allowance route, `own` and `moves` of the session route's `runway`, and `runway_ms` of `GET /admin/sessions`

@@ -22,8 +22,6 @@
     ],
     "body_capture_hours": null,
     "effective_body_capture_hours": 24,
-    "auto_mode_server": null,
-    "effective_auto_mode_server": true,
     "feature_accounts": {
       "artifacts": {
         "mode": "account",

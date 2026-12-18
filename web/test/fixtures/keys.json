@@ -24,8 +24,6 @@
         ],
         "body_capture_hours": null,
         "effective_body_capture_hours": 24,
-        "auto_mode_server": null,
-        "effective_auto_mode_server": true,
         "feature_accounts": {
           "artifacts": {
             "mode": "account",
@@ -97,8 +95,6 @@
         ],
         "body_capture_hours": null,
         "effective_body_capture_hours": 0,
-        "auto_mode_server": null,
-        "effective_auto_mode_server": true,
         "feature_accounts": {
           "artifacts": {
             "mode": "inherit",
@@ -154,8 +150,6 @@
         ],
         "body_capture_hours": null,
         "effective_body_capture_hours": 0,
-        "auto_mode_server": null,
-        "effective_auto_mode_server": true,
         "feature_accounts": {
           "artifacts": {
             "mode": "inherit",
@@ -211,8 +205,6 @@
         ],
         "body_capture_hours": 12,
         "effective_body_capture_hours": 12,
-        "auto_mode_server": true,
-        "effective_auto_mode_server": true,
         "feature_accounts": {
           "artifacts": {
             "mode": "inherit",

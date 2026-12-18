@@ -67,7 +67,6 @@ fn key(store: &Store, id: &str, pool_id: &str, secret: &str) -> ApiKeyRow {
         rotated_at: None,
         last_used_at: None,
         retired_secret_last_used_at: None,
-        auto_mode_server: None,
         feature_accounts: KeyFeatureAccounts::default(),
     }
 }
@@ -1664,68 +1663,43 @@ fn the_term_resolves_the_plan_from_the_organization_type_first_and_the_tier_seco
     );
 }
 
+/// No statement of the store reads the column, so the case writes and reads it through SQL of its own. The value it
+/// reads is the one that a release up to 0.4.1 reads when it opens the registry again.
 #[test]
-fn a_pool_reopens_on_and_a_key_reopens_inheriting_until_set_off() {
+fn a_pool_edit_leaves_the_auto_mode_column_as_it_stands() {
     let dir = tempfile::tempdir().unwrap();
-    let key_store = StorageKey::generate();
+    let key = StorageKey::generate();
     let path = dir.path().join("router.sqlite");
-    let store = Store::open(&path, &key_store, wall()).unwrap();
+    let store = Store::open(&path, &key, wall()).unwrap();
     store.insert_pool(&pool("main"), "test").unwrap();
-    let desktop = key(&store, "desktop", "main", "phoebis-0123456789abcdef");
-    store.insert_api_key(&desktop, "test").unwrap();
-    drop(store);
-    let store = Store::open(&path, &key_store, wall()).unwrap();
-    assert!(store.pool("main").unwrap().unwrap().auto_mode_server);
-    let mut read = store.api_key("desktop").unwrap().unwrap();
-    assert_eq!(read.auto_mode_server, None, "a new key inherits the pool's");
-    read.auto_mode_server = Some(false);
+    let conn = rusqlite::Connection::open(&path).unwrap();
+    conn.execute(
+        "UPDATE pools SET auto_mode_server = 0 WHERE id = 'main'",
+        [],
+    )
+    .unwrap();
+    let read = store.pool("main").unwrap().unwrap();
     store
-        .update_api_key(&read, read.updated_at, "test")
+        .update_pool(
+            &PoolRow {
+                label: "Main".into(),
+                ..read.clone()
+            },
+            read.updated_at,
+            "test",
+        )
         .unwrap();
-    drop(store);
-    let store = Store::open(&path, &key_store, wall()).unwrap();
-    assert_eq!(
-        store.api_key("desktop").unwrap().unwrap().auto_mode_server,
-        Some(false)
-    );
-    let change = store
-        .registry_changes_after(0, 100)
-        .unwrap()
-        .into_iter()
-        .rfind(|c| c.kind == "key_updated")
+    let column: i64 = conn
+        .query_row(
+            "SELECT auto_mode_server FROM pools WHERE id = 'main'",
+            [],
+            |r| r.get(0),
+        )
         .unwrap();
-    let diff: serde_json::Value = serde_json::from_str(&change.diff_json).unwrap();
     assert_eq!(
-        diff["auto_mode_server"],
-        serde_json::json!({ "from": null, "to": false })
-    );
-}
-
-#[test]
-fn a_key_created_with_its_own_auto_mode_setting_reopens_with_it() {
-    let dir = tempfile::tempdir().unwrap();
-    let key_store = StorageKey::generate();
-    let path = dir.path().join("router.sqlite");
-    let store = Store::open(&path, &key_store, wall()).unwrap();
-    store.insert_pool(&pool("main"), "test").unwrap();
-    for (id, secret, setting) in [
-        ("desktop", "phoebis-desktop-secret", true),
-        ("laptop", "phoebis-laptop-secret", false),
-    ] {
-        let mut row = key(&store, id, "main", secret);
-        row.auto_mode_server = Some(setting);
-        store.insert_api_key(&row, "test").unwrap();
-    }
-    drop(store);
-    let store = Store::open(&path, &key_store, wall()).unwrap();
-    assert_eq!(
-        store.api_key("desktop").unwrap().unwrap().auto_mode_server,
-        Some(true)
-    );
-    assert_eq!(
-        store.api_key("laptop").unwrap().unwrap().auto_mode_server,
-        Some(false),
-        "an override set at the create is stored as set, on or off"
+        (store.pool("main").unwrap().unwrap().label, column),
+        ("Main".to_string(), 0),
+        "the edit lands and leaves the stored setting off"
     );
 }
 

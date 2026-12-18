@@ -1094,7 +1094,7 @@ async fn every_route_is_captured_and_holds_its_shape() {
     // writes each of the four when the relay authenticates a request and when the routes rotate and revoke.
     let response = post(app, "/admin/pools", r#"{"id":"wake","label":"Wake","strategy":"pace","members":[{"account_id":"worn-plan","priority":0,"budget_daily_usd":5.0,"budget_monthly_usd":0.001}],"keepalive":{"enabled":true,"max_parked_seconds":1800,"scheduled_horizon_seconds":900}}"#, Some(&cookie)).await;
     assert_eq!(response.status(), 201, "the pool wake is created");
-    let wall = json(post(app, "/admin/keys", r#"{"id":"wall","label":"Wall","pool_id":"wake","notes":"The hallway display","expires_at":1794313000000,"body_capture_hours":12,"auto_mode_server":true}"#, Some(&cookie)).await).await;
+    let wall = json(post(app, "/admin/keys", r#"{"id":"wall","label":"Wall","pool_id":"wake","notes":"The hallway display","expires_at":1794313000000,"body_capture_hours":12}"#, Some(&cookie)).await).await;
     let wall_secret = wall["secret"]
         .as_str()
         .expect("a created key answers its secret once")
