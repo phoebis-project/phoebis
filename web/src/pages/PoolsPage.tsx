@@ -996,7 +996,8 @@ function Eligibility({ verdict, account, now, periodEnd }: { account: Account | 
 }
 
 /**
- * Each word of a fit: the clause that closes the row's hover and the sentence its chip's title draws. The wind-down's
+ * Each word of a placement's last resort, the word of the line that the pools route serves on the member, else the
+ * word of its fit: the clause that closes the row's hover and the sentence its chip's title draws. The wind-down's
  * countdown carries its own title.
  */
 const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string | null }> = {
@@ -1012,9 +1013,9 @@ const LAST_RESORT_WORDS: Record<LastResortWord, { taken: string; title: string |
 };
 
 /**
- * Why an eligible member waits for the rest, by the word of its fit: winding down with the time left to its end, the
- * two words that do not fit and the Fable line in the warning tone, and a spent window and the ceiling line in the
- * serious one.
+ * Why an eligible member waits for the rest, by the word of its last resort, the line that the pools route serves on
+ * it, else its fit: winding down with the time left to its end, the two words that do not fit and the Fable line in the
+ * warning tone, and a spent window and the ceiling line in the serious one.
  */
 function LastResort({ placement, now }: { now: number; placement: Placement }) {
   const word = placement.lastResort;
@@ -1029,7 +1030,10 @@ function LastResort({ placement, now }: { now: number; placement: Placement }) {
   );
 }
 
-/** The row's hover for a member that waits for the rest, by the word of its fit. */
+/**
+ * The row's hover for a member that waits for the rest, by the word of its last resort: the line that the pools route
+ * serves on it, else its fit.
+ */
 function lastResortWhy(label: string, word: LastResortWord): string {
   return `${label}: ${LAST_RESORT_LABEL[word]}, taken only once ${LAST_RESORT_WORDS[word].taken}`;
 }
