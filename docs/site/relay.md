@@ -739,8 +739,8 @@ Each spend row:
 | `last_used_at` | When a request last used it |
 | `warm` | Whether the pin's cache entry is alive at `now`, by the selector's own reading |
 | `warm_until` | The first instant `warm` reads false: the last refresh, or the last use for a pin only auxiliary requests have used since its placement, plus the cache TTL |
-| `runway_minutes` | The whole minutes until the account's projection reaches the ceiling of the window that binds among those the pin's model draws, each window's runway read by the rule of a window's `runway_minutes` with the account's subscription end counted only while it lies ahead, and `null` where no window bounds it |
-| `binding_window` | The window the runway reads, `null` unless the runway is bounded |
+| `runway_minutes` | `0` where the router would move the pin off its account or refuse its next request at a line ([The ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)). Otherwise the whole minutes until the account's projection reaches the ceiling of the window that binds among those the pin's model draws, each window's runway read by the rule of a window's `runway_minutes` with the account's subscription end counted only while it lies ahead, and `null` where no window bounds it. A pin that the router renews in place at a line keeps that runway, as at a steering line where no open account can take its session or a bind of the class `hold` keeps it, and with `migrate_when_spent` off |
+| `binding_window` | The window the runway reads, the line's window where the runway is `0` at a line, and `null` unless the runway is bounded |
 | `slow_down` | `null` without an entry in force on the account, else `factor` and `speed` |
 | `bind` | What keeps the pin's session on its account and the request that started it, as [the bind object](#the-bind-object), and `null` for a pin that nothing binds |
 
@@ -933,13 +933,20 @@ the router still holds one.
 Of `own`, `window` is `null` where no window binds the runway, and then `utilization`, `ceiling` and `reset_at` are
 `null` too. `utilization` is the share of the window used at `now`, as the allowance route's `utilization` reads,
 `ceiling` the pool's ceiling on it, and `reset_at` the window's reset, `null` where its reading names none. For a pin,
-`own` is the runway that the allowance route answers as the pin's `runway_minutes` and `binding_window`, and a move's
-runway is the one the destination gate reads for the moving session on that account, with the move's cache write counted
-([Moves](routing.md#moves)). A move's `minutes` is `0` on an account on which the selector reads another fit than `fits`
-or `rewrite_only`, as on an account that holds no reading of a window that the pin's model draws. For a lapsed pin each
-runway is the read of a placement of main's next request with the record's figures, as the selector reads the record for
-that request: `own` on the account that the pin stood on and `moves` on each other eligible account. A read that grants
-a request nothing on an account answers `0` for it, as inside the account's wind-down ([Subscription
+`own` is the runway that the allowance route answers as the pin's `runway_minutes` and `binding_window`: `0` with the
+line's window where the router would move the pin or refuse its next request at a line, and the runway to the ceiling
+where the router renews the pin in place. A move's runway is the one the destination gate reads for the moving session
+on that account, with the move's cache write counted ([Moves](routing.md#moves)). A move's `minutes` is `0` on an
+account that a line closes to the pin's next request, since the destination gate drops it, and on an account on which
+the selector reads another fit than `fits` or `rewrite_only`, as on an account that holds no reading of a window that
+the pin's model draws. For a lapsed pin each runway is the read of a placement of main's next request with the record's
+figures, as the selector reads the record for that request: `own` on the account that the pin stood on and `moves` on
+each other eligible account. Such a read is `0`, with the line's window for `own`, on an account where a line refuses
+the request, or where a steering line closes the account while another eligible account stands at no line, and it
+keeps its figure where a steering line closes each eligible account, since the placement then takes the closed
+accounts. Where the record keeps a bind of the class `hold`, `own` is `0` at a refusing line with `migrate_when_spent`
+on alone, since the router sends that session's next request to the account that the pin stood on. A read that grants a
+request nothing on an account answers `0` for it, as inside the account's wind-down ([Subscription
 end](routing.md#subscription-end)), so a lapsed pin can answer `minutes` `0` beside a null `window`.
 
 Each entry of `actions` is one action that the router recorded for a conversation pin of main. It carries `seq`, its
@@ -949,7 +956,7 @@ number, `at`, its instant, and `kind` with the members of its kind:
 | --- | --- | --- |
 | `bind_ended` | A conversation request of the pin is portable while the pin holds a bind | `class` and `cause` of the bind that ended. `cause` is `null` where that bind held no start |
 | `bound` | A bind of the pin starts | `class`, `cause`, `block_type` and `message_index` of the bind, and `own_minutes` and `best_move_minutes`, the pin's own runway and its longest runway after a move at that request, read as in `runway` |
-| `bound_account_full` | A conversation request of a pin under a bind of the class `hold` is selected while the pin's own runway is `0`: the first such request since that runway stood above `0`, and each one whose window or reset differs from the ones of the last such action | `window`, the window that binds the runway, `state`, `spent` where that window's share stands at 1 or above and `ceiling` below it, and `reset_at`, the window's reset, `null` where its reading names none |
+| `bound_account_full` | A conversation request of a pin under a bind of the class `hold` is selected while the pin's runway to the ceiling of the window that binds it is `0`: the first such request since that runway stood above `0`, and each one whose window or reset differs from the ones of the last such action | `window`, the window that binds the runway, `state`, `spent` where that window's share stands at 1 or above and `ceiling` below it, and `reset_at`, the window's reset, `null` where its reading names none |
 | `hold_ended` | A hold period of the pin ends | `reason`, `reset` or `slow_down`, `window`, `requests`, the count of the pin's requests that the router held in the period, `waited_ms`, the sum of their waits in milliseconds, and `from` and `to`, the period's start and its end |
 | `hold_started` | A hold period of the pin starts | `reason`, `window`, and for the reason `reset` alone `until`, the reset that the hold waits for. A period of the reason `slow_down` carries no `until` |
 | `keepalive_stopped` | A ceiling ends or holds the keepalive's probes for main while its cache entry is warm | `reason`, `horizon`, `idle_limit` or `parked_limit`, `break_even`, whether the ceiling's length is the recipe's break-even, and `cold_at`, when the entry goes cold with no new turn |

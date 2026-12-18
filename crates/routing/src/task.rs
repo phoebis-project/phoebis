@@ -29,13 +29,13 @@ use crate::record::{
 use crate::select::{
     account_end, admits_lapsed, budget_facts, burn_unit, carries_conversation, closed_at, decide,
     fable_figure, fresh_fit, fresh_prior, granted_runway, keyed_in, lane_is_fast, lapsed_record,
-    lapsed_request, line_on, longest_runway, mark_cleared_of, obstacle_on, pace_of, projection_of,
-    projections_of, reads_spent, runway, slow_down_ramp, spend_spent, spent_plan_windows,
-    standing_eligible, standing_move_read, standing_request, standing_spent_move,
-    zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided, FailedOver, Figures, FitRead, FitWord,
-    HoldReason, Holder, Judge, Judged, JudgedCharge, LandingFigures, Line, MoveRead, Obstacle,
-    Projection, ProjectionMemo, ReadContext, Refusal, SelectRequest, SelectResult, MAIN_AGENT,
-    RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
+    lapsed_request, line_on, line_zeroes, longest_runway, mark_cleared_of, obstacle_on, pace_of,
+    projection_of, projections_of, reads_spent, runway, slow_down_ramp, spend_spent,
+    spent_plan_windows, standing_eligible, standing_line_window, standing_move_read,
+    standing_request, standing_spent_move, zeroes_lapsed_sums, zeroes_sums, BurnRead, Decided,
+    FailedOver, Figures, FitRead, FitWord, HoldReason, Holder, Judge, Judged, JudgedCharge,
+    LandingFigures, Line, MoveRead, Obstacle, Portability, Projection, ProjectionMemo, ReadContext,
+    Refusal, SelectRequest, SelectResult, MAIN_AGENT, RATE_LIMIT_REASON, RETRY_AFTER_WINDOW,
 };
 use crate::state::{
     all_plan_windows, budget_reached, burn_average_ms, burn_decayed, ceiling,
@@ -3469,11 +3469,13 @@ fn member_fit(read: &FitRead) -> FitWord {
 /// Each of `pins` with its burn decayed to `now` by its pool's burn average (the default preset's for a key whose pool
 /// left the registry) and its runway on its own account under that pool, read by `standing_runway` once per pool,
 /// account and set of windows, since the account's projection already holds every pin's burn and every pin drawing
-/// those windows there reads the same runway. Each pin reads its account's factor and realized speed from the slow-down
-/// entry in force under that pool and its cycle from its pace. Its burn unit is the selector's read of its account, an
-/// overage whose evidence names no reset standing for `fallback_ms` past its observation. The unit and the slow-down
-/// entry depend on the account and the pool alone, so each is read once beside the runway. The set a pin's move read
-/// plans among depends on the pool, the pin's model and its lane's speed alone, so `standing_eligible` builds it once
+/// those windows there reads the same runway. A pin whose next request the selector would move or refuse at a line
+/// reads a runway of 0 on the line's window instead (`standing_line_window`), read per pin, since the pin's bind and
+/// its lane decide it. Each pin reads its account's factor and realized speed from the slow-down entry in force under
+/// that pool and its cycle from its pace. Its burn unit is the selector's read of its account, an overage whose
+/// evidence names no reset standing for `fallback_ms` past its observation. The unit and the slow-down entry depend on
+/// the account and the pool alone, so each is read once beside the runway. The set a pin's move read and its line read
+/// plan among depends on the pool, the pin's model and its lane's speed alone, so `standing_eligible` builds it once
 /// per pool, model and speed. A sibling's demand projection, which each move read ranks it by, depends on the pool and
 /// the account alone, so the ask projects each sibling once per pool.
 fn pins_standing(
@@ -3522,14 +3524,6 @@ fn pins_standing(
                     None,
                 ),
             };
-            let (runway_ms, runway_bounded, binding) = match runway {
-                None => (None, None, None),
-                Some((runway_ms, binding)) => (
-                    runway_ms,
-                    Some(runway_ms.is_some()),
-                    binding.map(|binding| binding.window),
-                ),
-            };
             let cycle_ms = state.pin_pace(&pin.key()).and_then(|pace| pace.cycle_ms);
             let fast = lane_is_fast(&pin.lane);
             let eligible: &[Candidate] = match pool {
@@ -3539,6 +3533,28 @@ fn pins_standing(
                         standing_eligible(state, snapshot, pool, &pin.model, fast, now, fallback_ms)
                     }),
                 None => &[],
+            };
+            let line = pool.and_then(|pool| {
+                standing_line_window(
+                    state,
+                    snapshot,
+                    &affinity,
+                    pool,
+                    eligible,
+                    &pin,
+                    now,
+                    fallback_ms,
+                    &projections,
+                )
+            });
+            let (runway_ms, runway_bounded, binding) = match (line, runway) {
+                (Some(window), _) => (Some(0), Some(true), Some(window.to_string())),
+                (None, None) => (None, None, None),
+                (None, Some((runway_ms, binding))) => (
+                    runway_ms,
+                    Some(runway_ms.is_some()),
+                    binding.map(|binding| binding.window),
+                ),
             };
             let read = standing_move_read(
                 state,
@@ -3767,12 +3783,15 @@ impl DisplayRow {
 /// The runway of the pin or the record on its own account and after a move to each other eligible account.
 ///
 /// The candidates are `standing_eligible`'s set for the pool of the key, the model and the lane's speed, the standard
-/// lane for a record, without the row's own account. A live pin's own runway is `standing_runway`'s, the one
-/// `pins_standing` answers, and an account that projects none of the model's windows reads unbounded with no window, as
-/// `pins_standing` reads it. A live pin reads each candidate as `standing_move_read` shapes its reads, with its own
-/// figures under `Judge::Move`. A record reads its own account and each candidate as the selector reads it for the
-/// agent's next request, with the record's figures over the pool's fresh prior under `Judge::Placement`, and its own
-/// runway is `None` where its account left the eligible set. A key whose pool left the registry has no candidates.
+/// lane for a record, without the row's own account. A live pin's own runway is the one `pins_standing` answers: 0 on
+/// the line's window where `standing_line_window` names one, else `standing_runway`'s, and an account that projects
+/// none of the model's windows reads unbounded with no window, as `pins_standing` reads it. A live pin reads each
+/// candidate as `standing_move_read` shapes its reads, with its own figures under `Judge::Move`. A record reads its own
+/// account and each candidate as the selector reads it for the agent's next request, with the record's figures over
+/// the pool's fresh prior under `Judge::Placement`, and its own runway is `None` where its account left the eligible
+/// set. Each read of a candidate is 0 on the line's window where `line_zeroes` names one under the read's judge, and
+/// `granted_runway`'s otherwise. The line read of a record's own account takes the request as one of the class `hold`
+/// where the record's bind is of that class. A key whose pool left the registry has no candidates.
 fn session_runways(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -3825,35 +3844,67 @@ fn session_runways(
         snapshot,
         state,
     };
-    let read =
-        |candidate: &str| granted_runway(ctx, pool, &request, figures, candidate, now, judge);
+    let read = |request: &SelectRequest, candidate: &str| match line_zeroes(
+        state, snapshot, pool, request, candidate, &eligible, judge, now,
+    ) {
+        Some(window) => (Some(0), Some(window.to_string())),
+        None => granted_runway(ctx, pool, request, figures, candidate, now, judge),
+    };
+    let binding = |window: &str| {
+        let tier = snapshot.priced_tier(account_id).unwrap_or_default();
+        let projection = projection_of(
+            state,
+            snapshot,
+            pool,
+            account_id,
+            tier,
+            window,
+            now,
+            BurnRead::Achieved,
+        )?;
+        Some(BindingWindow::of(pool, window, &projection))
+    };
     let own = match row {
-        Stood::Row(_) => Some(
-            standing_runway(state, snapshot, pool, account_id, model, now).map_or(
-                unbounded,
-                |(runway_ms, window)| OwnRunway { runway_ms, window },
-            ),
+        Stood::Row(pin) => Some(
+            match standing_line_window(
+                state,
+                snapshot,
+                &affinity,
+                pool,
+                &eligible,
+                pin,
+                now,
+                fallback_ms,
+                &memo,
+            ) {
+                Some(window) => OwnRunway {
+                    runway_ms: Some(0),
+                    window: binding(window),
+                },
+                None => standing_runway(state, snapshot, pool, account_id, model, now).map_or(
+                    unbounded,
+                    |(runway_ms, window)| OwnRunway { runway_ms, window },
+                ),
+            },
         ),
-        Stood::Lapsed(_) => eligible
+        Stood::Lapsed(record) => eligible
             .iter()
             .any(|candidate| candidate.account_id == account_id)
             .then(|| {
-                let (runway_ms, window) = read(account_id);
-                let tier = snapshot.priced_tier(account_id).unwrap_or_default();
-                let window = window.and_then(|window| {
-                    let projection = projection_of(
-                        state,
-                        snapshot,
-                        pool,
-                        account_id,
-                        tier,
-                        &window,
-                        now,
-                        BurnRead::Achieved,
-                    )?;
-                    Some(BindingWindow::of(pool, &window, &projection))
-                });
-                OwnRunway { runway_ms, window }
+                // `run` sends the next request of a session that the record's bind holds to the recorded account.
+                let held = record
+                    .bind
+                    .as_ref()
+                    .is_some_and(|bind| bind.class == BindClass::Hold)
+                    .then(|| SelectRequest {
+                        portability: Portability::Hold,
+                        ..request.clone()
+                    });
+                let (runway_ms, window) = read(held.as_ref().unwrap_or(&request), account_id);
+                OwnRunway {
+                    runway_ms,
+                    window: window.and_then(|window| binding(&window)),
+                }
             }),
     };
     let moves = eligible
@@ -3862,7 +3913,7 @@ fn session_runways(
         .filter(|candidate| *candidate != account_id)
         .map(|candidate| MoveRunway {
             account_id: candidate.to_string(),
-            runway_ms: read(candidate).0,
+            runway_ms: read(&request, candidate).0,
         })
         .collect();
     (own, moves)
@@ -4753,6 +4804,7 @@ impl Task {
                                 eligible,
                                 pin,
                                 now,
+                                fallback_ms,
                                 &projections,
                             ) {
                                 holds.spent_moves.insert(pin.key());

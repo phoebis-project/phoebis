@@ -1907,6 +1907,84 @@ fn refuses(line: Line, pool: &PoolRow, request: &SelectRequest) -> bool {
     line.refuses_on(pool) && !(line == Line::Fable && placed_auxiliary_only(request))
 }
 
+/// The window of the line where the selector would not serve `pin`'s next request on its own account: `closed_at`
+/// names a line there for the window the pin's model is judged in, `migrate_when_spent` is on, and the line refuses
+/// the request or the spent rule moves the pin, which holds no bind of the class `hold`, to a destination that
+/// `standing_spent_move` finds. `None` for a pin on the fast lane and where the selector renews the pin in place.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn standing_line_window(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    affinity: &AffinityMap,
+    pool: &PoolRow,
+    eligible: &[Candidate],
+    pin: &PinRow,
+    now: i64,
+    fallback_ms: i64,
+    memo: &ProjectionMemo,
+) -> Option<&'static str> {
+    if lane_is_fast(&pin.lane) || !pool.shedding.migrate_when_spent {
+        return None;
+    }
+    let window = window_for(&pin.model);
+    let closed = closed_at(state, snapshot, pool, &pin.account_id, window, now)?;
+    let moved = || {
+        pin.bind
+            .as_ref()
+            .is_none_or(|bind| bind.class != BindClass::Hold)
+            && standing_spent_move(
+                state,
+                snapshot,
+                affinity,
+                pool,
+                eligible,
+                pin,
+                now,
+                fallback_ms,
+                memo,
+            )
+    };
+    (refuses(closed.line, pool, &standing_request(pin, now)) || moved()).then_some(closed.window)
+}
+
+/// The window of the line on `candidate` that takes a read of `request` under `judge` to 0: under `Judge::Move` each
+/// line that `closed_to` names, since the destination gate drops the account, and under `Judge::Placement` a line
+/// that refuses the request or that steers while `closed_to` names no line for another account of `eligible`, and
+/// for a request of `Portability::Hold` a line that refuses it under `migrate_when_spent` alone. `None` for a request
+/// that draws credits and where no line closes `candidate`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn line_zeroes(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    request: &SelectRequest,
+    candidate: &str,
+    eligible: &[Candidate],
+    judge: Judge,
+    now: i64,
+) -> Option<&'static str> {
+    let window = window_for(&request.canonical_model);
+    let draw = Draw::of(request);
+    let closed = closed_to(state, snapshot, pool, candidate, window, draw, now)?;
+    let zeroes = match judge {
+        Judge::Move => true,
+        Judge::Placement if request.portability == Portability::Hold => {
+            pool.shedding.migrate_when_spent && refuses(closed.line, pool, request)
+        }
+        // A steering line binds a request judged in `seven_day` alone, for which step 6 reads no allowance, so its
+        // partition falls through to the closed accounts only where a line closes each eligible account.
+        Judge::Placement => {
+            refuses(closed.line, pool, request)
+                || eligible.iter().any(|other| {
+                    other.account_id != candidate
+                        && closed_to(state, snapshot, pool, &other.account_id, window, draw, now)
+                            .is_none()
+                })
+        }
+    };
+    zeroes.then_some(closed.window)
+}
+
 /// The instant an account serves a request judged in `window` again once each spent window and the closing windows of
 /// the line `closed` names have reset, with the key of the window that resets last and, where that window is the
 /// line's, the line: the latest of the spent windows' resets (`spent_until`) and the line's dated end, the spent
@@ -7758,8 +7836,9 @@ pub(crate) fn standing_move_read(
 /// Whether the spent rule's destination test finds a sibling for `pin`'s next turn among `eligible`, the set
 /// `standing_eligible` answers for the pin's pool, model and lane speed, under `pool`, the pool of the pin's key. It
 /// reads the destination test and not the wait in place, so inside the last retry bound ahead of an idle limit it can
-/// name a pin whose turn the rule would hold for its window's reset. `memo` holds the siblings' projections for every
-/// pin of one ask.
+/// name a pin whose turn the rule would hold for its window's reset. The test reads a sibling's overage evidence that
+/// names no reset as standing for `fallback_ms` past its observation, as a request carries the figure. `memo` holds the
+/// siblings' projections for every pin of one ask.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn standing_spent_move(
     state: &RoutingState,
@@ -7769,9 +7848,13 @@ pub(crate) fn standing_spent_move(
     eligible: &[Candidate],
     pin: &PinRow,
     now: i64,
+    fallback_ms: i64,
     memo: &ProjectionMemo,
 ) -> bool {
-    let request = standing_request(pin, now);
+    let request = SelectRequest {
+        fallback_ms,
+        ..standing_request(pin, now)
+    };
     let ctx = ReadContext {
         memo: Some(memo),
         ..ReadContext::new(state, snapshot, affinity)

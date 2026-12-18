@@ -28,6 +28,12 @@ the first release, 0.1.0.
   pool or key whose `auto_mode_server` stood off sends both upstream from the upgrade on and its sessions' tool uses
   are reviewed upstream ([Auto mode behind the router](relay.md#auto-mode-behind-the-router)), where the releases up to
   0.4.1 cut both under an off setting and record such a request `stripped`.
+- A pin's runway and a move's minutes read `0` at a line where the router moves the session or refuses its next
+  request, with the line's window as the window that binds the pin: `runway_minutes` and `binding_window` of a pin on
+  the allowance route, `own` and `moves` of the session route's `runway`, and `runway_ms` of `GET /admin/sessions`
+  ([The allowance route](relay.md#the-allowance-route)), where the releases up to 0.4.1 read the runway to the window's
+  ceiling at each line and a move's minutes by its fit alone. A pin that the router renews in place at a line keeps its
+  runway to the window's ceiling, and a lapsed pin's runways follow the placement of its next request.
 
 ## 0.4.1
 

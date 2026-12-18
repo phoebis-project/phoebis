@@ -8470,6 +8470,242 @@ async fn the_probe_holds_name_a_line_and_the_pin_its_spent_rule_would_move() {
     );
 }
 
+const FABLE: &str = "claude-fable-5-1";
+
+/// `priced_config` with the Fable week's factor at 0.5, so an account's Fable line stands at half its Fable week left.
+fn fable_line_config() -> RouterConfig {
+    RouterConfig {
+        share: priced_config()
+            .share
+            .with_week_factor(|window, _| (window == SEVEN_DAY_FABLE).then_some(0.5)),
+        ..priced_config()
+    }
+}
+
+/// `account`'s 5-hour window at `five_hour` with no reset, and its 7-day window at `seven_day` and its Fable week at
+/// 0.20 until 48 hours past `AT`, read at `AT`. Under `fable_line_config` the Fable line's figure is 0.5 times the
+/// Fable week's 0.80 left, 0.40, so a 7-day reading of 0.70 leaves a room of 0.30 under it and one of 0.20 a room of
+/// 0.80 clear of it.
+fn fable_week_reading(account: &str, five_hour: f64, seven_day: f64) -> Report {
+    let reading = |utilization: f64, reset: Option<i64>| WindowReading {
+        utilization,
+        reset,
+        observed_at: AT,
+        source: WindowSource::Head,
+        plan: None,
+        tier: None,
+    };
+    let reset = Some(AT + 48 * HOUR);
+    observed(
+        account,
+        sample(AT)
+            .with(FIVE_HOUR, reading(five_hour, None))
+            .with(SEVEN_DAY, reading(seven_day, reset))
+            .with(SEVEN_DAY_FABLE, reading(0.20, reset)),
+    )
+}
+
+/// Edits the pool `p` in the store and reloads the router's snapshot.
+async fn edit_pool(store: &Store, handle: &RouterHandle, edit: impl FnOnce(&mut PoolRow)) {
+    let mut pool = store.pool("p").unwrap().unwrap();
+    edit(&mut pool);
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    handle.reload().await.unwrap();
+}
+
+/// `edit_pool` to `protect_fable_allowance` at `protect` and `migrate_when_spent` at `migrate`.
+async fn line_rule(
+    store: &Store,
+    handle: &RouterHandle,
+    protect: phoebis_store::ProtectFableAllowance,
+    migrate: bool,
+) {
+    edit_pool(store, handle, |pool| {
+        pool.protect_fable_allowance = protect;
+        pool.shedding.migrate_when_spent = migrate;
+    })
+    .await;
+}
+
+/// The Sonnet pin of `s1`, burning 10 input tokens a second, and the Fable pin of `s2`, burning none, on `a` of the
+/// pool `p` over `members`, each read at 5-hour 0.10 and at its 7-day reading by `fable_week_reading`, at the clock
+/// `now` set to `AT`.
+async fn at_the_fable_line(
+    members: &[(&str, f64)],
+    now: &Arc<AtomicI64>,
+) -> (Arc<Store>, RouterHandle) {
+    let ids: Vec<&str> = members.iter().map(|(id, _)| *id).collect();
+    let store = shedding_store(&ids);
+    for id in &ids {
+        with_tier(&store, id);
+    }
+    for pin in [
+        stored_pin(&store, "s1", "a", 1, 10.0),
+        PinRow {
+            model: FABLE.into(),
+            lane: lane_key(FABLE, "standard", "none", "-"),
+            ..stored_pin(&store, "s2", "a", 2, 0.0)
+        },
+    ] {
+        store.upsert_pin(&pin).unwrap();
+    }
+    now.store(AT, Ordering::SeqCst);
+    let handle = spawn(store.clone(), clock(now), fable_line_config()).unwrap();
+    for (id, seven_day) in members {
+        handle
+            .report(fable_week_reading(id, 0.10, *seven_day))
+            .await;
+    }
+    handle.samples().await.unwrap();
+    (store, handle)
+}
+
+/// The standing `runway_ms`, `runway_bounded` and `binding` of `session`'s pin.
+async fn standing_runway_of(
+    handle: &RouterHandle,
+    session: &str,
+) -> (Option<i64>, Option<bool>, Option<String>) {
+    let standing = handle.pins_standing().await.unwrap();
+    let pin = standing
+        .iter()
+        .find(|p| p.pin.session_id == session)
+        .unwrap_or_else(|| panic!("no pin of {session}: {standing:?}"));
+    (pin.runway_ms, pin.runway_bounded, pin.binding.clone())
+}
+
+/// A runway of 0 that the 7-day window binds, as a pin reads it at a line on that window.
+fn zero_on_the_week() -> (Option<i64>, Option<bool>, Option<String>) {
+    (Some(0), Some(true), Some(SEVEN_DAY.to_string()))
+}
+
+#[tokio::test]
+async fn a_pins_runway_reads_0_at_a_refusing_line_and_its_runway_where_the_selector_renews_it() {
+    use phoebis_store::ProtectFableAllowance;
+    let now = Arc::new(AtomicI64::new(AT));
+    let (store, handle) = at_the_fable_line(&[("a", 0.70), ("b", 0.70)], &now).await;
+    // The Sonnet pin's 0.1 of the 5-hour window an hour fills the 0.85 under its ceiling in eight and a half hours,
+    // ahead of the 7-day window's 0.30 at a sixth of that burn in eighteen. The Fable pin burns nothing, so it reads
+    // the account's runway, and the Fable line binds no Fable request.
+    let runway = (
+        Some(8 * HOUR + HOUR / 2),
+        Some(true),
+        Some(FIVE_HOUR.to_string()),
+    );
+    line_rule(&store, &handle, ProtectFableAllowance::Refuse, true).await;
+    assert_eq!(
+        (
+            standing_runway_of(&handle, "s1").await,
+            standing_runway_of(&handle, "s2").await
+        ),
+        (zero_on_the_week(), runway.clone()),
+        "the line refuses the Sonnet pin's next request"
+    );
+    let generation = handle.snapshot().key("k").unwrap().created_at;
+    let own = handle
+        .session_standing("k", generation, "s1")
+        .await
+        .unwrap()
+        .display
+        .and_then(|display| display.own)
+        .map(|own| (own.runway_ms, own.window.map(|window| window.window)));
+    assert_eq!(
+        own,
+        Some((Some(0), Some(SEVEN_DAY.to_string()))),
+        "the session route's own runway reads the allowance route's"
+    );
+    line_rule(&store, &handle, ProtectFableAllowance::Steer, true).await;
+    assert_eq!(
+        standing_runway_of(&handle, "s1").await,
+        runway,
+        "with b at the line too, the selector renews the pin at a steering line"
+    );
+    line_rule(&store, &handle, ProtectFableAllowance::Refuse, false).await;
+    assert_eq!(
+        standing_runway_of(&handle, "s1").await,
+        runway,
+        "with `migrate_when_spent` off a line binds placements and moves alone"
+    );
+}
+
+#[tokio::test]
+async fn a_pins_runway_reads_0_at_a_steering_line_where_the_spent_rule_moves_it_to_an_open_sibling()
+{
+    use phoebis_store::ProtectFableAllowance;
+    let now = Arc::new(AtomicI64::new(AT));
+    let (store, handle) = at_the_fable_line(&[("a", 0.70), ("b", 0.70), ("c", 0.20)], &now).await;
+    line_rule(&store, &handle, ProtectFableAllowance::Steer, true).await;
+    assert_eq!(standing_runway_of(&handle, "s1").await, zero_on_the_week());
+}
+
+#[tokio::test]
+async fn a_pins_runway_reads_0_where_a_noted_close_holds_its_account_within_the_margin() {
+    let store = shedding_store(&["a", "b"]);
+    with_tier(&store, "a");
+    with_tier(&store, "b");
+    let mut pool = store.pool("p").unwrap().unwrap();
+    pool.weekly_ceiling = 0.9;
+    store.update_pool(&pool, pool.updated_at, "test").unwrap();
+    store
+        .upsert_pin(&stored_pin(&store, "s1", "a", 1, 10.0))
+        .unwrap();
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(store, clock(&now), priced_config()).unwrap();
+    // a's 7-day window stands at the ceiling, so a fresh session's selection lands on b and notes a's close.
+    handle.report(windows("a", 0.10, 0.90, AT)).await;
+    handle.report(windows("b", 0.10, 0.10, AT)).await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        landed_on(handle.select(request(&handle, None, AT)).await.unwrap()).0,
+        "b"
+    );
+    now.store(AT + 1_000, Ordering::SeqCst);
+    handle.report(windows("a", 0.10, 0.89, AT + 1_000)).await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        standing_runway_of(&handle, "s1").await,
+        zero_on_the_week(),
+        "within the margin the noted close holds a at the line"
+    );
+}
+
+#[tokio::test]
+async fn inside_the_fallback_a_sibling_in_overage_with_no_reset_takes_no_pin_off_a_steering_line() {
+    use phoebis_store::ProtectFableAllowance;
+    let now = Arc::new(AtomicI64::new(AT));
+    let (store, handle) = at_the_fable_line(&[("a", 0.70), ("b", 0.20)], &now).await;
+    edit_pool(&store, &handle, |pool| {
+        pool.overage_policy = OveragePolicy::PreferPlan;
+        pool.protect_fable_allowance = ProtectFableAllowance::Steer;
+    })
+    .await;
+    // Evidence that names no reset stands for the router's cooldown fallback of a minute past its observation.
+    handle
+        .report(Report::Overage {
+            account_id: "b".into(),
+            evidence: phoebis_routing::OverageEvidence {
+                in_use: true,
+                since: Some(AT),
+                reset: None,
+                observed_at: AT,
+                source: phoebis_routing::EvidenceSource::Head,
+                incarnation: 1,
+            },
+            incarnation: 1,
+        })
+        .await;
+    assert_eq!(
+        (
+            handle.probe_holds().await.unwrap().spent_moves,
+            standing_runway_of(&handle, "s1").await
+        ),
+        (
+            HashSet::new(),
+            (Some(8 * HOUR + HOUR / 2), Some(true), Some(FIVE_HOUR.to_string()))
+        ),
+        "under `prefer_plan` b in overage is no destination, so the selector renews the pin at the steering line"
+    );
+}
+
 #[tokio::test]
 async fn two_pending_spend_heads_of_one_account_fold_to_the_newer() {
     let store = seeded_oauth(&["a"]);
@@ -22722,6 +22958,133 @@ mod session_standing {
             .report(cooled("a", "account", AT + HOUR, "rate_limit", FIVE_HOUR))
             .await;
         assert_eq!(runways(standing(&handle, "s1").await), (None, b));
+    }
+
+    #[tokio::test]
+    async fn a_move_onto_a_sibling_at_a_line_reads_no_runway_while_its_fit_reads_fits() {
+        use phoebis_store::ProtectFableAllowance;
+        let now = Arc::new(AtomicI64::new(AT));
+        // b's 7-day room stands under its Fable line, where the pin's burn fits it to the ceiling.
+        let (store, handle) = at_the_fable_line(&[("a", 0.20), ("b", 0.70)], &now).await;
+        line_rule(&store, &handle, ProtectFableAllowance::Steer, true).await;
+        assert_eq!(
+            standing(&handle, "s1").await.display.unwrap().moves,
+            [MoveRunway {
+                account_id: "b".into(),
+                runway_ms: Some(0),
+            }],
+            "the destination gate drops a sibling that a line closes"
+        );
+    }
+
+    /// The main agent's record of its Sonnet pin of `s1` on `a` under `bind`, beside the pool `p` over `members`, each
+    /// read at its 5-hour and 7-day readings by `fable_week_reading`, at the clock `now` set to `AT`. The record's
+    /// kept 0.1 of the 5-hour window an hour fills the 0.45 under a's ceiling from a reading of 0.5 in four and a half
+    /// hours, ahead of the 7-day window's 0.30 from 0.70 at a sixth of that burn in eighteen.
+    async fn lapsed_beside(
+        members: &[(&str, f64, f64)],
+        bind: Option<PinBind>,
+        now: &Arc<AtomicI64>,
+    ) -> (Arc<Store>, RouterHandle) {
+        let ids: Vec<&str> = members.iter().map(|(id, ..)| *id).collect();
+        let store = shedding_store(&ids);
+        for id in &ids {
+            with_tier(&store, id);
+        }
+        write(
+            &store,
+            &[],
+            &[LapsedAgentRow {
+                bind,
+                ..record(&store, "s1", SONNET, "a", AT - HOUR)
+            }],
+        );
+        now.store(AT, Ordering::SeqCst);
+        let handle = spawn(store.clone(), clock(now), fable_line_config()).unwrap();
+        for (id, five_hour, seven_day) in members {
+            handle
+                .report(fable_week_reading(id, *five_hour, *seven_day))
+                .await;
+        }
+        handle.samples().await.unwrap();
+        (store, handle)
+    }
+
+    /// The display pin's own runway and the name of the window that binds it.
+    async fn own_of(handle: &RouterHandle) -> Option<(Option<i64>, Option<String>)> {
+        standing(handle, "s1")
+            .await
+            .display
+            .unwrap()
+            .own
+            .map(|own| (own.runway_ms, own.window.map(|window| window.window)))
+    }
+
+    /// The runway of `lapsed_beside`'s record on `a`.
+    fn kept_own() -> Option<(Option<i64>, Option<String>)> {
+        Some((Some(4 * HOUR + HOUR / 2), Some(FIVE_HOUR.to_string())))
+    }
+
+    /// An own runway of 0 that the 7-day window binds, as a record reads it at a line on that window.
+    fn zeroed_own() -> Option<(Option<i64>, Option<String>)> {
+        Some((Some(0), Some(SEVEN_DAY.to_string())))
+    }
+
+    #[tokio::test]
+    async fn a_lapsed_pin_keeps_its_read_at_a_steering_line_that_closes_each_eligible_account() {
+        use phoebis_store::ProtectFableAllowance;
+        let now = Arc::new(AtomicI64::new(AT));
+        let (store, handle) =
+            lapsed_beside(&[("a", 0.5, 0.70), ("b", 0.2, 0.70)], None, &now).await;
+        line_rule(&store, &handle, ProtectFableAllowance::Steer, true).await;
+        assert_eq!(
+            own_of(&handle).await,
+            kept_own(),
+            "the steering partition falls through to the closed accounts"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lapsed_pin_reads_0_at_a_steering_line_beside_a_sibling_spent_on_its_five_hour_window(
+    ) {
+        use phoebis_store::ProtectFableAllowance;
+        let now = Arc::new(AtomicI64::new(AT));
+        // b holds no allowance on its 5-hour window, and no line closes it.
+        let (store, handle) =
+            lapsed_beside(&[("a", 0.5, 0.70), ("b", 1.0, 0.20)], None, &now).await;
+        line_rule(&store, &handle, ProtectFableAllowance::Steer, true).await;
+        assert_eq!(
+            own_of(&handle).await,
+            zeroed_own(),
+            "the steering partition drops a for b, which reads no allowance for a request judged in the 7-day window"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_lapsed_pin_under_a_hold_bind_reads_0_at_a_refusing_line_under_migrate_when_spent_alone(
+    ) {
+        use phoebis_store::ProtectFableAllowance;
+        let now = Arc::new(AtomicI64::new(AT));
+        let (store, handle) = lapsed_beside(
+            &[("a", 0.5, 0.70), ("b", 0.2, 0.20)],
+            Some(PinBind {
+                class: BindClass::Hold,
+                start: None,
+            }),
+            &now,
+        )
+        .await;
+        line_rule(&store, &handle, ProtectFableAllowance::Steer, true).await;
+        let steer = own_of(&handle).await;
+        line_rule(&store, &handle, ProtectFableAllowance::Refuse, false).await;
+        let switch_off = own_of(&handle).await;
+        line_rule(&store, &handle, ProtectFableAllowance::Refuse, true).await;
+        let refuse = own_of(&handle).await;
+        assert_eq!(
+            (steer, switch_off, refuse),
+            (kept_own(), kept_own(), zeroed_own()),
+            "the session's next request goes to a, where only a refusing line under `migrate_when_spent` refuses it"
+        );
     }
 
     /// Session `s1`'s turn placed at 1,000 whose renewal at 2,000 read 30 uncached input tokens and 970 from the cache.

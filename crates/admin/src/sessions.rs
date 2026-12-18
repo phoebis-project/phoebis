@@ -90,15 +90,16 @@ pub(crate) struct Session {
     /// The instant the served burn is decayed to, the read's own, so a reader that decays it again from here adds
     /// nothing at the read. Null for a pin never renewed with usage, whose burn has nothing to decay.
     pub burn_at: Option<i64>,
-    /// The time until the pin's account's projection reaches the pool's ceiling on the window that binds among those
-    /// the pin's model draws, with the pin's burn counted once and no rewrite. Null for an unbounded runway and where
-    /// the account projects none of those windows. A window's runway that reaches the earliest of the window's next
-    /// reset and the account's end that lies ahead is unbounded, since the quota resets or the account ends before the
-    /// ceiling is reached.
+    /// 0 where the router would move the pin or refuse its next request at a line that closes its account, and
+    /// otherwise the time until the pin's account's projection reaches the pool's ceiling on the window that binds
+    /// among those the pin's model draws, with the pin's burn counted once and no rewrite. Null for an unbounded runway
+    /// and where the account projects none of those windows. A window's runway that reaches the earliest of the
+    /// window's next reset and the account's end that lies ahead is unbounded, since the quota resets or the account
+    /// ends before the ceiling is reached.
     pub runway_ms: Option<i64>,
     /// Null where the account projects none of the windows the pin's model draws, false for an unbounded runway or one
     /// that reaches the earliest of its window's reset and the account's end that lies ahead, true where `runway_ms` is
-    /// set.
+    /// set, the runway of 0 where the router would move the pin or refuse its next request at a line included.
     pub runway_bounded: Option<bool>,
     /// The pin's account's factor under the slow-down, from the entry in force, null on a row with no pin and where no
     /// entry is in force.
