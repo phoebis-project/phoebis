@@ -6,23 +6,24 @@
 # calls with the committed canned bodies, records each call, keeps serving after a client that drops its tunnel before
 # the handshake, and records a chunked request as an error. The resign example's --write mode leaves a body stamped with
 # the digits the signer computes over its own bytes. drive_login.py logs stub_client.py in by either login method with
-# the authorize URL's state and reads /status and /usage, with the client's key hints in either case, and gives up with
-# its screen saved when the client stops answering or refuses the code. The stub's https calls reach the receiver alone,
-# NO_PROXY or not, and the stub refuses a proxy off loopback. capture-control.sh seeds each login's config directory
-# past the client's first-start screens, records the stub's login and refresh phases in both of its variants, with the
-# refresh run starting from the credentials the login wrote and its inference post reaching the inference receiver past
-# the proxy, moves on past a login the driver gives up on, stops in a phase whose control receiver cannot bind its port,
-# stops where its inference receiver cannot bind its own, ends non-zero at the stop of an inference receiver that bound
-# nothing behind the start's read, removes the capture CA's keys where its exit trap reads a failed receiver, and
-# refuses a real token. capture-through-router.sh stops where its receiver cannot bind its port and hands the check a
-# relative baseline as the directory under the caller's own, and the self-test of rewrite_config.py passes. lib.sh's
-# runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment,
-# its start_receiver runs the receiver isolated, it refuses an output directory at or below the state root ahead of any
-# client, its namespace hides from the client a file that stood in the state root before the run, and it refuses a state
-# root that is a symlink. capture-through-router.sh removes the capture CA's keys by the end of a run that reaches its
-# last line, and where the rewrite refuses its configuration. capture-feature-hellos.sh stops ahead of its hosts file's
-# bind where no namespace of its own stands. Each case runs against the throwaway tree of the harness's own namespace,
-# never the host's /tmp/cc-capture or ~/.claude, and reaches no host off loopback.
+# the whole query of the client's short authorize URL as the state and reads /status and /usage, with the client's key
+# hints in either case, and gives up with its screen saved when the client stops answering or refuses the code. The
+# stub's https calls reach the receiver alone, NO_PROXY or not, and the stub refuses a proxy off loopback.
+# capture-control.sh seeds each login's config directory past the client's first-start screens, records the stub's login
+# and refresh phases in both of its variants, with the refresh run starting from the credentials the login wrote and its
+# inference post reaching the inference receiver past the proxy, moves on past a login the driver gives up on, stops in
+# a phase whose control receiver cannot bind its port, stops where its inference receiver cannot bind its own, ends
+# non-zero at the stop of an inference receiver that bound nothing behind the start's read, removes the capture CA's
+# keys where its exit trap reads a failed receiver, and refuses a real token. capture-through-router.sh stops where its
+# receiver cannot bind its port and hands the check a relative baseline as the directory under the caller's own, and the
+# self-test of rewrite_config.py passes. lib.sh's runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's
+# prefix and never from the caller's environment, its start_receiver runs the receiver isolated, it refuses an output
+# directory at or below the state root ahead of any client, its namespace hides from the client a file that stood in the
+# state root before the run, and it refuses a state root that is a symlink. capture-through-router.sh removes the
+# capture CA's keys by the end of a run that reaches its last line, and where the rewrite refuses its configuration.
+# capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own stands. Each case runs
+# against the throwaway tree of the harness's own namespace, never the host's /tmp/cc-capture or ~/.claude, and reaches
+# no host off loopback.
 set -euo pipefail
 
 # The capture scripts keep the client's directories under the fixed /tmp/cc-capture, which on a developer's host holds
@@ -260,8 +261,8 @@ grep -qxF "resign: $tmp/bare.json: the billing block carries no cch= stamp" "$tm
 
 # --- drive_login.py and stub_client.py ---
 
-# The control capture logs the client in through drive_login.py with no human at the terminal, so the driver has to
-# get through the login menus, paste a code carrying the authorize URL's state, confirm the success screen, and open
+# The control capture logs the client in through drive_login.py with no human at the terminal, so the driver has to get
+# through the login menus, paste a code carrying the state the client's form takes, confirm the success screen, and open
 # and close /status and /usage. stub_client.py plays the client against a receiver of its own, so the recording holds
 # the stub's calls alone. Each run starts from an empty environment holding the variables a capture sets, so no proxy or
 # config directory of the host's reaches the stub, and ANTHROPIC_BASE_URL names the receiver too, so a stray inference
@@ -288,16 +289,18 @@ print(max((e["seq"] for e in entries), default=-1) + 1)
 PY
 }
 
-# A login leaves, from seq $1 on, the stub's code grant with the driver's dummy code and the state of the URL the
-# driver wrote to $2, then the profile, roles and usage reads and no other call, each with the stub's header. The
-# credentials file in $3 holds the canned token, as the client's own would after a login.
+# A login leaves, from seq $1 on, the stub's code grant with the driver's dummy code and the state that the client's
+# form takes from the URL the driver wrote to $2, its state parameter where it carries one and its whole query
+# otherwise, then the profile, roles and usage reads and no other call, each with the stub's header. The credentials
+# file in $3 holds the canned token, as the client's own would after a login.
 check_login() {
   python3 -I - "$login_recording" "$@" <<'PY'
 import json, sys, time, urllib.parse
 
 recording, first, url_file, credentials = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]
 url = open(url_file).read().strip()
-state = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("state", [""])[0]
+query = urllib.parse.urlsplit(url).query
+state = urllib.parse.parse_qs(query).get("state", [query])[0]
 entries = sorted((e for e in json.load(open(recording)) if e["seq"] >= first), key=lambda e: e["seq"])
 calls = [(e.get("target"), e.get("request_line")) for e in entries]
 want = [
@@ -333,7 +336,7 @@ out=$("${stub_env[@]}" CLAUDE_CONFIG_DIR="$tmp/cfg-claude" python3 -I "$driver" 
   --out "$tmp/login" --method claude 2>&1) || status=$?
 [[ "$status" -eq 0 ]] || fail "drive_login.py against the stub exited $status, want 0: $out"
 [[ -s "$tmp/login/login-claude-url.txt" ]] || fail "drive_login.py wrote no login-claude-url.txt: $out"
-grep -qxE 'https://claude\.com/cai/oauth/authorize\?code=true&client_id=stub&state=[A-Za-z0-9_-]{43}' \
+grep -qxE 'https://claude\.ai/oauth/authorize\?z-[A-Za-z0-9_-]{43}' \
   "$tmp/login/login-claude-url.txt" || fail "login-claude-url.txt holds $(<"$tmp/login/login-claude-url.txt")"
 got=$(check_login "$first" "$tmp/login/login-claude-url.txt" "$tmp/cfg-claude/.credentials.json" 2>&1) \
   || fail "after the login run, $got"
@@ -361,16 +364,17 @@ grep -qF 'drive_login.py: no sign of ' "$tmp/hang.err" \
   || fail "drive_login.py against a client that stopped answering printed no timeout message: $out"
 [[ -s "$tmp/hang/login-claude-screen.txt" ]] || fail "drive_login.py left no screen of the client that stopped: $out"
 
-# A pasted code the client refuses leaves the login on an error screen that waits for a key. The same dummy code would
-# be refused again, so the driver cancels the dialog and exits 2 with a message of its own, which tells the refusal
-# from a timeout, and the stub writes no credentials. --timeout bounds a driver that waits on the error screen.
+# A pasted code the client refuses leaves the paste box open, its > at a line start, with the refusal lines under it.
+# The same dummy code would be refused again, so the driver cancels the dialog and exits 2 with a message of its own,
+# which tells the refusal from a timeout behind a /status typed into the paste box, and the stub writes no credentials.
+# --timeout bounds a driver that misses the refusal.
 status=0
 out=$("${stub_env[@]}" CLAUDE_CONFIG_DIR="$tmp/cfg-reject" STUB_REJECT_CODE=1 python3 -I "$driver" --binary "$stub" \
   --cwd "$tmp/cwd" --out "$tmp/reject" --method claude --timeout 10 2>&1) || status=$?
 [[ "$status" -eq 2 ]] || fail "drive_login.py against a refused code exited $status, want 2: $out"
 grep -qF 'drive_login.py: the client answered the pasted code with an error' <<<"$out" \
   || fail "drive_login.py against a refused code printed: $out"
-grep -qF 'Invalid code' "$tmp/reject/login-claude-screen.txt" \
+grep -qF "That doesn't look like the full code." "$tmp/reject/login-claude-screen.txt" \
   || fail "the screen of the refused code holds: $(<"$tmp/reject/login-claude-screen.txt")"
 [[ ! -e "$tmp/cfg-reject/.credentials.json" ]] || fail "the stub wrote credentials after a refused code: $out"
 
@@ -381,7 +385,7 @@ status=0
 out=$("${stub_env[@]}" CLAUDE_CONFIG_DIR="$tmp/cfg-console" python3 -I "$driver" --binary "$stub" --cwd "$tmp/cwd" \
   --out "$tmp/login" --method console 2>&1) || status=$?
 [[ "$status" -eq 0 ]] || fail "drive_login.py --method console against the stub exited $status, want 0: $out"
-grep -qxE 'https://platform\.claude\.com/oauth/authorize\?code=true&client_id=stub&state=[A-Za-z0-9_-]{43}' \
+grep -qxE 'https://platform\.claude\.com/oauth/authorize\?[A-Za-z0-9_-]{44}' \
   "$tmp/login/login-console-url.txt" || fail "login-console-url.txt holds $(<"$tmp/login/login-console-url.txt")"
 got=$(check_login "$first" "$tmp/login/login-console-url.txt" "$tmp/cfg-console/.credentials.json" 2>&1) \
   || fail "after the --method console run, $got"

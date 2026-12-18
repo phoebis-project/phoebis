@@ -5,9 +5,11 @@
 # and the inference post, and exits 1 as the client does against the canned 400. In terminal mode it draws the
 # client's screens as text. It answers /login with the method menu's three entries, the Console sign-in menu after a
 # down arrow (its header repainted over the method menu's the way the client repaints a line), the paste form with
-# the authorize URL, then the code grant, the profile and roles reads and the success screen, and after a return a
-# credentials file holding the token the grant returned. It answers /status with the settings dialog, /usage with the
-# usage read and then the usage dialog, and /exit by exiting 0.
+# the authorize URL in the client's short form, with no state parameter, then, for a code with a # and a state behind
+# it, the code grant carrying that state, the profile and roles reads and the success screen, and after a return a
+# credentials file holding the token the grant returned. It answers a code that lacks either with the client's refusal
+# under its paste box. It answers /status with the settings dialog, /usage with the usage read and then the usage
+# dialog, and /exit by exiting 0.
 #
 # It reaches no host but loopback. Every https call goes through a CONNECT tunnel opened to HTTPS_PROXY whatever
 # NO_PROXY says, so the stub never resolves or dials a control host itself, where urllib's proxy handler would honor
@@ -24,11 +26,10 @@
 # so a recording shows which environment its run had. STUB_HANG=1 makes terminal mode print its prompt and then
 # nothing, as a client stuck on a screen the driver does not know. STUB_LOWER_HINTS=1 draws the key hints of the login
 # and of the two dialogs in lower case, as clients from 2.1.345 on draw "esc to cancel" beside the capitalised form.
-# STUB_REJECT_CODE=1 answers every pasted code with the invalid-code screen the client shows for a code without its
-# state.
+# STUB_REJECT_CODE=1 answers every pasted code with that refusal.
 import http.client, json, os, pathlib, secrets, signal, ssl, sys, termios, time, tty, urllib.parse
 
-AUTHORIZE_URL = "https://claude.com/cai/oauth/authorize"
+AUTHORIZE_URL = "https://claude.ai/oauth/authorize"
 CONSOLE_AUTHORIZE_URL = "https://platform.claude.com/oauth/authorize"
 PROFILE_URL = "https://api.anthropic.com/api/oauth/profile"
 REDIRECT_URI = "https://console.anthropic.com/oauth/code/callback"
@@ -178,16 +179,22 @@ def login_command():
         say("  2. Create an API key (legacy)")
         sys.stdin.readline()
         authorize = CONSOLE_AUTHORIZE_URL
-    state = secrets.token_urlsafe(32)
-    url = f"{authorize}?code=true&client_id=stub&state={state}"
+    # Build 2.1.352 shows each address with a short query and no parameters: z- and 43 characters for the Claude
+    # account, 44 characters for the Console.
+    query = secrets.token_urlsafe(33) if authorize == CONSOLE_AUTHORIZE_URL else f"z-{secrets.token_urlsafe(32)}"
+    url = f"{authorize}?{query}"
     say("Browser didn't open? Use the url below to sign in")
     # The client prints the URL as an OSC 8 hyperlink whose text is the URL, which the driver has to read through.
     say(f"\x1b]8;;{url}\x07{url}\x1b]8;;\x07")
-    say("Paste code here if prompted > ", end="")
+    say("Paste code here if prompted")
+    say("> ", end="")
     code, _, pasted_state = sys.stdin.readline().strip().partition("#")
     if not code or not pasted_state or os.environ.get("STUB_REJECT_CODE") == "1":
-        say("Invalid code. Please make sure the full code was copied")
-        say(hint("Press Enter to retry."))
+        # The client keeps the paste box open, its > at a line start, and draws the refusal under it.
+        say("Paste code here if prompted")
+        say("> ")
+        say("✘ That doesn't look like the full code.")
+        say(" Copy all of it, including the # in the middle.")
         wait_for_escape()
         return
     grant = {

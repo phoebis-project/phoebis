@@ -1,6 +1,10 @@
 # Runs a client's /login, /status and /usage in a pseudo-terminal with no human at it, so the control capture records
 # the code grant and the reads that a login, /status and /usage make. The capture's receiver answers the token exchange
-# with the canned token whatever code it gets, so the driver pastes a dummy code and the login completes.
+# with the canned token whatever code it gets, so the driver pastes a dummy code and the login completes. The client's
+# sign-in form takes a code only with a # and a state behind it, so the paste is DUMMYCODE#<state>, with the authorize
+# URL's state parameter as the state where the URL carries one and its whole query otherwise. Build 2.1.352 shows the
+# short address https://claude.ai/oauth/authorize?z-<43 characters> with no parameter, and its form takes the whole
+# query, z- included. Its code grant then carries a state of the client's own, which the address does not show.
 #
 # Usage: drive_login.py --binary <path> --cwd <dir> --out <dir> --method claude|console [--timeout <seconds>]
 #        drive_login.py --self-test
@@ -13,8 +17,9 @@
 # no socket and sends the client nothing but keystrokes. It writes the authorize URL to <out>/login-<method>-url.txt
 # and every byte the client printed to <out>/login-<method>-screen.txt, so a screen it failed to recognize is readable
 # afterwards. Both files are raw capture output and stay out of the repository. A wait longer than --timeout, a client
-# that exits while the driver still waits on it, or a login that ends on the client's error screen exits 2 once the
-# screen is on disk, which a capture logs and moves past. A run that gets through /exit exits 0.
+# that exits while the driver still waits on it, or a login that the client refuses, on its error screen or under its
+# paste box, exits 2 once the screen is on disk, which a capture logs and moves past. A run that gets through /exit
+# exits 0.
 import argparse, codecs, fcntl, io, os, pty, re, select, signal, struct, sys, termios, time, urllib.parse
 
 # A step's text can arrive in several chunks and the client redraws its screen between steps, so a wait acts on what
@@ -281,7 +286,9 @@ def showing(*texts):
 
 
 LOGIN_SUCCEEDED = showing("Press Enter to continue")
-LOGIN_REFUSED = showing("Press Enter to retry", "Invalid code")
+# Build 2.1.351 draws the last of these lines under its paste box for a code without its # part and leaves the box open
+# with its > at a line start, so login_outcome reads a refusal ahead of the prompt.
+LOGIN_REFUSED = showing("Press Enter to retry", "Invalid code", "That doesn't look like the full code.")
 
 
 def login_outcome(text):
@@ -304,8 +311,9 @@ def drive(terminal, method, url_path):
         url = terminal.wait("the authorize URL", authorize_url)
     with open(url_path, "w") as f:
         f.write(url + "\n")
-    state = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get("state", [""])[0]
-    terminal.press(f"DUMMYCODE#{state}".encode() if state else b"DUMMYCODE")
+    query = urllib.parse.urlsplit(url).query
+    state = urllib.parse.parse_qs(query).get("state", [query])[0]
+    terminal.press(f"DUMMYCODE#{state}".encode())
     outcome = terminal.wait("the login's outcome", login_outcome)
     if outcome == "refused":
         # A retry would paste the same dummy code and fail the same way, so the driver closes the dialog and gives up.
