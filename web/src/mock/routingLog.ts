@@ -1408,7 +1408,7 @@ function readPlacementFits(spec: Spec, candidates: RecordCandidate[], pool: Pool
   }
 }
 
-/** Whether extra usage funds a spent member: an `allow` pool, and credits the record reads unblocked. */
+/** Whether extra usage funds a spent member. */
 const fundedBy = (pool: PoolSeed, credits: RecordCandidate['credits']) => pool.overagePolicy === 'allow' && credits !== null && credits.blocked === null;
 
 /**
