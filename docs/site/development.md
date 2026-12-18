@@ -385,8 +385,11 @@ does in its query, and the connections toward the upstream offer its curves and 
 list on the control plane. The client's Stainless headers and beta lists are recorded in the fixtures alone, which the
 fixture suites compare against, and the relay emits none of them: headers travel as the client sends them, and the beta
 edits and the restored fields are the relay's fixed rules ([The betas](relay.md#the-betas) and [The
-restoration](relay.md#the-restoration)), which do not follow a newer build. A request the profile cannot reproduce is
-refused until the router runs a build re-pinned to the client. To re-pin the profile against a new build:
+restoration](relay.md#the-restoration)), which do not follow a newer build. Among the restored fields are the items of
+the pinned build's first-party head that the restoration admits, `x-claude-1p-request-class` and the beta token
+`tool-provenance-2026-10-26`, which the relay writes for each client from the first build on record with the item:
+2.1.325 for the header and 2.1.318 for the token. A request the profile cannot reproduce is refused until the router
+runs a build re-pinned to the client. To re-pin the profile against a new build:
 
 1. With the build installed under `~/.local/share/claude/versions/<version>`, run
    `scripts/capture-baseline.sh <path-to-claude-binary> <output-dir>`. It refuses to start with a real
@@ -455,9 +458,10 @@ refused until the router runs a build re-pinned to the client. To re-pin the pro
    user placed there. The script refuses a root that is a symlink or that belongs to a user other than the caller or,
    under `sudo`, the invoking user. The script ends with `python3 -I scripts/build-fixtures.py --check --through-router
    --baseline <baseline-dir> <output-dir>`, which must print `fixtures match`. The `Content-Length` and `account_uuid`
-   masks are the only differences the check allows, and it treats the billing fields and the `x-client-request-id` the
-   relay restores on a reduced-shape request as absent rather than masking them, since a field moving from absent to
-   present is the restoration at work. The fresh capture is the baseline because a client run stamps today's date into
+   masks are the only differences the check allows, and it treats the billing fields, `x-client-request-id`,
+   `x-claude-1p-request-class` and the beta token `tool-provenance-2026-10-26` that the relay restores on a
+   reduced-shape request as absent rather than masking them, since a field moving from absent to present is the
+   restoration at work. The fresh capture is the baseline because a client run stamps today's date into
    its own system reminder, which no mask touches. The check re-signs every captured body through `cargo run -p
    phoebis-cch --example resign` unless `--skip-hash-check` is added by hand, so cargo must be on the host. Pair the
    account right before a run: the receiver's throwaway certificate carries `api.anthropic.com` alone, so a token

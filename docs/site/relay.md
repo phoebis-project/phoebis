@@ -145,7 +145,8 @@ the registry, and is kept for `sessions.memory_retention_days` ([sessions](insta
 | `content-encoding` names the router's own coding, or is dropped when the body leaves as identity, and is appended when the client sent none | All | Both | `proxy.upstream_gzip` |
 | `content-length` is the length of the body the router sends | All | Both | None |
 | `host` is `api.anthropic.com` | All | Both | None |
-| `x-client-request-id`, a v4 uuid, when the client sent none: after the client's `x-app` line, else right before the credential | Inference with a restoration context | Both | None, latched off for an account that refused it |
+| `x-claude-1p-request-class: main` when the client sent none: right behind the client's `x-app` line, from client 2.1.325 on ([The restoration](#the-restoration)) | Inference of the class `main` with a restoration context | Both | None, latched off for an account that refused it |
+| `x-client-request-id`, a v4 uuid, when the client sent none: behind the last of the `x-claude-` lines that follow the client's `x-app` line, the restored one among them, right behind `x-app` where no such line follows, else right before the credential | Inference with a restoration context | Both | None, latched off for an account that refused it |
 | Several `anthropic-beta` lines merge into one, each token once in the order sent, the betas below applied to the whole list once, and a line left empty is not sent | All | Both | None |
 | Everything else travels as sent, in the client's order and spelling | All | Both | None |
 
@@ -176,6 +177,7 @@ forwards](claude-ai-features.md#what-the-router-forwards)).
 | `extended-cache-ttl-2025-04-11` | Injected when the leg's TTL is one hour, dropped when it is five minutes, else passed through. Stripped and latched after a `400` naming it, after which the leg sends five minutes | Inference and probe (a count carries no TTL, so its token passes) | The pool's cache TTL policy |
 | `cache-diagnosis-2026-04-07` | Injected with the `diagnostics` member, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `cache_diagnostics` |
 | `thinking-binding-controls-2026-08-01` | Injected where thinking is on and the client's line lacks it, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `thinking_diagnostics` |
+| `tool-provenance-2026-10-26` | Injected from client 2.1.318 on where the client's line lacks it: behind the last of the tokens ahead of it in the pinned build's first-party list that the line holds, or at the end of a line that holds none of them ([The restoration](#the-restoration)). A client-sent one is passed through and never reported as injected | Inference of the class `main` with a restoration context | None, an OAuth account alone |
 | `per-turn-control-2026-07-01` | Read for the cache lane key, passed through | All three | None |
 | `auto-mode-classifier-2026-07-16` | Read with the `auxiliary` class as the marker of a Claude Code client's own classifier call, passed through | All three | None |
 | Any other token | Passed through | All three | None |
@@ -207,6 +209,30 @@ request without the class header is refused before the restoration reads it, so 
 every request and falls back on nothing. A token count has no line to fill, and a probe replays a request as the client
 sent it.
 
+The restoration also writes an item of the pinned build's first-party head that the reduced shape lacks, where the
+request alone gives the value that the first-party client writes for the same request and the item asks nothing of the
+client that a client in the reduced shape does not do. Two items pass that rule, each written only where the request
+lacks it, from the first client build whose first-party head is on record with it:
+
+- `tool-provenance-2026-10-26`, a beta token, at its place in the first-party list ([The betas](#the-betas)), from
+  client 2.1.318 on and toward an OAuth account alone.
+- `x-claude-1p-request-class: main`, a header, right behind the client's `x-app` line, from client 2.1.325 on and
+  toward both account kinds.
+
+The router compares the version that the client's user agent names by the numbers between its dots, so a client before
+an item's first build leaves without that item and keeps the rest of the restoration. The builds from 2.1.311 to
+2.1.317, and from 2.1.319 to 2.1.324 for the header, are not on record, so a build that sent an item first can stand
+before the build the router starts at. Both items go on a request of the class `main` alone: the client pairs its other
+classes with other values of the header, as `auxiliary` with `summary-extraction` and `subagent` with
+`blocking-subagent`, which the request does not give, and each recorded first-party head with the token is an OAuth
+request of the class `main`. A request of another class leaves without either item, and a leg toward an API-key account
+without the token.
+
+The generated `x-client-request-id` goes behind the last of the `x-claude-` lines that follow the client's `x-app` line,
+the restored `x-claude-1p-request-class` among them, and right behind `x-app` where no such line follows, as the
+client's own first-party head orders it. This holds for each client version, the ones before both items' first builds
+included.
+
 The previous request id comes from the router's session memory, keyed on the client's own session id
 ([Clients](routing.md#clients)), and the memory survives a restart ([sessions](installation.md#sessions)). It is filled
 on the conversation classes (`compaction`, `main`, `subagent`, `workflow`) and on a class `auxiliary` request that
@@ -216,11 +242,13 @@ the client sets from the same id it writes into the line, so a request without t
 native client writes none. The auto mode classifier requests are side queries, so the restoration writes no line field
 on them beyond the `cch` placeholder where the line lacks it, and the router records the ones that carry the classifier
 marker as the client's classifier calls, which take no share of a plan window on the account their judged turn ended on
-([Auto mode behind the router](#auto-mode-behind-the-router)). Three things are not restored, because the router cannot:
+([Auto mode behind the router](#auto-mode-behind-the-router)). Four things are not restored, because the router cannot:
 the `advanced-tool-use-2025-11-20` beta, since the client has to run its tool search (`ENABLE_TOOL_SEARCH=true` selects
-it), the global cache scope on the static system block, and `cc_turn_origin` with the five fields after it in the
-client's order (the turn position, the gateway and the project fields), which the router never writes and whose turn
-origin it records when the line carries it.
+it), the global cache scope on the static system block, the header `x-claude-code-sandy-plover` of the first-party head,
+whose value names the tools of the request (`[{"name":"Read"}]` behind one Read call) by rules that no capture shows
+past one request, such as the order of two names, and `cc_turn_origin` with the five fields after it in the client's
+order (the turn position, the gateway and the project fields), which the router never writes and whose turn origin it
+records when the line carries it.
 
 ## Client drift
 
@@ -416,10 +444,10 @@ the wire before its HTTP parser reads it, since the parser keeps no spelling a s
 the hop-by-hop and forwarding headers, puts the account's credential where the client put the key, and edits
 `anthropic-beta` as [The betas](#the-betas) lists. It owns `Host` and `Content-Length`, and adds nothing for a header
 the client left out beyond what [The header edits](#the-header-edits) lists: the credential slot a request without one
-gets, a `content-encoding` line when the body leaves gzip and the client sent none, the restored `x-client-request-id`
-and an `anthropic-beta` line for a beta it injects, so any Claude Code version relays on its own shape rather than a
-guessed one. A client's `Expect: 100-continue` is dropped: the router writes the body right behind the head, so the
-upstream would otherwise wait for a continue the router never sends.
+gets, a `content-encoding` line when the body leaves gzip and the client sent none, the restored
+`x-claude-1p-request-class` and `x-client-request-id`, and an `anthropic-beta` line for a beta it injects, so any Claude
+Code version relays on its own shape rather than a guessed one. A client's `Expect: 100-continue` is dropped: the router
+writes the body right behind the head, so the upstream would otherwise wait for a continue the router never sends.
 
 The proxy listener speaks HTTP/1.1 and no HTTP/2. An HTTP/2 client's head would reach the router through its HTTP
 library's own map, in that library's own spelling, which is the silently different outbound shape the pass-through

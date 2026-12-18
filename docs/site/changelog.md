@@ -68,8 +68,15 @@ the first release, 0.1.0.
   the list in its ClientHello, on both planes. The router's usage read, its read of the limit resets and its use of a
   reset carry the user agent `claude-cli/2.1.352 (external, cli)`, and its profile, roles and models reads carry
   `claude-code/2.1.352`. `GET /admin/settings` and `GET /admin/system` answer the profile
-  `claude-code-2.1.352-linux-x64`. The releases up to 0.4.1 offer none of the three algorithms, name 2.1.310 in those
-  agents and answer the profile `claude-code-2.1.310-linux-x64`.
+  `claude-code-2.1.352-linux-x64`. A restored request of the class `main` carries `x-claude-1p-request-class: main`
+  from client 2.1.325 on, toward both account kinds, and the beta token `tool-provenance-2026-10-26` from client
+  2.1.318 on, toward an OAuth account alone, each where the client sent none ([The
+  restoration](relay.md#the-restoration)). A request of another class leaves without either, and a request toward an
+  API-key account without the token. The router restores no `x-claude-code-sandy-plover`, whose value names the tools
+  of the request. A restored request of each client carries `x-client-request-id` behind the client's `x-claude-`
+  lines that follow `x-app`. The releases up to 0.4.1 offer none of the three algorithms, name 2.1.310 in those agents,
+  answer the profile `claude-code-2.1.310-linux-x64`, restore neither item and put `x-client-request-id` right behind
+  `x-app`.
 
 ## 0.4.1
 
