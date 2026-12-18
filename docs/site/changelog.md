@@ -39,7 +39,12 @@ the first release, 0.1.0.
   the allowance route, `own` and `moves` of the session route's `runway`, and `runway_ms` of `GET /admin/sessions`
   ([The allowance route](relay.md#the-allowance-route)), where the releases up to 0.4.1 read the runway to the window's
   ceiling at each line and a move's minutes by its fit alone. A pin that the router renews in place at a line keeps its
-  runway to the window's ceiling, and a lapsed pin's runways follow the placement of its next request.
+  runway to the window's ceiling, and a lapsed pin's runways follow the placement of its next request. On a pool whose
+  `migrate_when_spent` is on, whose `overage_policy` is `prefer_plan` and whose `protect_fable_allowance` is `steer`, a
+  keepalive probe of a session whose account stands at the Fable line goes out while each sibling open to the session
+  holds overage evidence that names no reset, for `routing.cooldown_fallback_seconds` behind that evidence, since the
+  router renews the pin in place there ([How a probe works](keepalive.md#how-a-probe-works)), where the releases up to
+  0.4.1 hold the probe as `spent`.
 - An account's burn, projection and runways keep the decaying burn of a pin whose agent ended
   ([Moves](routing.md#moves)), where the releases up to 0.4.1 drop that burn at the agent's end, so an account whose
   usage short-lived subagents carry reads a higher burn and a nearer wall. On such an account a 5-hour round can fire
