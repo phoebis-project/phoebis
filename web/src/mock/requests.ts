@@ -647,7 +647,8 @@ const rateLimitCooldown = (windows: AttemptWindow[], answeredAt: number, retryAf
 const CHAIN_FROM = new Map<string, number>();
 /**
  * The relay's estimate of a token count's body, by request id, for a count that answered as drawn. The router stores
- * no usage for a token count, while its decision record reads the estimate.
+ * no usage for a token count, while its decision record reads the estimate, and its captured answer reads it as the
+ * upstream's count.
  */
 export const COUNTED_BODY_TOKENS = new Map<string, number>();
 
@@ -1504,7 +1505,7 @@ function storyRow(seed: StorySeed): RequestLog {
       accountId: a.accountId,
       accountKind: kindOf(a.accountId),
       // A failover's leg waits for `walkSessionTurns`, which reads where it landed.
-      cacheMissReason: !answer || kind === 'count_tokens' || index > 0 || seed.unfiled ? null : !oauth ? null : seed.pending ? 'pending' : 'none',
+      cacheMissReason: !answer || !forwarded || kind === 'count_tokens' || index > 0 || seed.unfiled ? null : !oauth ? null : seed.pending ? 'pending' : 'none',
       cooldownSet: a.cooldown ? { reason: a.cooldown.reason, until: iso(a.cooldown.until) } : null,
       durationMs: a.ms,
       // Read off the day's rows with the previous size (`walkSessionTurns`).
@@ -3056,12 +3057,19 @@ function costFiguresOf(r: RequestLog): Pick<RequestLog, 'costEquivalent' | 'cost
 }
 
 /**
+ * Whether the relay answered `r` with an error of its own behind its serving attempt's 200 head. `Relay::unreadable`
+ * (`crates/relay/src/messages.rs`) completes such a request with no usage, no response facts and no published chunk,
+ * and the ledger stores no response body for an empty assembly (`crates/ledger/src/assemble.rs`).
+ */
+export const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean => servingAttempt(r)?.upstreamStatus === 200 && r.status !== 200;
+
+/**
  * The serving attempt's two counts as the route answers them: none for a token count, whose answer the router stores
- * no usage for, none for a request whose serving attempt answered no 200 or that no attempt served, and no output
- * count for a stream that ended before its answer reported one.
+ * no usage for, none for a request whose serving attempt answered no 200, that no attempt served or that the relay
+ * answered itself, and no output count for a stream that ended before its answer reported one.
  */
 function storedTokensOf(r: RequestLog, last: Attempt | null): RequestLog['storedTokens'] {
-  if (r.kind === 'count_tokens' || last?.upstreamStatus !== 200) return { input: null, output: null };
+  if (r.kind === 'count_tokens' || last?.upstreamStatus !== 200 || answeredByRelay(r)) return { input: null, output: null };
   return { input: r.usage.input, output: OUTPUT_UNREPORTED_IDS.has(r.id) ? null : r.usage.output };
 }
 
@@ -3141,7 +3149,8 @@ function phaseRequests() {
  * that stayed draws, `none` on a story row, which draws nothing. A turn behind a sweep leaves no account, so its member
  * travels as sent, and where it lands off the account that answered its agent's last turn, that account alone holds the
  * message it names: it files `previous_message_not_found`, the comparison drawn and set aside so every later draw keeps
- * its place. A row stored before the relay filed its words keeps its null.
+ * its place. A row stored before the relay filed its words keeps its null, and a token count and a request that the
+ * relay answered itself (`answeredByRelay`) file none.
  */
 function walkSessionTurns() {
   const rows = new Map<string, { accountId: string; at: number; auxiliaryOnly: boolean; ended: boolean; refreshedAt: number; size: number | null }>();
@@ -3190,7 +3199,7 @@ function walkSessionTurns() {
         a.entryExpired = a.previousInputTokens === null || warmUntil === null ? null : selectedAt >= warmUntil;
         releasedHere = a.previousInputTokens !== null && ended;
       }
-      if (a.upstreamStatus !== 200 || r.kind === 'count_tokens' || UNFILED_IDS.has(r.id)) return;
+      if (a.upstreamStatus !== 200 || r.kind === 'count_tokens' || UNFILED_IDS.has(r.id) || answeredByRelay(r)) return;
       const named = !firstTurn && r.kind !== 'probe' && (left === undefined || left === a.accountId);
       // As the relay closes an answered attempt: `not_requested` where its body carried no diagnostics member,
       // `not_returned` where it carried one and the answer drew no reason, else the reason the upstream compared. An
@@ -3280,7 +3289,8 @@ interface ThinkingHistory {
  * The blocks each answered attempt's upstream dropped from the request's history, read off the rows as they finally
  * stand, per pin key (key, session, agent and canonical model) in arrival order, since a block binds by the model that
  * wrote it. An attempt reports where the request's head carried the thinking-binding token and the attempt answered,
- * a token count aside, whose answer holds no list.
+ * a token count aside, whose answer holds no list, and a request that the relay answered itself (`answeredByRelay`),
+ * whose trace completes with no response facts.
  *
  * From a compaction on, the client sends one standing block, which the account that answered the pin key's last
  * answered turn ahead of the compaction wrote, or the compaction turn's own where none stands. A report on that account
@@ -3309,7 +3319,7 @@ function fillDroppedBlocks() {
         carries = true;
       }
       let dropped: InputTransformations | null = null;
-      if (token !== null && r.kind !== 'count_tokens' && a.upstreamStatus === 200) {
+      if (token !== null && r.kind !== 'count_tokens' && a.upstreamStatus === 200 && !answeredByRelay(r)) {
         const binds = bindsThinking(r.canonicalModel);
         const away = binds && history.compacted && history.carriedBy !== a.accountId;
         const left = binds ? history.thinkers.filter((id) => id !== a.accountId).length : 0;
@@ -4461,8 +4471,9 @@ export function capturedBodiesFor(request: RequestLog): CapturedBodies | null {
     },
   };
   // A guardrail refused the request before any account answered it, and the ledger keeps no answer the router wrote
-  // itself, so the capture holds the request alone.
-  if (request.errorCode === 'guardrail_blocked') {
+  // itself, so the capture holds the request alone. So does the capture of a request that the relay answered with an
+  // error of its own, since the ledger assembles the bytes of published chunks alone and the relay published none.
+  if (request.errorCode === 'guardrail_blocked' || answeredByRelay(request)) {
     const requestBytes = byteLength(bodies.request);
     return { ...bodies, response: null, requestBytesSeen: requestBytes, responseBytesSeen: 0, responseBytesStored: 0, responseTruncated: false };
   }
@@ -4488,7 +4499,9 @@ export function capturedBodiesFor(request: RequestLog): CapturedBodies | null {
             : []),
         ].join('')
       : { ...message, content: [{ type: 'text', text: ANSWER_TEXT }] };
-  const stored = servingAttempt(request)?.upstreamStatus === 502 ? EDGE_PAGE : response;
+  // A token count's answer is the upstream's `{"input_tokens": n}`, and the relay's estimate of the body stands for n.
+  const counted = request.kind === 'count_tokens' && servingAttempt(request)?.upstreamStatus === 200;
+  const stored = servingAttempt(request)?.upstreamStatus === 502 ? EDGE_PAGE : counted ? { input_tokens: COUNTED_BODY_TOKENS.get(request.id) } : response;
   // Counted once here, as the router counts the vectors it stored; the drawer reads these and measures nothing.
   const requestBytes = byteLength(bodies.request);
   const responseBytes = byteLength(stored);

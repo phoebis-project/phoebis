@@ -4033,16 +4033,16 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
-  test(`the first page under the default range holds the undecodable row and its capture stops after the second delta, at ${at}`, async () => {
+  test(`the first page under the default range holds the undecodable row and its capture holds the request alone, at ${at}`, async () => {
     const s = await story;
     const { requests } = await s.api.listRequests({ from: iso(s.now - DAY), limit: 25, to: iso(s.now) });
     const row = requests.find((r) => r.id === 'req_5e2f7a19-b03');
     assert.ok(row, 'the first page holds the row');
     assert.deepEqual([row.keyId, row.errorCode, row.status, row.outcome, row.transport, row.accountId], ['laptop', 'stream_undecodable', 502, 'failed', 'sse', 'primary']);
     assert.deepEqual([row.attempts.length, row.attempts[0].upstreamStatus, row.ttfbMs, row.usage.output], [1, 200, null, 0], "the upstream's head arrived and the relay forwarded none of the stream it could not decode");
-    const { response } = await s.api.getCapturedBodies(row.id);
-    const events = response.split('\n\n').filter(Boolean).map((frame) => frame.split('\n')[0]);
-    assert.deepEqual(events, ['event: message_start', 'event: content_block_start', 'event: content_block_delta', 'event: content_block_delta'], 'the capture ends after the second delta');
+    // The ledger assembles the bytes of the chunks the relay published, and the relay published none of this stream.
+    const { response, responseBytesSeen, responseBytesStored } = await s.api.getCapturedBodies(row.id);
+    assert.deepEqual({ response, responseBytesSeen, responseBytesStored }, { response: null, responseBytesSeen: 0, responseBytesStored: 0 });
   });
 
   test(`the stream cut after its head reads incomplete under the cut's code, its account's breakdown counts that code, and its detail carries the cut, at ${at}`, async () => {
@@ -4113,6 +4113,15 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(answered.filter((a) => a.kind === 'inference' && a.status === 200 && a.tier === null).map((a) => a.id), [], 'an answered inference names its tier');
   });
 
+  test(`each laptop token count answered 200 captures the upstream's count of its body, the estimate its decision record reads, at ${at}`, async () => {
+    const s = await story;
+    const counts = s.requests.filter((r) => r.keyId === 'laptop' && r.kind === 'count_tokens' && r.status === 200);
+    assert.ok(counts.length > 0, 'the log holds a laptop token count answered 200');
+    const records = await decisionsOf(s);
+    const captured = await Promise.all(counts.map(async (r) => [r.id, (await s.api.getCapturedBodies(r.id)).response]));
+    assert.deepEqual(captured, counts.map((r) => [r.id, { input_tokens: records.find((x) => x.requestId === r.id).request.bodyTokens }]));
+  });
+
   test(`no attempt answered other than 200 and no token count's attempt carries a stop reason, a speed or a geography, a stream that ended behind its 200 head names no stop reason and keeps its speed and its geography, the relay's own 502 carries no answer fact, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
     const s = await story;
     const facts = (a) => [a.response.stopReason, a.response.speed, a.response.inferenceGeo];
@@ -4132,11 +4141,22 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(named(ended.filter(({ a }) => a.response.stopReason !== null)), [], 'a stream that ended behind its head names no stop reason');
     assert.deepEqual(named(ended.filter(({ a }) => a.response.speed === null || a.response.inferenceGeo === null)), [], 'a stream that ended behind its head keeps its speed and its geography');
     // The relay answered the stream it could not decode with a 502 of its own, which completes the trace with no
-    // response facts, whatever the upstream's head was.
-    const own = s.lib.requestById.get('req_5e2f7a19-b03').attempts.at(-1);
+    // response facts and no usage, whatever the upstream's head was.
+    const relayed = s.lib.requestById.get('req_5e2f7a19-b03');
+    const own = relayed.attempts.at(-1);
     assert.deepEqual(
-      { inferenceGeo: own.response.inferenceGeo, serviceTier: own.serviceTier, speed: own.response.speed, stopReason: own.response.stopReason, upstreamMessageId: own.upstreamMessageId, upstreamStatus: own.upstreamStatus },
-      { inferenceGeo: null, serviceTier: null, speed: null, stopReason: null, upstreamMessageId: null, upstreamStatus: 200 },
+      {
+        cacheMissReason: own.cacheMissReason,
+        inferenceGeo: own.response.inferenceGeo,
+        inputTransformations: own.response.inputTransformations,
+        serviceTier: own.serviceTier,
+        speed: own.response.speed,
+        stopReason: own.response.stopReason,
+        storedTokens: relayed.storedTokens,
+        upstreamMessageId: own.upstreamMessageId,
+        upstreamStatus: own.upstreamStatus,
+      },
+      { cacheMissReason: null, inferenceGeo: null, inputTransformations: null, serviceTier: null, speed: null, stopReason: null, storedTokens: { input: null, output: null }, upstreamMessageId: null, upstreamStatus: 200 },
     );
     // The drawn turns that succeeded are the answers that completed their message, so they carry the three.
     const completed = attempts.filter(({ a, r }) => a.upstreamStatus === 200 && r.kind === 'inference' && r.outcome === 'succeeded' && !s.lib.STORY_IDS.has(r.id));
