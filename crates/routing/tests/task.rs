@@ -19660,7 +19660,6 @@ async fn a_spent_members_projection_names_the_line_its_noted_close_holds_within_
         landed_on(handle.select(request(&handle, None, 1_000)).await.unwrap()).0,
         "b"
     );
-    // a's fit, its line and its 7-day prediction.
     let read = |projections: &[phoebis_routing::AccountProjection]| {
         let a = projection_of_account(projections, "a");
         let predicted = a.windows.get(SEVEN_DAY).map(|window| window.predicted);
