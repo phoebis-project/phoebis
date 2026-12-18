@@ -163,12 +163,12 @@ pub(crate) struct RequestSummary {
     /// Null for a request billed in dollars: an overage attempt, a fast answer, an API key account, a usage-based seat
     /// or no attempt.
     /// Else an object keyed by the account's window ids, `five_hour`, `seven_day` and the own week of the request's
-    /// model or of an advisor's model where it has one, each the share of that window that the serving attempt and
-    /// each advisor turn it carries spend under the account tier the attempt recorded, a turn at its own model and the
-    /// band of its own prompt. Each share is priced at read time on the cost revision in force at the request's
-    /// receipt with the peak band read at the attempt's finish. A share the cost model cannot price adds nothing, and
-    /// a window reads null where the account tier has no capacity on it or neither the request's model nor an
-    /// advisor's model has a weight there.
+    /// model or of the model of an advisor turn that holds a token where it has one, each the share of that window that
+    /// the serving attempt and each advisor turn it carries spend under the account tier the attempt recorded, a turn
+    /// at its own model and the band of its own prompt. Each share is priced at read time on the cost revision in force
+    /// at the request's receipt with the peak band read at the attempt's finish. A share the cost model cannot price
+    /// adds nothing, and a window reads null where the account tier has no capacity on it or neither the request's
+    /// model nor the model of such a turn has a weight there.
     /// Bounded by the serving account's shared window set as the router holds it now: a shared window the set lacks is
     /// absent from the map, a model's own week staying. An empty object for an attempt that recorded no account
     /// tier. A free call under `share_reason` lists the windows its account tier sizes alone, each at zero.
