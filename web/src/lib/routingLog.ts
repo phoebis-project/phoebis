@@ -1963,9 +1963,6 @@ export function outcomeRows(record: DecisionRecord, now: number, row?: DecisionS
         rows.push({ chips, label: 'Hold', ...(w.reason === 'cap' ? { title: HOLD_HINT } : {}) });
       });
     }
-  } else if (o.exhaustion !== null && last !== undefined && last.attempt === record.request.attempt) {
-    // The relay keeps every hold across a failover, and an earlier attempt's hold is no part of this decision.
-    rows.push({ chips: [accountChip(last.accountId, 'on'), plain(last.cohort !== null ? 'cohort' : 'strategy pick'), plain(span(last.heldMs), 'held'), ...ranOutChip], label: 'Hold', title: HOLD_HINT });
   }
   if (o.exhaustion !== null) {
     const x = o.exhaustion;

@@ -912,30 +912,6 @@ test('a_contract_refusal_reads_client_contract_with_the_items_word', () => {
   assert.deepEqual(d.outcomeRows(record({ outcome: { accountId: null, kind: 'refused', refusal: drift, upstreamModel: null }, request: { keyId: 'laptop' } }), NOW, drifted).map((line) => [line.label, texts(line.chips)]), [['Answer', ['client drift', 'client 2.1.271', 'key laptop']]]);
 });
 
-test('an exhausted record after a run-out draws ran out on its hold', () => {
-  const rows = (r) => d.outcomeRows(r, NOW).map((line) => [line.label, texts(line.chips)]);
-  const exhausted = (holds) =>
-    record({ outcome: { accountId: null, exhaustion: { deadline: null, kind: 'model_rejected', obstacle: null, reason: null, status: 404, window: null }, kind: 'exhausted', upstreamModel: null }, request: { holds } });
-  const hold = (accountId, ranOut, cohort = null) => ({ accountId, attempt: 1, cohort, heldMs: 60_000, ranOut });
-  assert.deepEqual(rows(exhausted([hold('primary', false), hold('secondary', true)])), [
-    ['Hold', ['on secondary', 'strategy pick', 'held 1 min', 'ran out']],
-    ['Answer', ['status 404', 'retry none']],
-  ]);
-  assert.deepEqual(rows(exhausted([hold('primary', false), hold('secondary', false)]))[0], ['Hold', ['on secondary', 'strategy pick', 'held 1 min']], 'a hold that did not run out draws no ran out chip');
-  assert.deepEqual(rows(exhausted([hold('primary', true, 'primary')]))[0], ['Hold', ['on primary', 'cohort', 'held 1 min', 'ran out']], "a cohort's hold reads its place as the cohort row does");
-  assert.equal(rows(exhausted([])).find(([label]) => label === 'Hold'), undefined, 'a record that held nowhere draws no hold');
-});
-
-test('an exhausted record draws no hold an earlier attempt waited through', () => {
-  const rows = (r) => d.outcomeRows(r, NOW).map((line) => [line.label, texts(line.chips)]);
-  const exhausted = (attempt, holds) =>
-    record({ outcome: { accountId: null, exhaustion: { deadline: null, kind: 'model_rejected', obstacle: null, reason: null, status: 404, window: null }, kind: 'exhausted', upstreamModel: null }, request: { attempt, holds } });
-  const hold = (attempt) => ({ accountId: 'primary', attempt, cohort: null, heldMs: 60_000, ranOut: false });
-  // Held and freed on attempt 1, then failed over: the relay keeps attempt 1's hold on the request that attempt 2 exhausts.
-  assert.equal(rows(exhausted(2, [hold(1)])).find(([label]) => label === 'Hold'), undefined);
-  assert.deepEqual(rows(exhausted(2, [hold(1), hold(2)]))[0], ['Hold', ['on primary', 'strategy pick', 'held 1 min']], "a hold on the record's own attempt still draws");
-});
-
 test("a held outcome's verdict chips and Hold row read the slow-down's figures one value a chip", () => {
   const slowHold = (o = {}) => ({ accountId: 'studio', boundMs: 120_000, cohort: null, cycleMs: 20_000, factor: 0.5, reason: 'slow_down', speed: 0.5, stretchMs: 2_520_000, thresholdMs: 1_800_000, until: iso(ms(18, 20)), ...o });
   const held = (hold) => record({ candidates: [candidate({ accountId: 'studio', verdict: 'held_on' })], outcome: { accountId: 'studio', hold, kind: 'held' } });
