@@ -412,10 +412,9 @@ pub(crate) struct DecisionRecord {
     /// `protect_fable_allowance`, `migrate_when_spent`, `overage_move_grace_minutes`, `wind_down_minutes`,
     /// `return_to_plan`, `return_to_plan_dwell_seconds`, `shed_cap`, `burn_average_seconds`, `shed_dwell_seconds`,
     /// `warm_sessions`, `slow_down`, `slow_down_stretch_seconds`, `slow_down_hold_seconds`, `in_flight_cap`,
-    /// `retry_in_place_seconds`, `pool_updated_at`. A record names the pool option `five_hour_shedding`
-    /// `load_shedding`, the name that the store keeps. A record of a release up to 0.3.3 holds
-    /// `fable_reservation_shedding` in the place of `protect_fable_allowance`. Null for a refusal whose key or pool the
-    /// registry no longer holds.
+    /// `retry_in_place_seconds`, `pool_updated_at`. A record names the pool option `five_hour_shedding` by the name
+    /// that the store keeps, `load_shedding`. A record of a release up to 0.3.3 holds `fable_reservation_shedding` in
+    /// the place of `protect_fable_allowance`. Null for a refusal whose key or pool the registry no longer holds.
     #[schema(value_type = Option<Object>)]
     pub settings: Option<Value>,
     /// One per pool member, eligible or not, in the pool's order: `account_id`, `incarnation`, `kind`,
