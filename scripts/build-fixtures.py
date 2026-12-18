@@ -93,10 +93,10 @@ UNPATCHED_STAMP = "cch=00000;"
 # rather than masked, since a baseline that never carried one has no value for a placeholder to replace.
 RESTORED_BILLING_FIELDS = (b"cch", b"cc_prev_req", b"cc_prompt_id")
 
-# The header and the beta token of the pinned build's first-party head that the relay restores on a reduced-shape
-# request of the class main, each from the first client build on record with it. Under THROUGH_ROUTER both are dropped
-# as x-client-request-id is.
-RESTORED_HEADERS = ("x-claude-1p-request-class",)
+# The header lines the relay adds to a reduced-shape request, its generated x-client-request-id and the header of the
+# pinned build's first-party head, and the beta token of that head. The relay restores the header and the token on a
+# request of the class main, each from the first client build on record with it. Under THROUGH_ROUTER each is dropped.
+RESTORED_HEADERS = ("x-client-request-id", "x-claude-1p-request-class")
 RESTORED_BETA = "tool-provenance-2026-10-26"
 
 # The relay puts the serving account's identity into the escaped metadata string. A capture taken at the router's
@@ -2162,7 +2162,7 @@ def normalize_head(raw: bytes) -> bytes:
     for line in lines:
         name, colon, value = line.partition(":")
         key = name.strip().lower()
-        if THROUGH_ROUTER and key in ("x-claude-code-request-class", "x-client-request-id", *RESTORED_HEADERS):
+        if THROUGH_ROUTER and key in ("x-claude-code-request-class", *RESTORED_HEADERS):
             continue
         if THROUGH_ROUTER and key == "anthropic-beta":
             line = f"{name}:" + ",".join(t for t in value.split(",") if t.strip() != RESTORED_BETA)
@@ -2362,7 +2362,7 @@ def restored_report(fresh_dir: pathlib.Path) -> list:
         carried = [field.decode() for field in RESTORED_BILLING_FIELDS if line and field.decode() + "=" in line]
         if i < len(INFERENCE_HEADS):
             head_bytes = (fresh_dir / INFERENCE_HEADS[i]).read_bytes()
-            for header in ("x-client-request-id", *RESTORED_HEADERS):
+            for header in RESTORED_HEADERS:
                 if re.search(rb"(?im)^" + re.escape(header.encode()) + rb":", head_bytes):
                     carried.append(header)
             betas = re.search(rb"(?im)^anthropic-beta:([^\r\n]*)", head_bytes)

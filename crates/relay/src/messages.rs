@@ -2056,9 +2056,14 @@ impl Relay {
                     self.memory
                         .touch(key, hints.prompt_id.as_deref(), received_at);
                 }
+                // The recorded first-party heads show both items on a request of the class `main` alone, and the
+                // other classes pair the header with values that the request does not give.
+                let main = class == TurnClass::Main;
                 Some(RestoreContext {
                     cli_version: version.to_string(),
-                    first_party_items: first_party_items(hints.request_class.as_deref(), version),
+                    request_class_header: main
+                        && from_build(version, FIRST_PARTY_REQUEST_CLASS_FROM),
+                    tool_provenance_beta: main && from_build(version, TOOL_PROVENANCE_FROM),
                     prompt_units: facts.prompt_units.clone(),
                     prompt_id: hints.prompt_id.clone(),
                     prev_req,
@@ -2810,11 +2815,10 @@ impl Relay {
             // Each recorded first-party head with the token is an OAuth one, so an API-key leg leaves without it.
             if account.kind == AccountKind::Oauth
                 && !skip.contains(&Injected::ToolProvenanceBeta)
-                && admitted.restore.as_ref().is_some_and(|restore| {
-                    restore
-                        .first_party_items
-                        .contains(&Injected::ToolProvenanceBeta)
-                })
+                && admitted
+                    .restore
+                    .as_ref()
+                    .is_some_and(|restore| restore.tool_provenance_beta)
             {
                 inject_betas.push(Injected::ToolProvenanceBeta);
             }
@@ -2930,12 +2934,11 @@ impl Relay {
                 .map(|_| uuid_v4());
             // The header goes to both account kinds, as the request id does, and a latched or freshly stripped one
             // stays off this leg as the id does.
-            let restore_heads: Vec<Injected> = admitted
+            let restore_request_class = admitted
                 .restore
-                .iter()
-                .flat_map(|restore| restore.first_party_items.iter().copied())
-                .filter(|item| *item == Injected::FirstPartyRequestClass && !skip.contains(item))
-                .collect();
+                .as_ref()
+                .is_some_and(|restore| restore.request_class_header)
+                && !skip.contains(&Injected::FirstPartyRequestClass);
             let head = outbound_headers(
                 admitted.caller,
                 admitted.original,
@@ -2944,7 +2947,7 @@ impl Relay {
                 wire_body.len(),
                 gzip_out.then_some("gzip"),
                 client_request_id.as_deref(),
-                &restore_heads,
+                restore_request_class,
                 &inject_betas,
                 &drop_betas,
             );
@@ -5217,9 +5220,12 @@ impl From<Failure> for LocalRefusal {
 /// because it is per-account, looked up in the failover loop against the account each attempt actually tries.
 struct RestoreContext {
     cli_version: String,
-    /// The items of the pinned build's first-party head that this request takes, by its class and its client's
-    /// version. Each leg writes those its account kind gets and its account has not refused.
-    first_party_items: Vec<Injected>,
+    /// Whether this request takes the `x-claude-1p-request-class` line of the pinned build's first-party head, by its
+    /// class and its client's version. Each leg writes it where its account has not refused it.
+    request_class_header: bool,
+    /// Whether this request takes the `tool-provenance-2026-10-26` beta of the pinned build's first-party head, by its
+    /// class and its client's version. Each OAuth leg writes it where its account has not refused it.
+    tool_provenance_beta: bool,
     prompt_units: Vec<[u16; 3]>,
     prompt_id: Option<String>,
     /// `cc_prev_req` is filled on this request's class (the conversation classes and the conversation-shaped
@@ -5233,41 +5239,16 @@ struct RestoreContext {
 const TOOL_PROVENANCE_FROM: [u32; 3] = [2, 1, 318];
 const FIRST_PARTY_REQUEST_CLASS_FROM: [u32; 3] = [2, 1, 325];
 
-/// The first-party items a request of `request_class` from a client of `version` takes. The recorded first-party heads
-/// show both items on a request of the class `main` alone, and the other classes pair the header with values that the
-/// request does not give.
-fn first_party_items(request_class: Option<&str>, version: &str) -> Vec<Injected> {
-    if request_class != Some("main") {
-        return Vec::new();
-    }
-    [
-        (
-            Injected::FirstPartyRequestClass,
-            FIRST_PARTY_REQUEST_CLASS_FROM,
-        ),
-        (Injected::ToolProvenanceBeta, TOOL_PROVENANCE_FROM),
-    ]
-    .into_iter()
-    .filter(|&(_, bound)| from_build(version, bound))
-    .map(|(item, _)| item)
-    .collect()
-}
-
 /// Whether `version` names `bound` or a later build, read by the numbers between the dots of its release part, the
 /// text up to its first `-`. A part that does not parse as a number reads as earlier.
 fn from_build(version: &str, bound: [u32; 3]) -> bool {
     let release = version
         .split_once('-')
         .map_or(version, |(release, _)| release);
-    let mut parts = release.split('.');
-    for least in bound {
-        match parts.next().map(str::parse::<u32>) {
-            Some(Ok(part)) if part > least => return true,
-            Some(Ok(part)) if part == least => {}
-            _ => return false,
-        }
-    }
-    true
+    release
+        .split('.')
+        .map(|part| part.parse::<u32>().ok())
+        .ge(bound.map(Some))
 }
 
 /// What the same-account leg reads about the request it is part of: fixed at admission and shared by every

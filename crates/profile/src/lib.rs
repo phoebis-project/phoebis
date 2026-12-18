@@ -156,6 +156,9 @@ const PROFILE_READ: ControlEndpoint = ControlEndpoint {
     target: "/api/oauth/profile",
 };
 
+/// The agent of the profile and roles reads, which the catalog's models read carries too.
+const READ_USER_AGENT: &str = "claude-code/2.1.352";
+
 static PROFILE_2_1_352: Profile = Profile {
     name: "claude-code-2.1.352-linux-x64",
     user_agent_cli: "claude-cli/2.1.352 (external, cli)",
@@ -184,7 +187,7 @@ static PROFILE_2_1_352: Profile = Profile {
         },
         axios_user_agent: "axios/1.15.2",
         default_login_scopes: "org:create_api_key user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins",
-        read_user_agent: "claude-code/2.1.352",
+        read_user_agent: READ_USER_AGENT,
         refresh_fallback_scopes: "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload user:plugins",
     },
     // The client names no scope past inference for Artifacts, and opens the connectors under the MCP servers' scope.

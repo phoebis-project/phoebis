@@ -3,4 +3,4 @@
 //! models read, and the agent is the `claude-code/<version>` one that its profile and roles reads carry.
 
 pub const MODELS_TARGET: &str = "/v1/models?limit=1000";
-pub const MODELS_USER_AGENT: &str = "claude-code/2.1.352";
+pub const MODELS_USER_AGENT: &str = crate::READ_USER_AGENT;

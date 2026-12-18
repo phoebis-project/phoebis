@@ -34,8 +34,9 @@ const OAUTH_BETA: &str = "oauth-2025-04-20";
 /// lines that follows the caller's first `x-app` line, the restored ones among them, else immediately before the
 /// credential slot.
 ///
-/// `restore_heads` names the header items the restoration writes where the caller sent no line of that name, each
-/// right behind the caller's first `x-app` line. A caller without an `x-app` line gets none of them.
+/// `restore_request_class` writes `x-claude-1p-request-class` where the caller sent no line of that name, right behind
+/// the caller's first `x-app` line. The restoration writes it on a request of the class `main` alone, so the line names
+/// that class. A caller without an `x-app` line gets none.
 ///
 /// The head and exactly what the builder added on its own: a beta the caller's list lacked, a restored header line,
 /// the generated `x-client-request-id`. A beta or a line the caller sent is never reported, so its 400 is the
@@ -61,7 +62,7 @@ pub fn outbound_headers(
     content_length: usize,
     content_encoding: Option<&'static str>,
     client_request_id: Option<&str>,
-    restore_heads: &[Injected],
+    restore_request_class: bool,
     inject_betas: &[Injected],
     drop_betas: &[&str],
 ) -> OutboundHead {
@@ -69,11 +70,10 @@ pub fn outbound_headers(
     let caller_has_request_id = sent
         .iter()
         .any(|(n, _)| n.eq_ignore_ascii_case("x-client-request-id"));
-    let restored: Vec<Injected> = restore_heads
-        .iter()
-        .copied()
-        .filter(|item| values_named(&sent, item.wire_name()).next().is_none())
-        .collect();
+    let restore_class = restore_request_class
+        && values_named(&sent, Injected::FirstPartyRequestClass.wire_name())
+            .next()
+            .is_none();
     // A caller may split a list-valued beta across several lines. Every line's tokens are entries in one
     // list, so they are joined in order and kept once each, and the credential's own claim is applied to the
     // whole list once. A caller that wrote one line has it travel exactly as it was written.
@@ -91,9 +91,6 @@ pub fn outbound_headers(
             Some(Cow::Owned(tokens.join(",")))
         }
     };
-    // An operator's `x-app` replaces the caller's line, so the generated id has no caller line to follow and
-    // takes the credential slot instead. A caller that wrote `x-app` twice gets the id behind the run after the first.
-    let caller_has_app = sent.iter().any(|(n, _)| n.eq_ignore_ascii_case("x-app"));
     let generated = client_request_id.filter(|_| !caller_has_request_id);
     let mut merged = beta_list.map(|value| betas(&value, kind, inject_betas, drop_betas));
     let mut out: Vec<(String, String)> = Vec::with_capacity(sent.len() + 3);
@@ -109,7 +106,7 @@ pub fn outbound_headers(
         "host",
     ];
     let mut seen: Vec<&str> = Vec::new();
-    let mut app_at: Option<usize> = None;
+    let mut saw_app = false;
     for (name, value) in sent {
         let lower = name.to_ascii_lowercase();
         let slot = match lower.as_str() {
@@ -125,13 +122,7 @@ pub fn outbound_headers(
         match lower.as_str() {
             // The caller presented the router's key here, never the account's: the slot is the caller's, the
             // header name and the secret are the account's.
-            "authorization" | "x-api-key" => {
-                if let (false, Some(id)) = (caller_has_app, generated) {
-                    out.push(("x-client-request-id".into(), id.into()));
-                    injected.push(Injected::ClientRequestId);
-                }
-                out.push(credential_header(kind.kind, &kind.secret));
-            }
+            "authorization" | "x-api-key" => out.push(credential_header(kind.kind, &kind.secret)),
             // Only a line no account header replaced reaches here, so the effective list is the caller's own.
             "anthropic-beta" => {
                 // A drop can empty a list whose only entry it removed. The caller's line then has nothing left to
@@ -156,39 +147,52 @@ pub fn outbound_headers(
             _ if NEVER_COPIED.contains(&lower.as_str()) => {}
             _ => {
                 out.push((name.into(), value.into()));
-                if lower == "x-app" && app_at.is_none() {
-                    app_at = Some(out.len() - 1);
-                    for &item in &restored {
-                        out.push(restored_line(item));
-                        injected.push(item);
+                if lower == "x-app" && !saw_app {
+                    saw_app = true;
+                    if restore_class {
+                        out.push((
+                            Injected::FirstPartyRequestClass.wire_name().into(),
+                            "main".into(),
+                        ));
+                        injected.push(Injected::FirstPartyRequestClass);
                     }
                 }
             }
         }
     }
-    // The client writes its request id last of the `x-claude-` lines that follow `x-app`.
-    if let (Some(app), Some(id)) = (app_at, generated) {
-        let at = out[app + 1..]
-            .iter()
-            .position(|(name, _)| !starts_with_ignoring_case(name, "x-claude-"))
-            .map_or(out.len(), |run| app + 1 + run);
-        out.insert(at, ("x-client-request-id".into(), id.into()));
-        injected.push(Injected::ClientRequestId);
-    }
     if !seen.contains(&"authorization") {
         // An in-process caller presents no credential of its own, so there is no slot to take over. The
         // measured client puts its API key right after `anthropic-version`, the one position the capture
         // gives for a credential the caller did not place.
-        let mut at = out
+        let at = out
             .iter()
             .position(|(name, _)| name.eq_ignore_ascii_case("anthropic-version"))
             .map_or(out.len(), |at| at + 1);
-        if let (false, Some(id)) = (caller_has_app, generated) {
-            out.insert(at, ("x-client-request-id".into(), id.into()));
-            injected.push(Injected::ClientRequestId);
-            at += 1;
-        }
         out.insert(at, credential_header(kind.kind, &kind.secret));
+    }
+    // The client writes its request id last of the `x-claude-` lines that follow `x-app`. An operator's `x-app`
+    // replaces the caller's line, so the generated id has no caller line to follow and goes right ahead of the
+    // credential line instead. A caller that wrote `x-app` twice gets the id behind the run after the first. The
+    // search runs afresh, since the credential insert above can land ahead of `x-app`.
+    if let Some(id) = generated {
+        let at = match out
+            .iter()
+            .position(|(name, _)| name.eq_ignore_ascii_case("x-app"))
+        {
+            Some(app) => out[app + 1..]
+                .iter()
+                .position(|(name, _)| !starts_with_ignoring_case(name, "x-claude-"))
+                .map_or(out.len(), |run| app + 1 + run),
+            None => out
+                .iter()
+                .position(|(name, _)| {
+                    name.eq_ignore_ascii_case("authorization")
+                        || name.eq_ignore_ascii_case("x-api-key")
+                })
+                .expect("the credential line is placed above"),
+        };
+        out.insert(at, ("x-client-request-id".into(), id.into()));
+        injected.push(Injected::ClientRequestId);
     }
     // No line at all to merge into, neither the caller's nor the account's, so nothing above ever ran `betas`;
     // an injected feature still needs a line of its own, but never the OAuth claim, which rides on a list the
@@ -375,25 +379,15 @@ pub(crate) fn starts_with_ignoring_case(text: &str, prefix: &str) -> bool {
         .is_some_and(|start| start.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
-/// The line a header item of `restore_heads` leaves as. The restoration writes `x-claude-1p-request-class` on a
-/// request of the class `main` alone, so the line names that class.
-fn restored_line(item: Injected) -> (String, String) {
-    let value = match item {
-        Injected::FirstPartyRequestClass => "main",
-        other => unreachable!("the restoration writes no header line for {other:?}"),
-    };
-    (item.wire_name().into(), value.into())
-}
-
 /// The tokens ahead of `tool-provenance-2026-10-26` in the `anthropic-beta` line of the pinned build's first-party
 /// OAuth head (`inference_oauth_fp.http`), in their order.
 const TOOL_PROVENANCE_FOLLOWS: [&str; 7] = [
     "claude-code-20250219",
-    "oauth-2025-04-20",
+    OAUTH_BETA,
     "interleaved-thinking-2025-05-14",
     "context-management-2025-06-27",
     "prompt-caching-scope-2026-01-05",
-    "per-turn-control-2026-07-01",
+    crate::lane::PER_TURN_BETA,
     "mid-conversation-tool-changes-2026-07-01",
 ];
 
@@ -419,20 +413,19 @@ fn betas(
         if list.split(',').any(|entry| entry.trim() == name) {
             continue;
         }
-        list = if list.is_empty() {
-            name.to_string()
-        } else {
-            let mut entries: Vec<&str> = list.split(',').collect();
-            let at = match item {
-                Injected::ToolProvenanceBeta => TOOL_PROVENANCE_FOLLOWS
+        list = match item {
+            _ if list.is_empty() => name.to_string(),
+            Injected::ToolProvenanceBeta => {
+                let mut entries: Vec<&str> = list.split(',').collect();
+                let at = TOOL_PROVENANCE_FOLLOWS
                     .iter()
                     .rev()
                     .find_map(|token| entries.iter().position(|entry| entry.trim() == *token))
-                    .map_or(entries.len(), |at| at + 1),
-                _ => entries.len(),
-            };
-            entries.insert(at, name);
-            entries.join(",")
+                    .map_or(entries.len(), |at| at + 1);
+                entries.insert(at, name);
+                entries.join(",")
+            }
+            _ => format!("{list},{name}"),
         };
         injected.push(*item);
     }
@@ -489,7 +482,7 @@ mod tests {
             7,
             None,
             None,
-            &[],
+            false,
             &[],
             &[],
         )
@@ -506,7 +499,7 @@ mod tests {
             7,
             None,
             Some("generated-id"),
-            &[],
+            false,
             &[],
             &[],
         )
@@ -608,7 +601,7 @@ mod tests {
             7,
             None,
             None,
-            &[],
+            false,
             &[],
             &[],
         )
@@ -720,7 +713,7 @@ mod tests {
             7,
             None,
             None,
-            &[],
+            false,
             inject,
             &[],
         )
@@ -828,7 +821,7 @@ mod tests {
             7,
             None,
             None,
-            &[],
+            false,
             &[],
             &["extended-cache-ttl-2025-04-11"],
         );
@@ -857,7 +850,7 @@ mod tests {
             7,
             Some("gzip"),
             None,
-            &[],
+            false,
             &[],
             &[],
         )
@@ -887,7 +880,7 @@ mod tests {
             7,
             Some("gzip"),
             None,
-            &[],
+            false,
             &[],
             &[],
         )
