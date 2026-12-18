@@ -241,7 +241,7 @@ pub fn edit_body(body: &mut Vec<u8>, edit: &NativeEdit<'_>) -> Result<BodyEdits,
         "a drifted stamp reached a leg"
     );
     if edit.cut_credit_token {
-        cut_sole(body, RepeatedMember::CreditToken, BodyMember::CreditToken)?;
+        cut_credit_token(body)?;
     }
     match edit.account_uuid {
         AccountUuidEdit::Keep => {}
@@ -306,20 +306,17 @@ pub fn edit_body(body: &mut Vec<u8>, edit: &NativeEdit<'_>) -> Result<BodyEdits,
     })
 }
 
-/// Cuts the top-level `member` with one comma where the body carries it once. A second spelling would reach the
-/// upstream behind the cut, where a last-wins parser acts on it, and an escaped one is out of the raw walk's reach,
-/// so both refuse rather than send a member that the edit takes out. The admission refuses each repeated top-level
-/// member ahead of any leg, so no request reaches the arm of a repeat, which the match over `Cut` keeps, and the arm
-/// of a member that the raw walk cannot reach is the cut's own refusal.
-fn cut_sole(
-    body: &mut Vec<u8>,
-    member: RepeatedMember,
-    unreachable: BodyMember,
-) -> Result<(), RelayError> {
+/// Cuts the top-level `fallback_credit_token` with one comma where the body carries it once. A second spelling would
+/// reach the upstream behind the cut, where a last-wins parser acts on it, and an escaped one is out of the raw walk's
+/// reach, so both refuse rather than send a token that the edit takes out. The admission refuses each repeated
+/// top-level member ahead of any leg, so no request reaches the arm of a repeat, which the match over `Cut` keeps, and
+/// the arm of a token that the raw walk cannot reach is the cut's own refusal.
+fn cut_credit_token(body: &mut Vec<u8>) -> Result<(), RelayError> {
+    let member = RepeatedMember::CreditToken;
     match phoebis_cch::cut_sole_top_level_member(body, member.path())? {
         Cut::Absent | Cut::Removed => Ok(()),
         Cut::Repeated => Err(RelayError::BodyShape(BodyMember::Repeated(member))),
-        Cut::Unreachable => Err(RelayError::BodyShape(unreachable)),
+        Cut::Unreachable => Err(RelayError::BodyShape(BodyMember::CreditToken)),
     }
 }
 
