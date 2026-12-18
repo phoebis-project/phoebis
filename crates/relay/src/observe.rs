@@ -83,16 +83,18 @@ pub(crate) fn answer_from_json(body: &[u8], path: &[&str], named: bool) -> Answe
         usage.service_tier = text(block.get("service_tier"));
         let (sums, advisors) = read_iterations(block);
         usage.advisor_iterations = advisors;
-        (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens) =
-            match (sums, block.get("cache_creation")) {
-                (Some((five_minute, hour)), _) => (Some(five_minute), Some(hour)),
-                // The split object is the newer shape and says which TTL was written, and the total is the older one.
-                (None, Some(split)) => (
-                    count(split.get("ephemeral_5m_input_tokens")),
-                    count(split.get("ephemeral_1h_input_tokens")),
-                ),
-                (None, None) => (count(block.get("cache_creation_input_tokens")), None),
-            };
+        let split = block
+            .get("cache_creation")
+            .filter(|split| split.is_object());
+        (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens) = match (sums, split) {
+            (Some((five_minute, hour)), _) => (Some(five_minute), Some(hour)),
+            // The split object is the newer shape and says which TTL was written, and the total is the older one.
+            (None, Some(split)) => (
+                count(split.get("ephemeral_5m_input_tokens")),
+                count(split.get("ephemeral_1h_input_tokens")),
+            ),
+            (None, None) => (count(block.get("cache_creation_input_tokens")), None),
+        };
         usage.thinking_tokens = count(
             block
                 .get("output_tokens_details")
@@ -327,6 +329,16 @@ mod tests {
             .usage
             .is_empty());
         assert!(answer_from_json(b"not json", &[], false).usage.is_empty());
+    }
+
+    #[test]
+    fn a_null_split_counts_the_write_total_as_a_5_minute_write() {
+        let json = br#"{"type":"message","usage":{"input_tokens":1,"cache_creation":null,"cache_creation_input_tokens":300}}"#;
+        let usage = answer_from_json(json, &[], false).usage;
+        assert_eq!(
+            (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens),
+            (Some(300), None)
+        );
     }
 
     #[test]

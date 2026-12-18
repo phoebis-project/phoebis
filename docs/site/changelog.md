@@ -48,6 +48,9 @@ the first release, 0.1.0.
   `403 feature_not_allowed` under each method ([claude.ai features](claude-ai-features.md)), where the releases up to
   0.4.1 refuse it as a `POST` under `/api/frame/` alone, the excepted call's method and prefix, and forward each other
   such call.
+- An answer whose usage carries `cache_creation` as null counts its write total, `cache_creation_input_tokens`, as a
+  5-minute cache write ([Pricing](statistics.md#pricing), whose paragraph on `usage.iterations` states how the router
+  reads the split), where the releases up to 0.4.1 count no write for it.
 
 ## 0.4.1
 
