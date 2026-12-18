@@ -95,112 +95,112 @@ starting at the top of the 5-hour ceiling's hint), the Wind down and Retention h
 hint naming the canceled subscription against the Return dwell hint beside it, and the Retention hint naming the limit
 and the Settings page's About card against the capture switch's hint beside it, each in type, ink and left edge), the
 load groups (the overage grace field against the 5-hour ceiling field, the utilization bar's 5-hour ceiling handle and
-the shedding preview line), the pool dialog's two ceiling handles in the plain view (each on its own track at its
-field's value, centered on the track and taller than it, the first track's lowest mark above the second track's highest
-with a focused handle's ring counted on both, and an arrow key on the weekly handle moving the weekly field by one point
-and leaving the 5-hour one as it was), the pool dialog's return rate range (mock pass: its select against the Strategy
-select in height and font size, beside the "Return rate by idle age" label, their vertical centers within 1 px, opening
-on "7 days", the hint's text recorded), the pool dialog's claude.ai features group (mock pass: on the story's `all`, the
-Artifacts and Connectors selects against the Strategy select in height and font size, reading `studio (work)` and
-`reserve (no pool)`, and the dialog's shot at rest), the pool dialog's rail at 1280 by 700 in the expert view (scrolled
-to its end, the parent heading of the run passing its top flush with the rail's top and uncovered at its center), the
-Active pins tile's line under its figure (in the mock pass on the work card alone, "1 on a former member" inside its
-tile below the figure, in the labels' ink and the type of the serving table's sub line at a normal weight), the contract
-member's Tier cell (mock pass: `metered P1` in the text, face, size, weight and ink of the all pool's API-key member's),
-the pool card's serving table and its seven tiles, its attention rows ending with their age (the row's last cell, on the
-detail's line in the detail's ink and size, uncut and inside the card, at the pass's viewport and at 400 px), each pool
-card's tiles and the Pools view's tile row under Dollar equivalent at 1200 by 800 and 1280 by 800 (in each card and in
-the tile row the figures of one row of tiles on one top within half a pixel, each tile's label, the rows its label takes
-and the tops of its box and its figure recorded, and in the mock pass a tile labeled Dollar equivalent in each card),
-the tile row's note (mock pass, on a load of its own under the mock's settings failure switch: the cost tile's dash with
-the note could not load, the note's top at or under the dash's foot within half a pixel), the pool card's head at 400
-and 360 px (the Edit and Delete buttons one group on the title's line, the group's vertical center within a pixel of the
-name's, or on a line of their own with the group's right edge at the title's, Delete after Edit on one line, both inside
-the title's box, and in the mock pass the named pools' group on the title's line at 400 px), the serving table's columns
-(Account the fill), the chevron of the pool dialog's Identity select (12 px square at a 1.5 stroke), the pool dialog's
-members table (Account the fill, each Priority and budget input at least its column's 96, 140 or 150 px less the cell's
-padding, and in the plain view a Priority at 0 that holds the unparsable `1e` and reads no bad input once its member is
-unticked) and keys table (Key the fill), each read while its group shows, and in the mock pass's expert view its model
-rules table (Model the fill, each select holding its widest option's text inside its padding), which the router's seed
-draws no override for, the Create key dialog's Key group (the Name input, the Pool select and the footer's buttons 32
-px, the Notes field 72 px, each label above its control), the settings cards' order, the listener hint's gaps and size
-and About's lines (their order, one type and one gap), About's three retention lines (the label's type and ink, the
-value's ink and the row's height of the Storage path line above them, the label's and the value's type and ink of the
-Admin secret line below them, and in the 720 px strip and at 400 px those types and inks again with the label column at
-most half the list's width), About's Session expiry and Non-companion timeout lines (the label's type and ink, the
-value's type, the row's height and the label's and the value's left edges of the Body capture line above them, each
-line's text and hover recorded), the client card's two feature blocks (mock pass: each shown through the Setup switch,
-its block, the listener hint, the feature hint, the fingerprint's line and the variable list in that order, 10 px apart
-under the block and each hint and 14 px over the list, the fingerprint's line inside the card's content box at 1280 px
-and in the phone window, the switch's top at one place below the card's top under each of the three tabs at both sizes,
-every figure recorded, the switch ending on Base URL at rest), the Settings page's Unit row at 1280 and 400 px (the
-legend's button on the select's line, and its popover inside the viewport's width, at or below its button's bottom,
-uncovered, in the legend's 12 px type and closed by Escape), the Appearance card's Theme, Palette, Time format and Unit
-rows at 400 px (each control under its label), the cooling-down block's columns (Reason the fill), the Delete account
-button, the deletion's dialog of an account in use (mock pass: on the story's `reserve`, the dialog inside the window,
-its three uses each on a row of its own inside the dialog's body and Delete enabled once both lists answered, every
-figure recorded, closed by Cancel with nothing deleted), the window bars on the dashboard and the Accounts page (each
-bar's line inside its bar, a compact bar's projection in its reset's place as two parts, its share and its horizon, a
-whole bar's reset and projection as two parts, each part whole on its line, and a window the account does not carry
-named muted in its slot's share place, on the line and in the ink of the neighboring bar's label (its own label where
-the 400 px window stacks the slots), whole inside its slot with the window's words on its title, a whole slot drawing
-them and a compact one its short form, at 1280 by 800 and, after the view's shot, in a 400 px window, mock pass: the
-approved Ultra account's "no 5-hour window"), the usage-based seat's spend bar there at 1280 and 400 by 800 (mock pass:
-its row as wide as a window triple's beside it, from its left edge where the two share a column, the amount spent of the
-limit in its head, and its reset on one line inside the bar with the estimate's word muted and its sentence on hover),
-the approved Ultra account's own Accounts page (mock pass, at 1280 by 800 after the view's shot: its Usage card's whole
-slot reading "no 5-hour window" muted in the share's place, the words on its title, read as the triples' absent slots
-are), the plan badges' words on the seat's row and the plan-ended account's row against the first other row's, the
-Accounts bar's sort control (its button in the height, top edge, type size, weight and ink of the Add filter button
-beside it, and once opened its popover inside the window under the button, its seven radio rows one height, a mark on
-the checked key and direction alone, and Escape closing it with the focus back on the button), the Quota bar's sort
-control at rest on Default order (its button on the top edge and in the height of the Refresh all pill beside it,
-reading "Sort: Default order" titled "Sorted by Default order" with no arrow, and once opened its two direction rows
-disabled and unchecked, both in the Add filter list's disabled row ink, and Escape closing the popover), the Pools bar's
+the slow-down and weekly preview lines), the pool dialog's two ceiling handles in the plain view (each on its own track
+at its field's value, centered on the track and taller than it, the first track's lowest mark above the second track's
+highest with a focused handle's ring counted on both, and an arrow key on the weekly handle moving the weekly field by
+one point and leaving the 5-hour one as it was), the pool dialog's return rate range (mock pass: its select against the
+Strategy select in height and font size, beside the "Return rate by idle age" label, their vertical centers within 1 px,
+opening on "7 days", the hint's text recorded), the pool dialog's claude.ai features group (mock pass: on the story's
+`all`, the Artifacts and Connectors selects against the Strategy select in height and font size, reading `studio (work)`
+and `reserve (no pool)`, and the dialog's shot at rest), the pool dialog's rail at 1280 by 700 in the expert view
+(scrolled to its end, the parent heading of the run passing its top flush with the rail's top and uncovered at its
+center), the Active pins tile's line under its figure (in the mock pass on the work card alone, "1 on a former member"
+inside its tile below the figure, in the labels' ink and the type of the serving table's sub line at a normal weight),
+the contract member's Tier cell (mock pass: `metered P1` in the text, face, size, weight and ink of the all pool's
+API-key member's), the pool card's serving table and its seven tiles, its attention rows ending with their age (the
+row's last cell, on the detail's line in the detail's ink and size, uncut and inside the card, at the pass's viewport
+and at 400 px), each pool card's tiles and the Pools view's tile row under Dollar equivalent at 1200 by 800 and 1280 by
+800 (in each card and in the tile row the figures of one row of tiles on one top within half a pixel, each tile's label,
+the rows its label takes and the tops of its box and its figure recorded, and in the mock pass a tile labeled Dollar
+equivalent in each card), the tile row's note (mock pass, on a load of its own under the mock's settings failure switch:
+the cost tile's dash with the note could not load, the note's top at or under the dash's foot within half a pixel), the
+pool card's head at 400 and 360 px (the Edit and Delete buttons one group on the title's line, the group's vertical
+center within a pixel of the name's, or on a line of their own with the group's right edge at the title's, Delete after
+Edit on one line, both inside the title's box, and in the mock pass the named pools' group on the title's line at 400
+px), the serving table's columns (Account the fill), the chevron of the pool dialog's Identity select (12 px square at a
+1.5 stroke), the pool dialog's members table (Account the fill, each Priority and budget input at least its column's 96,
+140 or 150 px less the cell's padding, and in the plain view a Priority at 0 that holds the unparsable `1e` and reads no
+bad input once its member is unticked) and keys table (Key the fill), each read while its group shows, and in the mock
+pass's expert view its model rules table (Model the fill, each select holding its widest option's text inside its
+padding), which the router's seed draws no override for, the Create key dialog's Key group (the Name input, the Pool
+select and the footer's buttons 32 px, the Notes field 72 px, each label above its control), the settings cards' order,
+the listener hint's gaps and size and About's lines (their order, one type and one gap), About's three retention lines
+(the label's type and ink, the value's ink and the row's height of the Storage path line above them, the label's and the
+value's type and ink of the Admin secret line below them, and in the 720 px strip and at 400 px those types and inks
+again with the label column at most half the list's width), About's Session expiry and Non-companion timeout lines (the
+label's type and ink, the value's type, the row's height and the label's and the value's left edges of the Body capture
+line above them, each line's text and hover recorded), the client card's two feature blocks (mock pass: each shown
+through the Setup switch, its block, the listener hint, the feature hint, the fingerprint's line and the variable list
+in that order, 10 px apart under the block and each hint and 14 px over the list, the fingerprint's line inside the
+card's content box at 1280 px and in the phone window, the switch's top at one place below the card's top under each of
+the three tabs at both sizes, every figure recorded, the switch ending on Base URL at rest), the Settings page's Unit
+row at 1280 and 400 px (the legend's button on the select's line, and its popover inside the viewport's width, at or
+below its button's bottom, uncovered, in the legend's 12 px type and closed by Escape), the Appearance card's Theme,
+Palette, Time format and Unit rows at 400 px (each control under its label), the cooling-down block's columns (Reason
+the fill), the Delete account button, the deletion's dialog of an account in use (mock pass: on the story's `reserve`,
+the dialog inside the window, its three uses each on a row of its own inside the dialog's body and Delete enabled once
+both lists answered, every figure recorded, closed by Cancel with nothing deleted), the window bars on the dashboard and
+the Accounts page (each bar's line inside its bar, a compact bar's projection in its reset's place as two parts, its
+share and its horizon, a whole bar's reset and projection as two parts, each part whole on its line, and a window the
+account does not carry named muted in its slot's share place, on the line and in the ink of the neighboring bar's label
+(its own label where the 400 px window stacks the slots), whole inside its slot with the window's words on its title, a
+whole slot drawing them and a compact one its short form, at 1280 by 800 and, after the view's shot, in a 400 px window,
+mock pass: the approved Ultra account's "no 5-hour window"), the usage-based seat's spend bar there at 1280 and 400 by
+800 (mock pass: its row as wide as a window triple's beside it, from its left edge where the two share a column, the
+amount spent of the limit in its head, and its reset on one line inside the bar with the estimate's word muted and its
+sentence on hover), the approved Ultra account's own Accounts page (mock pass, at 1280 by 800 after the view's shot: its
+Usage card's whole slot reading "no 5-hour window" muted in the share's place, the words on its title, read as the
+triples' absent slots are), the plan badges' words on the seat's row and the plan-ended account's row against the first
+other row's, the Accounts bar's sort control (its button in the height, top edge, type size, weight and ink of the Add
+filter button beside it, and once opened its popover inside the window under the button, its seven radio rows one
+height, a mark on the checked key and direction alone, and Escape closing it with the focus back on the button), the
+Quota bar's sort control at rest on Default order (its button on the top edge and in the height of the Refresh all pill
+beside it, reading "Sort: Default order" titled "Sorted by Default order" with no arrow, and once opened its two
+direction rows disabled and unchecked, both in the Add filter list's disabled row ink, and Escape closing the popover),
+the Pools bar's sort control after the view's shot (its button reading "Sort: Name" titled "Sorted by Name, ascending"
+in the height, top edge and weight of the Create pool button beside it, a primary button whose larger type and ink
+differ by design, and once opened its popover inside the window under the button, and Escape closing it), the Keys bar's
 sort control after the view's shot (its button reading "Sort: Name" titled "Sorted by Name, ascending" in the height,
-top edge and weight of the Create pool button beside it, a primary button whose larger type and ink differ by design,
-and once opened its popover inside the window under the button, and Escape closing it), the Keys bar's sort control
-after the view's shot (its button reading "Sort: Name" titled "Sorted by Name, ascending" in the height, top edge, type
-size, weight and ink of the Add filter button beside it, once opened its popover inside the window under the button and
-Escape closing it, and under Requests, 7d the first row's week line under its name in the type size and ink of the row's
-last-use line), the Guardrails bar's sort control after the view's shot (its button reading "Sort: Name" titled "Sorted
-by Name, ascending" in the height, top edge and weight of the Create guardrail button beside it, a primary button whose
-type size and ink differ by design, once opened its popover inside the window under the button and Escape closing it,
-and under Created the first row's date under its name in the type size and ink of the row's blocked count), the
-Analytics bar's sort control beside the bar's measure (on the Traffic tab its button reading "Sort: Name" with the up
-arrow, titled "Sorted by Name, ascending", in the height, top edge, type size, weight and ink of the Add filter button
-beside it, once opened its popover inside the window under the button and Escape closing it, and on the Burn tab, which
-has no group table to order, the button disabled in its slot, titled "This tab's tables keep their own order"), the
-Requests and Routing log bars' sort controls beside the bar's measure (on the bare log the button reading "Sort: Time"
-with the down arrow, titled "Sorted by Time, descending", in the height, top edge, type size, weight and ink of the Add
-filter button beside it, once opened its popover inside the window under the button, its radios the view's keys and the
-two directions in one height, a mark on Time and Descending alone, and Escape closing it with the focus back on the
-button), the Accounts detail's allowance grid at 1280 by 800, 1440 by 900 and 375 by 800 (mock pass: "Allowance left at
-reset" and "Meter drift" stacked across the pane's content box at 1280 and 375 px, each as wide as the Usage and
-Requests cards and in their title's type, and at 1440 px side by side on one top, as wide as each other and as the Usage
-card and each under half the pane, the grid inside the pane with nothing in it scrolling sideways and every card's right
-edge inside it), the plan-ended account's Identity list (mock pass: its Plan value `Free` alone, the plan resolved from
-the document its profile read found, against its Plan ended value in type, left edge and row height, both texts
-recorded), the plan-ended sentence (mock pass: on the plan-ended account's Dashboard card and Accounts list row the
-compact `No window since the plan ended {ago}`, muted, from the left edge inside its card of the nearest neighbor's
-window bars and in the type size and ink of their first label, both quota rings naming the usage-based seat with its
-reason and the Fable ring the Pro seeds without a Fable week, and on its Accounts detail the Usage card's long sentence
-in the ink of the Identity card's note, the two sizes recorded, each text recorded), the account lines, the Quota cards'
-poll lines (short of the foot's leftmost control, Use reset where the card carries it and else the Refresh pill, and
-inside the card, the backoff line in the serious ink, none wrapping, a failed poll's reason cut inside its line and
-whole in its title where a listed card draws one, and in a 375 by 800 window each card's lines, their heights and the
-control's left edge recorded, and beside Use reset a lone failed poll line's status box, words and reason recorded, the
-reason's first line fragment wider than 0, inside the status box and the two drawn lines, and the line no taller than
-two line heights, failing where it reads no line height in pixels (mock pass: the `workshop` card)), the Quota cards'
-chips and reset cells (each chip and each reset cell without a projection on one line inside its column, a live label
-with its projection split between its reset and its projection with each part on one line inside the cell, the window
-grid inside its card, an expired cell's reset on its title where a listed card draws one) and each live window's pace
-mark (inside its meter and taller than the track) and the chip row in a 375 by 800 window (mock pass: the story's
-`secondary` card, whose chip row holds the Plan chip, the plan's end, the trial and a Resets chip, draws every chip of
-that row inside the row's content box, its plan's end whole and no Resets chip) and the Resets chip's short form in that
-window (mock pass: on the story's `nightly` and `workshop` cards the long form drawing no box and the short form drawing
-one, `nightly`'s reading "1 ends in 4 days" and `workshop`'s "1 cooldown until 15:10"), the Quota cards' extra usage
-flag (mock pass: its ink on its fill on nightly's card at 4.5 to 1 or more in each theme under each palette), the
+top edge, type size, weight and ink of the Add filter button beside it, once opened its popover inside the window under
+the button and Escape closing it, and under Requests, 7d the first row's week line under its name in the type size and
+ink of the row's last-use line), the Guardrails bar's sort control after the view's shot (its button reading "Sort:
+Name" titled "Sorted by Name, ascending" in the height, top edge and weight of the Create guardrail button beside it, a
+primary button whose type size and ink differ by design, once opened its popover inside the window under the button and
+Escape closing it, and under Created the first row's date under its name in the type size and ink of the row's blocked
+count), the Analytics bar's sort control beside the bar's measure (on the Traffic tab its button reading "Sort: Name"
+with the up arrow, titled "Sorted by Name, ascending", in the height, top edge, type size, weight and ink of the Add
+filter button beside it, once opened its popover inside the window under the button and Escape closing it, and on the
+Burn tab, which has no group table to order, the button disabled in its slot, titled "This tab's tables keep their own
+order"), the Requests and Routing log bars' sort controls beside the bar's measure (on the bare log the button reading
+"Sort: Time" with the down arrow, titled "Sorted by Time, descending", in the height, top edge, type size, weight and
+ink of the Add filter button beside it, once opened its popover inside the window under the button, its radios the
+view's keys and the two directions in one height, a mark on Time and Descending alone, and Escape closing it with the
+focus back on the button), the Accounts detail's allowance grid at 1280 by 800, 1440 by 900 and 375 by 800 (mock pass:
+"Allowance left at reset" and "Meter drift" stacked across the pane's content box at 1280 and 375 px, each as wide as
+the Usage and Requests cards and in their title's type, and at 1440 px side by side on one top, as wide as each other
+and as the Usage card and each under half the pane, the grid inside the pane with nothing in it scrolling sideways and
+every card's right edge inside it), the plan-ended account's Identity list (mock pass: its Plan value `Free` alone, the
+plan resolved from the document its profile read found, against its Plan ended value in type, left edge and row height,
+both texts recorded), the plan-ended sentence (mock pass: on the plan-ended account's Dashboard card and Accounts list
+row the compact `No window since the plan ended {ago}`, muted, from the left edge inside its card of the nearest
+neighbor's window bars and in the type size and ink of their first label, both quota rings naming the usage-based seat
+with its reason and the Fable ring the Pro seeds without a Fable week, and on its Accounts detail the Usage card's long
+sentence in the ink of the Identity card's note, the two sizes recorded, each text recorded), the account lines, the
+Quota cards' poll lines (short of the foot's leftmost control, Use reset where the card carries it and else the Refresh
+pill, and inside the card, the backoff line in the serious ink, none wrapping, a failed poll's reason cut inside its
+line and whole in its title where a listed card draws one, and in a 375 by 800 window each card's lines, their heights
+and the control's left edge recorded, and beside Use reset a lone failed poll line's status box, words and reason
+recorded, the reason's first line fragment wider than 0, inside the status box and the two drawn lines, and the line no
+taller than two line heights, failing where it reads no line height in pixels (mock pass: the `workshop` card)), the
+Quota cards' chips and reset cells (each chip and each reset cell without a projection on one line inside its column, a
+live label with its projection split between its reset and its projection with each part on one line inside the cell,
+the window grid inside its card, an expired cell's reset on its title where a listed card draws one) and each live
+window's pace mark (inside its meter and taller than the track) and the chip row in a 375 by 800 window (mock pass: the
+story's `secondary` card, whose chip row holds the Plan chip, the plan's end, the trial and a Resets chip, draws every
+chip of that row inside the row's content box, its plan's end whole and no Resets chip) and the Resets chip's short form
+in that window (mock pass: on the story's `nightly` and `workshop` cards the long form drawing no box and the short form
+drawing one, `nightly`'s reading "1 ends in 4 days" and `workshop`'s "1 cooldown until 15:10"), the Quota cards' extra
+usage flag (mock pass: its ink on its fill on nightly's card at 4.5 to 1 or more in each theme under each palette), the
 timeline's chips on the Quota windows section (each inside its column, a chip with a share in the background and ink of
 the card chip of the same tone, primary's used fill at the share the page computed, the now line at the chart's now
 share of primary's track within a pixel, each live bar's body and used fill its lane's color at two strengths, and the
