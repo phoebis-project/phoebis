@@ -565,14 +565,13 @@ fn one_line(headers: &HeaderMap, name: impl header::AsHeaderName) -> Option<&str
 /// The row a keyed request falls under, with its feature and the row's own spelling of the method. A row's prefix or
 /// whole path is compared with the path as sent, which the forward sends on as it came. Its decoded forms are read
 /// too, since an upstream that decodes a path once or more would serve another call than the one the row names. Each
-/// form has to be plain, which a path whose last form's visible ASCII characters spell an escape is not, and the part
-/// of a form ahead of each `?` or `#` it holds keeps a plain form's segment rules, so neither a segment nor the part of
-/// one ahead of a `?` or `#` reads `.` or `..` by its visible ASCII characters. The visible ASCII characters of the
-/// last form's part ahead of its first `?` or `#`, with each empty segment left out, have to go on behind a row's
-/// prefix too, and an excepted path holds where they spell it. A row that holds an exception for the request's method
-/// matches no path whose last form holds a byte outside ASCII, since an upstream could fold the character that such
-/// bytes spell to a letter of the excepted path, and none whose last form's visible ASCII characters spell `%u` or `%U`
-/// with four hex digits, since an upstream that decodes that form could read such a letter.
+/// form has to be plain under each method, which a path whose last form's visible ASCII characters spell an escape, or
+/// a `%u` or `%U` with four hex digits behind it, is not, and the part of a form ahead of each `?` or `#` it holds
+/// keeps a plain form's segment rules, so neither a segment nor the part of one ahead of a `?` or `#` reads `.` or `..`
+/// by its visible ASCII characters. The visible ASCII characters of the last form's part ahead of its first `?` or `#`,
+/// with each empty segment left out, have to go on behind a row's prefix too, and an excepted path holds where they
+/// spell it. A row that holds an exception for the request's method matches no path whose last form holds a byte
+/// outside ASCII, since an upstream could fold the character that such bytes spell to a letter of the excepted path.
 fn matched(
     table: &'static FeatureTable,
     method: &str,
@@ -607,21 +606,13 @@ fn matched(
             _ => {}
         }
     }
+    // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to
+    // its plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
+    // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts.
     let outside_ascii = !call.is_ascii();
     // An upstream that drops a space or a byte outside ASCII would read the excepted call in a part that holds one at
     // any place, so the compare reads the visible characters alone.
     call.retain(u8::is_ascii_graphic);
-    // An upstream that folds a character outside ASCII to a letter (the Kelvin sign to `k`), a compatibility form to
-    // its plain letters or an overlong sequence to its short form would read the excepted call, and no such form can be
-    // listed, so the row matches no path that holds a byte outside ASCII under a method it excepts. An escape of `%u`
-    // or `%U` with four hex digits is no percent escape, so no decode here reads it, and an upstream that decodes it
-    // would read a character that no check here read, a letter of the excepted path among them.
-    let unchecked_spelling = outside_ascii
-        || call.windows(6).any(|six| {
-            six[0] == b'%'
-                && six[1].eq_ignore_ascii_case(&b'u')
-                && six[2..].iter().all(u8::is_ascii_hexdigit)
-        });
     // An upstream that decodes each escape cuts the path at the last form's first mark, so the excepted call is looked
     // for ahead of it.
     if let Some(mark) = call.iter().position(|byte| matches!(byte, b'?' | b'#')) {
@@ -659,8 +650,7 @@ fn matched(
             // excepted call under another spelling. An excepted path holds no `%`, so of the path's forms the last,
             // which holds no escape, is the one that can be it.
             let excepted = row.except.iter().any(|(held, whole)| {
-                *held == method
-                    && (unchecked_spelling || whole.as_bytes().eq_ignore_ascii_case(&call))
+                *held == method && (outside_ascii || whole.as_bytes().eq_ignore_ascii_case(&call))
             });
             (row.host == host && on_path && !excepted).then_some((feature, row, method))
         })
@@ -673,8 +663,9 @@ fn matched(
 /// it, no backslash, no semicolon, which opens a path parameter an upstream may drop, and no encoded slash, backslash
 /// or dot in either case. A form is not plain either where a decode gave it a control byte, since an upstream that
 /// drops such a byte or cuts the path at it would read another path, and the last form is not plain where its visible
-/// ASCII characters spell an escape, since an upstream that drops the other bytes and decodes once more would read a
-/// path that no check here read. The forms are compared as bytes, so a decoded byte outside ASCII needs no text decode.
+/// ASCII characters spell an escape or a `%u` or `%U` with four hex digits behind it, since an upstream that drops the
+/// other bytes and decodes once more would read a path that no check here read. The forms are compared as bytes, so a
+/// decoded byte outside ASCII needs no text decode.
 fn plain_path(path: &str) -> Option<Vec<u8>> {
     let segments = path.strip_prefix('/')?;
     let encoded = path.as_bytes().windows(3).any(|three| {
@@ -712,18 +703,30 @@ fn dotted(segment: &[u8]) -> bool {
     )
 }
 
-/// Whether the visible ASCII characters of `form` spell an escape, a `%` with two hex digits behind it. The last
-/// form holds no escape, so its visible characters spell one only where a space or a byte outside ASCII parts its
-/// bytes, and an upstream that drops such a byte and decodes once more would read a path that no check here read.
+/// Whether the visible ASCII characters of `form` spell an escape, a `%` with two hex digits behind it, or a `%u` or
+/// `%U` with four hex digits behind it. The last form holds no escape, so its visible characters spell one only where a
+/// space or a byte outside ASCII parts its bytes, and an upstream that drops such a byte and decodes once more would
+/// read a path that no check here read. No decode here reads a `%u` with its four digits, so the last form can hold one
+/// whole, and an upstream that decodes it would read a character that no check here read, a dot or a letter of an
+/// excepted path among them.
 fn escaped(form: &[u8]) -> bool {
-    // How much of an escape the visible characters up to here spell: nothing, a `%`, or a `%` and one digit.
-    let mut held = 0;
+    // How much of an escape the visible characters up to here spell.
+    enum Held {
+        Nothing,
+        Percent,
+        PercentDigit,
+        // A `%u` and the count of hex digits behind it, up to three.
+        Wide(u8),
+    }
+    let mut held = Held::Nothing;
     for byte in form.iter().filter(|byte| byte.is_ascii_graphic()) {
         held = match (held, hex(*byte)) {
-            _ if *byte == b'%' => 1,
-            (1, Some(_)) => 2,
-            (2, Some(_)) => return true,
-            _ => 0,
+            _ if *byte == b'%' => Held::Percent,
+            (Held::Percent, Some(_)) => Held::PercentDigit,
+            (Held::Percent, None) if byte.eq_ignore_ascii_case(&b'u') => Held::Wide(0),
+            (Held::PercentDigit | Held::Wide(3), Some(_)) => return true,
+            (Held::Wide(digits), Some(_)) => Held::Wide(digits + 1),
+            _ => Held::Nothing,
         };
     }
     false

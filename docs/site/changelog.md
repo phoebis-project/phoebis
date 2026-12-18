@@ -43,6 +43,10 @@ the first release, 0.1.0.
   ([Moves](routing.md#moves)), where the releases up to 0.4.1 drop that burn at the agent's end, so an account whose
   usage short-lived subagents carry reads a higher burn and a nearer wall. On such an account a 5-hour round can fire
   where 0.4.1 fires none, and a slow-down hold can run longer than in 0.4.1.
+- A keyed call on the feature listener whose path spells a `%u` escape, in either case, with four hex digits answers
+  `403 feature_not_allowed` under each method ([claude.ai features](claude-ai-features.md)), where the releases up to
+  0.4.1 refuse it as a `POST` under `/api/frame/` alone, the excepted call's method and prefix, and forward each other
+  such call.
 
 ## 0.4.1
 

@@ -569,6 +569,20 @@ async fn a_post_under_the_frame_prefix_whose_path_holds_a_u_escape_is_refused() 
 }
 
 #[tokio::test]
+async fn a_get_whose_path_holds_a_u_escape_is_refused() {
+    let up = fake(vec![("/api/frame/", json_200())]).await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let (status, headers, _) = feature_listener(&h)
+        .await
+        .send(API, &keyed("GET /api/frame/%u002e%u002e/x", API, "", b""))
+        .await;
+    let (status, code, _) = refusal_of(status, &headers);
+    assert_eq!((status, code), (403, "feature_not_allowed"));
+    assert_eq!(feature_lines(&up), Vec::<String>::new());
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_get_of_the_path_excepted_for_post_goes_upstream() {
     let up = fake(vec![("/api/frame/", json_200())]).await;
     let h = features_harness(&up, both_features_at_a()).await;
