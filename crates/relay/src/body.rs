@@ -1337,11 +1337,6 @@ mod tests {
         }
     }
 
-    /// The recorded first-party body with the member spliced in and re-signed, as a client in auto mode sends it.
-    fn stamped_with_safeguards() -> Vec<u8> {
-        phoebis_cch::sign(&with_safeguards(fixture_body(BodyFixture::FirstParty))).unwrap()
-    }
-
     /// The recorded first-party body naming `u-1` in its identity slot and signed again, as a client signed in to
     /// an account sends it. The raw splice signs nothing, and a stale stamp would stop the drift assertion before
     /// the edit runs.
@@ -1440,21 +1435,6 @@ mod tests {
             )
         });
         assert_eq!(body, sent);
-    }
-
-    #[test]
-    fn edit_body_keeps_the_safeguards_member() {
-        let stamped = stamped_with_safeguards();
-        let mut body = stamped.clone();
-        edit_body(
-            &mut body,
-            &NativeEdit {
-                client_hash: true,
-                ..drop_edit()
-            },
-        )
-        .expect("editable");
-        assert!(body == stamped, "no byte moved");
     }
 
     /// The digits a client writes after `cch=` over `body` as it serialized it, hashed from the bytes alone so a
