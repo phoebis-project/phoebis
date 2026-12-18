@@ -178,21 +178,8 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
     );
 
     let third = with_control_entry(&next, "low");
-    let per_turn = |body: &[u8]| {
-        let mut req = turn(body);
-        let betas = req.headers()["anthropic-beta"]
-            .to_str()
-            .unwrap()
-            .to_string();
-        set_header(
-            &mut req,
-            "anthropic-beta",
-            &format!("{betas},per-turn-control-2026-07-01"),
-        );
-        req
-    };
     let third_at = h.clock.fetch_add(1_000, Ordering::SeqCst) + 1_000;
-    let resp = h.app.clone().oneshot(per_turn(&third)).await.unwrap();
+    let resp = h.app.clone().oneshot(turn(&third)).await.unwrap();
     assert_eq!(resp.status(), 200);
     assert_eq!(
         pin_at(&h, third_at).await.lane,
@@ -207,7 +194,7 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
     let fourth = with_control_entry(&serde_json::to_vec(&fourth).unwrap(), "high");
     let fourth_at = h.clock.fetch_add(1_000, Ordering::SeqCst) + 1_000;
     let mut events = h.router.subscribe_events();
-    let resp = h.app.clone().oneshot(per_turn(&fourth)).await.unwrap();
+    let resp = h.app.clone().oneshot(turn(&fourth)).await.unwrap();
     assert_eq!(resp.status(), 200);
     assert_eq!(
         (
@@ -246,19 +233,6 @@ async fn the_pin_carries_the_effort_its_turn_named_by_the_newest_control_entry_o
         PoolSpec::default(),
     )
     .await;
-    let per_turn = |body: &[u8]| {
-        let mut req = turn(body);
-        let betas = req.headers()["anthropic-beta"]
-            .to_str()
-            .unwrap()
-            .to_string();
-        set_header(
-            &mut req,
-            "anthropic-beta",
-            &format!("{betas},per-turn-control-2026-07-01"),
-        );
-        req
-    };
     let continued = |body: &[u8], text: &str| {
         let mut value: serde_json::Value = serde_json::from_slice(body).unwrap();
         let messages = value["messages"].as_array_mut().unwrap();
@@ -284,7 +258,7 @@ async fn the_pin_carries_the_effort_its_turn_named_by_the_newest_control_entry_o
 
     let low = with_control_entry(&continued(&first, "next"), "low");
     let low_at = h.clock.fetch_add(1_000, Ordering::SeqCst) + 1_000;
-    answered(h.app.clone().oneshot(per_turn(&low)).await.unwrap()).await;
+    answered(h.app.clone().oneshot(turn(&low)).await.unwrap()).await;
     assert_eq!(
         pin_at(&h, low_at).await.effort.as_deref(),
         Some("low"),
@@ -293,7 +267,7 @@ async fn the_pin_carries_the_effort_its_turn_named_by_the_newest_control_entry_o
 
     let high = with_control_entry(&continued(&low, "and now"), "high");
     let high_at = h.clock.fetch_add(1_000, Ordering::SeqCst) + 1_000;
-    answered(h.app.clone().oneshot(per_turn(&high)).await.unwrap()).await;
+    answered(h.app.clone().oneshot(turn(&high)).await.unwrap()).await;
     assert_eq!(
         pin_at(&h, high_at).await.effort.as_deref(),
         Some("high"),
