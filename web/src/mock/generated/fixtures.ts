@@ -1373,7 +1373,19 @@ export const FIXTURES: Record<string, Fixture> = {
           "overage": null,
           "profile": null,
           "subscription": null,
-          "windows": [],
+          "windows": [
+            {
+              "id": "seven_day",
+              "utilization": 0.91,
+              "resets_at": 1791980200000,
+              "observed_at": 1791720880000,
+              "projection": 0.91,
+              "horizon": 1791739000000,
+              "burn": 0,
+              "demand": 0,
+              "lead": 0.33857142857142863
+            }
+          ],
           "slow_down": null,
           "fast_lane": null,
           "feature_grants": [
@@ -1391,8 +1403,8 @@ export const FIXTURES: Record<string, Fixture> = {
             "lifetime": 0
           },
           "usage": {
-            "error": "the poll has not read this account yet",
-            "fetched_at": null,
+            "error": null,
+            "fetched_at": 1791720880000,
             "held_until": null,
             "poll": null
           },
@@ -21608,6 +21620,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "pace_score": 0.004642857142857143,
               "fable_reservation": 0.22,
               "fable_line": 0.22,
+              "line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -21643,6 +21656,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "pace_score": 1,
               "fable_reservation": null,
               "fable_line": null,
+              "line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -21672,6 +21686,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "pace_score": 1,
               "fable_reservation": null,
               "fable_line": null,
+              "line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -22048,6 +22063,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "pace_score": 42,
               "fable_reservation": null,
               "fable_line": null,
+              "line": null,
               "burn": 0,
               "factor": null,
               "speed": null
@@ -22303,7 +22319,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "session_placement": "by_strategy",
           "min_shared_prefix_tokens": 20000,
           "five_hour_ceiling": 0.95,
-          "weekly_ceiling": 1,
+          "weekly_ceiling": 0.9,
           "protect_fable_allowance": "off",
           "model_rules": [],
           "load_shedding": true,
@@ -22403,6 +22419,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "pace_score": 0.005952380952380952,
               "fable_reservation": null,
               "fable_line": null,
+              "line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -22429,10 +22446,11 @@ export const FIXTURES: Record<string, Fixture> = {
               "budget_until": null,
               "spends": [],
               "active_pins": 0,
-              "pace_score": 0.005952380952380952,
+              "pace_score": 0.0012499999999999996,
               "fable_reservation": null,
               "fable_line": null,
-              "burn": null,
+              "line": "at_ceiling",
+              "burn": 0,
               "factor": null,
               "speed": null
             }
@@ -22792,6 +22810,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "pace_score": 0.005952380952380952,
               "fable_reservation": null,
               "fable_line": null,
+              "line": null,
               "burn": null,
               "factor": 0.4430979057915315,
               "speed": 1
@@ -23163,6 +23182,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "pace_score": 0.013888888888888888,
               "fable_reservation": null,
               "fable_line": null,
+              "line": null,
               "burn": null,
               "factor": null,
               "speed": null
@@ -35124,7 +35144,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "affinity_ttl_seconds": 3600,
               "overage_policy": "prefer_plan",
               "five_hour_ceiling": 0.95,
-              "weekly_ceiling": 1,
+              "weekly_ceiling": 0.9,
               "protect_fable_allowance": "off",
               "model_rules": [],
               "body_capture_hours": 0,
