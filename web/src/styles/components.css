@@ -3007,16 +3007,12 @@ textarea.input {
   border: 0;
 }
 
-/* The strip's layout effect measures each station right after a redraw, so nothing of the box may animate between the
-   width its style sets and the read. Reduced motion still gives the box a transition of 0.01 ms on each property, and
-   until that transition's first frame a read sees the width of the last draw. */
 .strip-station {
   display: flex;
   flex-direction: column;
   gap: 3px;
   align-items: center;
   text-align: center;
-  transition: none;
 }
 
 /* A label narrows to the room its neighbors leave it, so a badge of several words wraps at the label's width, which
@@ -3158,8 +3154,7 @@ textarea.input {
 /* A station's popover sits over the card in the body, outside the card's rules, so it sets the card's type itself.
    An unpinned one lets the pointer through to the strip, and a pinned one takes it so it and its table scroll. The
    width bound is the window's, which the component tightens to the card's, and the component bounds its height by the
-   window's. The box is measured at the window's corner and then moved under its anchor, so nothing of it may animate
-   between the two. */
+   window's. */
 .strip-popover {
   position: fixed;
   z-index: var(--z-menu);
@@ -3167,7 +3162,6 @@ textarea.input {
   overflow-y: auto;
   padding: 10px 12px;
   font-size: 13px;
-  transition: none;
   pointer-events: none;
 }
 

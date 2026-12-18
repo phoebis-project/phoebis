@@ -393,7 +393,7 @@ the story's eight cards of the gate and the reservation, the spent move held for
 Held for the reset), the strip's height from its rows, a moved row's badge the Move station's color, the shed move's
 seventeen stations, the chosen row's Prefix chips on the first rung placement the log lists, and a station's popover
 inside the card and the card's part on screen less 8 px either side at both viewports and at 700 by 800 (the Move list,
-the widest, among them), visible with no transition once placed, its width bound the least of 720 px, the window less
+the widest, among them), visible once placed, its width bound the least of 720 px, the window less
 16, the card less 16 and the card's part on screen less 16, its table's heads on at most two lines, its figures on one
 line outside the Fit table, which wraps them to fit, and nothing in it scrolling sideways (the shed move's Fit table
 among them, its nine columns the projection, the rewrite and the reserved share on the 5-hour and the 7-day window, then
