@@ -2807,8 +2807,7 @@ impl Relay {
                 ttl = None;
             }
             body_injected.extend(edits.restored);
-            // Each recorded first-party head with the token is an OAuth one, so an API-key leg sends the client's
-            // list as it came.
+            // Each recorded first-party head with the token is an OAuth one, so an API-key leg leaves without it.
             if account.kind == AccountKind::Oauth
                 && !skip.contains(&Injected::ToolProvenanceBeta)
                 && admitted.restore.as_ref().is_some_and(|restore| {
