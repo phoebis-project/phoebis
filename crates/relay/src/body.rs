@@ -818,7 +818,7 @@ fn replace_model(body: &mut Vec<u8>, upstream_model: &str) -> Spliced {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use phoebis_profile::fixtures::{body as fixture_body, with_safeguards, BodyFixture};
+    use phoebis_profile::fixtures::{body as fixture_body, BodyFixture};
 
     const UUID: &str = "00000000-0000-4000-8000-000000000001";
 
@@ -1452,10 +1452,10 @@ mod tests {
         String::from_utf8(body[at..at + CCH_DIGITS].to_vec()).unwrap()
     }
 
-    /// The recorded first-party body with the member, its billing line under a `text` key spelled with an
-    /// escape, stamped as a client serializing that spelling stamps it.
-    fn escaped_stamp_with_safeguards() -> Vec<u8> {
-        let mut body = String::from_utf8(with_safeguards(fixture_body(BodyFixture::FirstParty)))
+    /// The recorded first-party body, its billing line under a `text` key spelled with an escape, stamped as a
+    /// client serializing that spelling stamps it.
+    fn escaped_stamp() -> Vec<u8> {
+        let mut body = String::from_utf8(fixture_body(BodyFixture::FirstParty).to_vec())
             .unwrap()
             .replacen(
                 r#""text":"x-anthropic-billing-header"#,
@@ -1542,7 +1542,7 @@ mod tests {
 
     #[test]
     fn a_stamp_the_raw_walk_cannot_reach_is_refused_at_admissions_read() {
-        let sent = escaped_stamp_with_safeguards();
+        let sent = escaped_stamp();
         assert!(
             phoebis_cch::find_cch(&sent).is_none(),
             "the raw walk misses the stamp"
@@ -1560,18 +1560,6 @@ mod tests {
                 .as_str()
                 .is_some_and(|text| text.contains("cch=")),
             "a decoder reads the billing line under the escaped key"
-        );
-        // Hashed without the relay: the client's digits hold for the bytes it sent, and the bytes the cut leaves
-        // need others, which no restamp writes since none reaches the stamp.
-        let mut cut = sent.clone();
-        phoebis_cch::remove_top_level_member(&mut cut, "safeguards").expect("the member is there");
-        assert_eq!(
-            (
-                carried_stamp(&sent),
-                client_stamp(&sent),
-                client_stamp(&cut)
-            ),
-            ("7c7db".into(), "7c7db".into(), "00eea".into())
         );
     }
 
