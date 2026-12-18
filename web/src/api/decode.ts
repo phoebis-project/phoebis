@@ -4,7 +4,7 @@ import type {
   MoveCause, Overview, PairingConfirmed, PairingSession, Placement, PlacementRow, Pool, PoolCacheTtl, PrefixEntry, PriceCells, PriceRevision, QuotaHistory, QuotaPoll, QuotaSnapshot, Range, RateLimitWindow, RecipeCause, Reconciliation, ReconciliationsAnswer, RecordCandidate, RecordHold, RecordOutcome, RecordSettings, Refusal, RefusalCategoriesAnswer, ReplayOutcome, RequestEvent, RequestLog, RequestPage, RequestPhases, RequestShape, ResetUse, RewritesAnswer,
   RoutingEvent, RoutingLogPage, RoutingLogRow, RuleCooldown, Score, SelectionTrace, Session, SessionDay, SessionInfo, SessionSpend, SessionSpendPart, Settings, Spend, Subscription, SubscriptionCosts, SummaryFact, TtlRules, TypeMultiplier, UnusedAllowanceAnswer, WastedProbeReason, WindowId, WindowSample,
 } from './types';
-import type { AgentContext, BurnFigures, MoveFigures, PoolPin, SessionBind, ShedStamp } from './types';
+import type { AgentContext, BurnFigures, MoveFigures, SessionBind, ShedStamp } from './types';
 import type { StreamCut } from './types';
 import type { Condition, Guardrail, GuardrailAttachment, GuardrailCounts, GuardrailMatch, GuardrailMode, GuardrailPreset, GuardrailPresetState, GuardrailRef, GuardrailTestResult } from './types';
 import { ACCOUNT_KIND_VALUES, AFFINITY_MODE_VALUES, ATTEMPT_OUTCOME_VALUES, ATTENTION_KIND_VALUES, ATTENTION_PAGE_VALUES, ATTENTION_SUBJECT_VALUES, AUTO_MODE_VALUES, BIND_CAUSE_VALUES, BIND_CLASS_VALUES, BUDGET_PERIOD_VALUES, BURN_UNIT_VALUES, BY_KIND_VALUES, CLASSIFIER_VALUES, COMPANION_PERMISSION_VALUES, CONDITION_OPERATOR_VALUES, CONDITION_SUBJECT_VALUES, DECISION_KIND_VALUES, DIAGNOSTICS_SOURCE_VALUES, ELIGIBILITY_VALUES, FACT_ENTITY_VALUES, FACT_UNIT_VALUES, FEATURE_OUTCOME_VALUES, FEATURE_WORD_VALUES, GUARDRAIL_MODE_VALUES, GUARD_VERDICT_VALUES, KEY_FEATURE_MODE_VALUES, LIFECYCLE_VALUES, MEMBER_FIT_VALUES, MEMBER_LINE_VALUES, MESSAGE_SELECTOR_VALUES, MODEL_RULES_MODE_VALUES, OVERAGE_POLICY_VALUES, PARK_KIND_VALUES, PIN_REASON_VALUES, PLACEMENT_RUNG_VALUES, POLL_OUTCOME_VALUES, POOL_STATUS_VALUES, POOL_STRATEGY_VALUES, PROTECT_FABLE_VALUES, RECIPE_CAUSE_VALUES, RECIPE_STATE_VALUES, REQUEST_KIND_VALUES, REQUEST_OUTCOME_VALUES, RESET_GRANT_STATE_VALUES, RESET_OUTCOME_VALUES, RETURN_TO_PLAN_VALUES, SESSION_PLACEMENT_VALUES, SUBAGENT_PLACEMENT_VALUES, TEST_VERDICT_VALUES, WARM_SESSIONS_VALUES } from './types';
@@ -948,12 +948,6 @@ const sessionMark = (v: unknown): Session['mark'] => orNull(v, (x) => ({ at: iso
 /** A class outside the two words reads `hold`, the class the router gives a bind it knows no more of. */
 const sessionBind = (v: unknown): SessionBind | null =>
   orNull(v, (b) => ({ blockType: strOrNull(b.block_type), cause: oneOf(BIND_CAUSE_VALUES, b.cause), class: oneOf(BIND_CLASS_VALUES, b.class) ?? 'hold', messageIndex: numOrNull(b.message_index), requestId: strOrNull(b.request_id), since: isoOrNull(b.since) }));
-
-export function decodePoolPin(v: unknown): PoolPin {
-  const p = rec(v);
-  const { burn, burnAt, burnUnit, burnWindow } = burnFigures(p);
-  return { accountBound: bool(p.account_bound), accountId: str(p.account_id), agentId: str(p.agent_id), burn, burnAt, burnUnit, burnWindow, ended: bool(p.ended), fast: bool(p.fast), keyId: str(p.key_id), mark: sessionMark(p.mark), model: str(p.model), ...moveFigures(p), sessionId: str(p.session_id), warm: bool(p.warm), warmUntil: isoOrNull(p.warm_until) };
-}
 
 function decodeAgentContext(v: unknown): AgentContext {
   const c = rec(v);

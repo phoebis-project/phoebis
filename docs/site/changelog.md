@@ -56,6 +56,8 @@ the first release, 0.1.0.
   meter](statistics.md#plan-meter)), where the releases up to 0.4.1 leave them out. The values of both rise for a
   request with an advisor turn, a model week that the advisor's model alone draws joins `cost_shares`, and a session's
   `equivalent` on `GET /admin/sessions` equals the sum of its requests' `cost_equivalent`.
+- The pool dialog's 5-hour shedding part shows no Preview line ([Pools](console.md#pools)), where the releases up to
+  0.4.1 replay a 5-hour round there from the pool's pins.
 
 ## 0.4.1
 

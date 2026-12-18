@@ -2609,22 +2609,6 @@ test('an agent line reads null for each nullable member the route sends as null,
   assert.deepEqual([one(full).warm, one(withoutWarm).warm], [true, false], 'an entry without warm reads cold');
 });
 
-test("a pool's pin decodes each nullable member as the capture holds it", () => {
-  // A member read under another wire name decodes null, and a flag false, which the sync table's shape check passes,
-  // so each member is held to a captured row that holds a value for it, and each flag to a pin where it reads true.
-  const pins = fixture('pool_pins').pins.map(d.decodePoolPin);
-  assert.deepEqual(
-    { burn: pins[3].burn, burnAt: pins[9].burnAt, burnUnit: pins[3].burnUnit, burnWindow: pins[3].burnWindow, moveCost: pins[9].moveCost, moveSize: pins[9].moveSize, warmUntil: pins[3].warmUntil },
-    { burn: 0, burnAt: '2026-10-11T12:16:40.000Z', burnUnit: 'window_share', burnWindow: 'five_hour', moveCost: 0.0010833333333333333, moveSize: 52_000, warmUntil: '2026-10-11T12:21:40.000Z' },
-  );
-  const pin = (session) => pins.find((p) => p.sessionId === session && p.agentId === 'main');
-  assert.deepEqual(
-    { accountBound: pin('s-bound').accountBound, fast: pin('s-fast').fast, mark: pin('s-marked').mark, moveDropCost: pin('s-dropped').moveDropCost, moveDropSize: pin('s-dropped').moveDropSize },
-    { accountBound: true, fast: true, mark: { at: '2026-10-10T10:20:40.000Z', on: 'business', window: 'five_hour' }, moveDropCost: 0.01, moveDropSize: 36_000 },
-    'the bound, the fast, the marked and the dropped pins as the route answers them',
-  );
-});
-
 test('a session row reads an empty list where it draws no line or sends none, and no effort where it sends none', () => {
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
   assert.deepEqual(d.decodeSession({ ...row, agent_contexts: [] }).agentContexts, [], 'a row that draws no line');

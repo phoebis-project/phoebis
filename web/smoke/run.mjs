@@ -8138,8 +8138,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     };
     const shedSwitch = () => card('5-hour window')?.querySelector('button[role="switch"][aria-label="5-hour shedding"]');
     const slowSwitch = () => card('5-hour window')?.querySelector('button[role="switch"][aria-label="Slow-down"]');
-    // The 5-hour group draws the slow-down's Preview ahead of the shedding's.
-    const preview = () => card('5-hour window')?.querySelector('.shed-preview:not(.slow-down-preview)')?.textContent ?? '';
     const slowPreview = () => card('5-hour window')?.querySelector('.slow-down-preview')?.textContent ?? '';
     const weeklyPreview = () => card('Weekly windows')?.querySelector('.weekly-preview')?.textContent ?? '';
     expect(
@@ -8162,7 +8160,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         'Never:',
         'When needed:',
         'Always:',
-        'Preview',
         'Weekly ceiling (%)',
         'Protect Fable allowance',
         'Off:',
@@ -8202,7 +8199,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         introOf('5-hour window') ===
           'The share of the 5-hour window each member stays under, and the two ways a member is kept under it: the slow-down holds the requests of its sessions, and a round moves sessions off it.' &&
         JSON.stringify(partsOf('5-hour window')) === '["Slow-down","5-hour shedding"]' &&
-        JSON.stringify(labelsOf('5-hour window')) === JSON.stringify(['5-hour ceiling (%)', 'Slow-down', 'Stretch (s)', 'Hold (s)', 'Preview', '5-hour shedding', 'Preset', 'Shed cap (%)', 'Shed dwell (s)', 'Warm sessions', 'Preview']) &&
+        JSON.stringify(labelsOf('5-hour window')) === JSON.stringify(['5-hour ceiling (%)', 'Slow-down', 'Stretch (s)', 'Hold (s)', 'Preview', '5-hour shedding', 'Preset', 'Shed cap (%)', 'Shed dwell (s)', 'Warm sessions']) &&
         hintOf('5-hour window', '5-hour ceiling (%)') === "A move or a new session lands on a member only where its 5-hour window stays under this share until it resets. The slow-down paces a member's 5-hour window to it." &&
         // all's seed, 75 % (mock/pools.ts).
         JSON.stringify(bounds(ceilingField())) === '["75","50","100"]',
@@ -8299,21 +8296,12 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         JSON.stringify(balanced) === '[["50","900","1800"],[true,true,true]]',
       missing: [JSON.stringify(fast), JSON.stringify(fromFast), JSON.stringify(edited), JSON.stringify(conservative), String(customHint), JSON.stringify(balanced)],
     });
-    // At the mock's clock primary projects 112 % at its 5-hour reset and nightly 104 % at its own, both past the wall a
-    // reset ahead sets. secondary projects 100 % at its 5-hour reset, at the wall and not over it. Every sibling of each
-    // is over its ceiling too or out of the rotation. nightly's sessions serve their burn in dollars while its overage
-    // stands, so its round prices none of them, and the line gives each member its own reason. The round reads no weekly
-    // window, so a weekly ceiling of 100 changes nothing in it.
-    const stored = preview();
     const weeklyStored = weeklyPreview();
     await type(weeklyField(), '100');
-    const raised = preview();
     const weeklyRaised = weeklyPreview();
     shedSwitch()?.click();
     await m.settle(120);
-    const offRaised = preview();
     await type(weeklyField(), '78');
-    const offLine = preview();
     await pick('5-hour shedding preset', 'Fast');
     const afterPreset = [shedSwitch()?.getAttribute('aria-checked'), shedDisabled()];
     await pick('5-hour shedding preset', 'Custom');
@@ -8321,21 +8309,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     await pick('5-hour shedding preset', 'Balanced');
     shedSwitch()?.click();
     await m.settle(120);
-    const round = "2 members project over the ceiling: nightly, primary. A round on nightly would mark no session: none is priced. No sibling has runway for primary's sessions, so nothing would be marked.";
     results.push({
-      name: "/pools the shedding preview reads that nightly's round prices none and that no sibling has runway for primary, at all's ceilings and at a weekly 100 alike",
-      ok: stored === round && raised === round,
-      missing: [stored, raised],
-    });
-    results.push({
-      name: '/pools with the switch off the preview opens with its off line, a preset leaves the switch as it is, and the cap, the average and the dwell stay editable under Custom',
-      ok:
-        offRaised === '5-hour shedding is off: no round runs. 2 members project over the ceiling: nightly, primary.' &&
-        offLine === '5-hour shedding is off: no round runs. 2 members project over the ceiling: nightly, primary.' &&
-        JSON.stringify(afterPreset) === '["false",[true,true,true]]' &&
-        JSON.stringify(customOff) === '[false,false,false]' &&
-        shedSwitch()?.getAttribute('aria-checked') === 'true',
-      missing: [offRaised, offLine, JSON.stringify(afterPreset), JSON.stringify(customOff), String(shedSwitch()?.getAttribute('aria-checked'))],
+      name: '/pools with the switch off a preset leaves the switch as it is, and the cap, the average and the dwell stay editable under Custom',
+      ok: JSON.stringify(afterPreset) === '["false",[true,true,true]]' && JSON.stringify(customOff) === '[false,false,false]' && shedSwitch()?.getAttribute('aria-checked') === 'true',
+      missing: [JSON.stringify(afterPreset), JSON.stringify(customOff), String(shedSwitch()?.getAttribute('aria-checked'))],
     });
     {
       // secondary's 7-day window reads 80.8 %, past all's weekly 78 %. primary reads 73 % of its 7-day window and 50 %
@@ -8368,7 +8345,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       slowSwitch()?.click();
       await m.settle(120);
       const on = [slowSwitch()?.getAttribute('aria-checked'), slowPreview()];
-      const shedOn = preview();
       slowSwitch()?.click();
       await m.settle(120);
       results.push({
@@ -8390,17 +8366,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         name: '/pools the slow-down preview reads its off line on a pool whose switch is off, and no slowed member once the switch is turned on in the dialog',
         ok: JSON.stringify(off) === JSON.stringify(['false', 'Slow-down is off: no request is held.']) && JSON.stringify(on) === JSON.stringify(['true', 'No member is slowed.']) && slowSwitch()?.getAttribute('aria-checked') === 'false',
         missing: [JSON.stringify(off), JSON.stringify(on)],
-      });
-      // nightly projects 104 % at its 5-hour reset 3 h 41 min out, primary 112 % at its reset 2 h 14 min out and
-      // secondary 100 % at its reset 25 min out (mock/accounts.ts), each over all's 5-hour ceiling of 75 % and each
-      // window opened more than the hour of the hold ago. The stored pool runs no slow-down, so no account serves a
-      // stretch figure for it. all's stretch threshold of 9,000 s (mock/pools.ts) leaves nightly's horizon less the
-      // threshold ahead, so the save can fire its stretch round, while primary's and secondary's have come, so neither
-      // fires a round.
-      results.push({
-        name: '/pools the shedding preview names a member whose stretch round the save of a slow-down turned on in the dialog can still fire, and no round on the members whose instant has come',
-        ok: shedOn === "No other member projects over the ceiling. nightly's stretch round cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.",
-        missing: [shedOn],
       });
     }
     await pick('Failover preset', 'Conservative');
@@ -9912,61 +9877,6 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   await api.updatePool('work', poolInput(work));
 }
 {
-  // A round counts the triggering pool's pins alone: with primary moved from all into work and laptop moved into work,
-  // work's three primary pins are its slice, the two busy laptop sessions' Sonnet 4.5 pins and the Haiku 4.5 pin of one
-  // session's subagent, so its preview reads them alone, whatever desktop, still all's key, holds there. Sonnet 4.5
-  // has no weight in the cost model, so neither Sonnet burn is priced, and the subagent's burn scales its row's
-  // unpriced one, so the round marks none. Studio, whose sessions project it past any ceiling under 95 %, leaves work
-  // for the check, and the annex is the sibling with runway. The check's work turns its slow-down off: primary holds no
-  // slow-down entry, so on a slowed pool it reads no 5-hour round.
-  const pools = await api.listPools();
-  const story = (id) => pools.find((p) => p.id === id);
-  const written = (p, members) => ({ ...poolInput(p), members: members.map((x) => ({ accountId: x.accountId, budgetDailyUsd: x.budgetDailyUsd, budgetMonthlyUsd: x.budgetMonthlyUsd, priority: x.priority })) });
-  await api.updatePool('all', written(story('all'), story('all').members.filter((x) => x.accountId !== 'primary')));
-  await api.updatePool('work', { ...written(story('work'), [...story('work').members.filter((x) => x.accountId !== 'studio'), { accountId: 'primary', budgetDailyUsd: null, budgetMonthlyUsd: null, priority: 0 }]), slowDown: false });
-  const laptop = (await api.listKeys()).find((k) => k.id === 'laptop');
-  const moveLaptop = (poolId) =>
-    api.updateKey('laptop', {
-      bodyCaptureHours: laptop.bodyCaptureHours,
-      companionPermissions: laptop.companionPermissions,
-      enabled: laptop.enabled,
-      expiresAt: undefined,
-      longContextTwins: laptop.longContextTwins,
-      modelRules: laptop.modelRules,
-      modelRulesMode: laptop.modelRulesMode,
-      name: laptop.name,
-      notes: laptop.notes,
-      poolId,
-    });
-  await moveLaptop('work');
-  m.unmount();
-  m = await mount('/pools');
-  [...m.container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Edit pool work')?.click();
-  await m.settle(300);
-  const dlg = [...m.container.querySelectorAll('dialog[open]')].pop();
-  // primary projects 112 % at its 5-hour reset, past the wall that reset sets, so it is the one member over its line
-  // under any 5-hour ceiling, the 80 % typed here among them, and the annex, an API-key sibling, has runway for its
-  // pins.
-  const ceiling = dlg?.querySelector('input[aria-label="5-hour ceiling (%)"]');
-  if (ceiling) Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(ceiling, '80');
-  ceiling?.dispatchEvent(new window.Event('input', { bubbles: true }));
-  await m.settle(120);
-  // The 5-hour group draws the slow-down's Preview ahead of the shedding's.
-  const line = group(dlg, '5-hour window')?.querySelector('.shed-preview:not(.slow-down-preview)')?.textContent ?? '';
-  results.push({
-    name: "/pools the shedding preview counts the pool's own pins alone on an account that left another pool, and marks none of laptop's three pins there, which price nothing",
-    ok: line === '1 member projects over the ceiling: primary. A round there would mark no session: none is priced.',
-    missing: [line],
-  });
-  [...(dlg?.querySelectorAll(':scope > .dialog__inner > .dialog__foot button') ?? [])].find((b) => b.textContent?.trim() === 'Cancel')?.click();
-  await m.settle(300);
-  await moveLaptop(laptop.poolId);
-  await api.updatePool('work', written(story('work'), story('work').members));
-  await api.updatePool('all', written(story('all'), story('all').members));
-  m.unmount();
-  m = await mount('/pools');
-}
-{
   // A ceiling the API stored finer than a percent reopens as stored and survives a save of another field, and one
   // typed out of its range holds the save until a value inside it is typed back.
   const story = (await api.listPools()).find((p) => p.id === 'all');
@@ -10321,9 +10231,9 @@ await forView('/pools', async () => {
   p.unmount();
 });
 
-// A failed read inside the pool dialog of the story's all offers Try again, which reads the source again in the open
-// dialog: the return rate, whose 7-day read lands the ten rows of the mock's `IDLE_REACHED` and `IDLE_RETURNED` seeds,
-// and the pins that the shedding preview counts. Each failure lifts after its one call.
+// A failed read of the return rate inside the pool dialog of the story's all offers Try again, which reads it again in
+// the open dialog, and its 7-day read lands the ten rows of the mock's `IDLE_REACHED` and `IDLE_RETURNED` seeds. The
+// failure lifts after its one call.
 await forView('/pools', async () => {
   localStorage.setItem('phoebis.expertView', 'on');
   const p = await mount('/pools', { now: CLOCK_ORIGIN });
@@ -10340,34 +10250,19 @@ await forView('/pools', async () => {
   const noticeIn = (field, name) => [...(field?.querySelectorAll('p') ?? [])].find((e) => (e.textContent ?? '').startsWith(`Could not load the ${name}:`)) ?? null;
 
   failNextCall('getKeepaliveOverview', '/admin/keepalive/overview', 'ledger locked', { quiet: true });
-  let dlg = await open();
+  const dlg = await open();
   const rate = () => fieldIn(dlg, 'Keepalive', 'Return rate by idle age');
   const rateFailed = noticeIn(rate(), 'return rate') !== null;
   buttonIn(noticeIn(rate(), 'return rate'), 'Try again')?.click();
   const rateRead = await until(p, () => noticeIn(rate(), 'return rate') === null && (rate()?.querySelectorAll('.return-rate__row').length ?? 0) > 0);
   const rateRows = rate()?.querySelectorAll('.return-rate__row').length ?? 0;
   await close(dlg);
+  p.unmount();
+  localStorage.removeItem('phoebis.expertView');
   results.push({
     name: "/pools the pool dialog's failed return rate reads again on Try again",
     ok: rateFailed && rateRead && rateRows === 10,
     missing: [rateFailed ? 'the failure drawn' : 'no failure drawn', rateRead ? 'read again' : 'the notice stands or no row landed', `${rateRows} rows`],
-  });
-
-  failNextCall('listPoolPins', '/admin/pools/all/pins', 'store busy', { quiet: true });
-  dlg = await open();
-  // The shedding's Preview, the 5-hour group's last, after the slow-down's.
-  const preview = () => [...(group(dlg, '5-hour window')?.querySelectorAll('.field') ?? [])].filter((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Preview').pop();
-  const pinsFailed = noticeIn(preview(), "pool's pins") !== null;
-  buttonIn(noticeIn(preview(), "pool's pins"), 'Try again')?.click();
-  const pinsRead = await until(p, () => noticeIn(preview(), "pool's pins") === null && (preview()?.querySelector('.shed-preview')?.textContent ?? '') !== '');
-  const line = preview()?.querySelector('.shed-preview')?.textContent ?? null;
-  await close(dlg);
-  p.unmount();
-  localStorage.removeItem('phoebis.expertView');
-  results.push({
-    name: "/pools the shedding preview's failed pins read reads again on Try again",
-    ok: pinsFailed && pinsRead && line !== null && line !== '',
-    missing: [pinsFailed ? 'the failure drawn' : 'no failure drawn', pinsRead ? 'read again' : 'the notice stands or no count landed', String(line)],
   });
 });
 
@@ -10857,7 +10752,7 @@ await forView(['/keys', '/pools'], async () => {
     'claude.ai features': [['Artifacts', 'Connectors'], null],
     Selection: [['Strategy', 'Prioritize subscription accounts'], null],
     Pinning: [['Session affinity'], '1 more setting in the '],
-    '5-hour window': [['5-hour ceiling (%)', '5-hour shedding'], '9 more settings in the '],
+    '5-hour window': [['5-hour ceiling (%)', '5-hour shedding'], '8 more settings in the '],
     'Weekly windows': [['Weekly ceiling (%)', 'Protect Fable allowance', 'Preview'], '1 more setting in the '],
     'Overage and plan end': [['Overage policy'], '4 more settings in the '],
     'Cache TTL': [['Set the cache TTL for this pool', 'Write cost'], '3 more settings in the '],
@@ -10869,7 +10764,7 @@ await forView(['/keys', '/pools'], async () => {
     Placement: ['Subagent placement', 'Session placement', 'Minimum shared prefix, tokens'],
     Pinning: ['Session affinity', 'Pin sessions'],
     Burn: ['Burn average (s)'],
-    '5-hour window': ['5-hour ceiling (%)', 'Slow-down', 'Stretch (s)', 'Hold (s)', 'Preview', '5-hour shedding', 'Preset', 'Shed cap (%)', 'Shed dwell (s)', 'Warm sessions', 'Preview'],
+    '5-hour window': ['5-hour ceiling (%)', 'Slow-down', 'Stretch (s)', 'Hold (s)', 'Preview', '5-hour shedding', 'Preset', 'Shed cap (%)', 'Shed dwell (s)', 'Warm sessions'],
     'Weekly windows': ['Weekly ceiling (%)', 'Protect Fable allowance', 'Migrate when spent', 'Preview'],
     Failover: ['Preset', 'In flight', 'Retry in place (s)'],
     'Overage and plan end': ['Overage policy', 'Overage grace (min)', 'Return to plan', 'Return dwell (s)', 'Wind down (min)'],
@@ -11008,8 +10903,8 @@ await forView(['/keys', '/pools'], async () => {
   results.push({
     name: '/pools a refusal on a field the plain view hides shows the field, and the footer names it and reaches it with the mode still off',
     ok:
-      JSON.stringify(before) === '["hidden","9 more settings in the "]' &&
-      JSON.stringify(refused) === JSON.stringify(['off', 'true', 'Save is held: Shed cap (%) is from 10 to 100.Go to 5-hour window', true, '8 more settings in the ']) &&
+      JSON.stringify(before) === '["hidden","8 more settings in the "]' &&
+      JSON.stringify(refused) === JSON.stringify(['off', 'true', 'Save is held: Shed cap (%) is from 10 to 100.Go to 5-hour window', true, '7 more settings in the ']) &&
       shed()?.hidden === false &&
       !!cap() &&
       document.activeElement === cap() &&
@@ -28410,14 +28305,13 @@ await forView('/pools', async () => {
   });
 });
 await forView('/pools', async () => {
-  // The dialog alone draws the pool's pins and the keepalive overview, so neither is read while it is closed: each
-  // opening of a saved pool reads both once, and a key write from it reads both again. A stub answers the revoke and
-  // leaves the story alone, so the keys the later checks read stay as they are.
-  const name = '/pools two periods pass with the dialog closed and no pins or overview read goes out, the opening reads each once, and a key write while it is open reads both again';
+  // The dialog alone draws the keepalive overview, so no overview read goes out while it is closed: each opening of a
+  // saved pool reads it once, and a key write from the dialog reads it again. A stub answers the revoke and leaves the
+  // story alone, so the keys the later checks read stay as they are.
+  const name = '/pools two periods pass with the dialog closed and no overview read goes out, the opening reads it once, and a key write while it is open reads it again';
   const page = await mount('/pools', { now: CLOCK_ORIGIN });
-  const pins = countCalls('listPoolPins');
   const overview = countCalls('getKeepaliveOverview');
-  const reads = () => ({ overview: overview.calls.length, pins: pins.calls.length });
+  const reads = () => overview.calls.length;
   tick(5_000);
   await page.settle();
   tick(5_000);
@@ -28448,13 +28342,12 @@ await forView('/pools', async () => {
   }
   api.revokeKey = revokeKey;
   const written = reads();
-  pins.restore();
   overview.restore();
   page.unmount();
   results.push({
     name,
-    ok: revoked && JSON.stringify(closed) === JSON.stringify({ overview: 0, pins: 0 }) && JSON.stringify(opened) === JSON.stringify({ overview: 1, pins: 1 }) && JSON.stringify(written) === JSON.stringify({ overview: 2, pins: 2 }),
-    missing: [revoked ? 'a key revoked' : 'no key to revoke', JSON.stringify(closed), JSON.stringify(opened), JSON.stringify(written)],
+    ok: revoked && closed === 0 && opened === 1 && written === 2,
+    missing: [revoked ? 'a key revoked' : 'no key to revoke', `${closed} reads closed, ${opened} at the opening, ${written} after the key write`],
   });
 });
 await forView('/sessions', async () => {

@@ -38,7 +38,7 @@ import { fmtCompact, fmtDuration, fmtHours, fmtInt, fmtPct, fmtPeriodEnd, fmtSho
 import { ENGINE_BOUNDS, ENGINE_FIELD_LABELS, FEATURE_LABEL, FEATURE_NONE, KEEPALIVE_BOUNDS, KEEPALIVE_FIELD_LABELS, POOL_GROUPS, accountListState, featureAccountOf, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailIdsOf, guardrailsChange, keyFormOf, keyInputOf, memberField, poolRefusals, refusalsView, sameValues, saveStatus, SHARE_FIELD_LABELS, unlistedWords, type PoolGroup, type WholeEngineKey } from '@/lib/forms';
 import { failedFirst, refreshAttention, useAsync, useAttention, useLatest, useNow, useQueryFilters, useWeekReading, type Loaded } from '@/lib/hooks';
 import { POOL_CREATE_MARKS, POOL_RAIL } from '@/lib/poolRail';
-import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf, shedPreview, shedPreviewLine, slowDownPreview, slowDownPreviewLine, weeklyPreview, weeklyPreviewLine, type FailoverPreset, type SheddingPreset } from '@/lib/presets';
+import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf, slowDownPreview, slowDownPreviewLine, weeklyPreview, weeklyPreviewLine, type FailoverPreset, type SheddingPreset } from '@/lib/presets';
 import { minuteSpan } from '@/lib/quota';
 import { aroundSubject, logHref, words } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
@@ -1296,10 +1296,8 @@ function PoolDialog({
   // so an opening's first overview read is the 7-day one.
   const [returnRange, setReturnRange] = useState<OverviewRange>('7d');
   if (!open && returnRange !== '7d') setReturnRange('7d');
-  // Each opening of a saved pool reads its pins and the keepalive overview once, the overview again on a range pick,
-  // and both again after a key write, never at the interval.
-  const pinsRead = useAsync(() => (open && pool ? api.listPoolPins(pool.id) : Promise.resolve(null)), [open, pool?.id]);
-  // Each answer carries the range it was read for.
+  // Each opening of a saved pool reads the keepalive overview once, again on a range pick and again after a key write,
+  // never at the interval. Each answer carries the range it was read for.
   const overview = useAsync(
     () => (open && pool ? api.getKeepaliveOverview({ range: returnRange }).then((read) => ({ overview: read, range: returnRange })) : Promise.resolve(null)),
     [open, pool?.id, returnRange],
@@ -1467,7 +1465,6 @@ function PoolDialog({
 
   const keysChanged = () => {
     onKeysChanged();
-    void pinsRead.reload();
     void overview.reload();
   };
 
@@ -1546,16 +1543,14 @@ function PoolDialog({
       label: accounts.find((a) => a.id === budgetRefusal.member?.accountId)?.label ?? budgetRefusal.field,
       refusal: budgetRefusal.text,
     };
-    // The route's verdict, factor and Fable line per stored member, so a member in cooldown is no destination for a
-    // shed session, a member whose account did not load is read by its stored factor, and a member not saved yet holds
-    // no Fable line.
+    // The route's factor and Fable line per stored member, so a member whose account did not load is read by its stored
+    // factor, and a member not saved yet holds no Fable line.
     const stored = new Map((pool?.members ?? []).map((m) => [m.accountId, m]));
     const previewed = previewInput(input, form, opened);
     const members = previewed.members.map((m) => {
       const saved = stored.get(m.accountId);
-      return { ...m, eligible: saved?.eligible, fableLine: saved?.fableLine ?? null, factor: saved?.factor ?? null };
+      return { ...m, fableLine: saved?.fableLine ?? null, factor: saved?.factor ?? null };
     });
-    const preview = shedPreview({ ...previewed, members }, accounts, pinsRead.current ?? [], now, pool?.slowDown ?? false);
     const slowPreview = slowDownPreview({ ...previewed, members }, accounts);
     const weekly = weeklyPreview({ ...previewed, members }, accounts);
     // Each ceiling stands alone in its group, so it takes a row of its own.
@@ -2057,7 +2052,7 @@ function PoolDialog({
             </Expert>
             <Expert>
               <Field label="Preview" plain>
-                {/* Drawn as the shedding preview is, under a class of its own so a check reads the one it means. */}
+                {/* Drawn as the weekly preview is, under a class of its own so a check reads the one it means. */}
                 <p className="shed-preview slow-down-preview num" role="status">
                   {slowDownPreviewLine(slowPreview)}
                 </p>
@@ -2114,23 +2109,6 @@ function PoolDialog({
                 <ChoiceList choices={WARM_CHOICES} invalid={invalid('Warm sessions')} label="Warm sessions" name={`warm-${pool?.id ?? 'new'}`} onChange={(v) => setEngine('warmSessions', v)} value={form.engine.warmSessions} />
               </Field>
             </Expert>
-            <Expert>
-              <Field label="Preview" plain>
-                {/* The last answer outlives a failed read and a change of pool, so a saved pool's preview counts the
-                    current one alone and draws no count without it. */}
-                {pool !== null && pinsRead.current === null ? (
-                  pinsRead.error !== null && !pinsRead.loading ? (
-                    <ReadNotice className="muted" name="pool's pins" error={pinsRead.error} retry={pinsRead.reload} />
-                  ) : (
-                    <Skeleton height={28} />
-                  )
-                ) : (
-                  <p className="shed-preview num" role="status">
-                    {shedPreviewLine(preview, now)}
-                  </p>
-                )}
-              </Field>
-            </Expert>
           </div>
         </>
       ),
@@ -2157,7 +2135,7 @@ function PoolDialog({
               </Field>
             </Expert>
             <Field label="Preview" plain>
-              {/* Drawn as the 5-hour group's previews are, under a class of its own so a check reads the one it means. */}
+              {/* Drawn as the slow-down's preview is, under a class of its own so a check reads the one it means. */}
               <p className="shed-preview weekly-preview num" role="status">
                 {weeklyPreviewLine(weekly)}
               </p>

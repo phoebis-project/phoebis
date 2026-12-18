@@ -1,4 +1,4 @@
-import type { AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, MoveFigures, PoolPin, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
+import type { AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, MoveFigures, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
 import { anchorTier, fundingOf, tierCapacity, weightOf, type CostWindow } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { expiredBetweenTurns, servingAttempt } from '@/lib/dimensions';
@@ -10,7 +10,7 @@ import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
 import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './catalog';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, eligibilityOf, keyById, poolById, servedFigures } from './pools';
-import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, fastTurn, pinCacheTtlOf, pinKeyFor, pinReadAt, pinStampOf, requestById } from './requests';
+import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
 import { dropSizeOf, droppedThinkingOf, modelWeekRewriteOf, moveSizeOf } from './rewrite';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
@@ -1030,10 +1030,9 @@ const onAccount = (r: KeepaliveRecipe): r is KeepaliveRecipe & { accountId: stri
 const pinEndedOf = (i: number, r: Pick<KeepaliveRecipe, 'cause'>, j: number): boolean =>
   r.cause === 'agent_released' || (i < sessionSpec.length && writtenSubagentAt(sessionSpec[i], j) === ENDED_SUBAGENT);
 /**
- * The pin of the agent that recipe `r` at place `j` of drawn row `i` names, as the sessions route draws its line and
- * the pins route answers it, so the two routes read one `ended` and one set of move figures. Main's pin reads the row's
- * own figures. A subagent's pin takes the companion's five-minute TTL, its place's effort word and its last request as
- * its last use and its last refresh, and a moved pin's row is the one its move wrote.
+ * The pin of the agent that recipe `r` at place `j` of drawn row `i` names, as the sessions route draws its line.
+ * Main's pin reads the row's own figures. A subagent's pin takes the companion's five-minute TTL, its place's effort
+ * word and its last request as its last use and its last refresh, and a moved pin's row is the one its move wrote.
  */
 const agentPinOf = (row: Session, i: number, r: KeepaliveRecipe & { accountId: string }, j: number): UndatedLine => {
   const fold = lastFold.get(row);
@@ -1049,8 +1048,8 @@ const agentPinOf = (row: Session, i: number, r: KeepaliveRecipe & { accountId: s
   return pinLine(line, row.keyId, row.sessionId, servedBeside(display, line, firstSighting.get(row) ?? null), line.lastUsedAt);
 };
 /**
- * The pins of each row that the router holds and the row lists no line for, which the pins route answers beside the
- * lines: a released agent's on a row a companion reports, and main's auxiliary pin.
+ * Main's auxiliary pin by its row: the router holds it and the row lists no line for it, so the pools count it beside
+ * the lines.
  */
 const UNLISTED_PINS = new Map<Session, UndatedLine[]>();
 // The route lists one line per pin: on a row a companion reports, one of an agent the engine holds and has not
@@ -1062,18 +1061,8 @@ const UNLISTED_PINS = new Map<Session, UndatedLine[]>();
 SESSIONS.forEach((pin, i) => {
   const recipes = RECIPES.filter((r) => r.keyId === pin.keyId && r.sessionId === pin.sessionId);
   const firstSeen = firstSighting.get(pin) ?? null;
-  const pins = recipes.flatMap((r, j) => (onAccount(r) ? [{ line: agentPinOf(pin, i, r, j), listed: r.agentState !== 'released' || pin.companion === 'none' }] : []));
-  pin.agentContexts = datedLines(
-    firstSeen,
-    activityOf(pin.keyId, pin.keyGeneration, pin.sessionId),
-    pins.flatMap((p) => (p.listed ? [p.line] : [])),
-  );
-  // An unlisted pin keeps its line's ended mark: the router holds the pin of an agent that the mod released as ended,
-  // and a session's end, which releases an agent too, marks no pin.
-  UNLISTED_PINS.set(
-    pin,
-    pins.flatMap((p) => (p.listed ? [] : [p.line])),
-  );
+  const listed = recipes.flatMap((r, j) => (onAccount(r) && (r.agentState !== 'released' || pin.companion === 'none') ? [agentPinOf(pin, i, r, j)] : []));
+  pin.agentContexts = datedLines(firstSeen, activityOf(pin.keyId, pin.keyGeneration, pin.sessionId), listed);
   // The spec names a subagent's facts by its place, so they take the id the recipes drew for that place, and an earlier
   // agent's by its id, since no recipe draws one. The route answers one entry per agent with a stored set, in agent id
   // order.
@@ -1663,56 +1652,6 @@ const recipeLastUse = (r: Pick<KeepaliveRecipe, 'lastProbeAt' | 'lastRequestAt'>
 const pinKept = (r: KeepaliveRecipe, poolId: string): boolean => {
   const last = recipeLastUse(r);
   return last !== null && NOW - last <= affinityTtlMsOf(poolId);
-};
-
-/**
- * The pins under a pool's keys as `GET /admin/pools/{id}/pins` answers them at `now`, in the order of their keys,
- * sessions, agents and models as bytes: each line of the rows and each pin the rows list no line for, with none of the
- * sessions route's filters. A pin's mark is its row's where it is the row's display pin, since the story marks no
- * other. The router's sweep takes a pin past the pool's affinity TTL, so a pin that `pinReadAt` reads as swept at `now`
- * is out: its last use is the later of its recipe's last request and last probe, which each renew it, the last use of
- * main's own line where its recipe holds no last probe, and a line's own last use where no recipe names the pin.
- */
-export const poolPinsAt = (now: number, sessions: readonly Session[], keyIds: ReadonlySet<string>, ttlMs: number): PoolPin[] => {
-  const recipes = new Map(RECIPES.map((r) => [pinKeyFor(r.keyId, r.sessionId, r.agentId, r.model), r]));
-  return sessions
-    .filter((s) => keyIds.has(s.keyId))
-    .flatMap((s) =>
-      [...s.agentContexts, ...(UNLISTED_PINS.get(s) ?? [])].flatMap((line): PoolPin[] => {
-        const recipe = recipes.get(pinKeyFor(s.keyId, s.sessionId, line.agentId, line.model));
-        // A main whose recipe holds no last probe has no probe to renew its pin, so its pin is dated as the sessions
-        // route dates its line, by the row's last use, which stands for a request of the agent that the story's sample
-        // of requests can lack.
-        const unprobedMain = recipe !== undefined && line.agentId === 'main' && recipe.lastProbeAt === null;
-        const lastUse = recipe !== undefined && !unprobedMain ? recipeLastUse(recipe) : line.lastUsedAt === null ? null : Date.parse(line.lastUsedAt);
-        if (lastUse === null || pinReadAt(lastUse, ttlMs, now) === 'none') return [];
-        const mark = line.agentId === s.agentId && line.model === s.model ? s.mark : null;
-        return [
-          {
-            accountBound: line.accountBound,
-            accountId: line.accountId,
-            agentId: line.agentId,
-            burn: line.burn,
-            burnAt: line.burnAt,
-            burnUnit: line.burnUnit,
-            burnWindow: line.burnWindow,
-            ended: line.ended,
-            fast: line.fast,
-            keyId: s.keyId,
-            mark,
-            model: line.model,
-            moveCost: line.moveCost,
-            moveDropCost: line.moveDropCost,
-            moveDropSize: line.moveDropSize,
-            moveSize: line.moveSize,
-            sessionId: s.sessionId,
-            warm: line.warm,
-            warmUntil: line.warmUntil,
-          },
-        ];
-      }),
-    )
-    .sort((a, b) => byteOrder(a.keyId, b.keyId) || byteOrder(a.sessionId, b.sessionId) || byteOrder(a.agentId, b.agentId) || byteOrder(a.model, b.model));
 };
 type Pin = { agentId: string; keyId: string; sessionId: string };
 /** The pins by their account, keyed `key|session|agent|model` so a pin a recipe and a line name counts once. */

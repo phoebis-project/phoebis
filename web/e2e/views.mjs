@@ -2352,8 +2352,7 @@ async function poolEngineHints(theme) {
 /**
  * The Quota groups in the expert view against the controls beside them, each measured while its group shows: a preset
  * pill against a session-affinity pill, the overage grace field against the 5-hour ceiling field, and a warm-sessions
- * choice and a Protect Fable allowance choice against an overage choice. Then the shedding, slow-down and weekly
- * preview lines.
+ * choice and a Protect Fable allowance choice against an overage choice. Then the slow-down and weekly preview lines.
  */
 async function poolRoutingCards(theme) {
   const say = (what) => failures.push(`${theme} /pools: ${what}`);
@@ -2369,8 +2368,7 @@ async function poolRoutingCards(theme) {
     await expertView(false).catch(() => {});
     return;
   }
-  // The shedding Preview draws no line until the pool's pins, which the dialog reads as it opens, have landed.
-  await advance(LOAD_MS);
+  await settle();
   const measure = () =>
     dialog.evaluate((el) => {
       // Only the group on show is read; a hidden group's boxes measure nothing.
@@ -2390,8 +2388,6 @@ async function poolRoutingCards(theme) {
       // A pressed pill and a chosen radio are drawn in their own ink, so each side is read in its resting state.
       const idlePill = (group) => [...el.querySelectorAll(`[aria-label="${group}"] .pill`)].find((p) => p.getAttribute('aria-pressed') === 'false');
       const idleChoice = (group) => el.querySelector(`[aria-label="${group}"] .radio-list__item:not(.is-active)`);
-      // The 5-hour group draws the slow-down's Preview ahead of the shedding's, and the weekly group a third.
-      const preview = shown(el.querySelector('.shed-preview:not(.slow-down-preview):not(.weekly-preview)'));
       const slowDownPreview = shown(el.querySelector('.slow-down-preview'));
       const weeklyPreview = shown(el.querySelector('.weekly-preview'));
       return {
@@ -2400,7 +2396,6 @@ async function poolRoutingCards(theme) {
         failoverPill: box(idlePill('Failover preset')),
         overageChoice: box(idleChoice('Overage policy')),
         overageField: box(el.querySelector('input[aria-label="Overage grace (min)"]') ?? [...el.querySelectorAll('.field')].find((f) => f.querySelector('.field__label')?.textContent?.trim() === 'Overage grace (min)')?.querySelector('input')),
-        preview: preview ? (preview.textContent ?? '').trim() : null,
         protectChoice: box(idleChoice('Protect Fable allowance')),
         sheddingPill: box(idlePill('5-hour shedding preset')),
         slowDownPreview: slowDownPreview ? (slowDownPreview.textContent ?? '').trim() : null,
@@ -2435,7 +2430,6 @@ async function poolRoutingCards(theme) {
     const differs = keys.filter((key) => String(read[mine][key]) !== String(read[neighbour][key]));
     if (differs.length) say(`the ${mine}'s ${differs.join(', ')} differs from the ${neighbour}'s`);
   }
-  if (!read.preview || !/^(5-hour shedding is off: no round runs\. )?(\d+ members? projects? over the ceiling|No (other )?member projects over the ceiling)/.test(read.preview)) say(`the shedding preview reads ${JSON.stringify(read.preview)}`);
   if (!read.slowDownPreview || !/^(Slow-down is off: no request is held\.|No member is slowed\.|\d+ members? (is|are) slowed: )/.test(read.slowDownPreview)) say(`the slow-down preview reads ${JSON.stringify(read.slowDownPreview)}`);
   if (!read.weeklyPreview || !/^(No member stands at the weekly ceiling|\d+ members? stands? at the weekly ceiling: |Protect Fable allowance is off: |No member holds its 7-day room for Fable\.|\d+ members? holds? (its|their) 7-day room for Fable: )/.test(read.weeklyPreview)) say(`the weekly preview reads ${JSON.stringify(read.weeklyPreview)}`);
   await closeByEscape(dialog, `${theme} /pools routing groups dialog`, say);
@@ -3258,9 +3252,8 @@ async function poolDialogWalk(theme, mode) {
   for (const group of frame.groups) {
     try {
       await railEntry(dialog, group).click();
-      // The dialog reads the pool's pins and the keepalive overview as it opens, and this advance lands both: the
-      // shedding Preview draws no line until the pins have landed, and the Keepalive group's return rate reads the
-      // overview.
+      // The dialog reads the keepalive overview as it opens, and this advance lands it ahead of the Keepalive group,
+      // whose return rate reads it.
       if (group === '5-hour window') await advance(LOAD_MS);
       else await settle();
       const { found, line } = await check(group);

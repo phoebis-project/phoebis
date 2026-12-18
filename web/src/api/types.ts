@@ -2334,15 +2334,6 @@ export interface AgentContext extends BurnFigures, MoveFigures {
   warmUntil: string | null;
 }
 
-/** A pin under a pool's keys as a shedding round reads it, a pin the Sessions list hides among them. */
-export interface PoolPin extends MoveFigures, Pick<BurnFigures, 'burn' | 'burnAt' | 'burnUnit' | 'burnWindow'>, Pick<AgentContext, 'accountId' | 'agentId' | 'ended' | 'fast' | 'model' | 'warm' | 'warmUntil'> {
-  accountBound: boolean;
-  keyId: string;
-  /** The standing mark on this pin, as a session row's `mark`. */
-  mark: Session['mark'];
-  sessionId: string;
-}
-
 /** A set of a session's requests: their count, their money and their shares per account. */
 export interface SessionSpendPart {
   /** The dollars billed by funding (`api_key`, `fast`, `overage`, `usage_based`), a zero entry left out. */

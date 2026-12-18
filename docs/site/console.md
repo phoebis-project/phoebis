@@ -97,14 +97,14 @@ at the next start ([The cost reference](#the-cost-reference)).
 The expert view, whose switch carries the title "Shows every field of the pool and key dialogs, the advanced ones
 included.", is stored in the browser under `phoebis.expertView` and starts off. With it on, the pool dialog's rail gains
 the groups Placement, Burn, Failover and Diagnostics, and its other groups show the fields Pin sessions, the 5-hour
-window's slow-down with its Preview, its 5-hour shedding's Preset, Shed cap (%), Shed dwell (s), Warm sessions and
-Preview, Weekly windows' Migrate when spent, Overage grace (min), Return to plan, Return dwell (s), Wind down (min), Add
-a cache marker to a request without one and the cache TTL's per-model overrides. The key dialog gains Pool rules and
-List [1m] twins in the models listing, and the sidebar a Diagnostics group of its own. With the mode off, a group with
-hidden fields closes on `{n} more settings in the expert view` (`1 more setting` for one), whose link turns the mode on,
-and a hidden field that holds a refusal shows anyway. Closing a dialog with unsaved changes asks "Discard changes?" with
-"This dialog has changes that are not saved.", "Keep editing" and "Discard". A dialog draws its fields afresh at each
-opening, so a picker's search text starts empty.
+window's slow-down with its Preview, its 5-hour shedding's Preset, Shed cap (%), Shed dwell (s) and Warm sessions,
+Weekly windows' Migrate when spent, Overage grace (min), Return to plan, Return dwell (s), Wind down (min), Add a cache
+marker to a request without one and the cache TTL's per-model overrides. The key dialog gains Pool rules and List [1m]
+twins in the models listing, and the sidebar a Diagnostics group of its own. With the mode off, a group with hidden
+fields closes on `{n} more settings in the expert view` (`1 more setting` for one), whose link turns the mode on, and a
+hidden field that holds a refusal shows anyway. Closing a dialog with unsaved changes asks "Discard changes?" with "This
+dialog has changes that are not saved.", "Keep editing" and "Discard". A dialog draws its fields afresh at each opening,
+so a picker's search text starts empty.
 
 ## Dashboard
 
@@ -667,7 +667,7 @@ members yet." The groups by rail parent, with what the expert view adds:
 | --- | --- | --- |
 | Pool | Identity, Members, Keys, Models, Guardrails, claude.ai features | None |
 | Routing | Selection, Placement, Pinning | Placement, and Pin sessions under Pinning |
-| Quota | Burn, 5-hour window, Weekly windows, Failover, Overage and plan end | Burn, Failover, the slow-down part of 5-hour window (Slow-down, Stretch (s), Hold (s) and Preview), Preset, Shed cap (%), Shed dwell (s), Warm sessions and Preview under its 5-hour shedding, Migrate when spent under Weekly windows, and Overage grace (min), Return to plan, Return dwell (s) and Wind down (min) under Overage and plan end |
+| Quota | Burn, 5-hour window, Weekly windows, Failover, Overage and plan end | Burn, Failover, the slow-down part of 5-hour window (Slow-down, Stretch (s), Hold (s) and Preview), Preset, Shed cap (%), Shed dwell (s) and Warm sessions under its 5-hour shedding, Migrate when spent under Weekly windows, and Overage grace (min), Return to plan, Return dwell (s) and Wind down (min) under Overage and plan end |
 | Caching | Cache TTL, Keepalive | Add a cache marker to a request without one and the per-model overrides, both under Cache TTL |
 | Visibility | Body capture, Diagnostics | Diagnostics, with its two switches Cache diagnostics and Thinking diagnostics |
 
@@ -725,62 +725,7 @@ expert view adds the preset (Balanced, the default, Fast, Conservative or Custom
 burn average under Burn and the dwell and leaving the switch as it is, Custom opening the three to an edit with the hint
 "Set the cap, the burn average under Burn, and the dwell by hand."), whose pills a screen reader names "5-hour shedding
 preset", then `Shed cap (%)`, from 10 to 100, with the hint "The most of the member's burn one round removes. The round
-removes what brings the window under the ceiling, up to this.", `Shed dwell (s)` beside it and Warm sessions, and closes
-on a "Preview" line, the round's dry run as the fields stand.
-
-The shedding Preview replays the trigger on each member's 5-hour window from the projections the accounts route serves
-and from the burn of the pool's pins, which the dialog reads from the router when it opens, an estimate of what the
-router reads. It reads no weekly window, since the router's round tests none. It walks each pin under the pool's keys,
-as the router's round does, a pin that the Sessions view no longer lists among them, leaves out a pin on the fast lane,
-a pin that reads ended and a pin that holds state on its account, and orders the rest and picks among the pins that
-cover what the round's target still asks by the figures the router's own round reads for each pin's move, its size and
-its cost, while the Sessions view keeps drawing an ended agent's line. The figures are those of a round that the pin's
-own next request fires, so a round that another pin's request fires can order the pins another way. The Preview reads
-each pin's destination with no planned booking, as a round's order and its first mark do, and a round's second or later
-mark reads the destination again with the bookings its walk planned, so the Preview is exact for a round's first mark
-and an estimate behind it. On a pool with the slow-down on, the Preview tests a member's 5-hour window against the
-5-hour ceiling by the figure of the router's stretch test, the projection at the window's horizon less the stretch
-threshold. It reads no round for a member whose account carries no such figure, and none once the window has the stretch
-threshold or less left to its horizon, where the router's test fires nothing.
-
-With the switch off the shedding Preview opens on `5-hour shedding is off: no round runs.` and names the projection
-alone. It reads `No member projects over the ceiling: the closest is {label}, 5h {p} at {time}.` while no member's
-5-hour projection passes the line the router's round tests it against, the closest being the member whose 5-hour window
-projects the highest. Beside a member that the line holds back or cannot read, that sentence opens with `No other
-member`, and it leaves where the line names each member so. Otherwise the line reads `1 member projects over the
-ceiling: {label}.` or `{n} members project over the ceiling: {list}.`, followed by `A round there would mark {k}
-sessions ({warm} warm), {excess} of the excess, to move to a sibling with runway.` (`1 session (1 warm)` for one), by
-`No sibling has runway for them, so nothing would be marked.` where a session the round's walk reached has no sibling
-with runway for it, or by `A round there would mark no session:` with the first reason that holds, `each is too small to
-move.` where a session the walk reached is a sliver under the round's mark share, `none is priced.` where one it reached
-has no priced burn, `each would leave its member too little burn.` where the round's guard keeps one, `the sessions
-already marked cover it.` where a session stands under a mark already, or `each is warm.` where Warm sessions is never
-and every session the walk holds that burns is warm. Where a round walks no session, the reason says why each was left
-out: `each agent has ended.` or `each holds state on its account, which a move would lose.`, then `none burns.` where
-the sessions burn nothing on the window. Otherwise the reason is `none is priced.`, as where the members over the
-ceiling hold no session or while the Shed cap (%) field holds 0. Where the rounds of several members would mark nothing
-for different reasons, the line gives each member a sentence of its own in place of the shared one, `No sibling has
-runway for {label}'s sessions, so nothing would be marked.` or `A round on {label} would mark no session: {reason}`. A
-5-hour window whose utilization reads 100 % or more is spent: the Preview reads no round on it, as the router runs none
-there, so such a window names no member as over the ceiling and is never the closest one, whatever its projection reads.
-A member whose 5-hour window is under the hold runs no round, and where its 5-hour projection reads over the ceiling and
-the window is not spent, the line names the round the hold took away: `{label}'s 5-hour window is {age} old, under the
-hold of {hold}, so it runs no round yet.` With the Slow-down switch on, where the Stretch (s) field holds a value other
-than the stored one and a member that holds a slow-down entry has that value or less left to the horizon of its 5-hour
-window, outside the hold, the member reads no round. A member whose 5-hour window is under the hold reads no round under
-an edited value either, and the line then names no round that the hold took away. A value above the stored one reads no
-round either for a member whose stored stretch figure stands at or under the 5-hour ceiling. Under each other edited
-value the Preview cannot replay the stretch round of such a member, one with a slow-down entry and a 5-hour window that
-is outside the hold and not spent, from the served figures: it lists the member with `{label}'s stretch round under the
-edited threshold cannot be read from the served figures, so the preview marks nothing for it.` and marks nothing there.
-Such a member also leaves the closest window's sentence and the list of members over the ceiling. Where the form turns
-the slow-down on while the saved pool runs none, or the pool is not saved yet, no account serves a stretch figure: the
-Preview lists each member whose 5-hour projection reads over the ceiling and whose 5-hour window has more than the
-Stretch (s) value left to its horizon, unless that window is under the hold or spent, with `{label}'s stretch round
-cannot be read until the pool is saved with its slow-down, so the preview marks nothing for it.` and marks nothing
-there. A member with that value or less left reads no round. `{p}` is a whole percent with a space before the sign (`99
-%`), `{time}` the clock time of the 5-hour window's horizon, `{excess}` a percent an hour with one decimal (`9.5 %/h`),
-`{list}` the members in the Members group's order, and `{age}` and `{hold}` spans to the minute (`45 min`, `1 h`).
+removes what brings the window under the ceiling, up to this.", `Shed dwell (s)` beside it and Warm sessions.
 
 Weekly windows opens on "Where a member stops short of the wall of a weekly window: at the weekly ceiling for each
 request, and where its 7-day room is held for Fable for the requests of the other models." Its first row holds `Weekly
