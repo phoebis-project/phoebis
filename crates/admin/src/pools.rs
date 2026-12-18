@@ -1187,11 +1187,11 @@ pub(crate) struct PoolMemberView {
     pub fable_line: Option<f64>,
     /// The line that closes the member to a fresh session's first request on a model with no week of its own, by the
     /// router's close state: `at_ceiling` (its 7-day window at or over the pool's `weekly_ceiling` under 1.0) or
-    /// `fable_reserved` (its 7-day room under its `fable_line` on a pool whose `protect_fable_allowance` is `steer` or
-    /// `refuse`). A member that the router closed at a line keeps the line while its reading stays within two points
-    /// of the line. Answered whatever `regime_fits` reads, so a member whose fit reads `spent` still names its line.
-    /// Null for a member open to the request, an api_key member, a usage-based seat and a member with no projection,
-    /// which `eligible` reads as `unknown`.
+    /// `fable_reserved` (its 7-day room under its `fable_line` while its 7-day window reads under 1.0, on a pool whose
+    /// `protect_fable_allowance` is `steer` or `refuse`). A member that the router closed at a line keeps the line
+    /// while its reading stays within two points of the line. Answered whatever `regime_fits` reads, so a member whose
+    /// fit reads `spent` still names its line. Null for a member open to the request, an api_key member, a usage-based
+    /// seat and a member with no projection, which `eligible` reads as `unknown`.
     #[schema(example = "at_ceiling")]
     pub line: Option<String>,
     /// The pins' burn on the member's 7-day window under this pool, in share per hour, null for an api_key member and
