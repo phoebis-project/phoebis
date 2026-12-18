@@ -3328,7 +3328,8 @@ interface ThinkingHistory {
  * between, since the upstream reads the block's account and never the router's events. By the same rule, where the
  * model binds its thinking, a report adds to the account key one block for each answered turn whose thinking ran on
  * another account than the one that answers, counted from the last compaction, and the turn that wrote the carried
- * block adds none, since that block counts once. A row names the token's sender beside a reported map alone.
+ * block adds none, since that block counts once. A row names the token's sender beside a reported map, and on a
+ * request that the relay answered itself, whose outcome keeps the sender that the leg's head carried.
  */
 function fillDroppedBlocks() {
   const fresh = (): ThinkingHistory => ({ carriedBy: null, compacted: false, lastAnswered: null, thinkers: [] });
@@ -3363,7 +3364,7 @@ function fillDroppedBlocks() {
     const serving = servingAttempt(r);
     if (serving?.upstreamStatus === 200 && r.kind === 'inference') history.lastAnswered = serving.accountId;
     if (serving?.upstreamStatus === 200 && r.usage.thinking > 0 && !carries) history.thinkers.push(serving.accountId);
-    r.thinkingDiagnosticsSource = (serving?.response.inputTransformations ?? null) === null ? null : token;
+    r.thinkingDiagnosticsSource = (serving?.response.inputTransformations ?? null) !== null || answeredByRelay(r) ? token : null;
   }
 }
 

@@ -4143,7 +4143,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(named(ended.filter(({ a }) => a.response.stopReason !== null)), [], 'a stream that ended behind its head names no stop reason');
     assert.deepEqual(named(ended.filter(({ a }) => a.response.speed === null || a.response.inferenceGeo === null)), [], 'a stream that ended behind its head keeps its speed and its geography');
     // The relay answered the stream it could not decode with a 502 of its own, which completes the trace with no
-    // response facts and no usage, whatever the upstream's head was.
+    // response facts and no usage, whatever the upstream's head was, and keeps the thinking token's sender.
     const relayed = s.lib.requestById.get('req_5e2f7a19-b03');
     const own = relayed.attempts.at(-1);
     assert.deepEqual(
@@ -4155,10 +4155,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
         speed: own.response.speed,
         stopReason: own.response.stopReason,
         storedTokens: relayed.storedTokens,
+        thinkingDiagnosticsSource: relayed.thinkingDiagnosticsSource,
         upstreamMessageId: own.upstreamMessageId,
         upstreamStatus: own.upstreamStatus,
       },
-      { cacheMissReason: null, inferenceGeo: null, inputTransformations: null, serviceTier: null, speed: null, stopReason: null, storedTokens: { input: null, output: null }, upstreamMessageId: null, upstreamStatus: 200 },
+      { cacheMissReason: null, inferenceGeo: null, inputTransformations: null, serviceTier: null, speed: null, stopReason: null, storedTokens: { input: null, output: null }, thinkingDiagnosticsSource: 'router', upstreamMessageId: null, upstreamStatus: 200 },
     );
     // The drawn turns that succeeded are the answers that completed their message, so they carry the three.
     const completed = attempts.filter(({ a, r }) => a.upstreamStatus === 200 && r.kind === 'inference' && r.outcome === 'succeeded' && !s.lib.STORY_IDS.has(r.id));
