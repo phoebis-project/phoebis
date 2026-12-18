@@ -419,6 +419,7 @@ export function decodePool(v: unknown): Pool {
     day24h: daySum(p),
     featureAccounts: featureAccountIds(p.feature_accounts),
     fiveHourCeiling: num(p.five_hour_ceiling, POOL_ENGINE_DEFAULTS.fiveHourCeiling),
+    fiveHourShedding: bool(p.five_hour_shedding, POOL_ENGINE_DEFAULTS.fiveHourShedding),
     guardrails: guardrailRefs(p.guardrails),
     id: str(p.id),
     inFlightCap: num(p.in_flight_cap, POOL_ENGINE_DEFAULTS.inFlightCap),
@@ -428,7 +429,6 @@ export function decodePool(v: unknown): Pool {
     keepaliveResolved: decodeKeepaliveResolved(p.keepalive_resolved),
     // A row without the key fields reads as the store's defaults.
     keys: list(p.keys).map(rec).map((k) => ({ enabled: bool(k.enabled, true), id: str(k.id), label: str(k.label), prefix: str(k.prefix) })),
-    loadShedding: bool(p.load_shedding, POOL_ENGINE_DEFAULTS.loadShedding),
     members: list(p.members).map(rec).map((m) => ({
       accountId: str(m.account_id),
       activePins: num(m.active_pins),
@@ -1246,7 +1246,7 @@ export const encodePool = (i: PoolInput) => ({
   label: i.name, members: encodeMembers(i.members),
   min_shared_prefix_tokens: i.minSharedPrefixTokens, overage_policy: i.overagePolicy, prefer_subscription: i.preferSubscription,
   session_placement: i.sessionPlacement, strategy: i.strategy, subagent_placement: i.subagentPlacement, thinking_diagnostics: i.thinkingDiagnostics,
-  burn_average_seconds: i.burnAverageSeconds, five_hour_ceiling: i.fiveHourCeiling, in_flight_cap: i.inFlightCap, load_shedding: i.loadShedding, migrate_when_spent: i.migrateWhenSpent, overage_move_grace_minutes: i.overageMoveGraceMinutes,
+  burn_average_seconds: i.burnAverageSeconds, five_hour_ceiling: i.fiveHourCeiling, five_hour_shedding: i.fiveHourShedding, in_flight_cap: i.inFlightCap, migrate_when_spent: i.migrateWhenSpent, overage_move_grace_minutes: i.overageMoveGraceMinutes,
   protect_fable_allowance: i.protectFableAllowance, retry_in_place_seconds: i.retryInPlaceSeconds, return_to_plan: i.returnToPlan, return_to_plan_dwell_seconds: i.returnToPlanDwellSeconds, shed_cap: i.shedCap, shed_dwell_seconds: i.shedDwellSeconds,
   slow_down: i.slowDown, slow_down_hold_seconds: i.slowDownHoldSeconds, slow_down_stretch_seconds: i.slowDownStretchSeconds, warm_sessions: i.warmSessions, weekly_ceiling: i.weeklyCeiling, wind_down_minutes: i.windDownMinutes,
   ...(i.guardrails === undefined ? {} : { guardrails: i.guardrails }),

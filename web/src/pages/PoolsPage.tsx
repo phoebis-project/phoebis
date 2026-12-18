@@ -69,7 +69,7 @@ const FEATURES: { group: PoolGroup; on: (pool: Pool) => boolean; word: (pool: Po
   { group: 'guardrails', on: (p) => p.guardrails.length > 0, word: (p) => plural(p.guardrails.length, 'guardrail') },
   { group: 'autoMode', on: (p) => !p.autoModeServer, word: () => 'server-side auto mode off' },
   // Drawn on every pool, so a pool whose switch is off says so on its card.
-  { group: 'fiveHour', on: () => true, word: (p) => (p.loadShedding ? `sheds above ${percentOf(p.fiveHourCeiling)} % (5-hour)` : 'shedding off') },
+  { group: 'fiveHour', on: () => true, word: (p) => (p.fiveHourShedding ? `sheds above ${percentOf(p.fiveHourCeiling)} % (5-hour)` : 'shedding off') },
   { group: 'fiveHour', on: (p) => p.slowDown, word: (p) => `slows above ${minuteSpan(p.slowDownStretchSeconds * 1_000)}` },
   { group: 'cacheTtl', on: (p) => p.cacheTtl.enabled, word: () => 'cache TTL' },
   { group: 'keepalive', on: (p) => p.keepalive.enabled, word: () => 'keepalive' },
@@ -80,8 +80,8 @@ const WARNING_FIELD_GROUP: Readonly<Record<string, PoolGroup>> = {
   burn_average_seconds: 'burn',
   cache_ttl: 'cacheTtl',
   five_hour_ceiling: 'fiveHour',
+  five_hour_shedding: 'fiveHour',
   in_flight_cap: 'failover',
-  load_shedding: 'fiveHour',
   migrate_when_spent: 'weekly',
   return_to_plan_dwell_seconds: 'overage',
   shed_cap: 'fiveHour',
@@ -1210,8 +1210,8 @@ const formFrom = (pool: Pool): PoolForm => ({
   engine: {
     burnAverageSeconds: pool.burnAverageSeconds,
     fiveHourCeiling: pool.fiveHourCeiling,
+    fiveHourShedding: pool.fiveHourShedding,
     inFlightCap: pool.inFlightCap,
-    loadShedding: pool.loadShedding,
     migrateWhenSpent: pool.migrateWhenSpent,
     overageMoveGraceMinutes: pool.overageMoveGraceMinutes,
     protectFableAllowance: pool.protectFableAllowance,
@@ -2090,7 +2090,7 @@ function PoolDialog({
               5-hour shedding runs a round on a member whose 5-hour window would pass the ceiling before its reset: the round marks the sessions that cover the excess, and each moves to a sibling with runway at its next request. With the slow-down on, a round fires when the time the slow-down adds passes the stretch threshold, and removes only what the slow-down cannot cover.
             </p>
             <Field label="5-hour shedding" beside hint="Off, no round runs and nothing is marked. The slow-down and the 5-hour ceiling keep working.">
-              <Toggle checked={form.engine.loadShedding} onChange={(v) => setEngine('loadShedding', v)} label="5-hour shedding" />
+              <Toggle checked={form.engine.fiveHourShedding} onChange={(v) => setEngine('fiveHourShedding', v)} label="5-hour shedding" />
             </Field>
             <Expert>
               <Field label="Preset" plain hint={SHEDDING_HINT[sheddingPill]}>

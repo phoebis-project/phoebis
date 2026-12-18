@@ -27,8 +27,8 @@ test('a preset sets the cap, the average and the dwell and never the switch, so 
   for (const [name, values] of Object.entries(d.FAILOVER_PRESETS)) assert.deepEqual(Object.keys(values).sort(), ['inFlightCap', 'retryInPlaceSeconds'], name);
   for (const on of [true, false]) {
     for (const name of ['balanced', 'conservative', 'fast']) {
-      const applied = { ...{ ...d.SHEDDING_PRESETS.fast, fiveHourCeiling: 0.9, loadShedding: on, weeklyCeiling: 0.9 }, ...d.SHEDDING_PRESETS[name] };
-      assert.deepEqual([applied.loadShedding, applied.fiveHourCeiling, applied.weeklyCeiling, d.sheddingPresetOf(applied)], [on, 0.9, 0.9, name], `${name} with the switch ${on ? 'on' : 'off'}`);
+      const applied = { ...{ ...d.SHEDDING_PRESETS.fast, fiveHourCeiling: 0.9, fiveHourShedding: on, weeklyCeiling: 0.9 }, ...d.SHEDDING_PRESETS[name] };
+      assert.deepEqual([applied.fiveHourShedding, applied.fiveHourCeiling, applied.weeklyCeiling, d.sheddingPresetOf(applied)], [on, 0.9, 0.9, name], `${name} with the switch ${on ? 'on' : 'off'}`);
     }
   }
   const untouched = ['returnToPlan', 'returnToPlanDwellSeconds', 'slowDown', 'slowDownHoldSeconds', 'slowDownStretchSeconds'];
@@ -99,7 +99,7 @@ const member = (accountId, eligible = 'eligible', priority = 0) => ({ accountId,
 const pool = (accounts, over = {}) => ({
   burnAverageSeconds: 1_800,
   fiveHourCeiling: 0.9,
-  loadShedding: true,
+  fiveHourShedding: true,
   members: accounts.map((a) => member(a.id)),
   shedCap: 0.5,
   // The 30 minutes of the entry `stretched` builds, so a pool with the slow-down on reads the stored stretch round.
@@ -299,7 +299,7 @@ test('a member over the ceiling with no priced pin reads that a round would mark
 });
 
 test('the preview reads no priced pin only where a round walks: the switch on and a member over the ceiling', () => {
-  assert.equal(previewOf(pool([hot, cool], { loadShedding: false }), [hot, cool], [], NOW).quiet, null, 'the switch off walks no member');
+  assert.equal(previewOf(pool([hot, cool], { fiveHourShedding: false }), [hot, cool], [], NOW).quiet, null, 'the switch off walks no member');
   const near = oauth('near', 0.85, 0.3);
   assert.equal(previewOf(pool([near, cool]), [near, cool], [], NOW).quiet, null, 'no member over the ceiling walks none');
   assert.equal(previewOf(pool([hot, cool]), [hot, cool], [], NOW).quiet, 'unpriced', 'a member over the ceiling with no pin to price');
@@ -411,7 +411,7 @@ test('a member whose 5-hour window is under the hold runs no round and is named'
   assert.deepEqual(preview.held, [{ ageMs: 600_000, holdMs: 3_600_000, id: 'hot', label: 'hot' }]);
   const nearest = `No other member projects over the ceiling: the closest is cool, 5h 30 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`;
   assert.equal(d.shedPreviewLine(preview, NOW), `${nearest} ${heldSentence('hot', '10 min')}`);
-  assert.equal(line([young, cool], three, { loadShedding: false }), `5-hour shedding is off: no round runs. ${nearest} ${heldSentence('hot', '10 min')}`, 'the switch off names the held member too');
+  assert.equal(line([young, cool], three, { fiveHourShedding: false }), `5-hour shedding is off: no round runs. ${nearest} ${heldSentence('hot', '10 min')}`, 'the switch off names the held member too');
 });
 
 test('a held member with no other window over the ceiling is named beside the closest', () => {
@@ -483,9 +483,9 @@ test('a held 5-hour window is not the closest reading, however near the ceiling 
 });
 
 test('with 5-hour shedding off the preview opens by saying no round runs, then names the projection alone', () => {
-  assert.equal(line([hot, cool], three, { loadShedding: false }), '5-hour shedding is off: no round runs. 1 member projects over the ceiling: hot.');
+  assert.equal(line([hot, cool], three, { fiveHourShedding: false }), '5-hour shedding is off: no round runs. 1 member projects over the ceiling: hot.');
   const near = oauth('near', 0.85, 0.3);
-  assert.equal(line([near], [], { loadShedding: false }), `5-hour shedding is off: no round runs. No member projects over the ceiling: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
+  assert.equal(line([near], [], { fiveHourShedding: false }), `5-hour shedding is off: no round runs. No member projects over the ceiling: the closest is near, 5h 85 % at ${d.instant(NOW + 2 * HOUR, NOW)}.`);
 });
 
 test('the round marks cold pins first, then warm ones by burn over the size of their move, all by that under always, and cold ones alone under never', () => {

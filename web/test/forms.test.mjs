@@ -16,9 +16,9 @@ const input = {
   cacheDiagnostics: pool.cacheDiagnostics,
   cacheTtl: pool.cacheTtl,
   fiveHourCeiling: pool.fiveHourCeiling,
+  fiveHourShedding: pool.fiveHourShedding,
   inFlightCap: pool.inFlightCap,
   keepalive: pool.keepalive,
-  loadShedding: pool.loadShedding,
   members: pool.members.map((m) => ({ accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd, budgetMonthlyUsd: m.budgetMonthlyUsd, priority: m.priority })),
   migrateWhenSpent: pool.migrateWhenSpent,
   minSharedPrefixTokens: pool.minSharedPrefixTokens,
@@ -49,7 +49,7 @@ test('a pool input the router would take validates', () => {
   assert.deepEqual(d.poolRefusals(input, accounts), []);
   assert.deepEqual(d.poolRefusals({ ...input, affinityTtlSeconds: 0, keepalive: { ...input.keepalive, enabled: false } }, accounts), [], '0 turns affinity off');
   assert.deepEqual(d.poolRefusals({ ...input, affinityTtlSeconds: 60, keepalive: { ...input.keepalive, enabled: false } }, accounts), []);
-  assert.deepEqual(d.poolRefusals({ ...input, loadShedding: false }, accounts), [], 'the switch is a toggle with no bound');
+  assert.deepEqual(d.poolRefusals({ ...input, fiveHourShedding: false }, accounts), [], 'the switch is a toggle with no bound');
 });
 
 test('a pool input refuses the affinity the router refuses', () => {
@@ -485,8 +485,8 @@ test("the warnings mirror reads the pool routes' eleven checks on a pool's setti
     affinityTtlSeconds: 3_600,
     cacheTtl: { ...input.cacheTtl, enabled: true, injectWhenAbsent: true },
     fiveHourCeiling: 0.95,
+    fiveHourShedding: true,
     inFlightCap: 16,
-    loadShedding: true,
     migrateWhenSpent: true,
     returnToPlan: 'always',
     returnToPlanDwellSeconds: 900,
@@ -507,7 +507,7 @@ test("the warnings mirror reads the pool routes' eleven checks on a pool's setti
   assert.deepEqual(codes({ fiveHourCeiling: 1 }), [['five_hour_ceiling_without_margin', ['five_hour_ceiling']]]);
   assert.deepEqual(codes({ weeklyCeiling: 0.79 }), [['weekly_ceiling_low', ['weekly_ceiling']]], 'a weekly ceiling under 80 percent');
   assert.deepEqual(codes({ weeklyCeiling: 0.8 }), [], 'a weekly ceiling of 80 percent leaves no fifth unused');
-  assert.deepEqual(codes({ loadShedding: false }), [['shedding_off', ['load_shedding', 'slow_down']]], 'the check reads both switches, and the dialog opens the first');
+  assert.deepEqual(codes({ fiveHourShedding: false }), [['shedding_off', ['five_hour_shedding', 'slow_down']]], 'the check reads both switches, and the dialog opens the first');
   assert.deepEqual(codes({ migrateWhenSpent: false }), [['spent_moves_off', ['migrate_when_spent']]]);
   assert.deepEqual(codes({ warmSessions: 'never' }), [['warm_never', ['warm_sessions']]]);
   const sentence = (patch) => d.poolWarnings({ ...quiet, ...patch }, 0).map((w) => [w.code, w.fields, w.text]);
@@ -519,8 +519,8 @@ test("the warnings mirror reads the pool routes' eleven checks on a pool's setti
     ['return_at_once', ['return_to_plan_dwell_seconds'], "A return dwell of zero returns every warm session on its first request at the metered member, so the member serves one turn per session and the move's rewrite is paid each time."],
   ]);
   assert.deepEqual(codes({ returnToPlan: 'when_cold', returnToPlanDwellSeconds: 0 }), [], 'a mode that reads no dwell returns no warm session at once');
-  assert.deepEqual(codes({ loadShedding: false, slowDown: true }), [], 'with the slow-down on a session over the ceiling is slowed rather than left to spend its window');
-  const every = d.poolWarnings({ ...quiet, affinityTtlSeconds: 600, fiveHourCeiling: 0.75, loadShedding: false, migrateWhenSpent: false, returnToPlanDwellSeconds: 0, shedCap: 0.2, slowDownHoldSeconds: 300, warmSessions: 'never', weeklyCeiling: 0.75 }, 17);
+  assert.deepEqual(codes({ fiveHourShedding: false, slowDown: true }), [], 'with the slow-down on a session over the ceiling is slowed rather than left to spend its window');
+  const every = d.poolWarnings({ ...quiet, affinityTtlSeconds: 600, fiveHourCeiling: 0.75, fiveHourShedding: false, migrateWhenSpent: false, returnToPlanDwellSeconds: 0, shedCap: 0.2, slowDownHoldSeconds: 300, warmSessions: 'never', weeklyCeiling: 0.75 }, 17);
   assert.deepEqual(
     every.map((w) => w.code),
     ['affinity_under_cache_ttl', 'cap_under_cohort', 'cap_under_quarter', 'five_hour_ceiling_low', 'hold_over_window', 'return_at_once', 'shedding_off', 'spent_moves_off', 'warm_never', 'weekly_ceiling_low'],

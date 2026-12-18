@@ -581,7 +581,7 @@ Each card carries the pool's name, its status badge (active, degraded, disabled 
 keys yet", "1 key", `{n} keys`, or "Keys unavailable" when the keys read failed), an edit button and "Delete". The edit
 button and "Delete" stay together at the row's right, and on a phone's width where the name, the badge and the keys link
 leave them no room, both move to a line of their own at the right. A strip of badges names the features the pool has on
-and the state of its load shedding, in the rail's order: `1 guardrail` or `{n} guardrails` with any attached,
+and the state of its 5-hour shedding, in the rail's order: `1 guardrail` or `{n} guardrails` with any attached,
 "server-side auto mode off", `sheds above 95 % (5-hour)` (the pool's 5-hour ceiling) with the pool's 5-hour shedding on
 or `shedding off` with it off, `slows above 2 h 30 min` (the pool's stretch threshold as a span, `slows above 30 min` on
 a pool set to 1800) with its slow-down on, "cache TTL" and "keepalive", each opening the dialog on the group that edits
@@ -720,11 +720,11 @@ The 5-hour shedding part opens in every view on "5-hour shedding runs a round on
 the ceiling before its reset: the round marks the sessions that cover the excess, and each moves to a sibling with
 runway at its next request. With the slow-down on, a round fires when the time the slow-down adds passes the stretch
 threshold, and removes only what the slow-down cannot cover." Its first field, in every view, is the `5-hour shedding`
-toggle, which sets the pool's `load_shedding`, with the hint "Off, no round runs and nothing is marked. The slow-down
-and the 5-hour ceiling keep working." With it off no round runs and the part's other fields stay editable. The expert
-view adds the preset (Balanced, the default, Fast, Conservative or Custom, the first three filling the cap, the burn
-average under Burn and the dwell and leaving the switch as it is, Custom opening the three to an edit with the hint "Set
-the cap, the burn average under Burn, and the dwell by hand."), whose pills a screen reader names "5-hour shedding
+toggle, which sets the pool's `five_hour_shedding`, with the hint "Off, no round runs and nothing is marked. The
+slow-down and the 5-hour ceiling keep working." With it off no round runs and the part's other fields stay editable. The
+expert view adds the preset (Balanced, the default, Fast, Conservative or Custom, the first three filling the cap, the
+burn average under Burn and the dwell and leaving the switch as it is, Custom opening the three to an edit with the hint
+"Set the cap, the burn average under Burn, and the dwell by hand."), whose pills a screen reader names "5-hour shedding
 preset", then `Shed cap (%)`, from 10 to 100, with the hint "The most of the member's burn one round removes. The round
 removes what brings the window under the ceiling, up to this.", `Shed dwell (s)` beside it and Warm sessions, and closes
 on a "Preview" line, the round's dry run as the fields stand.
@@ -851,7 +851,7 @@ it is saved. The card's Warnings fact counts them. The eleven checks, by code:
 | `five_hour_ceiling_without_margin` | `five_hour_ceiling` is 1.0 | "A ceiling at 100 percent leaves no margin for a stale reading or a large turn, so a session can reach the wall before the round or the gate reads it." |
 | `hold_over_window` | `slow_down_hold_seconds` is over 150 | "A hold over 150 seconds leaves under 30 seconds of the client's first-byte window for the upstream's head, so a slowed request can time out at the client and be sent again." |
 | `return_at_once` | `return_to_plan` is `always` and `return_to_plan_dwell_seconds` is 0 | "A return dwell of zero returns every warm session on its first request at the metered member, so the member serves one turn per session and the move's rewrite is paid each time." |
-| `shedding_off` | `load_shedding` is off and `slow_down` is off | "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the ceiling, so a session stays until its window is spent or its account refuses it." |
+| `shedding_off` | `five_hour_shedding` is off and `slow_down` is off | "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the ceiling, so a session stays until its window is spent or its account refuses it." |
 | `spent_moves_off` | `migrate_when_spent` is off | "With spent moves off a session stays on an account whose window is spent, or that stands at the weekly ceiling or holds its 7-day room for Fable, until the upstream refuses it, so the destination gate never runs for that move." |
 | `warm_never` | `warm_sessions` is `never` | "With warm sessions never a round stops after the cold sessions, so the excess is covered only while cold sessions carry it." |
 | `weekly_ceiling_low` | `weekly_ceiling` is under 0.8 | "A weekly ceiling under 80 percent leaves a fifth of every week unused." |
@@ -2096,30 +2096,31 @@ looked up or pinning off, and a pin that carries them reads Cycle and Slowed unt
 closed until opened. In Pin and warmth, a stamped pin's Shed mark names the account it left, `shed from` after a
 shedding round and `failed over from` after a failover's landing, with the instant. The settings fold lists the pool's
 twenty-six settings in the card's order with Protect Fable allowance reading `off`, `steer` or `refuse`, Load shedding
-and Slow-down reading `on` or `off`, Stretch and Hold as spans, Return to plan as its word and Return dwell as a span or
-`at once` at 0, or "The key and its pool had left the registry". A refused record, which no pool setting entered, draws
-no settings fold, a guardrail block's among them, whose Admission line and Answer row carry `guardrail blocked` and the
-guardrail's name as a second chip. A record written before a setting existed reads `not recorded` for it, Load shedding,
-5-hour ceiling and Weekly ceiling on a version 1 record and the five slow-down and return-to-plan settings on an older
-version 2 record. A record of a release up to 0.3.3 lists Shed on the Fable reservation in place of Protect Fable
-allowance, and one written before the router recorded Shed on the Fable reservation lists neither, so twenty-five. A
-version 1 record lists after its twenty-five, each marked `(then)`, the three settings it carried that a later record
-does not. A record that carries the one ceiling a pool held before its 5-hour and weekly ceilings split reads that
-fraction on both the 5-hour ceiling and the Weekly ceiling rows. "Outcome" lists the pin written, the reservation (the
-account, the share per window and the expiry), the cache-map entries the answer wrote (`pending` until it ends), the
-cache read with the TTL tier of its deepest entry, over the promised prefix where the rung promised one and over the
-whole prompt, the read, the write and the input, where it promised none, the hold, reading `for the reset at {time}`
-where the request waited for a reset, or `for the slow-down until {time}` with the chips `speed 0.5x`, `stretch 42 min
-of 30 min`, `bound 2 min` and `cycle 20 s` where the slow-down held it, or `for the rewrite in flight of {request} until
-{time}` with `bound 2 min` where it waited for a moved pin's first head, a Cause on a failover's landing or a move with
-a cause (`429 on 5h` or `fast lane 429` for a cooldown, `re-auth required by credential refused` for a mark), the answer
-an exhaustion or a refusal gave, with the line's word after the window where a line refused the request (`status 429`,
-`window 7d`, `line at ceiling`, `retry after Sep 18 08:42`), and the spend against a budget. With four entries or more,
-the cache-map row draws one chip per tier with its count and depth range, such as `message ×11 depth 1 to 11`, then its
-three deepest message depths, and its control "All {n} entries" lists every entry until "Latest 3" folds them again. The
-foot offers the three widenings after "Widen to", this minute, this session and this account, names the record's version
-as `Record v{n}`, and "Copy as JSON" copies the record route's answer whole. A record the retention purged reads "The
-record left with the retention", and one still loading "Loading the record".
+(the pool's `five_hour_shedding`, which a record names `load_shedding`) and Slow-down reading `on` or `off`, Stretch and
+Hold as spans, Return to plan as its word and Return dwell as a span or `at once` at 0, or "The key and its pool had
+left the registry". A refused record, which no pool setting entered, draws no settings fold, a guardrail block's among
+them, whose Admission line and Answer row carry `guardrail blocked` and the guardrail's name as a second chip. A record
+written before a setting existed reads `not recorded` for it, Load shedding, 5-hour ceiling and Weekly ceiling on a
+version 1 record and the five slow-down and return-to-plan settings on an older version 2 record. A record of a release
+up to 0.3.3 lists Shed on the Fable reservation in place of Protect Fable allowance, and one written before the router
+recorded Shed on the Fable reservation lists neither, so twenty-five. A version 1 record lists after its twenty-five,
+each marked `(then)`, the three settings it carried that a later record does not. A record that carries the one ceiling
+a pool held before its 5-hour and weekly ceilings split reads that fraction on both the 5-hour ceiling and the Weekly
+ceiling rows. "Outcome" lists the pin written, the reservation (the account, the share per window and the expiry), the
+cache-map entries the answer wrote (`pending` until it ends), the cache read with the TTL tier of its deepest entry,
+over the promised prefix where the rung promised one and over the whole prompt, the read, the write and the input, where
+it promised none, the hold, reading `for the reset at {time}` where the request waited for a reset, or `for the
+slow-down until {time}` with the chips `speed 0.5x`, `stretch 42 min of 30 min`, `bound 2 min` and `cycle 20 s` where
+the slow-down held it, or `for the rewrite in flight of {request} until {time}` with `bound 2 min` where it waited for a
+moved pin's first head, a Cause on a failover's landing or a move with a cause (`429 on 5h` or `fast lane 429` for a
+cooldown, `re-auth required by credential refused` for a mark), the answer an exhaustion or a refusal gave, with the
+line's word after the window where a line refused the request (`status 429`, `window 7d`, `line at ceiling`, `retry
+after Sep 18 08:42`), and the spend against a budget. With four entries or more, the cache-map row draws one chip per
+tier with its count and depth range, such as `message ×11 depth 1 to 11`, then its three deepest message depths, and its
+control "All {n} entries" lists every entry until "Latest 3" folds them again. The foot offers the three widenings after
+"Widen to", this minute, this session and this account, names the record's version as `Record v{n}`, and "Copy as JSON"
+copies the record route's answer whole. A record the retention purged reads "The record left with the retention", and
+one still loading "Loading the record".
 
 An event row opens to a panel of pairs: When to the second, the account and the pool as links, then the kind's own
 pairs. An event that names a request ends with "Source request", which opens the log on that request a quarter hour

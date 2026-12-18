@@ -7742,9 +7742,9 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   const before = badge();
   await flipJobs();
   const jobs = (await api.listPools()).find((p) => p.id === 'jobs');
-  const off = [badge(), jobs?.loadShedding, jobs?.warnings.map((w) => w.code)];
+  const off = [badge(), jobs?.fiveHourShedding, jobs?.warnings.map((w) => w.code)];
   await flipJobs();
-  const on = [badge(), (await api.listPools()).find((p) => p.id === 'jobs')?.loadShedding];
+  const on = [badge(), (await api.listPools()).find((p) => p.id === 'jobs')?.fiveHourShedding];
   results.push({
     name: "/pools jobs' badge reads shedding off once its 5-hour shedding switch is turned off in the dialog and saved, and its 5-hour ceiling again once turned on",
     ok:
@@ -9351,7 +9351,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     body.scrollTop = 1_200;
   }
   // Through the API, which the mock stamps later than the row the dialog opened with.
-  await api.updatePool('all', { ...written, loadShedding: false });
+  await api.updatePool('all', { ...written, fiveHourShedding: false });
   const staleSave = countCalls('updatePool');
   footButton(stale, 'Save pool')?.click();
   await m.settle(600);
@@ -9367,8 +9367,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   const refused = [stale?.hasAttribute('open') === true, callout?.textContent ?? '', !!reload, shedChip()];
   results.push({
     name: '/pools a save over a pool written since the dialog opened is refused as stale with a Reload in the callout',
-    ok: story.loadShedding === true && refused[0] && refused[1] === `${sentence} Reload` && refused[2] && refused[3] === 'sheds above 75 % (5-hour)',
-    missing: [String(story.loadShedding), ...refused.map(String)],
+    ok: story.fiveHourShedding === true && refused[0] && refused[1] === `${sentence} Reload` && refused[2] && refused[3] === 'sheds above 75 % (5-hour)',
+    missing: [String(story.fiveHourShedding), ...refused.map(String)],
   });
   const footer = stale?.querySelector('.dialog__status');
   results.push({
@@ -9395,8 +9395,8 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   const saved = (await api.listPools()).find((p) => p.id === 'all');
   results.push({
     name: '/pools an edit opened after Reload saves over the fresh row',
-    ok: m.container.querySelector('dialog[open]') === null && saved?.loadShedding === true && shedChip() === 'sheds above 75 % (5-hour)',
-    missing: [String(saved?.loadShedding), String(shedChip())],
+    ok: m.container.querySelector('dialog[open]') === null && saved?.fiveHourShedding === true && shedChip() === 'sheds above 75 % (5-hour)',
+    missing: [String(saved?.fiveHourShedding), String(shedChip())],
   });
   // Cancel after a stale refusal reads the lists again, as after any refusal; the write through the API moves the
   // pool's stamp alone.

@@ -250,8 +250,8 @@ export type WarnedSettings = Pick<
   | 'affinityTtlSeconds'
   | 'cacheTtl'
   | 'fiveHourCeiling'
+  | 'fiveHourShedding'
   | 'inFlightCap'
-  | 'loadShedding'
   | 'migrateWhenSpent'
   | 'returnToPlan'
   | 'returnToPlanDwellSeconds'
@@ -303,8 +303,8 @@ export function poolWarnings(pool: WarnedSettings, cohort: number): PoolWarning[
     warn('return_at_once', ['return_to_plan_dwell_seconds'], "A return dwell of zero returns every warm session on its first request at the metered member, so the member serves one turn per session and the move's rewrite is paid each time.");
   }
   // With the slow-down on, a session over the ceiling is slowed toward the reset rather than left to spend its window.
-  if (!pool.loadShedding && !pool.slowDown) {
-    warn('shedding_off', ['load_shedding', 'slow_down'], 'With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the ceiling, so a session stays until its window is spent or its account refuses it.');
+  if (!pool.fiveHourShedding && !pool.slowDown) {
+    warn('shedding_off', ['five_hour_shedding', 'slow_down'], 'With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the ceiling, so a session stays until its window is spent or its account refuses it.');
   }
   if (!pool.migrateWhenSpent) {
     warn('spent_moves_off', ['migrate_when_spent'], 'With spent moves off a session stays on an account whose window is spent, or that stands at the weekly ceiling or holds its 7-day room for Fable, until the upstream refuses it, so the destination gate never runs for that move.');

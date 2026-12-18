@@ -240,7 +240,7 @@ function settingsNow(pool: PoolSeed): RecordSettings {
     fiveHourCeiling: pool.fiveHourCeiling,
     inFlightCap: pool.inFlightCap,
     legacy: null,
-    loadShedding: pool.loadShedding,
+    loadShedding: pool.fiveHourShedding,
     migrateWhenSpent: pool.migrateWhenSpent,
     minSharedPrefixTokens: pool.minSharedPrefixTokens,
     overageMoveGraceMinutes: pool.overageMoveGraceMinutes,
@@ -1045,7 +1045,7 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
     if (move) return move;
   }
 
-  if (!pool.loadShedding) {
+  if (!pool.fiveHourShedding) {
     lines.push(step('move:shed', 'not_run', [fact('round', 'off')]));
     return none;
   }
@@ -3114,7 +3114,7 @@ function poolRow(p: PoolSeed): Record<string, unknown> {
     'keepalive.max_parked_seconds': p.keepalive.maxParkedSeconds,
     'keepalive.scheduled_horizon_seconds': p.keepalive.scheduledHorizonSeconds,
     label: p.name,
-    load_shedding: p.loadShedding,
+    load_shedding: p.fiveHourShedding,
     migrate_when_spent: p.migrateWhenSpent,
     min_shared_prefix_tokens: p.minSharedPrefixTokens,
     model_rules: encodeModelRules(p.modelRules),

@@ -321,7 +321,7 @@ const POOL_ROWS: PoolSeed[] = [
     weeklyCeiling: 0.78,
     // At steer, as the registry's step 18 sets a Pace pool whose Fable reservation round ran.
     protectFableAllowance: 'steer',
-    loadShedding: true,
+    fiveHourShedding: true,
     shedCap: 0.5,
     burnAverageSeconds: 1_800,
     shedDwellSeconds: 900,
@@ -401,7 +401,7 @@ const POOL_ROWS: PoolSeed[] = [
     preferSubscription: false,
     overagePolicy: 'allow',
     fiveHourCeiling: 0.95,
-    loadShedding: true,
+    fiveHourShedding: true,
     // A batch pool tuned by hand, so neither setting group matches a preset and both read custom.
     shedCap: 0.4,
     burnAverageSeconds: 1_200,
@@ -455,7 +455,7 @@ const POOL_ROWS: PoolSeed[] = [
     preferSubscription: true,
     overagePolicy: 'prefer_plan',
     fiveHourCeiling: 0.95,
-    loadShedding: true,
+    fiveHourShedding: true,
     // Its own cap at the balanced preset's, where the sample's captured pool sets one under a quarter.
     shedCap: 0.5,
     // A quarter-hour burn average, which studio's afternoon span has outlasted by its slowed turn, so that turn's hold
@@ -496,7 +496,7 @@ const POOL_ROWS: PoolSeed[] = [
     strategy: 'pace',
     preferSubscription: true,
     overagePolicy: 'prefer_plan',
-    loadShedding: false,
+    fiveHourShedding: false,
     slowDown: false,
     // One request in flight at a time on the seat, under the fleet session's cohort of two agents, so the route warns
     // that its subagents wait for the slot they share.
@@ -525,7 +525,7 @@ const POOL_ROWS: PoolSeed[] = [
     // The seat keeps a tenth of each week back, so its Fable week stands at the ceiling line and the pool refuses the
     // next Fable turn.
     weeklyCeiling: 0.9,
-    loadShedding: false,
+    fiveHourShedding: false,
     slowDown: false,
     movesPerHour: {},
     // Off, so a session's cache lives as long as its own turns keep it.
@@ -548,7 +548,7 @@ const POOL_ROWS: PoolSeed[] = [
     strategy: 'pace',
     preferSubscription: true,
     overagePolicy: 'prefer_plan',
-    loadShedding: false,
+    fiveHourShedding: false,
     slowDown: false,
     movesPerHour: {},
     // Off, with nothing to warm.

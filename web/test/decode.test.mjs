@@ -614,19 +614,20 @@ const SHEDDING_FIELDS = ['load_shedding', 'five_hour_ceiling', 'weekly_ceiling',
 const shedding = (p) => [p.loadShedding, p.fiveHourCeiling, p.weeklyCeiling, p.shedCap, p.burnAverageSeconds, p.shedDwellSeconds];
 
 test('a pool decodes its switch, its option to protect the Fable allowance, its two ceilings, its cap, its average and its dwell and encodes them back', () => {
-  // The record's case reads none of the option, so the pool's read adds it to the shared fields.
-  const fields = [...SHEDDING_FIELDS, 'protect_fable_allowance'];
-  const read = (p) => [...shedding(p), p.protectFableAllowance];
+  // A pool names the switch `five_hour_shedding` where a decision record keeps the stored `load_shedding`, and the
+  // record's case reads none of the option, so the pool lists its own fields.
+  const fields = ['five_hour_shedding', 'five_hour_ceiling', 'weekly_ceiling', 'shed_cap', 'burn_average_seconds', 'shed_dwell_seconds', 'protect_fable_allowance'];
+  const read = (p) => [p.fiveHourShedding, p.fiveHourCeiling, p.weeklyCeiling, p.shedCap, p.burnAverageSeconds, p.shedDwellSeconds, p.protectFableAllowance];
   const row = fixture('pools').pools[0];
   assert.deepEqual(read(d.decodePool(row)), fields.map((f) => row[f]), 'the captured pool reads as the route answered it');
   // The option takes a word other than the captured default, so a read that drops the member fails.
-  const wire = { ...row, burn_average_seconds: 3_600, five_hour_ceiling: 0.8, load_shedding: false, protect_fable_allowance: 'steer', shed_cap: 0.3, shed_dwell_seconds: 1_800, weekly_ceiling: 0.9 };
+  const wire = { ...row, burn_average_seconds: 3_600, five_hour_ceiling: 0.8, five_hour_shedding: false, protect_fable_allowance: 'steer', shed_cap: 0.3, shed_dwell_seconds: 1_800, weekly_ceiling: 0.9 };
   const p = d.decodePool(wire);
   assert.deepEqual(read(p), [false, 0.8, 0.9, 0.3, 3_600, 1_800, 'steer'], 'a pool with its switch off reads it off, and its option at steer reads steer');
   const back = d.encodePool({ ...p, name: p.name, status: 'active' });
   assert.deepEqual(Object.fromEntries(fields.map((f) => [f, back[f]])), Object.fromEntries(fields.map((f) => [f, wire[f]])), 'each goes back under the name the route reads');
-  const flipped = d.encodePool({ ...p, loadShedding: true, name: p.name, protectFableAllowance: 'refuse', status: 'active' });
-  assert.deepEqual([flipped.load_shedding, flipped.protect_fable_allowance], [true, 'refuse'], 'the switch is sent on as it is sent off, and the option at each word it holds');
+  const flipped = d.encodePool({ ...p, fiveHourShedding: true, name: p.name, protectFableAllowance: 'refuse', status: 'active' });
+  assert.deepEqual([flipped.five_hour_shedding, flipped.protect_fable_allowance], [true, 'refuse'], 'the switch is sent on as it is sent off, and the option at each word it holds');
   const bare = { ...row };
   for (const f of fields) delete bare[f];
   const balanced = d.SHEDDING_PRESETS.balanced;

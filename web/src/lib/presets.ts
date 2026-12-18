@@ -350,7 +350,7 @@ function loadedMembers<M extends { accountId: string; priority: number }>(member
  * pick prices it.
  */
 export function shedPreview(
-  pool: Pick<Pool, 'burnAverageSeconds' | 'fiveHourCeiling' | 'loadShedding' | 'shedCap' | 'slowDown' | 'slowDownStretchSeconds' | 'warmSessions' | 'weeklyCeiling' | 'windDownMinutes'> & {
+  pool: Pick<Pool, 'burnAverageSeconds' | 'fiveHourCeiling' | 'fiveHourShedding' | 'shedCap' | 'slowDown' | 'slowDownStretchSeconds' | 'warmSessions' | 'weeklyCeiling' | 'windDownMinutes'> & {
     members: { accountId: string; eligible?: MemberEligibility; priority: number }[];
   },
   accounts: Account[],
@@ -575,7 +575,7 @@ export function shedPreview(
     // The router floors the time to the horizon at one second, so a horizon at or behind `now` keeps the excess finite.
     const excess = (read.projection - read.line) / (Math.max(read.horizon - now, 1_000) / HOUR);
     hot.push({ excess, horizon: read.horizon, id: account.id, label: account.label, projection: read.projection });
-    if (!pool.loadShedding) continue;
+    if (!pool.fiveHourShedding) continue;
     const onAccount = [...(byAccount.get(account.id) ?? [])]
       // The router walks an account's pins in key, session, agent and model order as bytes, which settles ties in the
       // sorts below.
@@ -591,7 +591,7 @@ export function shedPreview(
     held,
     hot,
     named: namedIds.size,
-    off: !pool.loadShedding,
+    off: !pool.fiveHourShedding,
     quiet: windows.quiet,
     reached,
     rounds: windows.rounds,

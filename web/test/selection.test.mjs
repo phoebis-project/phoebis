@@ -66,8 +66,8 @@ const pool = (strategy, overagePolicy, members, over = {}) => {
     // The store's defaults, the balanced presets.
     burnAverageSeconds: 1_800,
     fiveHourCeiling: 0.95,
+    fiveHourShedding: true,
     inFlightCap: 16,
-    loadShedding: true,
     migrateWhenSpent: true,
     movesPerHour: {},
     overageMoveGraceMinutes: 30,

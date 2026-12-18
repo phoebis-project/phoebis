@@ -664,6 +664,8 @@ export interface Pool {
    * shedding round tests the window against at the five-hour bound.
    */
   fiveHourCeiling: number;
+  /** The shedding round's switch. Off, no round runs. The spent move keeps `migrateWhenSpent`. */
+  fiveHourShedding: boolean;
   /** The pool's own guardrails, which run before a key's, ordered by `position`. */
   guardrails: GuardrailRef[];
   id: string;
@@ -677,8 +679,6 @@ export interface Pool {
    */
   keepaliveResolved: { breakEvenSeconds: Range; horizonSeconds: Range; idleSeconds: Range; idleShare: Range; parkedSeconds: Range } | null;
   keys: PoolKey[];
-  /** The shedding round's switch. Off, no round runs. The spent move keeps `migrateWhenSpent`. */
-  loadShedding: boolean;
   members: PoolMember[];
   /** Whether a pin moves off a member whose window for its model is spent while a sibling has allowance left. */
   migrateWhenSpent: boolean;

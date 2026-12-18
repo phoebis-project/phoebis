@@ -108,8 +108,8 @@ export type PoolEngineFields = Pick<
   Pool,
   | 'burnAverageSeconds'
   | 'fiveHourCeiling'
+  | 'fiveHourShedding'
   | 'inFlightCap'
-  | 'loadShedding'
   | 'migrateWhenSpent'
   | 'overageMoveGraceMinutes'
   | 'protectFableAllowance'
@@ -131,7 +131,7 @@ export const POOL_ENGINE_DEFAULTS: PoolEngineFields = {
   ...SHEDDING_PRESETS.balanced,
   ...FAILOVER_PRESETS.balanced,
   fiveHourCeiling: 0.95,
-  loadShedding: true,
+  fiveHourShedding: true,
   migrateWhenSpent: true,
   overageMoveGraceMinutes: 30,
   protectFableAllowance: 'off',
