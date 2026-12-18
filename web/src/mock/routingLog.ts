@@ -95,6 +95,11 @@ interface Spec {
    */
   cacheMap?: { messages: number; staticSizes: number[] };
   /**
+   * The holds that a run-out's held or exhausted decision waited through so far, which its outcome sums. A placement
+   * carries its hold in `heldBefore`, since its completion and its row read the hold that it followed.
+   */
+  cohortHold?: CohortHold;
+  /**
    * The selections whose in-flight draws the decision takes, set for a drawn probe that sent nothing, whose one answer
    * takes the draws of every selection it drew, and at none for the held record of a member that a run-out's answer
    * passes over. Unset, the count is one, and none for a probe's pinned answer after its leg.
@@ -2077,7 +2082,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   const outcome: RecordOutcome = {
     accountId: spec.accountId,
     cause: failedOver ? causeOf(failedOver.reason, r.canonicalModel) : null,
-    cohortHold: spec.heldBefore ?? null,
+    cohortHold: spec.cohortHold ?? spec.heldBefore ?? null,
     completion,
     exhaustion,
     fromAccountId: left,
@@ -2287,6 +2292,12 @@ function derivedSpecs(r: RequestLog): Spec[] {
   const allAtCap = () => Object.fromEntries((pool?.members ?? []).map((m) => [m.accountId, pool?.inFlightCap ?? 0]));
   const holds: RecordRequest['holds'] = [];
   let waitsRecorded = 0;
+  // The holds so far as the router's `cohort_hold` sums them, none for no hold. Each hold that a drawn row waits through
+  // waits for a slot.
+  const holdsSoFar = (entries: RecordRequest['holds']): CohortHold | undefined =>
+    entries.length
+      ? { cohort: entries[entries.length - 1].cohort, heldMs: entries.reduce((n, h) => n + h.heldMs, 0), waitedOn: entries.map((h) => h.accountId), waits: entries.map((h) => ({ heldMs: h.heldMs, reason: 'cap' })) }
+      : undefined;
   // With no cohort the selector holds on the account that `choose` answers. `seedHolds` and `strategyHold` hold a
   // request only where a member could take it, so a walk that keeps none is a defect of the story.
   const pickOn = (spec: Spec): string => {
@@ -2308,7 +2319,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // One held record per re-selection the hold made, each carrying the in-flight facts a held row reads and waiting on
     // the pick at its instant, which the row's hold names in the wait's place.
     const waitedOn = named.map((_, i) => {
-      const spec: Spec = { ...base, accountId: null, at: onAt + heldFor(i), attempt, attempted, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + i };
+      const spec: Spec = { ...base, accountId: null, at: onAt + heldFor(i), attempt, attempted, cohortHold: holdsSoFar(holds), hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + i };
       const accountId = pickOn(spec);
       specs.push({ ...spec, accountId });
       held.waitedOn[waitsRecorded + i] = accountId;
@@ -2323,14 +2334,14 @@ function derivedSpecs(r: RequestLog): Spec[] {
     const before = [...new Set([...attempted, ...waitedOn])];
     const passed: string[] = [];
     for (;;) {
-      const spec: Spec = { ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], drawnSelections: 0, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + waitedOn.length + passed.length };
+      const spec: Spec = { ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], cohortHold: holdsSoFar(holds), drawnSelections: 0, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + waitedOn.length + passed.length };
       const accountId = heldPickOf(spec, pool!);
       if (accountId === undefined) break;
       specs.push({ ...spec, accountId });
       passed.push(accountId);
     }
     // The builder names the exhaustion off the members' obstacles, which a block among them dates or explains.
-    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + passed.length });
+    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], cohortHold: holdsSoFar(holds), holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + passed.length });
   };
   // A probe that found no live pin sent nothing: the selector answers the pinned obstacle `no_pin` at its selection.
   const noPinDraws = NO_PIN_DRAWS.get(r.id);
@@ -2417,8 +2428,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
       const found = entry(boundary, { at: start, depth: rung.depth, prefixTokens: rung.prefixTokens, ttlMs: ttl, writtenAt: start - 2 * MINUTE });
       prefix[a.accountId] = rung.rung === 'static' ? { static: found, staticMatch: found } : { content: found, contentMatch: found };
     }
-    const heldBefore = holds.length ? { cohort: holds[holds.length - 1].cohort, heldMs: holds.reduce((n, h) => n + h.heldMs, 0), waitedOn: holds.map((h) => h.accountId), waits: holds.map((h) => ({ heldMs: h.heldMs, reason: 'cap' })) } : undefined;
-    specs.push({ ...base, accountId: a.accountId, at: start, attempt: i + 1, attempted, failover, from: from ?? pinOn ?? undefined, heldBefore: hold ? heldBefore : undefined, holds: [...holds], kind, pin: pinSpec, prefix, reasons, replaced, rule, rung, seq });
+    specs.push({ ...base, accountId: a.accountId, at: start, attempt: i + 1, attempted, failover, from: from ?? pinOn ?? undefined, heldBefore: hold ? holdsSoFar(holds) : undefined, holds: [...holds], kind, pin: pinSpec, prefix, reasons, replaced, rule, rung, seq });
     pinOn = a.accountId;
   });
   const last = r.attempts[r.attempts.length - 1];

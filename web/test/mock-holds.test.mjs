@@ -63,11 +63,14 @@ for (const [at, branch, answer, id, durationMs, held, exhausted] of CLOCKS) {
     assert.ok(row.attempts.every((a) => a.selection?.cohortHold?.heldMs !== row.held.heldMs), "no attempt's trace names the whole wait");
     assert.deepEqual([row.errorCode, row.status, row.outcome], answer, "the relay's answer behind a dialed leg");
     assert.equal(row.accountId, row.attempts.at(-1).accountId, 'the row names the account of its last attempt');
-    // The request's last decision answers it where its last hold ran out, and the routing log's row reads that wait.
+    // The request's last decision answers it where its last hold ran out, and the routing log's row reads that wait. The
+    // router's `finish` (crates/routing/src/select.rs) opens the outcome with `cohort_hold` of every hold so far, so the
+    // record sums the waits as the row does.
     const around = { from: new Date(Date.parse(row.at) - 15 * 60_000).toISOString(), to: new Date(Date.parse(row.at) + 15 * 60_000).toISOString() };
     const last = (await api.listRoutingLog({ ...around, request: row.id })).rows.filter((r) => r.type === 'decision').sort((x, y) => x.seq - y.seq).at(-1);
     const record = await api.getDecision(row.id, last.seq);
     assert.deepEqual([record.outcome.kind, record.request.at, record.request.holds.at(-1).heldMs], ['exhausted', ...exhausted], "the exhausted record's instant and its last hold");
+    assert.deepEqual(record.outcome.cohortHold, held, "the exhausted record carries every hold that the row names");
     assert.equal(last.fact.find((f) => f.key === 'held')?.value, exhausted[1], "the routing log's row reads the last wait");
   });
 }
