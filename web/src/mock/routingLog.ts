@@ -1188,12 +1188,12 @@ const wallOf = (x: Pick<RecordCandidate['windows'][string], 'utilization'>, burn
 const selectionAt = (requestId: string): number => storyAt(requestId, `${requestId}, the selection that first read a test over`);
 
 /**
- * The stamp of each test the story waits on, by account and by window, as the router's `note_projection` sets it: the
- * instant of the first selection on the account that read the window's projection over its own ceiling. Each is a
- * renewal the day holds, read off its row, and nightly's Fable week is an earlier build's stamp (`EARLIER_BUILD`). The
- * router keeps a stamp only while the account holds a pin of the pool at every purge sweep, so the rows from each stamp
- * to its round keep one there. A round on a window with no date here waits from its own instant, as the router's does
- * on a missing stamp.
+ * The router's `note_projection` keeps the 5-hour window's stamp by pool and account: the instant of the first
+ * selection that read the account's 5-hour projection over its own ceiling. The story dates here the stamp of each test
+ * it waits on, by account and by window. Each is a renewal the day holds, read off its row, and nightly's Fable week is
+ * an earlier build's stamp (`EARLIER_BUILD`). The router keeps a stamp only while the account holds a pin of the pool
+ * at every purge sweep, so the rows from each stamp to its round keep one there. A round on a window with no date here
+ * waits from its own instant, as the router's does on a missing stamp.
  */
 const OVER_CEILING_SINCE: Readonly<Record<string, Readonly<Record<string, number>>>> = {
   nightly: { seven_day_fable: selectionAt('req_4b9e2c71-a35') },
