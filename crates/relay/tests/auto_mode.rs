@@ -150,7 +150,17 @@ async fn passed_through_unchanged(kind: FixtureKind, sent_body: &[u8]) -> Vec<u8
         received.ends_with(&[b",", SAFEGUARDS_MEMBER.as_bytes(), br#","stream":true}"#].concat()),
         "the member travels verbatim where the client put it"
     );
-    assert_eq!(beta_list(&r.sent[0]), caller_betas(&head));
+    // The restoration adds `tool-provenance-2026-10-26` to the reduced list at its first-party place, which the
+    // restoration suite grades, so each other token is compared here.
+    let without_restored = |list: Vec<String>| -> Vec<String> {
+        list.into_iter()
+            .filter(|token| token != "tool-provenance-2026-10-26")
+            .collect()
+    };
+    assert_eq!(
+        without_restored(beta_list(&r.sent[0])),
+        without_restored(caller_betas(&head))
+    );
     assert_eq!(
         beta_list(&r.sent[0]).last().map(String::as_str),
         Some(DANGEROUS_TOOL_USE_BETA),

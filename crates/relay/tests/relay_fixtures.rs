@@ -30,8 +30,9 @@ async fn oauth_non_first_party_request_passes_through_with_the_uuid_edit_and_the
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
     // The recorded head already carries the account's own token, so the credential slot reads as recorded. The
-    // body takes the account's uuid and the placeholder stamp the reduced shape lacks, and the head takes the
-    // client request id after `x-app`, read off the relayed request since it is fresh.
+    // body takes the account's uuid and the placeholder stamp the reduced shape lacks. The head takes the restored
+    // `x-claude-1p-request-class` after `x-app`, the client request id behind it, read off the relayed request since
+    // it is fresh, and the restored beta token at its first-party place.
     let got = wire_of(&up.requests()[0]);
     let client_request_id = up.requests()[0]
         .headers
@@ -59,7 +60,14 @@ async fn oauth_non_first_party_request_passes_through_with_the_uuid_edit_and_the
         )
         .replace(
             "x-app: cli\r\n",
-            &format!("x-app: cli\r\nx-client-request-id: {client_request_id}\r\n"),
+            &format!(
+                "x-app: cli\r\nx-claude-1p-request-class: main\r\nx-client-request-id: {client_request_id}\r\n"
+            ),
+        )
+        .replacen(
+            "mid-conversation-tool-changes-2026-07-01,",
+            "mid-conversation-tool-changes-2026-07-01,tool-provenance-2026-10-26,",
+            1,
         );
     // The request was built from the client's head, which the harness ends with the class header the recorded
     // head predates.
@@ -89,9 +97,9 @@ async fn api_key_request_emits_the_measured_api_key_shape() {
     let head = inference_head(FixtureKind::ApiKey);
     let native = body(BodyFixture::ApiKey);
     // The fixture's own Claude Code head with its session header, so the relay restores what the client's reduced
-    // shape lacks: the placeholder stamp in the attribution line and the client request id, a header it writes after
-    // `x-app`. The expected wire carries both where the relayed request carries them, the id read off that request
-    // since it is fresh.
+    // shape lacks: the placeholder stamp in the attribution line, `x-claude-1p-request-class` after `x-app` and the
+    // client request id behind it. The expected wire carries each where the relayed request carries it, the id read
+    // off that request since it is fresh, and a beta list without the restored token, which an API-key leg never gets.
     let req = request_from_fixture(head, native, "phoebis-testkey");
     let resp = app.oneshot(req).await.unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
@@ -115,7 +123,9 @@ async fn api_key_request_emits_the_measured_api_key_shape() {
         )
         .replace(
             "x-app: cli\r\n",
-            &format!("x-app: cli\r\nx-client-request-id: {client_request_id}\r\n"),
+            &format!(
+                "x-app: cli\r\nx-claude-1p-request-class: main\r\nx-client-request-id: {client_request_id}\r\n"
+            ),
         );
     // The request was built from the client's head, which the harness ends with the class header the recorded
     // head predates.

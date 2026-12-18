@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{HeaderValue, Request};
-use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
+use fake_upstream::{parse_head, FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
@@ -184,8 +184,8 @@ async fn absent_fields_are_restored_in_native_order_and_present_ones_are_left_al
     );
     assert_eq!(
         position(sent, "x-client-request-id"),
-        position(sent, "x-app") + 1,
-        "after x-app, where the client puts it"
+        position(sent, "x-claude-1p-request-class") + 1,
+        "behind the restored x-claude-1p-request-class, the last x-claude- line behind x-app, where the client puts it"
     );
     assert_eq!(
         header(sent, "x-client-request-id").map(str::len),
@@ -1703,5 +1703,173 @@ async fn a_side_reply_gets_cch_alone() {
         ["cc_version", "cc_entrypoint", "cch"],
         "a side query's native line carries neither id"
     );
+    up.shutdown().await;
+}
+
+const TOOL_PROVENANCE: &str = "tool-provenance-2026-10-26";
+const PROMPT_ID_HINT: (&str, &str) = (
+    "x-claude-code-prompt-id",
+    "6f0e1d2c-3b4a-4958-8a7b-6c5d4e3f2a10",
+);
+const MAIN_CLASS: (&str, &str) = ("x-claude-code-request-class", "main");
+
+/// The pinned build's reduced OAuth head with `hints` right behind `x-app`, where the build writes the lines that
+/// `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1` adds. The build sends its own `x-claude-1p-request-class` there too, which a
+/// case leaves out where the restoration has that line to write.
+fn hinted_request(hints: &[(&str, &str)]) -> Request<Body> {
+    let lines: String = hints
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
+    let head = String::from_utf8(inference_head(FixtureKind::OauthNonFirstParty).to_vec())
+        .unwrap()
+        .replacen("x-app: cli\r\n", &format!("x-app: cli\r\n{lines}"), 1);
+    request_from_fixture(head.as_bytes(), body(BodyFixture::Oauth), KEY)
+}
+
+fn beta_tokens(headers: &[(String, String)]) -> Vec<String> {
+    headers
+        .iter()
+        .filter(|(n, _)| n.eq_ignore_ascii_case("anthropic-beta"))
+        .flat_map(|(_, v)| v.split(','))
+        .map(|token| token.trim().to_string())
+        .collect()
+}
+
+/// The entries of `one` that `other` holds too, in `one`'s order, compared without regard to case.
+fn shared_in_order(one: &[String], other: &[String]) -> Vec<String> {
+    one.iter()
+        .filter(|entry| other.iter().any(|o| o.eq_ignore_ascii_case(entry)))
+        .map(|entry| entry.to_ascii_lowercase())
+        .collect()
+}
+
+#[tokio::test]
+async fn a_restored_head_carries_the_first_party_items_in_the_first_party_heads_order() {
+    let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
+    let app = relay_with(AccountKind::Oauth, &up).await;
+    let resp = app
+        .clone()
+        .oneshot(hinted_request(&[PROMPT_ID_HINT, MAIN_CLASS]))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let sent = &up.requests()[0];
+    assert_eq!(header(sent, "x-claude-1p-request-class"), Some("main"));
+    assert!(header(sent, "x-client-request-id").is_some());
+    let sent_tokens = beta_tokens(&sent.headers);
+    assert!(
+        sent_tokens.iter().any(|t| t == TOOL_PROVENANCE),
+        "{sent_tokens:?}"
+    );
+    let (_, first_party) = parse_head(inference_head(FixtureKind::OauthFirstParty));
+    let names = |headers: &[(String, String)]| -> Vec<String> {
+        headers.iter().map(|(n, _)| n.clone()).collect()
+    };
+    let (sent_names, first_party_names) = (names(&sent.headers), names(&first_party));
+    assert_eq!(
+        shared_in_order(&sent_names, &first_party_names),
+        shared_in_order(&first_party_names, &sent_names),
+        "the restored line and the request id stand where the first-party head has them"
+    );
+    let first_party_tokens = beta_tokens(&first_party);
+    assert_eq!(
+        shared_in_order(&sent_tokens, &first_party_tokens),
+        shared_in_order(&first_party_tokens, &sent_tokens),
+        "the restored token stands where the first-party list has it"
+    );
+    up.shutdown().await;
+}
+
+/// What the restored request of a client that names `agent` leaves with: its `x-claude-1p-request-class`, whether its
+/// beta list holds the restored token, and the name of the line right ahead of its generated `x-client-request-id`.
+async fn restored_as(
+    app: &axum::Router,
+    up: &FakeUpstream,
+    agent: &str,
+) -> (Option<String>, bool, String) {
+    let mut req = hinted_request(&[PROMPT_ID_HINT, MAIN_CLASS]);
+    set_header(&mut req, "user-agent", agent);
+    assert_eq!(app.clone().oneshot(req).await.unwrap().status(), 200);
+    let sent = up.requests().pop().unwrap();
+    let id = position(&sent, "x-client-request-id");
+    (
+        header(&sent, "x-claude-1p-request-class").map(String::from),
+        beta_tokens(&sent.headers)
+            .iter()
+            .any(|t| t == TOOL_PROVENANCE),
+        sent.headers[id - 1].0.clone(),
+    )
+}
+
+#[tokio::test]
+async fn each_first_party_item_is_restored_from_the_first_build_on_record_with_it() {
+    let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
+    let app = relay_with(AccountKind::Oauth, &up).await;
+    let restored = [
+        restored_as(&app, &up, "claude-cli/2.1.317 (external, sdk-cli)").await,
+        restored_as(&app, &up, "claude-cli/2.1.318 (external, sdk-cli)").await,
+        restored_as(&app, &up, "claude-cli/2.1.324 (external, sdk-cli)").await,
+        restored_as(&app, &up, "claude-cli/2.1.325 (external, sdk-cli)").await,
+        restored_as(&app, &up, "claude-cli/2.1.99 (external, sdk-cli)").await,
+    ];
+    let class = || "x-claude-code-request-class".to_string();
+    assert_eq!(
+        restored,
+        [
+            (None, false, class()),
+            (None, true, class()),
+            (None, true, class()),
+            (Some("main".to_string()), true, class()),
+            (None, false, class()),
+        ],
+        "2.1.317, 2.1.318, 2.1.324, 2.1.325 and 2.1.99: the token from 2.1.318 on, the header from 2.1.325 on"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_subagent_request_leaves_without_the_first_party_items() {
+    let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
+    let app = relay_with(AccountKind::Oauth, &up).await;
+    let resp = app
+        .clone()
+        .oneshot(hinted_request(&[
+            PROMPT_ID_HINT,
+            ("x-claude-code-request-class", "subagent"),
+            ("x-claude-code-agent-id", "sub-1"),
+        ]))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let sent = &up.requests()[0];
+    assert_eq!(header(sent, "x-claude-1p-request-class"), None);
+    let tokens = beta_tokens(&sent.headers);
+    assert!(!tokens.iter().any(|t| t == TOOL_PROVENANCE), "{tokens:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_clients_own_first_party_class_line_travels_once_as_sent() {
+    let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
+    let app = relay_with(AccountKind::Oauth, &up).await;
+    let resp = app
+        .clone()
+        .oneshot(hinted_request(&[
+            ("x-claude-1p-request-class", "summary-extraction"),
+            PROMPT_ID_HINT,
+            MAIN_CLASS,
+        ]))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let sent = &up.requests()[0];
+    let lines: Vec<&str> = sent
+        .headers
+        .iter()
+        .filter(|(n, _)| n.eq_ignore_ascii_case("x-claude-1p-request-class"))
+        .map(|(_, v)| v.as_str())
+        .collect();
+    assert_eq!(lines, ["summary-extraction"]);
     up.shutdown().await;
 }

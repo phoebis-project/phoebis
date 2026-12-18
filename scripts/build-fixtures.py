@@ -93,6 +93,12 @@ UNPATCHED_STAMP = "cch=00000;"
 # rather than masked, since a baseline that never carried one has no value for a placeholder to replace.
 RESTORED_BILLING_FIELDS = (b"cch", b"cc_prev_req", b"cc_prompt_id")
 
+# The header and the beta token of the pinned build's first-party head that the relay restores on a reduced-shape
+# request of the class main, each from the first client build on record with it. Under THROUGH_ROUTER both are dropped
+# as x-client-request-id is.
+RESTORED_HEADERS = ("x-claude-1p-request-class",)
+RESTORED_BETA = "tool-provenance-2026-10-26"
+
 # The relay puts the serving account's identity into the escaped metadata string. A capture taken at the router's
 # upstream carries it where the native capture, made with a dummy token, carried nothing.
 ACCOUNT_UUID = re.compile(rb'(\\"account_uuid\\":\\")[^\\]*(\\")')
@@ -2100,12 +2106,15 @@ def _self_test_normalize_body() -> None:
         b" cc_entrypoint=sdk-cli; cch=9b244; cc_prev_req=req_up_0001;"
         b' cc_prompt_id=44444444-4444-4444-8444-444444444444;"}]}'
     )
-    reduced_head = b"POST /v1/messages HTTP/1.1\r\nx-app: cli\r\n\r\n"
+    beta_line = b"anthropic-beta: claude-code-20250219,tool-provenance-2026-10-26,effort-2025-11-24\r\n"
+    reduced_head = b"POST /v1/messages HTTP/1.1\r\n" + beta_line + b"x-app: cli\r\n\r\n"
     restored_head = (
-        b"POST /v1/messages HTTP/1.1\r\nx-app: cli\r\n"
+        b"POST /v1/messages HTTP/1.1\r\n" + beta_line + b"x-app: cli\r\n"
         b"x-client-request-id: " + _TEST_REQUEST_ID + b"\r\n\r\n"
     )
-    classed_head = b"POST /v1/messages HTTP/1.1\r\nx-app: cli\r\nx-claude-code-request-class: main\r\n\r\n"
+    classed_head = (
+        b"POST /v1/messages HTTP/1.1\r\n" + beta_line + b"x-app: cli\r\nx-claude-code-request-class: main\r\n\r\n"
+    )
     assert reduced_body != restored_body and reduced_head != restored_head, "self-test feeds identical fixtures"
     THROUGH_ROUTER = True
     try:
@@ -2121,6 +2130,8 @@ def _self_test_normalize_body() -> None:
         raise AssertionError("normalize_body dropped the restored billing fields with THROUGH_ROUTER off")
     if normalize_head(reduced_head) == normalize_head(restored_head):
         raise AssertionError("normalize_head dropped x-client-request-id with THROUGH_ROUTER off")
+    if beta_line not in normalize_head(restored_head):
+        raise AssertionError("normalize_head cut tool-provenance-2026-10-26 with THROUGH_ROUTER off")
     print("self-test passed: THROUGH_ROUTER treats a restored field as absent, not drift")
 
     prompt_head = b"POST /v1/messages HTTP/1.1\r\nx-claude-code-prompt-id: " + _TEST_PROMPT_ID + b"\r\n\r\n"
@@ -2141,7 +2152,9 @@ def normalize_head(raw: bytes) -> bytes:
     outright rather than masked, since the relay generates one when the caller sent none: a line moving from
     absent to present is the point of restoration, and a placeholder value could not make the two compare equal.
     `x-claude-code-request-class` is dropped the same way: the replay adds the header the recorded heads predate,
-    and a line moving from absent to present is no drift of the profile.
+    and a line moving from absent to present is no drift of the profile. The relay's restored first-party items go
+    the same way for the same reason: the `x-claude-1p-request-class` line, and `tool-provenance-2026-10-26` out of
+    the `anthropic-beta` list.
     """
     head_bytes, sep, rest = raw.partition(b"\r\n\r\n")
     lines = head_bytes.decode("latin1").split("\r\n")
@@ -2149,8 +2162,10 @@ def normalize_head(raw: bytes) -> bytes:
     for line in lines:
         name, colon, value = line.partition(":")
         key = name.strip().lower()
-        if THROUGH_ROUTER and key in ("x-claude-code-request-class", "x-client-request-id"):
+        if THROUGH_ROUTER and key in ("x-claude-code-request-class", "x-client-request-id", *RESTORED_HEADERS):
             continue
+        if THROUGH_ROUTER and key == "anthropic-beta":
+            line = f"{name}:" + ",".join(t for t in value.split(",") if t.strip() != RESTORED_BETA)
         if THROUGH_ROUTER and key in CREDENTIAL_HEADERS:
             placeholder = "CREDENTIAL-PLACEHOLDER"
         elif THROUGH_ROUTER and key == "content-length":
@@ -2338,7 +2353,8 @@ def normalize_tree(root: pathlib.Path) -> dict:
 def restored_report(fresh_dir: pathlib.Path) -> list:
     """One line per inference run naming which of the fields `strip_restored_billing_fields` and `normalize_head`
     ignore the live capture actually carried, so an operator sees the restoration happened rather than reading
-    it out of a grade that now passes either way.
+    it out of a grade that now passes either way: the billing fields, `x-client-request-id`, the restored
+    `x-claude-1p-request-class` and the restored `tool-provenance-2026-10-26` in the `anthropic-beta` list.
     """
     lines = []
     for i, body_name in enumerate(INFERENCE_BODIES):
@@ -2346,8 +2362,12 @@ def restored_report(fresh_dir: pathlib.Path) -> list:
         carried = [field.decode() for field in RESTORED_BILLING_FIELDS if line and field.decode() + "=" in line]
         if i < len(INFERENCE_HEADS):
             head_bytes = (fresh_dir / INFERENCE_HEADS[i]).read_bytes()
-            if re.search(rb"(?im)^x-client-request-id:", head_bytes):
-                carried.append("x-client-request-id")
+            for header in ("x-client-request-id", *RESTORED_HEADERS):
+                if re.search(rb"(?im)^" + re.escape(header.encode()) + rb":", head_bytes):
+                    carried.append(header)
+            betas = re.search(rb"(?im)^anthropic-beta:([^\r\n]*)", head_bytes)
+            if betas and RESTORED_BETA.encode() in [t.strip() for t in betas.group(1).split(b",")]:
+                carried.append(RESTORED_BETA)
         named = ", ".join(carried) if carried else "none of the restored fields"
         lines.append(f"run {i} ({body_name}): carries {named}")
     return lines

@@ -71,9 +71,11 @@ pub enum Injected {
     ClientRequestId,
     Diagnostics,
     ExtendedTtlBeta,
+    FirstPartyRequestClass,
     PrevReq,
     PromptId,
     ThinkingBindingBeta,
+    ToolProvenanceBeta,
 }
 
 impl Injected {
@@ -85,9 +87,11 @@ impl Injected {
             Injected::ClientRequestId => "x-client-request-id",
             Injected::Diagnostics => "diagnostics",
             Injected::ExtendedTtlBeta => "extended-cache-ttl-2025-04-11",
+            Injected::FirstPartyRequestClass => "x-claude-1p-request-class",
             Injected::PrevReq => "cc_prev_req",
             Injected::PromptId => "cc_prompt_id",
             Injected::ThinkingBindingBeta => "thinking-binding-controls-2026-08-01",
+            Injected::ToolProvenanceBeta => "tool-provenance-2026-10-26",
         }
     }
 }

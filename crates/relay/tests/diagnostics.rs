@@ -25,6 +25,8 @@ const RESET: i64 = 4_600; // one hour past NOW (1_000 s), in Unix seconds
 
 const REFUSED_BETA: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unexpected value(s) `cache-diagnosis-2026-04-07` for the `anthropic-beta` header."}}"#;
 const REFUSED_REQUEST_ID: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unrecognized request header `x-client-request-id`."}}"#;
+const REFUSED_TOOL_PROVENANCE: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unexpected value(s) `tool-provenance-2026-10-26` for the `anthropic-beta` header."}}"#;
+const REFUSED_FIRST_PARTY_CLASS: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unrecognized request header `x-claude-1p-request-class`."}}"#;
 const REFUSED_DIAGNOSTICS: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"unknown field diagnostics."}}"#;
 const REFUSED_CCH: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unrecognized value in system[0]: cch."}}"#;
 
@@ -1058,6 +1060,104 @@ async fn a_400_naming_the_generated_request_id_strips_the_header_and_retries() {
         "the latch skips straight to one upstream request"
     );
     assert!(header_of(&up.requests()[2], "x-client-request-id").is_none());
+    up.shutdown().await;
+}
+
+fn carries_tool_provenance(r: &fake_upstream::RecordedRequest) -> bool {
+    beta_header(r).is_some_and(|b| {
+        b.split(',')
+            .any(|t| t.trim() == "tool-provenance-2026-10-26")
+    })
+}
+
+#[tokio::test]
+async fn a_400_naming_the_restored_beta_strips_the_token_and_retries() {
+    let up = FakeUpstream::start(vec![]).await;
+    up.push_credential_rule(A, "/v1/messages", json_400(REFUSED_TOOL_PROVENANCE));
+    up.push_credential_rule(A, "/v1/messages", json_200());
+    let h = harness(
+        &up,
+        &[oauth("acct", A, 0)],
+        PoolSpec {
+            cache_diagnostics: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(up.requests().len(), 2);
+    assert!(carries_tool_provenance(&up.requests()[0]));
+    assert!(!carries_tool_provenance(&up.requests()[1]));
+
+    up.push_credential_rule(A, "/v1/messages", json_200());
+    let resp2 = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), 200);
+    assert_eq!(
+        up.requests().len(),
+        3,
+        "the latch skips straight to one upstream request"
+    );
+    assert!(!carries_tool_provenance(&up.requests()[2]));
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_400_naming_the_restored_class_header_strips_the_header_and_retries() {
+    let up = FakeUpstream::start(vec![]).await;
+    up.push_credential_rule(
+        ACCT_SECRET,
+        "/v1/messages",
+        json_400(REFUSED_FIRST_PARTY_CLASS),
+    );
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_200());
+    let h = harness(
+        &up,
+        &[api_key("acct", ACCT_SECRET, 0)],
+        PoolSpec {
+            cache_diagnostics: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert_eq!(up.requests().len(), 2);
+    assert_eq!(
+        header_of(&up.requests()[0], "x-claude-1p-request-class"),
+        Some("main")
+    );
+    assert!(header_of(&up.requests()[1], "x-claude-1p-request-class").is_none());
+
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_200());
+    let resp2 = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp2.status(), 200);
+    assert_eq!(
+        up.requests().len(),
+        3,
+        "the latch skips straight to one upstream request"
+    );
+    assert!(header_of(&up.requests()[2], "x-claude-1p-request-class").is_none());
     up.shutdown().await;
 }
 
