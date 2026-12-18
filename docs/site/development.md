@@ -362,8 +362,8 @@ the table after any accepted re-pin.
   No capture shows which of the two the upstream takes.
 - The split of a request head and body between the model of a capture and the build. The beta tokens
   `per-turn-control-2026-07-01`, `mid-conversation-tool-changes-2026-07-01` and `effort-2025-11-24`, the member
-  `output_config` and the adaptive thinking form stand in each head and body of the capture, whose runs all used one
-  model, `claude-fable-5-2`, so no capture tells whether the model or the build brings them.
+  `output_config` and the adaptive thinking form stand in each inference head and body of the capture, whose runs all
+  used one model, `claude-fable-5-2`, so no capture tells whether the model or the build brings them.
 - The usage read under `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. With the switch set the `/usage` dialog opens on
   the row `Error: Failed to load usage data` and no request reaches the wire, so `control_usage.http` is the read of
   the capture variant without the switch.
