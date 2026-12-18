@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.5.0
 
 - `GET /admin/pools` answers each member's `line`, `at_ceiling` or `fable_reserved` where a line closes the member to a
   new session of a model with no week of its own and null otherwise, from the router's close state whatever the member's
