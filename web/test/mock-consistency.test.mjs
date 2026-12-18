@@ -845,12 +845,14 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
 
   test(`each attempt's trace tier carries its record's overage flag, at ${at}`, async () => {
     const s = await story;
-    // The engine files an attempt by the overage it read when the attempt ran, so nightly's attempts before its cap's
-    // raise trace no overage although the account reads in overage at the story's now.
+    // The engine files an attempt by the overage its selection read. The first head on nightly behind its cap's raise
+    // carries the evidence that the selections after it read, so that head and nightly's attempts before it trace no
+    // overage although the account reads in overage at the story's now.
+    const overageAt = (a) => s.lib.inOverageAt(a.accountId, Date.parse(a.startedAt));
     const traced = s.requests.flatMap((r) => r.attempts.filter((a) => a.selection?.tier).map((a) => ({ a, r })));
-    const drifted = traced.filter(({ a }) => a.selection.tier[2] !== (a.overageInUse === true ? 1 : 0) || (a.selection.tier[0] === 1 && a.overageInUse !== true));
-    assert.deepEqual(drifted.map(({ a, r }) => `${r.id} ${a.accountId} ${a.startedAt}`), [], 'every traced tier reads the overage its attempt records');
-    assert.deepEqual([...new Set(traced.map(({ a }) => a.overageInUse === true))].sort(), [false, true], 'the traces hold attempts in overage and out of it');
+    const drifted = traced.filter(({ a }) => a.selection.tier[2] !== (overageAt(a) ? 1 : 0) || (a.selection.tier[0] === 1 && !overageAt(a)));
+    assert.deepEqual(drifted.map(({ a, r }) => `${r.id} ${a.accountId} ${a.startedAt}`), [], "every traced tier reads the overage its attempt's selection read");
+    assert.deepEqual([...new Set(traced.map(({ a }) => overageAt(a)))].sort(), [false, true], 'the traces hold attempts in overage and out of it');
   });
 
   test(`each account's day counts its rows from the hour a day back and its lifetime is never under its week, at ${at}`, async () => {
@@ -4588,6 +4590,26 @@ test("a session's placements count no seeded creation of a pin that a subagent h
   const row = s.sessions.find((x) => !x.historical && ofSession(x));
   assert.equal(row?.agentId, '4d1a', "the row's pin");
   assert.equal(row?.placements, 0, 'the placements the route counts');
+});
+
+// Catches a token count's order that reads nightly in overage from its spend cap's raise, where the count's record reads
+// it from the first head on nightly behind the raise, by the ties. Catches a record that reads that head's own
+// selection in overage by the members it ranks ahead, since the ties name the outcome's tier alone. Loaded at 01:30,
+// the day draws the count req_4ecd7706-b39 at 22:51:44, behind the raise at 22:30:12 and ahead of each head that the
+// draws place on nightly behind it, so its selection reads nightly outside its overage.
+const countAhead = (loading = loading.then(() => storyAt('2026-09-16T01:30:00Z')));
+
+test("a token count that starts ahead of nightly's first head behind its spend cap raise lands among the ties of its pick in the best tier, at 2026-09-16T01:30:00Z", async () => {
+  const s = await countAhead;
+  const id = 'req_4ecd7706-b39';
+  const count = s.requests.find((r) => r.id === id);
+  const { rows } = await s.api.listRoutingLog({ from: iso(Date.parse(count.at) - HOUR), limit: 200, request: id, to: iso(s.now) });
+  const records = await Promise.all(rows.filter((x) => x.type === 'decision').map((x) => s.api.getDecision(id, x.seq)));
+  const ties = (r) => r.walk.find((w) => w.step === 'pick')?.facts.find((f) => f.key === 'ties')?.value;
+  const ahead = (r) => keptOf(r).filter((c) => tierBefore(c.tier, r.candidates.find((x) => x.accountId === r.outcome.accountId).tier)).map((c) => c.accountId);
+  assert.notEqual(records.length, 0, `the log holds ${id}'s records`);
+  const off = records.filter((r) => !ties(r)?.includes(r.outcome.accountId) || ahead(r).length > 0);
+  assert.deepEqual(off.map((r) => `${r.seq} on ${r.outcome.accountId} with the ties ${JSON.stringify(ties(r))} behind ${JSON.stringify(ahead(r))}`), []);
 });
 
 // Catches a count that counts a creation that a helper's request placed, and one that adds the seeded pin's creation

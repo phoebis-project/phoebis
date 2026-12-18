@@ -592,18 +592,19 @@ const onAccount = (a: Attempt, accountId: string, at: number): Attempt => {
 /**
  * The order the engine takes a token count's members in: the best tier first, then under Pace the highest score off
  * the walk back, as `paceOf` works it. A count takes no slot, so no cap passes a member over for it and a draw cannot
- * stand where the engine picks another. Nightly reads in overage from its spend cap's raise: `OVERAGE_FROM` is built
- * from the attempts this order places, and no token count starts between the two instants, so both read nightly's
- * overage alike. An API key shares its tier with no other member here, so it keeps the pool's order, and outside Pace
- * the drawn account leads its tier. On a pool that protects the Fable allowance, the score of a 7-day request holds
- * back the whole Fable room of a member open to it (`openOn`), and the forecast of a closed one, which reads no Fable
- * burn here.
+ * stand where the engine picks another. Nightly reads in overage strictly after the first head it took behind its
+ * spend cap's raise (`inOverageAt`), the evidence the router reads. A draw cannot know a head that a later draw places,
+ * so the draws read the raise, and the pass behind `RENEWED_ON_PIN` orders a count that starts ahead of that head again
+ * with nightly outside its overage, so a count's order and its record read nightly's overage from one instant. An API
+ * key shares its tier with no other member here, so it keeps the pool's order, and outside Pace the drawn account leads
+ * its tier. On a pool that protects the Fable allowance, the score of a 7-day request holds back the whole Fable room
+ * of a member open to it (`openOn`), and the forecast of a closed one, which reads no Fable burn here.
  */
-function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string): string[] {
+function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string, nightlyInOverage: boolean): string[] {
   const pool = poolById.get(poolId);
   if (!pool) return ids;
   const tierOf = (id: string): number[] => {
-    const overage = id === 'nightly' && atMs >= NIGHTLY_CAP_RAISED;
+    const overage = id === 'nightly' && nightlyInOverage;
     return rankTier(pool.preferSubscription, isPaidSource({ kind: kindOf(id), usageBased: usageBasedOf(id) }), overage, pool.members.find((m) => m.accountId === id)?.priority ?? 0);
   };
   const scoreOf = (id: string): number => {
@@ -698,7 +699,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // Sonnet 4.5 turn it serves rather than the model the lane drew. A token count goes where the engine's order puts
     // it at any attempt, since the pick that order follows reads secondary beside the others.
     const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
-    const handedTo = count ? countOrder(lane.accountIds.filter(untried), lane.poolId, cursor, model, drawnId)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
+    const handedTo = count ? countOrder(lane.accountIds.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
     if (handedTo === undefined) ended = true;
     // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
     const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
@@ -767,7 +768,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // A request secondary took is the Sonnet 4.5 turn it serves, which is no fast one.
     const stillFast = fast && !sonnet45;
     const members = (lanePool?.members ?? []).map((m) => m.accountId);
-    for (const accountId of count ? countOrder(members, lane.poolId, cursor, model, '') : members) {
+    for (const accountId of count ? countOrder(members, lane.poolId, cursor, model, '', cursor >= NIGHTLY_CAP_RAISED) : members) {
       if (attempts.some((a) => a.accountId === accountId) || !servable(lanePool, accountId, cursor, model, stillFast) || (stillFast && accountId === UNPRICED_ACCOUNT)) continue;
       const leg = onAccount(tail, accountId, cursor);
       const refuses = accountId === UNPRICED_ACCOUNT && !sonnet45;
@@ -2488,6 +2489,29 @@ export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
   return renewed;
 })();
 
+// A drawn token count that starts behind nightly's spend cap raise and ahead of the first head on nightly behind it
+// reads nightly outside its overage, as the router does, where its draw read the raise. A count of one attempt that set
+// no cooldown and found no live pin moves to the first account of the engine's order at its start, as a renewal moves a
+// head. The pass runs ahead of nightly's overage instant, which reads the moved attempts.
+{
+  let firstHead = Math.min(...REQUESTS.flatMap((r) => r.attempts).map((a) => (a.accountId === 'nightly' ? Date.parse(a.startedAt) : Number.NaN)).filter((at) => at >= NIGHTLY_CAP_RAISED));
+  walkLivePins((r, live) => {
+    const head = r.attempts[0];
+    const at = Date.parse(head.startedAt);
+    if (!drawnRow(r) || r.kind !== 'count_tokens' || live !== undefined || r.attempts.length > 1 || head.cooldownSet !== null || at < NIGHTLY_CAP_RAISED || at >= firstHead) return;
+    const lane = LANES.find((l) => l.keyId === r.keyId)!;
+    const lanePool = poolById.get(lane.poolId);
+    const fast = fastTurn(r.keyId, r.canonicalModel, r.kind);
+    const to = countOrder(lane.accountIds.filter((id) => servable(lanePool, id, at, r.canonicalModel, fast)), lane.poolId, at, r.canonicalModel, head.accountId, false)[0];
+    if (to === head.accountId) return;
+    r.attempts = [onAccount(head, to, at)];
+    r.accountId = to;
+    // This order differs from the draw's in nightly's tier alone, so the count lands on nightly, and each later count
+    // reads its overage.
+    firstHead = at;
+  });
+}
+
 /**
  * The head that first read nightly in plan overage: the first attempt the day sent it after its spend cap was raised
  * at 11:30:12, or a minute past the raise where the draws sent none. The account's own overage reads from it.
@@ -2496,8 +2520,11 @@ export const OVERAGE_FROM = ((): number => {
   const after = REQUESTS.flatMap((r) => r.attempts).map((a) => (a.accountId === 'nightly' ? Date.parse(a.startedAt) : Number.NaN)).filter((at) => at >= NIGHTLY_CAP_RAISED);
   return after.length ? Math.min(...after) : NIGHTLY_CAP_RAISED + MINUTE;
 })();
-/** Whether an account reads in plan overage at `at`: nightly alone, from `OVERAGE_FROM` on. */
-export const inOverageAt = (accountId: string, at: number): boolean => accountId === 'nightly' && at >= OVERAGE_FROM;
+/**
+ * Whether an account reads in plan overage at `at`: nightly alone, strictly after `OVERAGE_FROM`, since the first head
+ * carries the evidence the router's `in_overage` reads and that head's own selection precedes it.
+ */
+export const inOverageAt = (accountId: string, at: number): boolean => accountId === 'nightly' && at > OVERAGE_FROM;
 const nightly = accountById.get('nightly');
 if (nightly?.overage) nightly.overage.since = iso(OVERAGE_FROM);
 // The attempt literals run before the instant exists, so nightly's heads from it on read their overage flag here.
@@ -2788,7 +2815,9 @@ function undrawnTrace(r: RequestLog, a: Attempt, last: boolean): SelectionTrace 
   const pool = poolById.get(r.poolId ?? '');
   const account = accountById.get(a.accountId);
   const priority = pool?.members.find((m) => m.accountId === a.accountId)?.priority ?? 0;
-  const overage = a.overageInUse === true;
+  // The overage the selection read, as the record's candidate ranks by it: the first head on nightly carries a flag
+  // that its own selection did not read.
+  const overage = inOverageAt(a.accountId, Date.parse(a.startedAt));
   return { cacheRead: last && r.status === 200 ? r.usage.cacheRead : null, cohortHold: null, moved: null, placement: null, renewed: false, skipped: [], strategy: pool?.strategy ?? 'pace', tier: rankTier(pool?.preferSubscription ?? false, account !== undefined && isPaidSource(account), overage, priority) };
 }
 
