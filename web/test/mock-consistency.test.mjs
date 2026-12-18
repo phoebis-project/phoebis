@@ -4124,6 +4124,13 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(captured, counts.map((r) => [r.id, { input_tokens: records.find((x) => x.requestId === r.id).request.bodyTokens }]));
   });
 
+  test(`no token count reads its answer cut, since the router stores the one small object a count answers whole, at ${at}`, async () => {
+    const s = await story;
+    const cut = s.requests.filter((r) => r.responseTruncated);
+    assert.ok(cut.some((r) => r.kind !== 'count_tokens'), 'the story holds an answer past the capture cap');
+    assert.deepEqual(cut.filter((r) => r.kind === 'count_tokens').map((r) => r.id), []);
+  });
+
   test(`no attempt answered other than 200 and no token count's attempt carries a stop reason, a speed or a geography, a stream that ended behind its 200 head names no stop reason and keeps its speed and its geography, the relay's own 502 carries no answer fact, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
     const s = await story;
     const facts = (a) => [a.response.stopReason, a.response.speed, a.response.inferenceGeo];

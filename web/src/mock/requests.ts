@@ -922,8 +922,9 @@ function buildRequests(): RequestLog[] {
         thinkingType: 'enabled',
         toolCount: rng.int(8, 30),
       },
-      // Only the laptop key captures bodies here, and every seventh of its rows drew an answer past the cap.
-      responseTruncated: lane.keyId === 'laptop' && i % 7 === 0,
+      // Only the laptop key captures bodies here, and every seventh of its rows drew an answer past the cap. A token
+      // count's answer is one small object, which the router stores whole.
+      responseTruncated: lane.keyId === 'laptop' && i % 7 === 0 && kind !== 'count_tokens',
     });
     if (chainFrom < tried.length) CHAIN_FROM.set(id, chainFrom);
     if (head === undefined) Object.assign(rows[rows.length - 1], unservedAnswer());
