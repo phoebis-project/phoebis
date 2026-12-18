@@ -55,9 +55,10 @@ carries the time to first byte and to first token, the duration, the bytes sent 
 served kept warm, and whether its body was captured. It names the client's user agent and class
 (`claude-code/<entrypoint>` or `other`), the gateway hints it sent (the agent type, the compaction and context-compacted
 markers, and the summed tool durations of the turn before), the turn origin off its attribution line, and its auto-mode
-standing as admission read it: a server-side check asked for under an on setting, the `safeguards` member carried under
-an off setting, which the dispatch drops, or a refusal for the body's shape before any upstream saw it. It names its
-classifier standing, `client` for the client's own auto-mode classifier call (the class `auxiliary` with the beta),
+standing as admission read it: `server` for a request that asked for a server-side check, `stripped` for one whose
+`safeguards` member a release up to 0.4.1 dropped, or `body_shape` for a refusal for the body's shape before any
+upstream saw it. It names its classifier standing, `client` for the client's own auto-mode classifier call (the class
+`auxiliary` with the beta),
 `client_off` for one whose committed attempt ran off its judged turn's account, or one with no turn to judge, and the
 item or the header fault that a `client_contract` refusal named. The request's shape is recorded as the effort, the
 thinking mode and budget, the output limit, the tool, system-block and message counts, the context edits, the
@@ -554,8 +555,7 @@ row keeping the length it ran to so the drawer can say how much was dropped, and
 ceiling a key or pool may ask for, because the bodies are prompts and how long they are kept is the operator's call
 rather than the caller's. The console lists a captured body in the request drawer, with a control to copy it, and draws
 it in the wide view. A captured request body is the body as the client sent it, so a session in auto mode shows its
-`safeguards` member whole whether or not the router dropped it on the way upstream, which is the warning the capture
-control carries ([Keys](routing.md#keys)).
+`safeguards` member whole, which is the warning the capture control carries ([Keys](routing.md#keys)).
 
 ## The ledger writer
 

@@ -43,7 +43,6 @@ pub struct NativeEdit<'a> {
     pub cache_ttl: Option<CacheTtl>,
     /// What the TTL rewrite does to a body carrying no marker at all.
     pub markerless: Markerless,
-    pub safeguards: SafeguardsEdit,
     /// Cuts a top-level `fallback_credit_token` with one comma, for a request that carries the token toward another
     /// account than its issuer, unless the router knows both accounts to belong to one organization. A member spelled
     /// twice or with an escaped key refuses the request rather than travel.
@@ -60,16 +59,6 @@ pub struct NativeEdit<'a> {
     /// account it left can find, and on a probe, whose replayed member names a message older than the upstream keeps
     /// from a chain's second probe on. Independent of `diagnostics`, since the client's member is the one that misses.
     pub detach_diagnostics: bool,
-}
-
-/// What the edit does to the client's `safeguards` member under the pool's or key's auto-mode setting.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SafeguardsEdit {
-    /// The setting is on: the member travels as sent.
-    Keep,
-    /// The setting is off: the member is cut with one comma, and a member the raw walk cannot reach refuses the
-    /// request rather than travelling.
-    Drop,
 }
 
 /// What the edit does to the account uuid inside `metadata.user_id`: the selected account's on an OAuth leg, the
@@ -95,9 +84,6 @@ pub(crate) struct VersionCheck<'a> {
 pub const CACHE_DIAGNOSIS_BETA: &str = Injected::CacheDiagnosisBeta.wire_name();
 /// The beta a one-hour cache TTL pairs with; dropped from the caller's list for a five-minute body.
 pub const EXTENDED_TTL_BETA: &str = Injected::ExtendedTtlBeta.wire_name();
-/// The beta that asks the upstream to review each tool use; dropped with the `safeguards` member under an off
-/// auto-mode setting.
-pub const DANGEROUS_TOOL_USE_BETA: &str = phoebis_profile::DANGEROUS_TOOL_USE_BETA;
 /// The beta the client's auto-mode classifier sends, on both of its stages. With the class header `auxiliary` it
 /// marks the call.
 pub const CLASSIFIER_BETA: &str = "auto-mode-classifier-2026-07-16";
@@ -121,14 +107,12 @@ pub enum BodyMember {
     CreditToken,
     MetadataUserId,
     Model,
-    /// A member that `RepeatedMember` lists, carried more than once in the caller's body, raw or escaped: one of the
-    /// two top-level members that the body edit cuts, `metadata.user_id`, whose first raw spelling the account splice
-    /// writes, `metadata.user_id.account_uuid`, the key at the top level of that string whose first raw match the
-    /// splice edits, or `BILLING_LINE_PATH`, whose first spelling alone the drift check reads. Admission refuses each
-    /// top-level member carried more than once as `RelayError::RepeatedTopLevelMember`.
+    /// A member that `RepeatedMember` lists, carried more than once in the caller's body, raw or escaped:
+    /// `fallback_credit_token`, the one top-level member that the body edit cuts, `metadata.user_id`, whose first raw
+    /// spelling the account splice writes, `metadata.user_id.account_uuid`, the key at the top level of that string
+    /// whose first raw match the splice edits, or `BILLING_LINE_PATH`, whose first spelling alone the drift check
+    /// reads. Admission refuses each top-level member carried more than once as `RelayError::RepeatedTopLevelMember`.
     Repeated(RepeatedMember),
-    /// A `safeguards` member the decoded top-level key count finds and the raw walk cannot reach.
-    Safeguards,
     /// A `metadata.user_id` string of an inference request that `user_id_form` reads as `UserIdForm::Departs`, refused
     /// at admission.
     UserIdForm,
@@ -141,7 +125,6 @@ pub enum RepeatedMember {
     BillingLine,
     CreditToken,
     MetadataUserId,
-    Safeguards,
 }
 
 impl RepeatedMember {
@@ -151,7 +134,6 @@ impl RepeatedMember {
             RepeatedMember::BillingLine => BILLING_LINE_PATH,
             RepeatedMember::CreditToken => "fallback_credit_token",
             RepeatedMember::MetadataUserId => "metadata.user_id",
-            RepeatedMember::Safeguards => "safeguards",
         }
     }
 
@@ -194,15 +176,14 @@ impl BodyMember {
             }
             BodyMember::Model => "model",
             BodyMember::Repeated(member) => member.path(),
-            BodyMember::Safeguards => RepeatedMember::Safeguards.path(),
         }
     }
 
     /// `RelayError::BodyShape`'s `Display` text: a billing line the restoration cannot decode, a billing stamp the
-    /// restamp cannot reach, a `cache_control` marker the rewrite cannot place, a repeated member, a `safeguards`
-    /// member the cut cannot place, a `fallback_credit_token` member the cut cannot take out, or a `metadata.user_id`
-    /// whose `account_uuid` the splice cannot place, was found rather than absent, so none reads like the other two
-    /// variants' "has no ... member to edit".
+    /// restamp cannot reach, a `cache_control` marker the rewrite cannot place, a repeated member, a
+    /// `fallback_credit_token` member the cut cannot take out, or a `metadata.user_id` whose `account_uuid` the splice
+    /// cannot place, was found rather than absent, so none reads like the other two variants' "has no ... member to
+    /// edit".
     pub(crate) fn shape_message(self) -> String {
         match self {
             BodyMember::BillingLine => {
@@ -218,9 +199,6 @@ impl BodyMember {
                 "request body carries a fallback_credit_token member the router cannot cut".into()
             }
             BodyMember::Repeated(member) => format!("request body {}", member.carried_twice()),
-            BodyMember::Safeguards => {
-                "request body carries a safeguards member the router cannot place".into()
-            }
             BodyMember::UserIdForm => {
                 "request body carries a metadata.user_id whose account_uuid the router cannot place"
                     .into()
@@ -262,9 +240,6 @@ pub fn edit_body(body: &mut Vec<u8>, edit: &NativeEdit<'_>) -> Result<BodyEdits,
         matches!(drift(body), Ok(None)),
         "a drifted stamp reached a leg"
     );
-    if edit.safeguards == SafeguardsEdit::Drop {
-        cut_sole(body, RepeatedMember::Safeguards, BodyMember::Safeguards)?;
-    }
     if edit.cut_credit_token {
         cut_sole(body, RepeatedMember::CreditToken, BodyMember::CreditToken)?;
     }
@@ -865,7 +840,7 @@ mod tests {
             &mut body,
             &NativeEdit {
                 account_uuid: AccountUuidEdit::Splice(UUID),
-                ..drop_edit(SafeguardsEdit::Keep)
+                ..drop_edit()
             },
         )
         .expect("a JSON object is editable");
@@ -881,7 +856,7 @@ mod tests {
                 &mut body,
                 &NativeEdit {
                     account_uuid: AccountUuidEdit::Splice(UUID),
-                    ..drop_edit(SafeguardsEdit::Keep)
+                    ..drop_edit()
                 },
             ),
             Err(RelayError::BodyShape(BodyMember::MetadataUserId))
@@ -892,7 +867,7 @@ mod tests {
     fn a_body_with_no_top_level_model_is_refused_for_either_account_kind() {
         let mut body = br#"{"messages":[]}"#.to_vec();
         assert!(matches!(
-            edit_body(&mut body, &drop_edit(SafeguardsEdit::Keep)),
+            edit_body(&mut body, &drop_edit()),
             Err(RelayError::BodyShape(BodyMember::Model))
         ));
         let mut oauth = String::from_utf8(native(UUID, "claude-sonnet-4-5"))
@@ -904,7 +879,7 @@ mod tests {
                 &mut oauth,
                 &NativeEdit {
                     account_uuid: AccountUuidEdit::Splice(UUID),
-                    ..drop_edit(SafeguardsEdit::Keep)
+                    ..drop_edit()
                 },
             ),
             Err(RelayError::BodyShape(BodyMember::Model))
@@ -914,7 +889,7 @@ mod tests {
     #[test]
     fn a_token_count_body_needs_no_account_uuid() {
         let mut body = br#"{"model":"claude-sonnet-4-5","messages":[]}"#.to_vec();
-        edit_body(&mut body, &drop_edit(SafeguardsEdit::Keep))
+        edit_body(&mut body, &drop_edit())
             .expect("a token count's body has no slot for the account identity");
         assert_eq!(body, br#"{"model":"claude-sonnet-4-5","messages":[]}"#);
     }
@@ -926,7 +901,7 @@ mod tests {
             &mut body,
             &NativeEdit {
                 account_uuid: AccountUuidEdit::Splice("acct-uuid"),
-                ..drop_edit(SafeguardsEdit::Keep)
+                ..drop_edit()
             },
         )
         .expect("a JSON object is editable");
@@ -940,7 +915,7 @@ mod tests {
     fn a_body_that_is_not_an_object_is_refused() {
         let mut body = b"[1,2,3]".to_vec();
         assert!(matches!(
-            edit_body(&mut body, &drop_edit(SafeguardsEdit::Keep)),
+            edit_body(&mut body, &drop_edit()),
             Err(RelayError::NotAnObject)
         ));
     }
@@ -1012,7 +987,7 @@ mod tests {
             &NativeEdit {
                 client_hash: true,
                 detach_diagnostics: true,
-                ..drop_edit(SafeguardsEdit::Keep)
+                ..drop_edit()
             },
         )
         .expect("a signed body is editable");
@@ -1040,7 +1015,7 @@ mod tests {
             &NativeEdit {
                 client_hash: true,
                 detach_diagnostics: true,
-                ..drop_edit(SafeguardsEdit::Keep)
+                ..drop_edit()
             },
         )
         .expect("a signed body is editable");
@@ -1050,7 +1025,7 @@ mod tests {
             &NativeEdit {
                 client_hash: true,
                 detach_diagnostics: false,
-                ..drop_edit(SafeguardsEdit::Keep)
+                ..drop_edit()
             },
         )
         .expect("a signed body is editable");
@@ -1347,7 +1322,7 @@ mod tests {
         );
     }
 
-    fn drop_edit(safeguards: SafeguardsEdit) -> NativeEdit<'static> {
+    fn drop_edit() -> NativeEdit<'static> {
         NativeEdit {
             account_uuid: AccountUuidEdit::Keep,
             upstream_model: "claude-sonnet-4-5",
@@ -1355,7 +1330,6 @@ mod tests {
             diagnostics: None,
             cache_ttl: None,
             markerless: Markerless::TakesTheMember,
-            safeguards,
             cut_credit_token: false,
             client_hash: false,
             sign_placeholder: false,
@@ -1366,31 +1340,6 @@ mod tests {
     /// The recorded first-party body with the member spliced in and re-signed, as a client in auto mode sends it.
     fn stamped_with_safeguards() -> Vec<u8> {
         phoebis_cch::sign(&with_safeguards(fixture_body(BodyFixture::FirstParty))).unwrap()
-    }
-
-    #[test]
-    fn edit_body_cuts_the_safeguards_member_under_drop_and_restamps() {
-        let mut body = stamped_with_safeguards();
-        let edits = edit_body(
-            &mut body,
-            &NativeEdit {
-                client_hash: true,
-                ..drop_edit(SafeguardsEdit::Drop)
-            },
-        )
-        .expect("the member is cut");
-        assert!(edits.cch_restamped);
-        let root: serde_json::Value = serde_json::from_slice(&body).expect("the cut body parses");
-        assert!(root.get("safeguards").is_none());
-        assert_eq!(
-            phoebis_cch::sign(&body).unwrap(),
-            body,
-            "the stamp is current"
-        );
-        assert!(
-            body == fixture_body(BodyFixture::FirstParty),
-            "one comma went with the member, so the body is the recording again"
-        );
     }
 
     /// The recorded first-party body naming `u-1` in its identity slot and signed again, as a client signed in to
@@ -1416,7 +1365,7 @@ mod tests {
     fn blank_edit() -> NativeEdit<'static> {
         NativeEdit {
             account_uuid: AccountUuidEdit::Blank,
-            ..drop_edit(SafeguardsEdit::Keep)
+            ..drop_edit()
         }
     }
 
@@ -1494,85 +1443,18 @@ mod tests {
     }
 
     #[test]
-    fn edit_body_keeps_the_member_under_keep() {
+    fn edit_body_keeps_the_safeguards_member() {
         let stamped = stamped_with_safeguards();
         let mut body = stamped.clone();
         edit_body(
             &mut body,
             &NativeEdit {
                 client_hash: true,
-                ..drop_edit(SafeguardsEdit::Keep)
+                ..drop_edit()
             },
         )
         .expect("editable");
         assert!(body == stamped, "no byte moved");
-    }
-
-    #[test]
-    fn edit_body_refuses_a_present_member_the_walk_cannot_reach() {
-        let spliced = String::from_utf8(with_safeguards(fixture_body(BodyFixture::Oauth))).unwrap();
-        let escaped = spliced
-            .replacen(r#""safeguards""#, r#""safeg\u0075ards""#, 1)
-            .into_bytes();
-        assert!(
-            escaped.windows(6).any(|w| w == br"\u0075"),
-            "the escape is in the raw bytes"
-        );
-        let root: serde_json::Value = serde_json::from_slice(&escaped).unwrap();
-        assert!(
-            root.get("safeguards").is_some(),
-            "the decoder reads the escaped key as the plain one"
-        );
-        let mut body = escaped.clone();
-        assert!(matches!(
-            edit_body(&mut body, &drop_edit(SafeguardsEdit::Drop)),
-            Err(RelayError::BodyShape(BodyMember::Safeguards))
-        ));
-
-        let twice = spliced
-            .replacen(r#""stream":"#, r#""safeguards":[],"stream":"#, 1)
-            .into_bytes();
-        let mut body = twice;
-        assert!(matches!(
-            edit_body(&mut body, &drop_edit(SafeguardsEdit::Drop)),
-            Err(RelayError::BodyShape(BodyMember::Repeated(
-                RepeatedMember::Safeguards
-            )))
-        ));
-
-        let without = fixture_body(BodyFixture::Oauth);
-        let mut body = without.to_vec();
-        edit_body(&mut body, &drop_edit(SafeguardsEdit::Drop)).expect("nothing to cut");
-        assert!(body == without);
-    }
-
-    #[test]
-    fn a_member_in_a_body_the_decoder_refuses_is_cut_or_refused_never_passed_through() {
-        let surrogate = String::from_utf8(fixture_body(BodyFixture::Oauth).to_vec())
-            .unwrap()
-            .replacen(r#""text":""#, r#""text":"\udc00"#, 1);
-        assert!(
-            serde_json::from_slice::<serde_json::Value>(surrogate.as_bytes()).is_err(),
-            "a lone surrogate escape is one the decoder refuses"
-        );
-        let spliced = with_safeguards(surrogate.as_bytes());
-
-        let mut body = spliced.clone();
-        edit_body(&mut body, &drop_edit(SafeguardsEdit::Drop)).expect("the member is cut");
-        assert!(
-            body == surrogate.as_bytes(),
-            "the member left with one comma"
-        );
-
-        let escaped = String::from_utf8(spliced)
-            .unwrap()
-            .replacen(r#""safeguards""#, r#""safeg\u0075ards""#, 1)
-            .into_bytes();
-        let mut body = escaped;
-        assert!(matches!(
-            edit_body(&mut body, &drop_edit(SafeguardsEdit::Drop)),
-            Err(RelayError::BodyShape(BodyMember::Safeguards))
-        ));
     }
 
     /// The digits a client writes after `cch=` over `body` as it serialized it, hashed from the bytes alone so a

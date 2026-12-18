@@ -95,8 +95,7 @@ use crate::stream::{
 };
 use crate::{
     edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, ContractItem, DriftKind,
-    HeaderFault, Markerless, NativeEdit, RelayError, SafeguardsEdit, TtlBranch, UpstreamGzip,
-    DANGEROUS_TOOL_USE_BETA, EXTENDED_TTL_BETA,
+    HeaderFault, Markerless, NativeEdit, RelayError, TtlBranch, UpstreamGzip, EXTENDED_TTL_BETA,
 };
 
 /// How often the session memory's changes reach the store; a crash loses at most this much of it, and the
@@ -1696,12 +1695,7 @@ impl Relay {
             .as_ref()
             .is_some_and(|root| root.get(RepeatedMember::CreditToken.path()).is_some());
         let tree = (tree, tree_budget);
-        let auto_mode_server = snapshot.auto_mode_server(&key);
-        let auto_mode = facts.shape.safeguards.then_some(if auto_mode_server {
-            AutoMode::Server
-        } else {
-            AutoMode::Stripped
-        });
+        let auto_mode = facts.shape.safeguards.then_some(AutoMode::Server);
         let stream = wants_stream(&members);
         // Read after the body, so the refusal's row carries the request's shape, and before the first fact is
         // published, so no probe is paid for and no request is accepted that the ledger cannot record while its
@@ -2160,7 +2154,6 @@ impl Relay {
             received_at + (self.limits.head_timeout - ATTEMPT_DEADLINE_MARGIN).as_millis() as i64
         });
         let admitted = Admitted {
-            auto_mode_server,
             auxiliary,
             cache_ttl_policy,
             caller: &parts.headers,
@@ -2795,11 +2788,6 @@ impl Relay {
                     diagnostics,
                     cache_ttl: ttl,
                     markerless: admitted.markerless,
-                    safeguards: if admitted.auto_mode_server {
-                        SafeguardsEdit::Keep
-                    } else {
-                        SafeguardsEdit::Drop
-                    },
                     cut_credit_token,
                     client_hash: admitted.client_hash,
                     sign_placeholder: self.sign_cch_placeholder,
@@ -2920,12 +2908,6 @@ impl Relay {
             let mut drop_betas: Vec<&str> = Vec::new();
             if ttl == Some(CacheTtl::FiveMinutes) {
                 drop_betas.push(EXTENDED_TTL_BETA);
-            }
-            // Off drops the beta on every request of the key, member or no member: after the client's own
-            // fallback latch the beta stays in its header with nothing behind it. A caller-sent beta, so the
-            // drop is never reported as the relay's own and a 400 naming it is the caller's.
-            if !admitted.auto_mode_server {
-                drop_betas.push(DANGEROUS_TOOL_USE_BETA);
             }
             // A latched or freshly stripped `ClientRequestId` means this leg generates none: the id is the
             // relay's own addition, and the account has already refused it once.
@@ -5224,8 +5206,6 @@ struct RestoreContext {
 /// What the same-account leg reads about the request it is part of: fixed at admission and shared by every
 /// account the request tries.
 struct Admitted<'a> {
-    /// The key's override else the pool's, read once at admission.
-    auto_mode_server: bool,
     /// The request's class is auxiliary (a class header outside the refreshing classes).
     auxiliary: bool,
     /// The pool's own policy, off by default; read once at admission since a migrated attempt still prices the

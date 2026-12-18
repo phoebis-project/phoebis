@@ -99,10 +99,10 @@ pub(crate) struct RequestSummary {
     pub transport: String,
     /// The class the client named on `x-claude-code-request-class`, null when it sent none.
     pub request_class: Option<String>,
-    /// `server` for a request that asked for a server-side auto mode check under an on setting and `stripped`
-    /// for one that carried the `safeguards` member under an off setting, which the dispatch drops, both as
-    /// admission read them whether or not the request reached an upstream. `body_shape` for one refused with
-    /// that error code before it reached an upstream, whatever it asked for. Null otherwise.
+    /// `server` for a request that asked for a server-side auto mode check, as admission read it whether or not the
+    /// request reached an upstream, and `stripped` for one whose `safeguards` member a release up to 0.4.1 dropped.
+    /// `body_shape` for one refused with that error code before it reached an upstream, whatever it asked for. Null
+    /// otherwise.
     #[schema(example = "server")]
     pub auto_mode: Option<String>,
     /// `client` for a request the class header `auxiliary` and the beta `auto-mode-classifier-2026-07-16` mark as

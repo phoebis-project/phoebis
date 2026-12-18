@@ -20,8 +20,8 @@ Shortly before the retained request's prompt cache would expire, the router send
 failover loop a real request takes, under the headers the bus published for the request: the same body with `max_tokens`
 set to `0`, `stream` set to `false` and the client's `safeguards` member removed (the request for a server-side auto
 mode check on the turn's tool use, which a replayed turn has no use for, whatever the pool's `auto_mode_server` says).
-The request's `anthropic-beta` line travels as kept, and a pool or key set off drops the `dangerous-tool-use-2026-09-03`
-beta from a probe as from any request (see [The betas](relay.md#the-betas)). The probe follows the session's pin and
+The request's `anthropic-beta` line travels as kept, and the router edits it as it edits the line of any request (see
+[The betas](relay.md#the-betas)). The probe follows the session's pin and
 renews it, and it never moves the pin. A probe goes out only while the pin stands on the account that last answered its
 recipe. Once a real request has moved the pin, the recipe reads `pin_moved` under `held` and waits for the session's
 next request that writes the cache on the pin's account. Where the pinned member can serve, the probe goes to it, and a

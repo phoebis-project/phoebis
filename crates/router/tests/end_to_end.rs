@@ -1194,8 +1194,7 @@ async fn a_stream_held_past_the_proxy_listeners_own_drain_is_cut_there_and_booke
 }
 
 #[tokio::test]
-async fn a_key_set_off_through_the_admin_api_strips_the_next_request_and_set_back_on_passes_it_through(
-) {
+async fn a_session_post_carries_the_safeguards_member_and_its_beta_to_the_upstream() {
     let up = FakeUpstream::start(vec![
         Rule {
             path_prefix: "/v1/messages".into(),
@@ -1274,25 +1273,7 @@ async fn a_key_set_off_through_the_admin_api_strips_the_next_request_and_set_bac
         "a new key inherits the pool's setting"
     );
     let secret = key["secret"].as_str().unwrap().to_string();
-    let set = |value: serde_json::Value| {
-        let client = client.clone();
-        async move {
-            let answer = client
-                .patch(admin("/keys/desktop"))
-                .json(&serde_json::json!({ "auto_mode_server": value }))
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(answer.status(), 200);
-            let key: serde_json::Value = answer.json().await.unwrap();
-            (
-                key["auto_mode_server"].clone(),
-                key["effective_auto_mode_server"].clone(),
-            )
-        }
-    };
 
-    // First-party, so the off state's restamp has a client stamp to replace.
     let head = with_dangerous_tool_use_beta(inference_head(FixtureKind::OauthFirstParty));
     let sent = phoebis_cch::sign(&with_safeguards(body(BodyFixture::FirstParty))).unwrap();
     let member = SAFEGUARDS_MEMBER.as_bytes();
@@ -1313,7 +1294,7 @@ async fn a_key_set_off_through_the_admin_api_strips_the_next_request_and_set_bac
             r.body.windows(member.len()).any(|w| w == member),
             betas
                 .iter()
-                .any(|b| b == phoebis_relay::DANGEROUS_TOOL_USE_BETA),
+                .any(|b| b == phoebis_profile::DANGEROUS_TOOL_USE_BETA),
         )
     };
 
@@ -1324,45 +1305,10 @@ async fn a_key_set_off_through_the_admin_api_strips_the_next_request_and_set_bac
     assert_eq!(
         asks(&posts()[0]),
         (true, true),
-        "on by inheritance, the member and the beta reach the upstream"
+        "the member and the beta reach the upstream"
     );
 
-    assert_eq!(
-        set(serde_json::json!(false)).await,
-        (serde_json::json!(false), serde_json::json!(false))
-    );
-    assert_eq!(
-        replay_fixture(proxy_port, &head, &sent, &secret, "auto-2").await,
-        200
-    );
-    let stripped = &posts()[1];
-    assert_eq!(
-        asks(stripped),
-        (false, false),
-        "off on the key, the next request loses both"
-    );
-    assert!(phoebis_cch::find_cch(&stripped.body).is_some());
-    assert_eq!(
-        phoebis_cch::sign(&stripped.body).unwrap(),
-        stripped.body,
-        "the body was restamped over the cut"
-    );
-
-    assert_eq!(
-        set(serde_json::Value::Null).await,
-        (serde_json::Value::Null, serde_json::json!(true))
-    );
-    assert_eq!(
-        replay_fixture(proxy_port, &head, &sent, &secret, "auto-3").await,
-        200
-    );
-    assert_eq!(
-        asks(&posts()[2]),
-        (true, true),
-        "back to inherit, both travel again"
-    );
-
-    // The ledger lands on its own task; the request log shows the rows once it has.
+    // The ledger lands on its own task; the request log shows the row once it has.
     let give_up = std::time::Instant::now() + SETTLE;
     let log = loop {
         let log: serde_json::Value = client
@@ -1373,16 +1319,16 @@ async fn a_key_set_off_through_the_admin_api_strips_the_next_request_and_set_bac
             .json()
             .await
             .unwrap();
-        if log["requests"].as_array().unwrap().len() == 3 {
+        if log["requests"].as_array().unwrap().len() == 1 {
             break log;
         }
         assert!(
             std::time::Instant::now() < give_up,
-            "the ledger never landed the three requests: {log}"
+            "the ledger never landed the request: {log}"
         );
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     };
-    let mut standing: Vec<(String, String)> = log["requests"]
+    let standing: Vec<(String, String)> = log["requests"]
         .as_array()
         .unwrap()
         .iter()
@@ -1393,15 +1339,10 @@ async fn a_key_set_off_through_the_admin_api_strips_the_next_request_and_set_bac
             )
         })
         .collect();
-    standing.sort();
     assert_eq!(
         standing,
-        [
-            ("auto-1", "server"),
-            ("auto-2", "stripped"),
-            ("auto-3", "server")
-        ]
-        .map(|(session, auto_mode)| (session.to_string(), auto_mode.to_string()))
+        [("auto-1".to_string(), "server".to_string())],
+        "the request log records the post as a server-side check"
     );
 
     let _ = stop_tx.send(());

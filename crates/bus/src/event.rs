@@ -38,14 +38,12 @@ impl Kind {
     }
 }
 
-/// What a request had to do with auto mode. Admission reads `Server` or `Stripped` from the `safeguards` member
-/// and the key's effective setting; the ledger reads `BodyShape` off a `body_shape` refusal before any dispatch,
-/// whatever admission read.
+/// What a request had to do with auto mode. Admission reads `Server` from the `safeguards` member, and the ledger
+/// reads `BodyShape` off a `body_shape` refusal before any dispatch, whatever admission read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AutoMode {
     BodyShape,
     Server,
-    Stripped,
 }
 
 impl AutoMode {
@@ -53,7 +51,6 @@ impl AutoMode {
         match self {
             AutoMode::BodyShape => "body_shape",
             AutoMode::Server => "server",
-            AutoMode::Stripped => "stripped",
         }
     }
 }

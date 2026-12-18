@@ -291,9 +291,8 @@ price of its model in the account's overage and on an API-key account ([Plan met
 whose committed attempt runs off that account and incarnation, or in a session with no turn to judge, is charged as any
 call and recorded `client_off`. A charged call counts toward no pin, and the calls' usage folds into the classifier copy
 of the judged turn's pin where a call ran on that pin's account, priced in dollars at the call's model. A body that
-carries `safeguards` twice is refused `400` with the error code `body_shape` at admission, whatever the setting, and
-under an off setting so is a body whose one `safeguards` member the router cannot cut (spelled with an escape), before
-anything reaches the upstream. The mechanism is on [Auto mode behind the router](relay.md#auto-mode-behind-the-router).
+carries `safeguards` twice is refused `400` with the error code `body_shape` at admission, before anything reaches the
+upstream. The mechanism is on [Auto mode behind the router](relay.md#auto-mode-behind-the-router).
 
 A conversation is identified by its session header: the session id the client sends names it, keys its pin and its
 session memory, and is what a turn that follows its own conversation's previous answer within milliseconds waits on, at

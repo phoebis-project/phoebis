@@ -456,9 +456,6 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             BodyMember::Repeated(member) => {
                 Cow::Owned(format!("the request body {}", member.carried_twice()))
             }
-            BodyMember::Safeguards => {
-                "the request body carries a safeguards member the relay cannot place under this key's auto-mode setting".into()
-            }
             BodyMember::UserIdForm => {
                 "the request body carries a metadata.user_id whose account_uuid the relay cannot place".into()
             }

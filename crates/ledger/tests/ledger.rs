@@ -3401,11 +3401,7 @@ fn answered_event(id: &str, status: u16, response: ResponseFacts) -> BusEvent {
 async fn the_auto_mode_standing_round_trips_and_a_body_shape_refusal_reads_body_shape() {
     let up = FakeUpstream::start(vec![]).await;
     let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
-    let requests = [
-        ("am-server", Some(AutoMode::Server)),
-        ("am-stripped", Some(AutoMode::Stripped)),
-        ("am-plain", None),
-    ];
+    let requests = [("am-server", Some(AutoMode::Server)), ("am-plain", None)];
     for (id, auto_mode) in requests {
         h.bus.publish(auto_mode_observed(id, auto_mode));
         h.bus.publish(selected_event(id, 1, "a", 10));
@@ -3413,9 +3409,10 @@ async fn the_auto_mode_standing_round_trips_and_a_body_shape_refusal_reads_body_
         h.bus
             .publish(answered_event(id, 200, ResponseFacts::default()));
     }
-    // Two refusals before any account: the off setting's unreachable member and the cache TTL rule's marker.
+    // Two refusals before any account for the cache TTL rule's marker, one of a request that asked for the
+    // server-side check and one of a request that asked for nothing.
     for (id, auto_mode) in [
-        ("am-refused-off", Some(AutoMode::Stripped)),
+        ("am-refused-server", Some(AutoMode::Server)),
         ("am-refused-ttl", None),
     ] {
         h.bus.publish(auto_mode_observed(id, auto_mode));
@@ -3466,7 +3463,6 @@ async fn the_auto_mode_standing_round_trips_and_a_body_shape_refusal_reads_body_
     let harness = &h;
     let read = |id: &'static str| async move { ledgered(harness, id).await.0.auto_mode };
     assert_eq!(read("am-server").await, Some("server".into()));
-    assert_eq!(read("am-stripped").await, Some("stripped".into()));
     assert_eq!(
         read("am-plain").await,
         None,
@@ -3477,7 +3473,7 @@ async fn the_auto_mode_standing_round_trips_and_a_body_shape_refusal_reads_body_
         Some("server".into()),
         "an answer cut short keeps the standing admission read"
     );
-    for id in ["am-refused-off", "am-refused-ttl"] {
+    for id in ["am-refused-server", "am-refused-ttl"] {
         let (row, attempts) = ledgered(harness, id).await;
         assert_eq!(
             row.auto_mode.as_deref(),

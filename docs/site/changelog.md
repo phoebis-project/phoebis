@@ -22,6 +22,10 @@ the first release, 0.1.0.
   ([Pools](routing.md#pools)), where the releases up to 0.4.1 take and answer `load_shedding`. The routing log's records
   and a pool's change records keep the name `load_shedding`, and `shed_cap` and `shed_dwell_seconds` keep their names,
   where the entry of 0.4.0 calls the three names deprecated.
+- The router passes the `safeguards` member and the beta `dangerous-tool-use-2026-09-03` through for each key, so a
+  pool or key whose `auto_mode_server` stood off sends both upstream from the upgrade on and its sessions' tool uses
+  are reviewed upstream ([Auto mode behind the router](relay.md#auto-mode-behind-the-router)), where the releases up to
+  0.4.1 cut both under an off setting and record such a request `stripped`.
 
 ## 0.4.1
 

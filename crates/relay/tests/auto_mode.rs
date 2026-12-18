@@ -1,6 +1,6 @@
-//! The pool's and the key's server-side auto mode setting. On, the default, the client's `safeguards` member and
-//! the `dangerous-tool-use-2026-09-03` beta travel as sent. Off, both leave every request of the key, a first-party
-//! body is restamped, and a member the cut cannot place is refused before anything reaches the upstream.
+//! The client's request for a server-side auto mode check: its `safeguards` member and the
+//! `dangerous-tool-use-2026-09-03` beta travel as sent for each key, and a body whose billing stamp the restamp cannot
+//! reach is refused before anything reaches the upstream.
 mod common;
 use common::*;
 
@@ -10,13 +10,10 @@ use phoebis_profile::fixtures::{
     body, inference_head, with_dangerous_tool_use_beta, with_safeguards, BodyFixture, FixtureKind,
     SAFEGUARDS_MEMBER,
 };
-use phoebis_relay::DANGEROUS_TOOL_USE_BETA;
+use phoebis_profile::DANGEROUS_TOOL_USE_BETA;
 use tower::ServiceExt;
 
-const A: &str = "sk-ant-api03-AAAA0001";
 const OA: &str = "sk-ant-oat01-AAAA0001";
-
-const REFUSED_AUTO_MODE_BETA: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unexpected value(s) `dangerous-tool-use-2026-09-03` for the `anthropic-beta` header."}}"#;
 
 fn messages_rule(respond: Respond) -> Rule {
     Rule {
@@ -68,16 +65,6 @@ fn with_uuid(native: &[u8]) -> Vec<u8> {
         .into_bytes()
 }
 
-fn top_level_keys(body: &[u8]) -> Vec<String> {
-    serde_json::from_slice::<serde_json::Value>(body)
-        .expect("the body parses")
-        .as_object()
-        .expect("the body is an object")
-        .keys()
-        .cloned()
-        .collect()
-}
-
 fn stamp(body: &[u8]) -> Vec<u8> {
     let at = body
         .windows(4)
@@ -85,10 +72,6 @@ fn stamp(body: &[u8]) -> Vec<u8> {
         .expect("a stamped body")
         + 4;
     body[at..at + 5].to_vec()
-}
-
-fn count(hay: &[u8], needle: &[u8]) -> usize {
-    hay.windows(needle.len()).filter(|w| *w == needle).count()
 }
 
 struct Relayed {
@@ -138,20 +121,6 @@ async fn relay(
     }
 }
 
-fn key_off() -> PoolSpec {
-    PoolSpec {
-        key_auto_mode_server: Some(false),
-        ..PoolSpec::default()
-    }
-}
-
-fn pool_off() -> PoolSpec {
-    PoolSpec {
-        auto_mode_server: false,
-        ..PoolSpec::default()
-    }
-}
-
 fn ok_answer() -> Vec<u8> {
     match json_200() {
         Respond::Json { body, .. } => body,
@@ -159,8 +128,8 @@ fn ok_answer() -> Vec<u8> {
     }
 }
 
-/// One request of `kind` carrying the member and the beta under the default setting, through the checks both
-/// fixtures share. Answers the body the upstream received.
+/// One request of `kind` carrying the member and the beta, through the checks both fixtures share. Answers the body
+/// the upstream received.
 async fn passed_through_unchanged(kind: FixtureKind, sent_body: &[u8]) -> Vec<u8> {
     let head = head_with_beta(kind);
     let r = relay(
@@ -207,251 +176,6 @@ async fn the_default_passes_the_member_and_the_beta_through_unchanged() {
     assert_eq!(stamp(&received), b"00000");
 }
 
-#[tokio::test]
-async fn off_on_the_key_drops_the_member_and_the_beta_and_restamps_a_first_party_body() {
-    let head = head_with_beta(FixtureKind::OauthFirstParty);
-    let sent_body = first_party_with_safeguards();
-    let r = relay(&[account()], key_off(), json_200(), &head, &sent_body).await;
-    assert_eq!(r.status, 200);
-    assert_eq!(
-        r.answer,
-        ok_answer(),
-        "the answer reaches the caller as sent"
-    );
-    let received = &r.sent[0].body;
-
-    let mut expected_keys = top_level_keys(&sent_body);
-    expected_keys.retain(|k| k != "safeguards");
-    assert_eq!(
-        top_level_keys(received),
-        expected_keys,
-        "no safeguards member, every other member in the client's order"
-    );
-    assert_eq!(
-        received.len() + SAFEGUARDS_MEMBER.len() + 1,
-        with_uuid(&sent_body).len(),
-        "the member left with one comma"
-    );
-    assert_eq!(&phoebis_cch::sign(received).unwrap(), received);
-    assert_ne!(stamp(received), stamp(&sent_body), "the body was restamped");
-    assert!(
-        received == &phoebis_cch::sign(&with_uuid(body(BodyFixture::FirstParty))).unwrap(),
-        "the body is the one the recording without the member relays as"
-    );
-
-    let mut expected_betas = caller_betas(&head);
-    expected_betas.retain(|b| b != DANGEROUS_TOOL_USE_BETA);
-    assert_eq!(
-        beta_list(&r.sent[0]),
-        expected_betas,
-        "the beta is gone and the others keep their order"
-    );
-}
-
-#[tokio::test]
-async fn off_on_the_pool_drops_the_pair_from_an_oauth_body_and_never_reports_the_drop() {
-    let head = head_with_beta(FixtureKind::OauthNonFirstParty);
-    let sent_body = with_safeguards(body(BodyFixture::Oauth));
-    let r = relay(
-        &[account()],
-        pool_off(),
-        Respond::Json {
-            status: 400,
-            headers: vec![],
-            body: REFUSED_AUTO_MODE_BETA.as_bytes().to_vec(),
-        },
-        &head,
-        &sent_body,
-    )
-    .await;
-    assert_eq!(r.status, 400, "the upstream's 400 is the caller's");
-    assert!(
-        String::from_utf8_lossy(&r.answer).contains(DANGEROUS_TOOL_USE_BETA),
-        "{}",
-        String::from_utf8_lossy(&r.answer)
-    );
-    assert_eq!(
-        r.sent.len(),
-        1,
-        "no strip retry: the drop is not the relay's own"
-    );
-    let received = &r.sent[0];
-    assert!(!top_level_keys(&received.body).contains(&"safeguards".to_string()));
-    assert_eq!(count(&received.body, b"\"safeguards\""), 0);
-    assert!(!beta_list(received)
-        .iter()
-        .any(|b| b == DANGEROUS_TOOL_USE_BETA));
-}
-
-#[tokio::test]
-async fn off_drops_the_beta_alone_from_a_request_without_the_member() {
-    let head = head_with_beta(FixtureKind::OauthFirstParty);
-    let native = body(BodyFixture::FirstParty);
-    let on = relay(&[account()], PoolSpec::default(), json_200(), &head, native).await;
-    let off = relay(&[account()], key_off(), json_200(), &head, native).await;
-    assert_eq!((on.status, off.status), (200, 200));
-    assert!(
-        off.sent[0].body == on.sent[0].body,
-        "the body the default sends, byte for byte"
-    );
-    let mut expected_betas = beta_list(&on.sent[0]);
-    assert!(expected_betas.iter().any(|b| b == DANGEROUS_TOOL_USE_BETA));
-    expected_betas.retain(|b| b != DANGEROUS_TOOL_USE_BETA);
-    assert_eq!(beta_list(&off.sent[0]), expected_betas);
-}
-
-/// A probe replays a recipe whose retained head keeps the beta the client sent, so the drop has to happen on the
-/// probe's own pass through the relay, as it does for a request the client sends.
-#[tokio::test]
-async fn a_probe_under_an_off_key_loses_the_beta_as_an_inference_does() {
-    let head = head_with_beta(FixtureKind::OauthNonFirstParty);
-    let native = body(BodyFixture::Oauth);
-    let mut sent = Vec::new();
-    for pool in [PoolSpec::default(), key_off()] {
-        let up = FakeUpstream::start(vec![messages_rule(json_200())]).await;
-        let h = harness(&up, &[account()], pool).await;
-        let pinned = pin_session(&h, FIRST_PARTY_SESSION, "main", "claude-sonnet-4-5").await;
-        let incarnation = h.store.account(&pinned).unwrap().unwrap().incarnation;
-        // The engine replays the recipe's head with no credential and no recorded head.
-        let mut req = request_from_fixture(&head, native, KEY);
-        remove_header(&mut req, "authorization");
-        req.extensions_mut().remove::<phoebis_relay::OriginalHead>();
-        let resp = h
-            .relay
-            .probe(
-                phoebis_relay::Probe {
-                    key_id: "desktop".into(),
-                    key_generation: h.store.api_key("desktop").unwrap().unwrap().created_at,
-                    holder: phoebis_routing::Holder {
-                        account_id: pinned,
-                        incarnation,
-                    },
-                },
-                req,
-            )
-            .await;
-        assert_eq!(resp.status(), 200);
-        let requests = up.requests();
-        assert_eq!(requests.len(), 1);
-        sent.extend(requests);
-        up.shutdown().await;
-    }
-    let (on, off) = (&sent[0], &sent[1]);
-    assert!(
-        off.body == on.body,
-        "a body without the member is the one the default sends"
-    );
-    let mut expected_betas = caller_betas(&head);
-    assert_eq!(beta_list(on), expected_betas, "the default keeps the beta");
-    expected_betas.retain(|b| b != DANGEROUS_TOOL_USE_BETA);
-    assert_eq!(
-        beta_list(off),
-        expected_betas,
-        "the off key drops the beta alone"
-    );
-}
-
-#[tokio::test]
-async fn a_count_under_off_loses_the_beta_as_an_inference_does() {
-    let head = head_with_beta(FixtureKind::CountApiKey);
-    let native = body(BodyFixture::Count);
-    let r = relay(
-        &[api_key("acct", A, 0)],
-        pool_off(),
-        Respond::Json {
-            status: 200,
-            headers: vec![],
-            body: br#"{"input_tokens":7}"#.to_vec(),
-        },
-        &head,
-        native,
-    )
-    .await;
-    assert_eq!(r.status, 200);
-    let sent = &r.sent[0];
-    assert!(sent.line.starts_with("POST /v1/messages/count_tokens"));
-    assert!(sent.body == native, "the count body as sent");
-    let mut expected_betas = caller_betas(&head);
-    expected_betas.retain(|b| b != DANGEROUS_TOOL_USE_BETA);
-    assert_eq!(beta_list(sent), expected_betas);
-}
-
-#[tokio::test]
-async fn a_count_carrying_the_member_under_an_off_key_reaches_the_upstream_as_the_native_count() {
-    let head = head_with_beta(FixtureKind::CountApiKey);
-    let native = body(BodyFixture::Count);
-    let sent_body = with_safeguards(native);
-    assert_eq!(count(&sent_body, br#""safeguards":["#), 1);
-    let r = relay(
-        &[api_key("acct", A, 0)],
-        key_off(),
-        Respond::Json {
-            status: 200,
-            headers: vec![],
-            body: br#"{"input_tokens":7}"#.to_vec(),
-        },
-        &head,
-        &sent_body,
-    )
-    .await;
-    assert_eq!(r.status, 200);
-    let sent = &r.sent[0];
-    assert!(sent.line.starts_with("POST /v1/messages/count_tokens"));
-    assert!(
-        sent.body == native,
-        "the member left with one comma, so the count body is the native one"
-    );
-    let mut expected_betas = caller_betas(&head);
-    expected_betas.retain(|b| b != DANGEROUS_TOOL_USE_BETA);
-    assert_eq!(beta_list(sent), expected_betas);
-}
-
-#[tokio::test]
-async fn off_refuses_a_body_whose_member_the_walk_cannot_place() {
-    let head = head_with_beta(FixtureKind::OauthNonFirstParty);
-    let spliced = with_safeguards(body(BodyFixture::Oauth));
-    let escaped = String::from_utf8(spliced.clone())
-        .unwrap()
-        .replacen(r#""safeguards""#, r#""safeg\u0075ards""#, 1)
-        .into_bytes();
-    assert_eq!(
-        count(&escaped, br#""safeg\u0075ards":["#),
-        1,
-        "the escape is in the raw bytes"
-    );
-    assert_eq!(count(&escaped, br#""safeguards":["#), 0);
-    let twice = String::from_utf8(spliced)
-        .unwrap()
-        .replacen(r#""stream":"#, r#""safeguards":[],"stream":"#, 1)
-        .into_bytes();
-    assert_eq!(count(&twice, br#""safeguards":["#), 2);
-
-    for sent_body in [&escaped, &twice] {
-        let r = relay(&[account()], key_off(), json_200(), &head, sent_body).await;
-        assert_eq!(r.status, 400);
-        assert_eq!(r.code, "body_shape");
-        assert!(
-            String::from_utf8_lossy(&r.answer).contains("safeguards"),
-            "the message names the member: {}",
-            String::from_utf8_lossy(&r.answer)
-        );
-        assert!(r.sent.is_empty(), "nothing reached the upstream");
-    }
-
-    // The default sends the escaped spelling as the client wrote it, and the admission refuses a member carried
-    // twice under each setting.
-    let r = relay(
-        &[account()],
-        PoolSpec::default(),
-        json_200(),
-        &head,
-        &escaped,
-    )
-    .await;
-    assert_eq!(r.status, 200);
-    assert_eq!(count(&r.sent[0].body, br#""safeg\u0075ards":["#), 1);
-}
-
 /// The recorded first-party body with the member and the account's uuid, its billing line under a `text` key
 /// spelled with an escape and stamped as a client serializing that spelling stamps it: the relay's restamp
 /// cannot reach it.
@@ -479,7 +203,7 @@ fn first_party_with_an_escaped_stamp() -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_stamp_the_restamp_cannot_reach_is_refused_under_off_and_the_default_alike() {
+async fn a_stamp_the_restamp_cannot_reach_is_refused_before_any_edit() {
     let head = head_with_beta(FixtureKind::OauthFirstParty);
     let sent_body = first_party_with_an_escaped_stamp();
     assert!(
@@ -487,17 +211,22 @@ async fn a_stamp_the_restamp_cannot_reach_is_refused_under_off_and_the_default_a
         "the raw walk misses the stamp"
     );
 
-    // Off cuts the member and the default edits nothing; neither reaches the upstream, since a stamp the raw walk
-    // cannot read is one the drift check never verified, whether or not the bytes move under it.
-    for pool in [key_off(), PoolSpec::default()] {
-        let r = relay(&[account()], pool, json_200(), &head, &sent_body).await;
-        assert_eq!(r.status, 400);
-        assert_eq!(r.code, "body_shape");
-        assert!(
-            String::from_utf8_lossy(&r.answer).contains("billing stamp"),
-            "the message names the stamp: {}",
-            String::from_utf8_lossy(&r.answer)
-        );
-        assert!(r.sent.is_empty(), "nothing reached the upstream");
-    }
+    // Admission refuses the body whether or not an edit would move the bytes under the stamp, since a stamp the raw
+    // walk cannot read is one the drift check never verified.
+    let r = relay(
+        &[account()],
+        PoolSpec::default(),
+        json_200(),
+        &head,
+        &sent_body,
+    )
+    .await;
+    assert_eq!(r.status, 400);
+    assert_eq!(r.code, "body_shape");
+    assert!(
+        String::from_utf8_lossy(&r.answer).contains("billing stamp"),
+        "the message names the stamp: {}",
+        String::from_utf8_lossy(&r.answer)
+    );
+    assert!(r.sent.is_empty(), "nothing reached the upstream");
 }

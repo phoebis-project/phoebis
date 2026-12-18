@@ -17,10 +17,10 @@ request kinds pass the same handler: an inference request (`POST /v1/messages`),
 works](keepalive.md#how-a-probe-works)).
 
 A request body arrives as `gzip` or identity, and the router inflates a gzip body before any read or edit, so every
-check and every edit sees the plain bytes. A token count gets the `safeguards` cut, the cut of a fallback credit token
-([Admission](#admission)), the model fold, the credential, the OAuth claim and the auto mode beta drop, and none of the
-uuid splice, the cache TTL rewrite, the `diagnostics` member, the billing restoration or `x-client-request-id`: its
-public schema has no `metadata` member for the identity to go in, and it is not billed. Fast mode changes no byte:
+check and every edit sees the plain bytes. A token count gets the cut of a fallback credit token
+([Admission](#admission)), the model fold, the credential and the OAuth claim, and none of the uuid splice, the cache
+TTL rewrite, the `diagnostics` member, the billing restoration or `x-client-request-id`: its public schema has no
+`metadata` member for the identity to go in, and it is not billed. Fast mode changes no byte:
 `speed` travels as sent, and a fast request differs in its cache lane key and in the fast lane's own cooldown. The
 models listing is not relayed at all: the router builds it from the accounts' catalogs ([The models
 listing](client.md#the-models-listing)).
@@ -115,7 +115,6 @@ find or walk is refused rather than sent on under the account's credential ([ref
 
 | Edit | Purpose | Request kinds | Account kinds | Switch and its home |
 | --- | --- | --- | --- | --- |
-| Cut the top-level `safeguards` member | Keep the upstream's per-tool review off when the operator turned auto mode off | All three | Both | `auto_mode_server`, the key's field, else the pool's, on when the key has no pool |
 | Cut the top-level `fallback_credit_token` member, refusing a body that spells its key with an escape | Send a credit token to the account that issued it, or to an account that the router knows to belong to the issuer's organization, and to no other | Each request that carries the member ([Admission](#admission)) | Both | None |
 | Splice the account's uuid into `metadata.user_id` on an OAuth leg, or blank it on an API-key leg (the empty uuid the client itself writes on an API key) | Bill the request to the selected account, and send an API-key leg the shape the native client sends | Inference and probe (the `count_tokens` schema has no `metadata`) | Both | None |
 | Replace `model` with the folded spelling: the `[1m]` suffix removed, ASCII lowercased | The long-context marker is a client-side routing hint | All three | Both | None |
@@ -178,7 +177,6 @@ forwards](claude-ai-features.md#what-the-router-forwards)).
 | `extended-cache-ttl-2025-04-11` | Injected when the leg's TTL is one hour, dropped when it is five minutes, else passed through. Stripped and latched after a `400` naming it, after which the leg sends five minutes | Inference and probe (a count carries no TTL, so its token passes) | The pool's cache TTL policy |
 | `cache-diagnosis-2026-04-07` | Injected with the `diagnostics` member, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `cache_diagnostics` |
 | `thinking-binding-controls-2026-08-01` | Injected where thinking is on and the client's line lacks it, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `thinking_diagnostics` |
-| `dangerous-tool-use-2026-09-03` | Dropped when auto mode is off for the key, else passed through | All three | `auto_mode_server` on the key, else the pool |
 | `per-turn-control-2026-07-01` | Read for the cache lane key, passed through | All three | None |
 | `auto-mode-classifier-2026-07-16` | Read with the `auxiliary` class as the marker of a Claude Code client's own classifier call, passed through | All three | None |
 | Any other token | Passed through | All three | None |
@@ -312,31 +310,19 @@ rules with their literal text, the working and home directories, the trusted dir
 identity) and the `dangerous-tool-use-2026-09-03` beta, and the answer's `message_delta` carries one verdict per tool
 use.
 
-What the router does with that request is the pool's **Support server-side auto mode** setting, on by default, which a
-key can override. Both sit in the console's expert view, the pool's in its dialog's Auto mode group and the key's in its
-dialog's Access group ([Pools](routing.md#pools)).
+The router passes the member, the beta and the verdict through unchanged for each key, and the request log and the
+drawer record the request as a server-side check, `server` ([Requests](console.md#requests)).
 
-- On, the router passes the member, the beta and the verdict through unchanged, and the request log and the drawer
-  record the request as a server-side check, `server`.
-- Off, the router drops the member and the beta from every request of the key and restamps a first-party body's billing
-  hash. The upstream then evaluates nothing, and one completed answer without a verdict latches the client for the rest
-  of its process, subagents included, across `/clear` and `/compact`: from then on it sends one classifier request of
-  its own per reviewed tool use, on its Sonnet default rather than the session's model, which, where it carries the
-  classifier marker (the `auxiliary` class with the beta `auto-mode-classifier-2026-07-16` the client sends under the
-  first-party assumption with experimental betas allowed), the router records with the standing `client` under
-  Classifier and prices at no share of a plan window on a subscription account where its committed attempt runs on the
-  account and incarnation its judged turn ended on, as the client's documentation says a Pro, Max or Team plan is never
-  charged for them, and at its model's price in the account's overage and on an API-key account
-  ([Requests](console.md#requests), [Statistics](statistics.md#plan-meter)), while the `dangerous-tool-use-2026-09-03`
-  beta stays in its header and the router keeps dropping it. One whose committed attempt runs off that account and
-  incarnation, or in a session with no turn to judge, is charged as any call, recorded with the standing `client_off`
-  and priced at its model's weight ([Clients](routing.md#clients)). The first session post under the off state still
-  asks, so a session that starts there costs one asking round. The request log records each request whose member the
-  router dropped as `stripped`, and the client's marked classifier requests under Classifier `client` or `client_off`
-  ([The console](console.md)).
-
-`CLAUDE_CODE_AUTO_MODE_SERVER=0` in the client's environment is the client-side equivalent of the off state, with no
-first asking round, and `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS=1` does the same in first-party mode.
+The client also sends classifier requests of its own, on its Sonnet default rather than the session's model, for a tool
+input a PreToolUse hook rewrote, since the server's verdict is bound to the input the model wrote. Where such a request
+carries the classifier marker (the `auxiliary` class with the beta `auto-mode-classifier-2026-07-16` the client sends
+under the first-party assumption with experimental betas allowed), the router records it with the standing `client`
+under Classifier and prices it at no share of a plan window on a subscription account where its committed attempt runs
+on the account and incarnation its judged turn ended on, as the client's documentation says a Pro, Max or Team plan is
+never charged for them, and at its model's price in the account's overage and on an API-key account
+([Requests](console.md#requests), [Statistics](statistics.md#plan-meter)). One whose committed attempt runs off that
+account and incarnation, or in a session with no turn to judge, is charged as any call, recorded with the standing
+`client_off` and priced at its model's weight ([Clients](routing.md#clients)).
 
 The client's own classifier runs in two stages: a stage-1 request that stops at `</block>` and answers `<block>no` or
 `<block>yes`, and, after a `yes` or an unreadable answer, a stage-2 request with no stop sequence that reasons in
@@ -353,21 +339,11 @@ security-monitor system block, and `stop_sequences` at stage 1. They carry the s
 the Sonnet default, and no agent header, so the router sends a marked call, best effort and without a pin, to the
 account its judged turn ended on where it can, the session's turn that ended last ([Clients](routing.md#clients) names
 the cases the read misses), because the upstream charges a classifier call that lands on another account than the turn
-it judges. The client also sends them under the on setting for a tool input a PreToolUse hook rewrote, since the
-server's verdict is bound to the input the model wrote.
-
-**The notice.** The client can show a one-line notice that its classifier requests are billed because the gateway does
-not support the server-side check. A Pro, Max or Team login never sees it. A key or token login sees it once per process
-after the latch, naming the router's `host:port`, and acknowledges it. The text, from the client's own strings: "We're
-changing auto mode to no longer charge for classifier requests in Claude Code. However, this session isn't eligible
-because your requests go through `<host>`, which isn't compatible with this update. Nothing breaks: auto mode keeps
-working, and its classifier requests are billed as before. To fix it and access the new version of auto mode, ask your
-gateway to implement: `<url>`".
+it judges.
 
 The router never adds the member or the beta to a request that did not carry them, and never answers a verdict itself. A
-body that carries the member twice is refused at admission under each setting. A body whose one member it cannot cut
-under an off setting, because the key is spelled in a way the raw walk never finds, or whose billing stamp it cannot
-restamp after the cut, is refused rather than sent on ([What the proxy accepts](client.md#what-the-proxy-accepts)).
+body that carries the member twice is refused at admission, as a body that carries any top-level member twice is
+([What the proxy accepts](client.md#what-the-proxy-accepts)).
 
 ## The per-turn effort form
 

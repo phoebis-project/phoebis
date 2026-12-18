@@ -140,8 +140,8 @@ impl BodyFacts {
     /// The facts and the parsed root they were read from, for a caller that reads the tree once more and drops it.
     pub fn read_with_tree(members: &TopLevelMembers<'_>) -> (BodyFacts, Option<Value>) {
         let body = members.body();
-        // Counted over decoded keys on the walk the cut runs on rather than read from the parse below, so the
-        // request row says what the cut acts on under an off setting whatever the parse makes of the body.
+        // Counted over decoded keys on the top-level walk rather than read from the parse below, so admission reads a
+        // body that carries the member as `server` whatever the parse makes of the body.
         let safeguards = members
             .top_level_member_count("safeguards")
             .is_ok_and(|n| n >= 1);
