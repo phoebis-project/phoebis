@@ -45,7 +45,7 @@ pub struct OutboundHead {
     pub injected: Vec<Injected>,
 }
 
-/// `inject_betas` names beta items by their `wire_name`; each one absent from the caller's list joins the merged
+/// `inject_betas` names beta items by their `wire_name`. Each one absent from the caller's list joins the merged
 /// line as `betas` places it, and when the caller sent no `anthropic-beta` line at all and the list is non-empty, a
 /// line holding exactly the injected entries is inserted after `anthropic-version`, else right before the credential
 /// slot. With nothing to inject a missing line stays missing.
@@ -92,7 +92,7 @@ pub fn outbound_headers(
         }
     };
     // An operator's `x-app` replaces the caller's line, so the generated id has no caller line to follow and
-    // takes the credential slot instead; a caller that wrote `x-app` twice gets the id behind the run after the first.
+    // takes the credential slot instead. A caller that wrote `x-app` twice gets the id behind the run after the first.
     let caller_has_app = sent.iter().any(|(n, _)| n.eq_ignore_ascii_case("x-app"));
     let generated = client_request_id.filter(|_| !caller_has_request_id);
     let mut merged = beta_list.map(|value| betas(&value, kind, inject_betas, drop_betas));
