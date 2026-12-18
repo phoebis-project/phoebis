@@ -1241,6 +1241,8 @@ interface StorySeed {
   clientContract?: string;
   clientDrift?: string;
   contextCompacted?: string;
+  /** The top-level effort the body asked for, where it is not the capture's. The lane of the request holds it. */
+  effort?: string;
   errorCode?: string;
   /** The client's subagent summary fork: its captured body carries the fork's tools and its question last. */
   fork?: boolean;
@@ -1580,7 +1582,7 @@ function storyRow(seed: StorySeed): RequestLog {
     responseTruncated: false,
     sessionId,
     // A refusal on the head is observed with the default shape and as no stream, since the relay read no body.
-    shape: beforeRead ? UNREAD_SHAPE : { ...REQUEST_SAMPLE.shape, requestedSpeed: fast ? 'fast' : null },
+    shape: beforeRead ? UNREAD_SHAPE : { ...REQUEST_SAMPLE.shape, effort: seed.effort ?? REQUEST_SAMPLE.shape.effort, requestedSpeed: fast ? 'fast' : null },
     status,
     transport: !beforeRead && kind === 'inference' ? 'sse' : 'json',
     ttfbMs,
@@ -1795,11 +1797,11 @@ function storySeeds(): StorySeed[] {
     // The main agent's one turn in the session the mod released whole later. The release ends the keepalive record
     // alone, so the pin this turn wrote stays.
     answered('primary', t(14, 3), 5_600, { agentId: 'main', handWritten: true, id: 'req_7a2d4c18-e95', keyId: 'desktop', model: 'claude-sonnet-5', requestClass: 'main', session: RELEASED_SESSION_ID, usage: { cacheWrite1h: 15_800, input: 2_300, output: 960 } }),
-    // A long conversation's turn the Overflow workspace answers, and its next turn once the cache there has gone cold,
-    // which returns it to a plan: primary fits but is full and the rest fall short of the ceiling with its 640k-token
-    // rewrite, so the move lands on the least bad one, and nightly's window is spent within the hour. The first turn
-    // thinks, so the move has a block to drop.
-    answered('overflow', t(10, 52, 30), 14_000, { agentId: 'main', handWritten: true, id: 'req_4e8b1d36-f72', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FORCED_SESSION_ID, usage: { cacheRead: 612_000, cacheWrite5m: 24_000, input: 2_800, output: 1_900, thinking: 700 } }),
+    // A long conversation's turn the Overflow workspace answers, and its next turn at another effort, on a lane the
+    // pin's row does not hold, which reads the pin cold and returns it to a plan: primary fits but is full and the rest
+    // fall short of the ceiling with its 640k-token rewrite, so the move lands on the least bad one, and nightly's
+    // window is spent within the hour. The first turn thinks, so the move has a block to drop.
+    answered('overflow', t(10, 52, 30), 14_000, { agentId: 'main', effort: 'max', handWritten: true, id: 'req_4e8b1d36-f72', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FORCED_SESSION_ID, usage: { cacheRead: 612_000, cacheWrite5m: 24_000, input: 2_800, output: 1_900, thinking: 700 } }),
     answered('nightly', t(11, 1, 50), 21_000, { agentId: 'main', handWritten: true, id: FORCED_MOVE_ID, keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: FORCED_SESSION_ID, usage: { cacheWrite1h: 640_000, input: 3_100, output: 2_400 } }),
     // The conversation's next request a second later waits on nightly for the move's head, which comes a second on,
     // and then reads the prefix the move wrote.

@@ -1867,7 +1867,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`a drawn renewal reads its warmth and its stamps from its class, at ${at}`, async () => {
     const s = await story;
     // The router's `REFRESHING_CLASSES` (crates/routing/src/select.rs). `warmth_of` leaves the pin of each other class
-    // untouched, the workflow drawn at 03:40Z among them, whose class names no auxiliary.
+    // untouched, the workflow drawn at 03:40Z among them, whose class names no auxiliary. It reads a refreshing class
+    // on another lane than the row's cold, and the drawn rows draw their effort, which the lane holds, per row.
     const REFRESHING = ['compaction', 'main', 'subagent'];
     const AMONG = { '2026-09-16T14:30:00Z': 'req_3c251a45-582', '2026-09-20T03:40:00Z': 'req_717cad5f-1e4' };
     const drawn = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'renewed' && !s.lib.STORY_IDS.has(r.requestId) && !r.request.flags.probe && !r.request.flags.count);
@@ -1879,9 +1880,19 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const outside = drawn.filter((r) => r.request.requestClass !== null && !REFRESHING.includes(r.request.requestClass));
     for (const r of outside) assert.deepEqual(readOf(r), ['untouched', 'class_auxiliary', false, false, false, false], `${r.requestId}/${r.seq} of the class ${r.request.requestClass}`);
     assert.ok(outside.some((r) => r.requestId === AMONG[at]), `the drawn renewals outside the conversation classes: ${outside.map((r) => r.requestId).join(', ')}`);
+    // The request's lane as the router's `lane_key` joins it, which the record's pin compares with the row's.
+    const laneOf = (r) => `${r.request.canonicalModel}|${r.request.lane.speed}|${r.request.lane.thinking}|${r.request.lane.effort}`;
     const main = drawn.filter((r) => r.request.requestClass === 'main' && !r.request.flags.contextCompacted);
-    assert.ok(main.length > 0, 'the clock draws a renewal of the class main with no compaction');
-    for (const r of main) assert.deepEqual(readOf(r), ['refresh', 'continues_pin', true, true, true, true], `${r.requestId}/${r.seq}`);
+    const onLane = main.filter((r) => r.pin.lane === laneOf(r));
+    const offLane = main.filter((r) => r.pin.lane !== laneOf(r));
+    for (const r of onLane) assert.deepEqual(readOf(r), ['refresh', 'class_refreshes', true, true, true, true], `${r.requestId}/${r.seq}`);
+    // The move rules read the pin as the Pin step does, so none of their lines reads it warm.
+    const coldFacts = (r) => r.walk.filter((w) => w.step.startsWith('move:')).flatMap((w) => w.facts.filter((f) => f.key === 'cold').map((f) => f.value));
+    for (const r of offLane) {
+      assert.deepEqual(readOf(r), ['cold', 'lane_changed', true, true, true, true], `${r.requestId}/${r.seq} on ${laneOf(r)}, its row on ${r.pin.lane}`);
+      assert.ok(!coldFacts(r).includes(false), `${r.requestId}/${r.seq}: a move rule reads the pin warm`);
+    }
+    assert.ok(onLane.length > 0 && offLane.length > 0, `the clock draws a renewal of the class main with no compaction on its row's lane (${onLane.length}) and one on another (${offLane.length})`);
   });
 
   test(`the two run-outs read the exhaustion their members' obstacles name, at ${at}`, async () => {
@@ -2361,12 +2372,14 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
 
   test(`every cache write a record dates falls on a request of its hour, at ${at}`, async () => {
     const s = await story;
-    // The instants a session's requests ran at: each arrival and each attempt's start, where a decision is made.
+    // The instants a session's requests ran at: each arrival and each attempt's start, where a decision is made, and
+    // the answer of a probe's attempt, where the router's renewal report of the probe stamps the refresh.
     const instants = new Map();
     for (const r of s.requests) {
       if (r.sessionId === null) continue;
       const own = instants.get(r.sessionId) ?? new Set();
       for (const at of [r.at, ...r.attempts.map((a) => a.startedAt)]) own.add(Date.parse(at));
+      if (r.kind === 'probe') for (const a of r.attempts) if (a.upstreamStatus === 200) own.add(answeredAt(r, a));
       instants.set(r.sessionId, own);
     }
     const written = (session, at) => instants.get(session)?.has(Date.parse(at)) === true;

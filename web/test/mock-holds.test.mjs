@@ -94,6 +94,30 @@ test('a drawn renewal of a compacted turn reads its pin cold and stamps it', asy
   assert.deepEqual(read, ['cold', 'compacted', true, true, true, true]);
 });
 
+// In UTC this minute draws two renewals of one main pin on secondary: an auxiliary call at 17:12:08.956, which leaves
+// the pin untouched, and a main turn behind it at another effort than the call's. The router's `renew`
+// (crates/routing/src/select.rs) moves the refresh and the lane only where it stamps the refresh, so the turn reads
+// both as the request before the call wrote them.
+test('a renewal behind an untouched one reads the refresh and the lane of the request before both', async () => {
+  const api = new (await storyAt('2026-09-16T07:30:00Z')).MockApi();
+  const [call, turn] = await Promise.all([api.getDecision('req_f4596649-27b', 1), api.getDecision('req_8e18bbfe-d1f', 1)]);
+  assert.deepEqual([call?.pin.warmth, call?.pin.warmthCause, call?.request.lane.effort, turn?.request.lane.effort], ['untouched', 'class_auxiliary', '-', 'high'], 'the minute draws the untouched call');
+  assert.deepEqual([turn.pin.accountId, turn.pin.epoch], [call.pin.accountId, call.pin.epoch], 'both renew one pin');
+  const renewLane = call.walk.find((w) => w.step === 'renew')?.facts.find((f) => f.key === 'lane')?.value;
+  assert.deepEqual([renewLane, call.outcome.pinWritten?.lane], ['claude-sonnet-4-5|standard|enabled|high', 'claude-sonnet-4-5|standard|enabled|high'], "the call's renewal names the row's lane");
+  assert.deepEqual([turn.pin.lastRefreshAt, turn.pin.lane, turn.pin.warmth, turn.pin.warmthCause], ['2026-09-15T17:05:47.668Z', 'claude-sonnet-4-5|standard|enabled|high', 'refresh', 'class_refreshes']);
+});
+
+// The story's probe `req_0b7c2d94-e61` renews the pin of the subagent `e90b` on secondary at 10:59:30, and its answer
+// lands 900 ms on. The router's renewal report of an answered probe stamps the refresh then
+// (crates/routing/src/task.rs), so the subagent's turn behind it reads that instant.
+test("a turn behind an answered probe reads the refresh at the probe's answer", async () => {
+  const api = new (await storyAt('2026-09-16T14:30:00Z')).MockApi();
+  const [probe, turn] = await Promise.all([api.getDecision('req_0b7c2d94-e61', 1), api.getDecision('req_1eaa9bc1-a18', 1)]);
+  assert.deepEqual([probe?.pin.warmthCause, probe?.pin.epoch], ['probe', turn?.pin.epoch], "the probe renews the turn's pin");
+  assert.equal(turn.pin.lastRefreshAt, '2026-09-16T10:59:30.900Z');
+});
+
 // The routing log's story holds one subagent request on its cohort's account and places it there once a slot frees,
 // at whichever clock the mock loads.
 for (const [at] of CLOCKS) {
