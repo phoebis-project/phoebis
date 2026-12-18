@@ -97,9 +97,12 @@ Under `max` and `pro` the client still sends the hourly policy read in the backg
 
 Optional, and worth setting. Under it Claude Code sends its first-party request shape to the router: the attribution
 line with every field, the billing hash among them, `x-client-request-id`, the gateway hint headers and the
-first-party betas, the cache diagnostics beta included ([The betas](relay.md#the-betas)), so the router restores
-nothing and the request log reads the turn origin and the hints as the client sent them. It also stops the client
-reading the router's models listing, which it otherwise uses to size its context window by the id
+first-party betas, the cache diagnostics beta included ([The betas](relay.md#the-betas)), so the request log reads the
+turn origin and the hints as the client sent them. The router restores one item under it: the beta token
+`tool-provenance-2026-10-26`, from client 2.1.318 on, on a request of the class `main` toward an OAuth account where the
+client's list lacks the token, as the list of a client that presents its key in `x-api-key` does ([The
+restoration](relay.md#the-restoration)). The variable also stops the client reading the router's models listing, which
+it otherwise uses to size its context window by the id
 ([The models listing](#the-models-listing)). Without it the client sends the reduced shape, and the router fills in,
 toward `api.anthropic.com`, the fields the restoration names that the line lacks, each only when absent and never a
 field the client sent ([The restoration](relay.md#the-restoration)). Two checks guard that line against a client

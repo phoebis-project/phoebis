@@ -192,14 +192,15 @@ a leg that stripped it, or an account latched against it, sends five minutes and
 ## The restoration
 
 Under `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL` Claude Code sends the full first-party shape, the attribution line with
-every field and `x-client-request-id` among them, and the router restores nothing ([The client](client.md)). Without it
-the client sends the reduced shape, and the router restores toward `api.anthropic.com` the fields that line lacks: the
-`cch` billing hash as the placeholder `cch=00000`, `cc_prev_req`, `cc_prompt_id` and the `x-client-request-id` header,
-each only when absent and under the rules below, at the place the client's own field order gives it. A present field is
-never rewritten. A Claude Code request whose `system` is an array and carries no line, as under
-`CLAUDE_CODE_ATTRIBUTION_HEADER=0`, is refused `403` `client_contract` before the restoration reads it ([The required
-set](client.md#the-required-set)), and the router still writes no line the client did not, so every restoration carries
-the client's own stamp.
+every field and `x-client-request-id` among them ([The client](client.md)). The one item that the router restores on
+such a request is the beta token `tool-provenance-2026-10-26`, under the rules below and where the client's list lacks
+it, as the list of a client that presents its key in `x-api-key` does. Without the variable the client sends the reduced
+shape, and the router restores toward `api.anthropic.com` the fields that line lacks: the `cch` billing hash as the
+placeholder `cch=00000`, `cc_prev_req`, `cc_prompt_id` and the `x-client-request-id` header, each only when absent and
+under the rules below, at the place the client's own field order gives it. A present field is never rewritten. A Claude
+Code request whose `system` is an array and carries no line, as under `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, is refused
+`403` `client_contract` before the restoration reads it ([The required set](client.md#the-required-set)), and the router
+still writes no line the client did not, so every restoration carries the client's own stamp.
 
 The restoration applies to an inference request whose body carries the line, and the version the contract admitted lands
 in it: `claude-cli/` followed by a version the client itself would spell, digits and dots with at most one `-` and a
