@@ -1664,7 +1664,8 @@ pub struct WindowProjection {
     pub runway_ms: Option<i64>,
 }
 
-/// A pin with its burn decayed to now and its runway on its account: the time until the account's projection reaches
+/// A pin with its burn decayed to now and its runway on its account: 0 where the router would move the pin or refuse
+/// its next request at a line that closes its account, and otherwise the time until the account's projection reaches
 /// the ceiling on the window that binds among those the pin's model draws. A window whose runway reaches the earliest
 /// of its reset and the account's end that lies ahead binds nothing, since the quota resets or the account ends first.
 #[derive(Clone, Debug, PartialEq)]

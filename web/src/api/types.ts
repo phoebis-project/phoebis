@@ -2507,7 +2507,11 @@ export interface Session extends BurnFigures, MoveFigures {
    * unpinned row.
    */
   runwayBounded: boolean | null;
-  /** Until the pin's account's projection reaches the ceiling on the window that binds, null unless `runwayBounded`. */
+  /**
+   * 0 where the router would move the pin or refuse its next request at a line that closes its account, and otherwise
+   * the time until the pin's account's projection reaches the ceiling on the window that binds. Null unless
+   * `runwayBounded`.
+   */
   runwayMs: number | null;
   sessionId: string;
   /**
