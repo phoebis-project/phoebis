@@ -1374,12 +1374,13 @@ const freshFitOf = (spec: Spec, c: RecordCandidate, pool: PoolSeed): FitRead => 
  * The no-fit partition's reading of a placement's members, drawn or written by hand, as the engine reads it: every
  * member the spent and cap partitions left, or the whole set the cap holds for a slot, and none of the members they
  * dropped. A `least_bad` or winding-down member with no allowance left reads `spent` with no runway and no window. A
- * drawn token count and a drawn hold read none: the request generator draws their account without the fit, and
- * neither takes a slot the cap could keep that choice by.
+ * drawn token count reads none: the request generator draws its account without the fit, and it takes no slot the cap
+ * could keep that choice by. A drawn hold reads its members' fits, since the engine's pick names the account it waits
+ * on.
  */
 function readPlacementFits(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed): void {
   const r = spec.request;
-  if (!spec.story && (r.kind === 'count_tokens' || spec.kind === 'held')) return;
+  if (!spec.story && r.kind === 'count_tokens') return;
   const left = candidates.filter((c) => c.obstacle === null && keepsSpent(c, pool, r));
   const free = left.filter((c) => r.kind === 'count_tokens' || c.inFlight < c.inFlightCap);
   // A line's partition runs ahead of the cap and words each member it closes, which takes no rung.
@@ -1402,10 +1403,7 @@ function readPlacementFits(spec: Spec, candidates: RecordCandidate[], pool: Pool
   }
 }
 
-/** A Fable request draws on its own week and both shared windows, so a reading at or past 1 on any of them is spent. */
-const spentForFable = (model: string, utilization: (window: string) => number | null | undefined) => drawnWindows(model).some((w) => (utilization(w) ?? 0) >= 1);
-
-/** One reading of whether extra usage funds a spent member, so the partition and a run-out's servable set agree. */
+/** Whether extra usage funds a spent member: an `allow` pool, and credits the record reads unblocked. */
 const fundedBy = (pool: PoolSeed, credits: RecordCandidate['credits']) => pool.overagePolicy === 'allow' && credits !== null && credits.blocked === null;
 
 /**
@@ -1475,6 +1473,40 @@ function narrowed(set: RecordCandidate[], pool: PoolSeed, r: RequestLog, moving:
   }
   narrow('winding_down', (c) => !c.term?.windingDown);
   return { dropped, facts, left };
+}
+
+/**
+ * The member the engine's `choose` takes among `kept`: the best tier, then under Pace the best score of the pick, the
+ * set's own order breaking a tie of both.
+ */
+const chooseOf = (kept: RecordCandidate[], spec: Spec, pool: PoolSeed): RecordCandidate | undefined => {
+  const scoreOf = (c: RecordCandidate) => (pool.strategy === 'pace' ? firstTierPaceOf(spec, pool, c).score : 0);
+  return kept.reduce<RecordCandidate | undefined>((best, c) => {
+    if (best === undefined) return c;
+    const tier = compareTiers(c.tier, best.tier);
+    return tier < 0 || (tier === 0 && scoreOf(c) > scoreOf(best)) ? c : best;
+  }, undefined);
+};
+
+/**
+ * The account a held spec on the strategy's pick waits on: the member that `choose` takes among the members the ladder
+ * and the wind-down partition keep, read as `build` reads the record, or none where the walk keeps no member. The read
+ * takes no in-flight draw, so the draws of each record built after it stay. It runs ahead of the day's selections, so
+ * its line standings read no close that they noted.
+ */
+function heldPickOf(spec: Spec, pool: PoolSeed): string | undefined {
+  const read: Spec = { ...spec, drawnSelections: 0 };
+  const candidates = candidatesOf(read, pool);
+  const judged = weekWindowOf(read.request.canonicalModel);
+  const lines = readsLines(read);
+  for (const c of candidates) {
+    const closed = closedOf(c, pool, judged, read.at);
+    STANDING.set(c, closed);
+    c.closed = lines ? closed : null;
+  }
+  readPlacementFits(read, candidates, pool);
+  const { left } = narrowed(candidates.filter((c) => c.obstacle === null), pool, read.request, false, lines);
+  return chooseOf(left, read, pool)?.accountId;
 }
 
 /** A pin as the routing state holds it while the builder walks the day in order. */
@@ -1743,14 +1775,16 @@ const RUNG_STEPS: [string, Placement['rung']][] = [['rung:content', 'content'], 
  * The placement walk: the partitions, the three rungs and the pick among the members they kept, or an exhaustion's
  * empty pick. `gateFits` is whether the move gate answered the fitting order, which tells a move's runway ties apart,
  * and `gateReads` the gate's last read of each destination, whose runway a move's tie ranks by. A decision that holds
- * in place or renews walks none, and neither does a probe's pinned answer.
+ * in place or renews walks none, and neither does a probe's pinned answer. `heldOnPick` says that a hold waits on the
+ * account its pick ranked first.
  */
-function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, movedAmong: string[] | undefined, gateFits: boolean, gateReads: Map<RecordCandidate, FitRead>): { pick: ReturnType<typeof pickOf>; steps: WalkStep[]; tierSize: number } {
+function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, movedAmong: string[] | undefined, gateFits: boolean, gateReads: Map<RecordCandidate, FitRead>): { heldOnPick: boolean; pick: ReturnType<typeof pickOf>; steps: WalkStep[]; tierSize: number } {
   const r = spec.request;
   const member = (id: string | null | undefined) => candidates.find((c) => c.accountId === id);
   const steps: WalkStep[] = [];
   let pick: ReturnType<typeof pickOf> = { runnerUp: null, score: null, tierSize: 0 };
   let tierSize = 0;
+  let heldOnPick = false;
   const placing = walksPlacement(spec);
   if (placing) {
     const set = candidates.filter((c) => (movedAmong ? movedAmong.includes(c.accountId) : c.obstacle === null));
@@ -1763,7 +1797,7 @@ function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed
     if (directedOf(spec)) {
       for (const [name] of RUNG_STEPS) steps.push(step(name, 'none', [fact('reason', 'classifier')]));
       steps.push(step('pick', 'chosen', [fact('account_id', spec.accountId, null, spec.accountId), fact('reason', 'classifier')]));
-      return { pick, steps, tierSize };
+      return { heldOnPick, pick, steps, tierSize };
     }
     const rung = spec.rung ?? null;
     const subagent = r.agentId !== 'main';
@@ -1785,13 +1819,16 @@ function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed
     }
     if (!matched && spec.kind === 'exhausted') steps.push(step('pick', 'none', [fact('strategy', pool.strategy)]));
     else if (!matched) {
-      // A hold's pick ranks the members as a placement's does and names the account it waits on, while its row reads
-      // the hold rather than a score.
+      // A hold's pick ranks the members as a placement's does, first the member that `choose` takes whatever account
+      // the hold waits on, so a cohort's account that the walk dropped ranks nowhere. The record keeps the pick where
+      // the hold waits on its account, as the engine's `finish` gives such a hold the pick's tier.
       const reserve = (c: RecordCandidate) => firstTierPaceOf(spec, pool, c);
-      const ranked = pickOf(candidates, partitions.left, spec.accountId, pool.strategy, spec.kind === 'moved' ? spec.from : undefined, reserve);
-      if (spec.kind !== 'held') pick = ranked;
+      const chosen = spec.kind === 'held' ? (chooseOf(partitions.left, spec, pool)?.accountId ?? null) : spec.accountId;
+      const ranked = pickOf(candidates, partitions.left, chosen, pool.strategy, spec.kind === 'moved' ? spec.from : undefined, reserve);
+      heldOnPick = spec.kind === 'held' && chosen === spec.accountId;
+      if (spec.kind !== 'held' || heldOnPick) pick = ranked;
       tierSize = ranked.tierSize;
-      const tier = member(spec.accountId)?.tier ?? [0, 0, 0];
+      const tier = member(chosen)?.tier ?? [0, 0, 0];
       // A burn fact follows each score, the burn the spare rate took off, and a member that holds a Fable reservation
       // names it after its burn.
       const scores = candidates
@@ -1817,7 +1854,7 @@ function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed
       steps.push(step('pick', 'chosen', [fact('strategy', pool.strategy), fact('tier', tier.map(String)), ...scores, ...draw]));
     }
   }
-  return { pick, steps, tierSize };
+  return { heldOnPick, pick, steps, tierSize };
 }
 
 /**
@@ -1956,7 +1993,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   if (spec.kind === 'renewed') {
     walk.push(step('renew', 'renewed', [fact('account_id', spec.accountId, null, spec.accountId), fact('lane', laneOf(r)), fact('refresh_stamped', stamps.refresh), fact('hashes_stamped', stamps.hashes)]));
   }
-  const { pick, steps: placingSteps, tierSize } = placingWalkOf(spec, candidates, pool, movedAmong, gateFits, gateReads);
+  const { heldOnPick, pick, steps: placingSteps, tierSize } = placingWalkOf(spec, candidates, pool, movedAmong, gateFits, gateReads);
   walk.push(...placingSteps);
   if (spec.kind === 'held' && spec.hold && inPlace === null) {
     walk.push(step('hold', 'held', [fact('place', spec.hold.place), fact('account_id', spec.accountId, null, spec.accountId), fact('bound_ms', pool.retryInPlaceSeconds * 1_000, 'ms')]));
@@ -1999,8 +2036,8 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   const dispatched = isDispatched(spec);
   const attempt = dispatchedAttempt(spec);
   const answered = attempt?.upstreamStatus === 200 && spec.attempt === r.attempts.length;
-  // A dispatch names the tier its pick ranked, none where the walk reached no pick.
-  const tier = dispatched && tierSize > 0 ? (chosen?.tier ?? null) : null;
+  // A dispatch and a hold on its pick's account name the tier the pick ranked, none where the walk reached no pick.
+  const tier = (dispatched || heldOnPick) && tierSize > 0 ? (chosen?.tier ?? null) : null;
   const pinEvents = pinEventsOf(spec, pinning);
   const pinWritten = pinWriteOf(spec, pinning, pinKey, stamps);
   const usage = r.usage;
@@ -2226,51 +2263,50 @@ function derivedSpecs(r: RequestLog): Spec[] {
   const allAtCap = () => Object.fromEntries((pool?.members ?? []).map((m) => [m.accountId, pool?.inFlightCap ?? 0]));
   const holds: RecordRequest['holds'] = [];
   let waitsRecorded = 0;
+  // With no cohort the selector holds on the account that `choose` answers. `seedHolds` and `strategyHold` hold a
+  // request only where a member could take it, so a walk that keeps none is a defect of the story.
+  const pickOn = (spec: Spec): string => {
+    const accountId = heldPickOf(spec, pool!);
+    if (accountId === undefined) throw new Error(`${r.id}/${spec.seq} holds on the strategy's pick with no member left`);
+    return accountId;
+  };
   // Every member was at its cap until the bound ran out, so the router answered the request with no dispatch behind the
   // hold.
   const ranOut = (seq: number, attempt: number, onAt: number, attempted: string[]) => {
+    const held = r.held!;
     // The row's hold sums every wait, and a wait before the first attempt already has its one record, however many
     // accounts it named.
-    const waitedOn = (r.held?.waitedOn ?? []).slice(waitsRecorded);
+    const named = held.waitedOn.slice(waitsRecorded);
     // Each wait lasts what the row names for it, so the last one runs out at the request's end, the one deadline that
     // its first hold set.
-    const waits = (r.held?.waits ?? []).slice(waitsRecorded).map((w) => w.heldMs);
+    const waits = held.waits.slice(waitsRecorded).map((w) => w.heldMs);
     const heldFor = (count: number) => waits.slice(0, count).reduce((sum, ms) => sum + ms, 0);
-    // One held record per re-selection the hold made, each carrying the in-flight facts a held row reads.
-    waitedOn.forEach((accountId, i) => {
-      specs.push({ ...base, accountId, at: onAt + heldFor(i), attempt, attempted, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + i });
-      holds.push({ accountId, attempt, cohort: null, heldMs: waits[i], ranOut: i === waitedOn.length - 1 });
+    // One held record per re-selection the hold made, each carrying the in-flight facts a held row reads and waiting on
+    // the pick at its instant, which the row's hold names in the wait's place.
+    const waitedOn = named.map((_, i) => {
+      const spec: Spec = { ...base, accountId: null, at: onAt + heldFor(i), attempt, attempted, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + i };
+      const accountId = pickOn(spec);
+      specs.push({ ...spec, accountId });
+      held.waitedOn[waitsRecorded + i] = accountId;
+      holds.push({ accountId, attempt, cohort: null, heldMs: waits[i], ranOut: i === named.length - 1 });
+      return accountId;
     });
     const answeredAt = onAt + heldFor(waits.length);
-    // Past the bound the relay passes each account it could hold on over and selects again, so the selection that
-    // answers finds every one of them attempted and nothing left to place on. A Fable request's spent member drops
-    // before the cap, so it takes no hold and is never passed over. The windows are the ones the answering record
-    // reads.
-    const fast = r.shape.requestedSpeed === 'fast';
-    const spent = (id: string) => r.canonicalModel.includes('fable') && spentForFable(r.canonicalModel, (w) => oauthWindows(id, answeredAt, () => OLDER_FACTOR).find((x) => WINDOW_KEY[x.id] === w)?.utilization);
-    // A spent Fable member stays servable where the pool allows overage and the credits the record reads are unblocked.
-    const funded = (id: string) => pool !== undefined && fundedBy(pool, fast ? creditsAt(id, answeredAt) : null);
-    const servable = pool === undefined ? [] : pool.members.map((m) => m.accountId).filter((id) => obstacleOf(accountById.get(id)!, pool, answeredAt, r.canonicalModel, fast, []) === null && (!spent(id) || funded(id)));
-    const before = [...new Set([...attempted, ...waitedOn])];
-    const left = servable.filter((id) => !before.includes(id));
+    // Past the bound the relay passes each account it could hold on over and selects again, and each selection holds on
+    // its own pick among the members not yet attempted, until the one that answers finds nothing left to place on.
     // Each selection past the bound writes a held record and adds no wait to the request's holds. The record takes no
     // in-flight draw, so each record built after it keeps the draws it reads without it.
-    const heldOn = (accountId: string, earlier: string[]): Spec => ({ ...base, accountId, at: answeredAt, attempt, attempted: [...before, ...earlier], drawnSelections: 0, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + waitedOn.length + earlier.length });
-    // With no cohort the selector holds on the account that `choose` answers, so the relay passes the members left over
-    // in the strategy's order: the best tier, then under Pace the best score of the pick. They stand at one instant, so
-    // one sort gives each pick in turn.
-    const first = left.length > 0 ? heldOn(left[0], []) : undefined;
-    const order =
-      pool === undefined || first === undefined
-        ? left
-        : candidatesOf(first, pool)
-            .filter((c) => left.includes(c.accountId))
-            .map((c) => ({ accountId: c.accountId, score: pool.strategy === 'pace' ? firstTierPaceOf(first, pool, c).score : 0, tier: c.tier }))
-            .sort((x, y) => compareTiers(x.tier, y.tier) || y.score - x.score)
-            .map((c) => c.accountId);
-    order.forEach((accountId, i) => specs.push(heldOn(accountId, order.slice(0, i))));
+    const before = [...new Set([...attempted, ...waitedOn])];
+    const passed: string[] = [];
+    for (;;) {
+      const spec: Spec = { ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], drawnSelections: 0, hold: { cohort: null, place: 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq: seq + waitedOn.length + passed.length };
+      const accountId = heldPickOf(spec, pool!);
+      if (accountId === undefined) break;
+      specs.push({ ...spec, accountId });
+      passed.push(accountId);
+    }
     // The builder names the exhaustion off the members' obstacles, which a block among them dates or explains.
-    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...order], holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + order.length });
+    specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + passed.length });
   };
   // A probe that found no live pin sent nothing: the selector answers the pinned obstacle `no_pin` at its selection.
   const noPinDraws = NO_PIN_DRAWS.get(r.id);
@@ -2294,9 +2330,18 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // The row holds a request only before its first attempt, from its arrival.
     const hold = i === 0 ? (s?.cohortHold ?? null) : null;
     if (hold) {
-      const heldOn = hold.waitedOn[hold.waitedOn.length - 1] ?? a.accountId;
       seq += 1;
-      specs.push({ ...base, accountId: heldOn, at: start - hold.heldMs, attempt: i + 1, attempted, hold: { cohort: hold.cohort, place: hold.cohort ? 'cohort' : 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq });
+      const spec: Spec = { ...base, accountId: null, at: start - hold.heldMs, attempt: i + 1, attempted, hold: { cohort: hold.cohort, place: hold.cohort ? 'cohort' : 'strategy_pick' }, holds: [...holds], inFlight: allAtCap(), kind: 'held', pin: noPin, seq };
+      // A cohort hold waits on its cohort's account. One with no cohort waits on the strategy's pick, which goes into
+      // the trace's hold in the hold's place, and into the row's there too where the row's hold is an object of its
+      // own.
+      const place = hold.waitedOn.length - 1;
+      const heldOn = hold.cohort === null ? pickOn(spec) : (hold.waitedOn[place] ?? a.accountId);
+      if (hold.cohort === null) {
+        hold.waitedOn[place] = heldOn;
+        if (r.held !== null && r.held !== hold) r.held.waitedOn[place] = heldOn;
+      }
+      specs.push({ ...spec, accountId: heldOn });
       holds.push({ accountId: heldOn, attempt: i + 1, cohort: hold.cohort, heldMs: hold.heldMs, ranOut: false });
       waitsRecorded += hold.waitedOn.length;
     }

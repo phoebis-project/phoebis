@@ -1143,10 +1143,13 @@ export const attemptEnd = (a: Pick<Attempt, 'durationMs' | 'startedAt'>): number
 /** The instant a request ends, which its completion and the records at its end date from. */
 export const requestEnd = (r: Pick<RequestLog, 'at' | 'durationMs'>): number => Date.parse(r.at) + (r.durationMs ?? 0);
 /** Whether a request failed over from its attempts and then waited out its pool's bound: its last wait names an
- *  account that none of its attempts tried. */
+ *  account that none of its attempts tried, and its hold holds more waits than the one its attempts' traces name. A
+ *  hold ahead of the first attempt can wait on an account that no attempt tried, and the row's hold then holds the
+ *  trace's waits alone. */
 export const ranOutAfterAttempts = (r: Pick<RequestLog, 'attempts' | 'held'>): boolean => {
   const last = r.held?.waitedOn.at(-1);
-  return r.attempts.length > 0 && last !== undefined && !r.attempts.some((a) => a.accountId === last);
+  const traced = r.attempts.find((a) => a.selection?.cohortHold)?.selection?.cohortHold;
+  return r.attempts.length > 0 && last !== undefined && !r.attempts.some((a) => a.accountId === last) && r.held!.waits.length > (traced?.waits.length ?? 0);
 };
 /**
  * The instant an attempt's answer lands. The ledger ends the last attempt of a request that ran its hold out behind its

@@ -52,10 +52,12 @@ for (const [at, branch, answer, id, durationMs, held, exhausted] of CLOCKS) {
     const api = new (await storyAt(at)).MockApi();
     const { requests } = await api.listRequests({ held: true, limit: 1_000 });
     // The row's code names only the kind of exhaustion that the relay answered, so the find reads the dialed run-out
-    // from its hold.
-    const row = requests.find((r) => r.attempts.length > 0 && r.held.waitedOn.length > 0 && !r.attempts.some((a) => a.accountId === r.held.waitedOn.at(-1)));
+    // from its hold: its last wait names an account that no attempt tried, past the hold its attempts' traces name. A
+    // hold ahead of the first attempt can wait on such an account too.
+    const tracedOf = (r) => [...r.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection.cohortHold ?? null;
+    const row = requests.find((r) => r.attempts.length > 0 && r.held.waitedOn.length > 0 && !r.attempts.some((a) => a.accountId === r.held.waitedOn.at(-1)) && r.held.waits.length > (tracedOf(r)?.waits.length ?? 0));
     assert.equal(row?.id, id, 'the story holds a request that waited out its bound after an attempt');
-    const traced = [...row.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection.cohortHold ?? null;
+    const traced = tracedOf(row);
     assert.ok(branch === 'a traced hold' ? traced !== null : row.attempts.length > 1, `the minute draws ${branch}`);
     assert.deepEqual([row.durationMs, row.held], [durationMs, held], 'the last wait runs out at the deadline of the first hold');
     assert.ok(row.attempts.every((a) => a.selection?.cohortHold?.heldMs !== row.held.heldMs), "no attempt's trace names the whole wait");

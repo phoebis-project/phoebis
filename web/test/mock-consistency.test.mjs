@@ -27,12 +27,15 @@ const tokensOf = (r) => r.tokens.uncachedInput + r.tokens.cacheRead + r.tokens.c
 const sum = (list, read) => list.reduce((n, x) => n + read(x), 0);
 const near = (a, b) => Math.abs(a - b) < 1e-6;
 /**
- * Whether a row ran its hold out: its last wait names an account that none of its attempts tried. The turn that ran it
- * out after its attempts answers by the kind of its exhaustion, so its code names no run-out.
+ * Whether a row ran its hold out: its last wait names an account that none of its attempts tried, and its hold holds a
+ * wait past the hold that its attempts' traces name, since a hold ahead of the first attempt can wait on an account
+ * that no attempt tried. The turn that ran it out after its attempts answers by the kind of its exhaustion, so its code
+ * names no run-out.
  */
 const ranOutRow = (r) => {
   const last = r.held?.waitedOn.at(-1);
-  return last !== undefined && !r.attempts.some((a) => a.accountId === last);
+  const traced = r.attempts.find((a) => a.selection?.cohortHold)?.selection.cohortHold;
+  return last !== undefined && !r.attempts.some((a) => a.accountId === last) && r.held.waits.length > (traced?.waits.length ?? 0);
 };
 /**
  * The instant an attempt's answer lands. The ledger ends the last dialed attempt of an exhausted request at the
@@ -1937,21 +1940,24 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const s = await story;
     const records = await decisionsOf(s);
     const from = iso(Math.min(...s.requests.map((r) => Date.parse(r.at))) - HOUR);
-    // Past the bound the relay passes each member left over in the strategy's order, by tier and then by the score of
-    // the pick: at 14:30Z nightly scores above secondary in tier 0/0/0, and overflow stands alone in tier 2/1/0. The
-    // row reads the hold that ran out, the exhaustion's own fact and the status the request was answered with, as
-    // `answer_fact` in crates/routing/src/select.rs writes it: a model no member serves 404, an untimed exhaustion
-    // behind a dialed leg 503, the cap 429 with no leg dialed, and the fast credits' 429 where the members' credits are
-    // blocked.
+    // Each wait and each selection past the bound holds on the member that the engine's `choose` takes among the
+    // members that the fit ladder keeps (`run` in crates/routing/src/select.rs): the fitting ones ahead of a least-bad
+    // one, then the best tier, then under Pace the best score of the pick. A member whose 5-hour reading stands over
+    // the pool's ceiling of 0.75 reads least bad, secondary's 0.80 at 14:30Z and nightly's 0.77 at 03:40Z, so each is
+    // passed over after overflow, which fits alone in tier 2/1/0. The wait of req_77634945-72b holds on nightly, whose
+    // score of 0.01016 tops primary's 0.00018 in tier 0/0/0. The row reads the hold that ran out, the exhaustion's own
+    // fact and the status the request was answered with, as `answer_fact` in crates/routing/src/select.rs writes it: a
+    // model no member serves 404, an untimed exhaustion behind a dialed leg 503, the cap 429 with no leg dialed, and
+    // the fast credits' 429 where the members' credits are blocked.
     const held = ['held', 60_000, 'ms'];
     const none = ['retry', 'none', 'text'];
     const RUN_OUTS = {
       '2026-09-16T14:30:00Z': {
         'req_48db1b37-495': { facts: [held, none, ['answer', 404, null]], held: ['primary', 'overflow'] },
-        'req_77634945-72b': { attempted: ['primary', 'nightly', 'secondary', 'overflow'], facts: [held, none, ['answer', 429, null]], held: ['primary', 'nightly', 'secondary', 'overflow'] },
+        'req_77634945-72b': { attempted: ['nightly', 'primary', 'overflow', 'secondary'], facts: [held, none, ['answer', 429, null]], held: ['nightly', 'primary', 'overflow', 'secondary'] },
       },
       '2026-09-20T03:40:00Z': {
-        'req_05945d59-178': { facts: [held, none, ['answer', 503, null]], held: ['primary', 'nightly', 'overflow'] },
+        'req_05945d59-178': { facts: [held, none, ['answer', 503, null]], held: ['primary', 'overflow', 'nightly'] },
         'req_151f3e2e-d99': { facts: [held, ['cause', 'extra_usage_disabled', 'text'], ['answer', 429, null]], held: ['primary', 'overflow'] },
       },
     }[at];
@@ -1965,11 +1971,6 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const heldRecords = own.filter((r) => r.outcome.kind === 'held');
       assert.deepEqual(heldRecords.map((r) => r.outcome.accountId), want.held, `${req.id}'s held records`);
       for (const r of heldRecords) assert.ok(summary(r)?.fact.some((f) => f.key === 'in_flight'), `${req.id}/${r.seq} reads its in-flight slots: ${JSON.stringify(summary(r)?.fact)}`);
-      // Each member passed over is the pick of its own selection.
-      for (const r of heldRecords.slice(req.held.waitedOn.length)) {
-        const ties = r.walk.find((w) => w.step === 'pick')?.facts.find((f) => f.key === 'ties')?.value;
-        assert.ok(ties?.includes(r.outcome.accountId), `${req.id}/${r.seq} holds on ${r.outcome.accountId} with the ties ${JSON.stringify(ties)}`);
-      }
       const exhausted = own[own.length - 1];
       assert.equal(exhausted?.outcome.kind, 'exhausted', `${req.id} ends on its answer`);
       const holds = exhausted.request.holds;
@@ -1977,6 +1978,25 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       if (want.attempted) assert.deepEqual(exhausted.request.attempted, want.attempted, `${req.id}/${exhausted.seq}'s members attempted, in the order of its held records`);
       assert.deepEqual(summary(exhausted)?.fact.map((f) => [f.key, f.value, f.unit]), want.facts, `${req.id}/${exhausted.seq}'s facts`);
       assert.equal(exhausted.outcome.exhaustion?.status, want.facts[2][1], `${req.id}/${exhausted.seq}'s status`);
+    }
+    // Each hold with no cohort that waits for a slot, a run-out's or one ahead of a first attempt, waits on the pick of
+    // its own selection and names the pick's tier, as the engine's `finish` gives it, and the row's hold names the
+    // accounts of the request's first held records.
+    const picked = records.filter((r) => r.outcome.kind === 'held' && r.outcome.hold?.cohort === null && r.outcome.hold.reason === 'cap');
+    const pickFact = (r, key) => r.walk.find((w) => w.step === 'pick')?.facts.find((f) => f.key === key)?.value;
+    const offPick = picked.filter((r) => !pickFact(r, 'ties')?.includes(r.outcome.accountId));
+    assert.deepEqual(offPick.map((r) => `${r.requestId}/${r.seq} on ${r.outcome.accountId} with the ties ${JSON.stringify(pickFact(r, 'ties'))}`), [], 'the holds that wait off their pick');
+    assert.deepEqual(picked.map((r) => [`${r.requestId}/${r.seq}`, r.outcome.tier?.map(String) ?? null]), picked.map((r) => [`${r.requestId}/${r.seq}`, pickFact(r, 'tier')]), "the holds' tiers");
+    for (const id of new Set(picked.map((r) => r.requestId))) {
+      const waitedOn = s.requests.find((x) => x.id === id).held.waitedOn;
+      const own = records.filter((r) => r.requestId === id && r.outcome.kind === 'held').sort((x, y) => x.seq - y.seq);
+      assert.deepEqual(own.slice(0, waitedOn.length).map((r) => r.outcome.accountId), waitedOn, `${id}'s hold`);
+    }
+    // The hold ahead of req_03ddc3af-4d5's one attempt waits on primary, which the attempt did not try, and the request
+    // runs nothing out behind its placement.
+    if (at === '2026-09-16T14:30:00Z') {
+      const kinds = records.filter((r) => r.requestId === 'req_03ddc3af-4d5').sort((x, y) => x.seq - y.seq).map((r) => r.outcome.kind);
+      assert.deepEqual(kinds, ['held', 'placed'], "req_03ddc3af-4d5's records");
     }
   });
 
@@ -2489,7 +2509,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
         seen.held += 1;
         assert.equal(pick?.verdict, 'chosen', walk);
         assert.ok(steps.indexOf('pick') < slot, `${walk}: no pick before the hold`);
-        assert.equal(r.candidates.find((c) => c.accountId === r.outcome.accountId)?.rank, 1, `${id}: the held-on member's rank`);
+        // A hold with no cohort waits on the pick. A cohort hold waits on its cohort's account, which the walk can drop
+        // under no_fit while rank 1 goes to the member that `choose` takes.
+        if (r.outcome.hold?.cohort === null) assert.equal(r.candidates.find((c) => c.accountId === r.outcome.accountId)?.rank, 1, `${id}: the held-on member's rank`);
       } else if (r.outcome.kind === 'exhausted') {
         seen.exhausted += 1;
         assert.deepEqual([r.walk[partitions[0]].verdict, pick?.verdict], ['none', 'none'], walk);
@@ -2527,11 +2549,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       if (!steps.some((x) => x.startsWith('rung:'))) continue;
       const set = narrowedSetOf(r);
       const pool = d.poolById.get(r.request.poolId);
-      // A move's destinations carry its gate's fit. A placement reads a fit on the members that the spent and cap
-      // partitions left.
-      // A drawn token count and a drawn hold read no fit: the generator draws their account without one, and
-      // neither takes a slot the cap could keep that choice by.
-      const unread = !d.STORY_IDS.has(r.requestId) && (r.request.flags.count || r.outcome.kind === 'held');
+      // A move's destinations carry its gate's fit. A placement and a hold read a fit on the members that the spent and
+      // cap partitions left.
+      // A drawn token count reads no fit: the generator draws its account without one, and it takes no slot the cap
+      // could keep that choice by.
+      const unread = !d.STORY_IDS.has(r.requestId) && r.request.flags.count;
       if (unread) assert.ok(set.every((c) => c.fit === null), `${r.requestId}/${r.seq} reads a fit`);
       else if (!moving(r)) {
         const read = fitReadOf(set, pool, r);
@@ -2704,6 +2726,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     for (const r of records) {
       const partitions = r.walk.find((w) => w.step === 'partitions');
       if (!partitions || !['held', 'moved', 'placed'].includes(r.outcome.kind)) continue;
+      // A cohort hold waits on its cohort's account, which the engine takes from the set ahead of the partitions.
+      if (r.outcome.kind === 'held' && r.outcome.hold?.cohort !== null) continue;
       const id = `${r.requestId}/${r.seq}`;
       const named = r.candidates.find((c) => c.accountId === r.outcome.accountId);
       assert.ok(named !== undefined, `${id}: ${r.outcome.accountId} is no candidate`);
