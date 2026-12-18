@@ -9,9 +9,9 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use phoebis_ledger::{
-    list_request_page, price_row, price_usd, request_by_id, request_events, AttemptRecord,
-    CostSplit, Direction, Funding, LiveKeys, Patterns, PlanTables, PriceRevisions, Priced,
-    RequestCursor, RequestFilter, RequestOrder, RequestRecord, RowKey, WindowShares,
+    list_request_page, price_row, request_by_id, request_events, AttemptRecord, CostSplit,
+    Direction, Funding, LiveKeys, Patterns, PlanTables, PriceRevisions, Priced, RequestCursor,
+    RequestFilter, RequestOrder, RequestRecord, RowKey, WindowShares,
 };
 use phoebis_routing::{UtilizationSample, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_OVERAGE_INCLUDED};
 use serde_json::Value;
@@ -160,17 +160,22 @@ pub(crate) struct RequestSummary {
     pub cost_usd: f64,
     /// Null for a request billed in dollars: an overage attempt, a fast answer, an API key account, a usage-based seat
     /// or no attempt.
-    /// Else an object keyed by the account's window ids, `five_hour`, `seven_day` and the model's own week where it
-    /// has one, each the serving attempt's share of that window under the account tier the attempt recorded, priced
-    /// at read time on the cost revision in force at the request's receipt with the peak band read at the attempt's
-    /// finish, or null where the account tier has no capacity on that window or the model has no weight there.
+    /// Else an object keyed by the account's window ids, `five_hour`, `seven_day` and the own week of the request's
+    /// model or of an advisor's model where it has one, each the share of that window that the serving attempt and
+    /// each advisor turn it carries spend under the account tier the attempt recorded, a turn at its own model and the
+    /// band of its own prompt. Each share is priced at read time on the cost revision in force at the request's
+    /// receipt with the peak band read at the attempt's finish. A share the cost model cannot price adds nothing, and
+    /// a window reads null where the account tier has no capacity on it or neither the request's model nor an
+    /// advisor's model has a weight there.
     /// Bounded by the serving account's shared window set as the router holds it now: a shared window the set lacks is
-    /// absent from the map, the model's own week staying. An empty object for an attempt that recorded no account
+    /// absent from the map, a model's own week staying. An empty object for an attempt that recorded no account
     /// tier. A free call under `share_reason` lists the windows its account tier sizes alone, each at zero.
     pub cost_shares: Option<BTreeMap<String, Option<f64>>>,
     /// Null for a request billed in dollars, as `cost_shares`, and for a plan-funded request the cost model cannot
-    /// price, a model without a weight. Else the serving attempt's usage as the share of the Pro 7-day window, the
-    /// cost model's units over the Pro capacity under the request's regime, whatever account tier served it.
+    /// price, on a model without a weight or with an advisor turn on one. Else the usage of the serving attempt and of
+    /// each advisor turn it carries as the share of the Pro 7-day window, a turn at its own model and the band of its
+    /// own prompt, the cost model's units over the Pro capacity under the request's regime, whatever account tier
+    /// served it.
     pub cost_equivalent: Option<f64>,
     /// `client_classifier` where `cost_shares` and `cost_equivalent` read zero by rule and the attempts the plan paid
     /// add zero dollars to `cost_usd`, for a request whose `classifier` reads `client` under a subscription window.
@@ -632,30 +637,39 @@ pub(crate) fn request_summary(
         .zip(&priced)
         .map(|(a, (_, priced))| attempt_json(a, estimated_usd(a, priced)))
         .collect();
-    // An advisor's turn joins the request's dollars alone, at its own model's cells and the band of its own prompt,
-    // under the funding, tier and speed of the attempt that carries it. The attempt's own figures read its own counts.
-    let advisors_usd = attempts
+    // An advisor's turn prices at its own model's cells and the band of its own prompt, under the funding, tier and
+    // speed of the attempt that carries it, as the session's sums key it. Each attempt's turns join the request's
+    // dollars, and the serving attempt's turns alone its shares and its Pro-week figure, as they join its session's.
+    let turns: Vec<Vec<(RowKey<'_>, Priced)>> = attempts
         .iter()
         .zip(&priced)
-        .flat_map(|(a, (attempt_key, _))| {
-            a.iterations.iter().filter_map(move |turn| {
-                let usage = turn.usage();
-                let key = RowKey {
-                    model: &turn.canonical_model,
-                    band: table.band_of(&turn.canonical_model, usage.prompt_tokens()),
-                    ..*attempt_key
-                };
-                price_usd(&shares.prices, &key, usage)
-                    .as_ref()
-                    .map(CostSplit::total)
-            })
+        .map(|(a, (attempt_key, _))| {
+            a.iterations
+                .iter()
+                .map(|turn| {
+                    let usage = turn.usage();
+                    let key = RowKey {
+                        model: &turn.canonical_model,
+                        band: table.band_of(&turn.canonical_model, usage.prompt_tokens()),
+                        ..*attempt_key
+                    };
+                    (key, price_row(&shares.prices, &shares.tables, &key, usage))
+                })
+                .collect()
         })
+        .collect();
+    let advisors_usd = turns
+        .iter()
+        .flatten()
+        .filter_map(|(_, turn)| turn.usd.as_ref().map(CostSplit::total))
         .fold(0.0, |a, b| a + b);
-    // The serving attempt's figures, `None` for a request no subscription window paid: no attempt, or a serving
-    // attempt whose funding is not plan.
+    // The serving attempt's figures with its turns', `None` for a request no subscription window paid: no attempt,
+    // or a serving attempt whose funding is not plan.
     let plan = last
         .zip(priced.last())
-        .filter(|(a, _)| a.funding() == Funding::Plan);
+        .zip(turns.last())
+        .filter(|((a, _), _)| a.funding() == Funding::Plan)
+        .map(|((_, served), turns)| (served, turns));
     RequestSummary {
         id: r.id.clone(),
         at: r.received_at,
@@ -706,9 +720,14 @@ pub(crate) fn request_summary(
             .iter()
             .filter_map(|a| a.estimated_usd)
             .fold(advisors_usd, |a, b| a + b),
-        cost_shares: plan.map(|(_, (key, priced))| cost_shares_json(key, priced)),
-        cost_equivalent: plan.and_then(|(_, (_, priced))| priced.equivalent),
-        share_reason: plan.and_then(|(_, (_, priced))| priced.share_reason.map(str::to_string)),
+        cost_shares: plan.map(|((key, priced), turns)| cost_shares_json(key, priced, turns)),
+        // A figure the cost model cannot price leaves the sum unknown, as it leaves the session's.
+        cost_equivalent: plan.and_then(|((_, priced), turns)| {
+            turns.iter().fold(priced.equivalent, |sum, (_, turn)| {
+                sum.zip(turn.equivalent).map(|(sum, figure)| sum + figure)
+            })
+        }),
+        share_reason: plan.and_then(|((_, priced), _)| priced.share_reason.map(str::to_string)),
         tier: last.and_then(|a| a.tier.clone()),
         phases: phases_json(r, attempts),
         attempts: trail,
@@ -785,12 +804,28 @@ fn bounded(
     summary
 }
 
-/// `{}` where `Priced::plan_shares` answers no map: for an attempt that recorded no account tier, since the burn route
-/// prices no share without one, and for a free call on a tier that sizes no window.
-fn cost_shares_json(key: &RowKey<'_>, priced: &Priced) -> BTreeMap<String, Option<f64>> {
-    priced
+/// The serving attempt's shares with the shares of each of its advisor `turns` added by window, a window that only a
+/// turn's model keys included. A share that the cost model cannot price adds nothing to its window, as in the session's
+/// sum, so the session's shares stay the sums of its requests'. `{}` where `Priced::plan_shares` answers no map: for an
+/// attempt that recorded no account tier, since the burn route prices no share without one, and for a free call on a
+/// tier that sizes no window.
+fn cost_shares_json(
+    key: &RowKey<'_>,
+    priced: &Priced,
+    turns: &[(RowKey<'_>, Priced)],
+) -> BTreeMap<String, Option<f64>> {
+    let mut windows = priced
         .plan_shares(key)
-        .map_or_else(BTreeMap::new, |shares| windows_json(&shares))
+        .map_or_else(BTreeMap::new, |shares| windows_json(&shares));
+    for (key, turn) in turns {
+        for (window, share) in turn.plan_shares(key).iter().flatten() {
+            let sum = windows.entry(window.to_string()).or_default();
+            if let Some(share) = share {
+                *sum = Some(sum.unwrap_or(0.0) + share);
+            }
+        }
+    }
+    windows
 }
 
 /// A sorted map keeps the order `price_shares` inserts the window ids in: `five_hour`, `seven_day`, then the model week

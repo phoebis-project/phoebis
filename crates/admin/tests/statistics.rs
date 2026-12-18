@@ -1568,6 +1568,78 @@ async fn a_requests_own_cost_holds_its_advisor_iteration_at_the_advisor_models_c
     assert!((cost - 0.212_962).abs() < 1e-12, "{shown}");
 }
 
+/// A plan-funded request's Pro-week figure and window shares hold the advisor turn of its serving attempt at the turn's
+/// own model, as its session's figures do. On the test tables in force at the clock, Sonnet 5.5 weighs 2 and Fable 5.1
+/// weighs 20, and an Ultra account holds 1,000 units on the 7-day window against the Pro week's 50. The serving
+/// attempt's 10 input and 1 output tokens of Sonnet 5.5 are 2 x (10 + 1 x 10) = 40 units and its advisor's 5 input
+/// tokens of Fable 5.1 are 20 x 5 = 100, so the request reads 140 units: 0.14 of the 7-day window and 2.8 Pro weeks. The
+/// earlier attempt's advisor turn of 20 Fable 5.1 input tokens, 400 units, joins neither figure.
+#[tokio::test]
+async fn a_plan_requests_shares_and_equivalent_hold_its_serving_attempts_advisor_turn_as_its_session_does(
+) {
+    let parts = common::admin_parts_full_test_tables(None).await;
+    let row = RequestRecord {
+        attempts: 2,
+        ..request(
+            "r-advised",
+            common::NOW - 60_000,
+            Some("desktop"),
+            "claude-sonnet-5-5",
+            "succeeded",
+            200,
+            "inference",
+        )
+    };
+    let fable_turn = |input_tokens| IterationRecord {
+        place: 1,
+        canonical_model: "claude-fable-5-1".into(),
+        input_tokens,
+        output_tokens: 0,
+        cache_read_tokens: 0,
+        cache_write_5m_tokens: 0,
+        cache_write_1h_tokens: 0,
+    };
+    let earlier = AttemptRecord {
+        tier: Some("default_claude_max_20x".into()),
+        iterations: vec![fable_turn(20)],
+        ..attempt("r-advised", "business", 529)
+    };
+    let served = AttemptRecord {
+        attempt: 2,
+        tier: Some("default_claude_max_20x".into()),
+        input_tokens: Some(10),
+        output_tokens: Some(1),
+        cache_read_tokens: None,
+        iterations: vec![fable_turn(5)],
+        ..attempt("r-advised", "business", 200)
+    };
+    parts
+        .db
+        .insert_request(&row, &[earlier, served], None)
+        .unwrap();
+    let cookie = login(&parts.app, "admin-secret").await;
+    let shown = json(get(&parts.app, "/admin/requests/r-advised", Some(&cookie)).await).await
+        ["request"]
+        .clone();
+    let close = |got: &serde_json::Value, want: f64| {
+        got.as_f64().is_some_and(|got| (got - want).abs() < 1e-12)
+    };
+    assert!(
+        close(&shown["cost_equivalent"], 2.8) && close(&shown["cost_shares"]["seven_day"], 0.14),
+        "{shown}"
+    );
+    let sessions = json(get(&parts.app, "/admin/sessions", Some(&cookie)).await).await;
+    let spend = sessions["sessions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|session| session["session_id"] == "s1")
+        .unwrap_or_else(|| panic!("no row for s1: {sessions}"))["spend"]
+        .clone();
+    assert!(close(&spend["equivalent"], 2.8), "{spend}");
+    assert_eq!(spend["shares"]["business"], shown["cost_shares"], "{spend}");
+}
+
 /// The breakdown answers the shares only where a filter names one account, so the grouped read without one asserts
 /// the Pro-week figure and the filtered read the shares.
 #[tokio::test]

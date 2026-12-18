@@ -51,6 +51,11 @@ the first release, 0.1.0.
 - An answer whose usage carries `cache_creation` as null counts its write total, `cache_creation_input_tokens`, as a
   5-minute cache write ([Pricing](statistics.md#pricing), whose paragraph on `usage.iterations` states how the router
   reads the split), where the releases up to 0.4.1 count no write for it.
+- A request's `cost_shares` and `cost_equivalent` on `GET /admin/requests` and `GET /admin/requests/{id}` hold the
+  advisor turns of its serving attempt, each turn priced at its own model and the band of its own prompt ([Plan
+  meter](statistics.md#plan-meter)), where the releases up to 0.4.1 leave them out. The values of both rise for a
+  request with an advisor turn, a model week that the advisor's model alone draws joins `cost_shares`, and a session's
+  `equivalent` on `GET /admin/sessions` equals the sum of its requests' `cost_equivalent`.
 
 ## 0.4.1
 
