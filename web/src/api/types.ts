@@ -1036,8 +1036,9 @@ export interface RequestLog {
   compaction: string | null;
   contextCompacted: string | null;
   /**
-   * The serving attempt's usage as the share of the Pro 7-day window, whatever account tier served it: the Pro-week
-   * figure. Null for a billed request and for a plan-funded request on a model without a weight.
+   * The usage of the serving attempt and of each advisor turn it carries as the share of the Pro 7-day window, a turn
+   * at its own model, whatever account tier served it: the Pro-week figure. Null for a billed request and for a
+   * plan-funded request on a model without a weight or with an advisor turn of its serving attempt on one.
    */
   costEquivalent: number | null;
   costShares: CostShares | null;
@@ -2341,8 +2342,9 @@ export interface SessionSpendPart {
   billedUsd: Record<string, number>;
   /** The dollars each serving account billed, an account with none left out. */
   billedUsdByAccount: Record<string, number>;
-  /** The Pro 7-day share of the usage of the set's requests, each advisor turn included, so it can read above the sum
-   *  of the requests' own Pro-week figures. Null where a request priced nothing and 0 with no plan-funded request. */
+  /** The Pro 7-day share of the usage of the set's plan-funded serving attempts and of each advisor turn they carry,
+   *  the sum of the requests' own Pro-week figures. Null where a request priced nothing and 0 with no plan-funded
+   *  request. */
   equivalent: number | null;
   requests: number;
   /** Per account, its own windows' shares under the tier the serving attempt recorded. Every plan-funded request
