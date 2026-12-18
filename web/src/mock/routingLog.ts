@@ -9,7 +9,6 @@ import { lookup } from '@/lib/counts';
 import { servingAttempt } from '@/lib/dimensions';
 import { placementHit } from '@/lib/format';
 import { recipeFiler } from '@/lib/keepalive';
-import { SHED_MARK_SHARE } from '@/lib/presets';
 import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
 import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
@@ -34,6 +33,8 @@ const FAILOVER_REASONS = ['cooldown', 'fast_lane'];
 const FIVE_HOURS = 5 * HOUR;
 /** How long a booking lives before the purge expires it, the router's `IN_FLIGHT_RECLAIM_MS`. */
 const RESERVATION_MS = HOUR;
+/** The share of a round's burn sum that its marks leave on the account's unmarked priced pins, as the router's. */
+const SHED_MARK_SHARE = 0.1;
 
 /**
  * The share of each plan window one written token takes, as the story's tiers price a rewrite: a Fable token at the

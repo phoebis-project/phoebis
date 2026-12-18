@@ -1,5 +1,5 @@
-import type { AccountPatch, Api, CreateGuardrailInput, CreateKeyInput, CreatePoolInput, KeyInput, PoolInput } from './client';
-import type { GuardrailPatch, GuardrailRange, GuardrailTestInput, OverviewRange } from './client';
+import type { AccountPatch, Api, CreateKeyInput, CreatePoolInput, KeyInput, PoolInput } from './client';
+import type { GuardrailInput, GuardrailPatch, GuardrailRange, GuardrailTestInput, OverviewRange } from './client';
 import * as d from './decode';
 import type { Account, AccountCatalog, AccountInput, AnalyticsGroup, AnalyticsGroupBy, AnalyticsQuery, AnalyticsSeries, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, FeatureCallQuery, PairingConfirmed, PairingInput, PairingPreview, PairingStart, RequestDetail, RequestQuery, RoutingLogQuery, SessionInfo } from './types';
 import { clock } from '@/lib/clock';
@@ -290,7 +290,7 @@ export class HttpApi implements Api {
   };
   confirmPairing = async (pairingId: string): Promise<PairingConfirmed> => d.decodePairingConfirmed(await call('POST', `/admin/oauth/sessions/${enc(pairingId)}/confirm`));
   createAccount = async (input: AccountInput): Promise<Account> => d.decodeAccount(await call('POST', '/admin/accounts', { id: input.id, kind: input.kind, label: input.label, secret: input.secret }, DIALOG_WRITE));
-  createGuardrail = async (input: CreateGuardrailInput) => d.decodeGuardrail(await call('POST', '/admin/guardrails', { ...d.encodeGuardrail(input), id: slug(input.name) }, DIALOG_WRITE));
+  createGuardrail = async (input: GuardrailInput) => d.decodeGuardrail(await call('POST', '/admin/guardrails', { ...d.encodeGuardrail(input), id: slug(input.name) }, DIALOG_WRITE));
   createKey = async (input: CreateKeyInput): Promise<CreatedApiKey> => d.decodeCreatedKey(await call('POST', '/admin/keys', { ...d.encodeKey(input), id: slug(input.name) }, DIALOG_WRITE));
   createPool = async (input: CreatePoolInput) => d.decodePool(await call('POST', '/admin/pools', { ...d.encodePool(input), id: slug(input.name) }, DIALOG_WRITE));
   deleteAccount = (accountId: string) => call<void>('DELETE', `/admin/accounts/${enc(accountId)}`);

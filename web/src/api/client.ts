@@ -84,8 +84,6 @@ export interface CreateKeyInput extends KeyInput {
   guardrails?: never;
 }
 
-export type CreateGuardrailInput = GuardrailInput;
-
 export interface CreatePoolInput extends PoolInput {
   guardrails?: never;
 }
@@ -222,7 +220,7 @@ export interface Api {
   completePairing(pairingId: string, input: PairingInput): Promise<PairingPreview>;
   confirmPairing(pairingId: string): Promise<PairingConfirmed>;
   createAccount(input: AccountInput): Promise<Account>;
-  createGuardrail(input: CreateGuardrailInput): Promise<Guardrail>;
+  createGuardrail(input: GuardrailInput): Promise<Guardrail>;
   createKey(input: CreateKeyInput): Promise<CreatedApiKey>;
   createPool(input: CreatePoolInput): Promise<Pool>;
   /** Removes the account from every pool and deletes it; its request history stays in the ledger. */

@@ -1,7 +1,7 @@
 import type { Account, Pool, ProtectFableAllowance } from '@/api/types';
 import { noun, percentText, plural } from './format';
 import { isPaidSource, minuteSpan, windowOf } from './quota';
-import { atFableLine, atWeeklyCeiling, speedWord } from './selection';
+import { speedWord } from './selection';
 import { WINDOW_SHORT } from './windows';
 
 export type SheddingPreset = 'balanced' | 'conservative' | 'custom' | 'fast';
@@ -39,9 +39,6 @@ export function sheddingPresetOf(p: Pick<Pool, 'burnAverageSeconds' | 'shedCap' 
 export function failoverPresetOf(p: Pick<Pool, 'inFlightCap' | 'retryInPlaceSeconds'>): FailoverPreset {
   return presetOf(FAILOVER_PRESETS, (v) => v.inFlightCap === p.inFlightCap && v.retryInPlaceSeconds === p.retryInPlaceSeconds);
 }
-
-/** The share of a round's burn sum that its marks leave on the account's unmarked priced pins, as the router's. */
-export const SHED_MARK_SHARE = 0.1;
 
 /** Each member whose account loaded, with that account, in the order the Members group lists them: by priority, then
  *  by label. */
@@ -140,6 +137,15 @@ export interface WeeklyPreview {
   migrate: boolean;
   protect: ProtectFableAllowance;
 }
+
+/** Whether a weekly reading stands at the weekly ceiling line: a ceiling under 1 and the reading at or over it. */
+const atWeeklyCeiling = (used: number, ceiling: number): boolean => ceiling < 1 && used >= ceiling;
+
+/**
+ * Whether a 7-day reading stands at the Fable line that the pools route serves: a line at all, the reading under 1,
+ * since at the 7-day wall the rules of a spent window decide, and the 7-day room under the line.
+ */
+const atFableLine = (week: number, fableLine: number | null): boolean => fableLine !== null && week < 1 && 1 - week < fableLine;
 
 /**
  * The weekly group's dry run, replayed from the data the routes serve: each member's 7-day and Fable readings from the

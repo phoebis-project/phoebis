@@ -50,15 +50,6 @@ export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
  */
 const PLACEMENT_RUNGS: readonly MemberFit[] = ['fits', 'rewrite_only', 'least_bad', 'ending', 'at_ceiling', 'spent', 'fable_reserved'];
 
-/** Whether a weekly reading stands at the weekly ceiling line: a ceiling under 1 and the reading at or over it. */
-export const atWeeklyCeiling = (used: number, ceiling: number): boolean => ceiling < 1 && used >= ceiling;
-
-/**
- * Whether a 7-day reading stands at the Fable line that the pools route serves: a line at all, the reading under 1,
- * since at the 7-day wall the rules of a spent window decide, and the 7-day room under the line.
- */
-export const atFableLine = (week: number, fableLine: number | null): boolean => fableLine !== null && week < 1 && 1 - week < fableLine;
-
 /**
  * Whether the router refuses a fresh session on an eligible member, by the line that the pools route serves on it: at
  * the ceiling line, and at the Fable line of a pool at `refuse`. The line is the router's close, which the fit words a

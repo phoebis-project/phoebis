@@ -1,4 +1,4 @@
-import type { AccountPatch, Api, CreateGuardrailInput, CreateKeyInput, CreatePoolInput, KeyInput, PoolInput } from '@/api/client';
+import type { AccountPatch, Api, CreateKeyInput, CreatePoolInput, KeyInput, PoolInput } from '@/api/client';
 import type { GuardrailInput, GuardrailPatch, GuardrailRange, GuardrailTestInput, OverviewRange } from '@/api/client';
 import { decodeLimitResets, decodeResetUse, decodeSettings, keyStatusOf, perFeature, strOrNull } from '@/api/decode';
 import { decodeStreamCut } from '@/api/decode';
@@ -1046,7 +1046,7 @@ export class MockApi implements Api {
    * names one. The presets list holds each preset's current version alone, so a version it takes is the one `preset`
    * reads.
    */
-  async createGuardrail(input: CreateGuardrailInput): Promise<Guardrail> {
+  async createGuardrail(input: GuardrailInput): Promise<Guardrail> {
     if (input.presetVersion !== undefined && input.preset === undefined) throw new ApiError(400, 'preset_version needs preset', null);
     const preset = input.preset === undefined ? undefined : PRESETS.find((p) => p.id === input.preset);
     // The client sends the id it derives from the name, so a name already taken is an id already taken.

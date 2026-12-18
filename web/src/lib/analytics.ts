@@ -1,5 +1,5 @@
 import type { Api } from '@/api/client';
-import type { Account, AccountRollup, AnalyticsGroup, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, BurnUnit, FundedSum, HeldPoint, PinMigrationReason, PinReleaseReason, Placement, PlacementRow, Reconciliation, RewritesAnswer, SubscriptionCosts, WindowSample } from '@/api/types';
+import type { Account, AccountRollup, AnalyticsGroup, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, BurnUnit, FundedSum, HeldPoint, MemberLine, PinMigrationReason, PinReleaseReason, Placement, PlacementRow, Reconciliation, RewritesAnswer, SubscriptionCosts, WindowSample } from '@/api/types';
 import type { AnalyticsAddress } from '@/lib/address';
 import { MODEL_WEEK_TIERS, tierCapacity, type CostWindow, type FiguredPoint } from '@/lib/costs';
 import { has, lookup } from '@/lib/counts';
@@ -13,7 +13,7 @@ import { windowHint } from '@/lib/windows';
  * The word of each line, which names an account that the line closes as its fit, its partition, the obstacle of a
  * refusal and the reason of a move off it.
  */
-export const LINE_LABEL = { at_ceiling: 'at ceiling', fable_reserved: 'Fable reserved' } as const;
+export const LINE_LABEL = { at_ceiling: 'at ceiling', fable_reserved: 'Fable reserved' } as const satisfies Record<MemberLine, string>;
 
 /** Why a session's pin moved, as the pool card's moves tile, the rewrites legend and the routing log word it. */
 export const PIN_MIGRATION_LABEL: Record<PinMigrationReason, string> = {
