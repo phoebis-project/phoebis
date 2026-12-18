@@ -240,7 +240,12 @@ sends before a large file reaches the wire. It finishes by running
 dials by name, which `ANTHROPIC_BASE_URL` cannot redirect, so `scripts/capture/mkcerts.sh` writes a throwaway CA into
 the output directory and every client run gets `HTTPS_PROXY` pointed at `scripts/capture/control_receiver.py` and
 `NODE_EXTRA_CA_CERTS` at that CA. `scripts/capture/drive_login.py` runs the client's `/login`, `/status` and `/usage` in
-a pseudo-terminal with no human at it, pasting a dummy code the receiver accepts. The capture runs in two variants: into
+a pseudo-terminal with no human at it, pasting a dummy code the receiver accepts and, behind a `#`, the state that the
+client's sign-in form takes: the `state` parameter of an authorize address that carries one, and otherwise the whole
+query of the address. Build 2.1.352 shows the short address `https://claude.ai/oauth/authorize?z-<43 characters>`, and
+its form takes the whole query, `z-` included, though its code grant then carries a state of the client's own, which
+the address does not show. The form refuses a code without the `#` part, as build 2.1.351 refused the bare code with
+the line `That doesn't look like the full code.` under its paste box. The capture runs in two variants: into
 `control/` with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, as the compared inference runs and the count runs have it,
 and into `control-unflagged/` without it. Each variant runs three phases, a login with a Claude account, a login with a
 Console account and a print-mode run whose stored token has expired so it starts with the refresh grant, each recorded
@@ -337,9 +342,10 @@ the table after any accepted re-pin.
 - Live acceptance by Anthropic of any request the relay emits, and any account-restriction consequence.
 - Outbound gzip on the wire (gated by the exact first-party host).
 - Session resumption over longer sessions. None was observed within the capture windows.
-- The Console login's client id and scopes. The 2.1.310 Console authorize URL carries the client id
-  `41077d10-94b8-4194-be48-d251e9eb21b4` with the scopes `user:profile user:inference`, where the router's Console
-  pairing sends the claude.ai client id and the full login scope list.
+- The Console login's client id and scopes. Build 2.1.352 shows the Console sign-in address
+  `https://platform.claude.com/oauth/authorize?` with a query of 44 characters and no client id, scope list or `state`
+  parameter, and its code grant carries the client id `41077d10-94b8-4194-be48-d251e9eb21b4`, where the router's
+  Console pairing sends the claude.ai client id and the full login scope list.
 - The paths under `/api/frame/` that no capture and no session sent. A session of Claude Code 2.1.327 that ran with
   `CLAUDE_CODE_ARTIFACT_ASSETS=1`, `CLAUDE_CODE_ARTIFACT_DB=1`, `CLAUDE_CODE_ARTIFACT_PRESENCE=1`,
   `CLAUDE_CODE_ARTIFACT_ROOM=1`, `CLAUDE_CODE_ARTIFACT_SHARE=1` and `CLAUDE_CODE_ARTIFACT_VERSIONS=1` in its environment
@@ -354,6 +360,10 @@ the table after any accepted re-pin.
   reads or changes a page's sharing.
 - The quota-wall usage variant of token counting on the wire. The Read tool's pre-turn count is the measured one
   (`count.json` and the three `count_*.http` heads under the fixtures).
+- The sign-in address of build 2.1.352 against the one that the router's pairing builds. The build shows
+  `https://claude.ai/oauth/authorize?` with a query of 45 characters and no client id, scope list or `state` parameter,
+  where the router's pairing builds the profile's authorize address with its client id, its login scopes and a state.
+  No capture shows which of the two the upstream takes.
 - The usage read under `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. With the switch set the `/usage` dialog opens on
   the row `Error: Failed to load usage data` and no request reaches the wire, so `control_usage.http` is the read of
   the capture variant without the switch.
