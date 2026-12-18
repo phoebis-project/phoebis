@@ -425,9 +425,9 @@ pub struct RequestObserved {
     /// The class and hint facts read at admission, structured; `headers` carries the same hint headers
     /// unstructured, as the caller spelled them.
     pub client: ClientFacts,
-    /// Decided at admission from the body and the key's effective setting; `None` for a request that did not ask
-    /// for a server-side check and for a refusal published before the body was read. The ledger records a
-    /// `body_shape` refusal before any dispatch as `BodyShape` whatever this says.
+    /// Decided at admission from the body's `safeguards` member, `None` for a request that did not ask for a
+    /// server-side check and for a refusal published before the body was read. The ledger records a `body_shape`
+    /// refusal before any dispatch as `BodyShape` whatever this says.
     pub auto_mode: Option<AutoMode>,
     /// What the fork detection read, both members `None` for a refusal published before the climb ran.
     pub fork: Fork,

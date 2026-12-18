@@ -208,9 +208,8 @@ pub fn make_recipe(
         }
     }
     // A retained body carries the turn's own pending tool use in its `safeguards` member: a probe replaying it
-    // would ask for a verdict on an action already decided, whatever the pool's setting says. The cut tells an
-    // absent member from one the raw walk cannot reach (an escaped spelling) or would leave behind (a second one),
-    // and neither is retained.
+    // would ask for a verdict on an action already decided. The cut tells an absent member from one the raw walk
+    // cannot reach (an escaped spelling) or would leave behind (a second one), and neither is retained.
     match phoebis_cch::cut_sole_top_level_member(&mut edited, "safeguards") {
         Ok(Cut::Absent | Cut::Removed) => {}
         Ok(Cut::Repeated | Cut::Unreachable) | Err(_) => return Err(Reason::InvalidRequest),
