@@ -7394,10 +7394,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     });
   }
   {
-    // No member of all fits a fresh session in this stub: primary and nightly read rewrite only, nightly a tier down
-    // with the longer runway, secondary winds down with the best score, and the metered overflow reads least bad on a
-    // full bucket. So the router lands on nightly across the tiers, where the score and the tier walk would name
-    // secondary. In work studio, a plan, reads its window spent behind the annex, which fits.
+    // No member of all fits a fresh session in this stub, and none stands at a line: primary and nightly read rewrite
+    // only, nightly a tier down with the longer runway, secondary winds down with the best score, and the metered
+    // overflow reads least bad on a full bucket. So the router lands on nightly across the tiers, where the score and
+    // the tier walk would name secondary. In work studio, a plan, reads its window spent behind the annex, which fits.
     const HOUR = 3_600_000;
     const end = (await api.listAccounts()).find((a) => a.id === 'secondary')?.subscription?.endsAt ?? '';
     const fits = {
@@ -7409,7 +7409,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       studio: { regimeFits: [{ fit: 'spent', regime: null, runwayMs: null }] },
     };
     const { listPools } = api;
-    api.listPools = async () => (await listPools.call(api)).map((p) => (p.id === 'all' || p.id === 'work' ? { ...p, members: p.members.map((x) => ({ ...x, eligible: 'eligible', ...fits[x.accountId] })) } : p));
+    api.listPools = async () => (await listPools.call(api)).map((p) => (p.id === 'all' || p.id === 'work' ? { ...p, members: p.members.map((x) => ({ ...x, eligible: 'eligible', line: null, ...fits[x.accountId] })) } : p));
     const fitted = await mount('/pools');
     api.listPools = listPools;
     const rowOf = (name, label) => {

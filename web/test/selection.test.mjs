@@ -469,6 +469,27 @@ test('a spent member that the route serves at a refusing line is never next, and
   assert.deepEqual(steering([week('fable_reserved'), fitted('fable', 0, 'fable_reserved', null, 0.01, 'fable_reserved')], [weekEnding, account('fable')]), ['fable'], 'the router drops the spent member at the line inside its wind-down the same way, so the steady member at the line leads the better score');
 });
 
+test('a member that the route serves at the ceiling line reads that line in its row, whatever its fit reads', () => {
+  // Spare reads `fits`, as the route answers a member with no priced tier, beside the better score.
+  const pair = [account('open'), account('spare')];
+  const [tier] = selectionOrder(pool('pace', 'allow', [fitted('open', 0, 'fits', null, 0.01), fitted('spare', 0, 'fits', null, 0.09, 'at_ceiling')]), pair, NOW, null);
+  assert.deepEqual(
+    tier.placements.map((p) => [p.account.id, p.lastResort, p.rank]),
+    [
+      ['open', null, 1],
+      ['spare', 'at_ceiling', 2],
+    ],
+    'the row reads the line and ranks on its rung behind the member that fits',
+  );
+});
+
+test('on a pool at steer a member that the route serves at the Fable line is not next beside an open member, whatever its fit reads', () => {
+  // Fable reads `fits`, as the route answers a member with no priced tier, beside the better score.
+  const pair = [account('open'), account('fable')];
+  const members = [fitted('open', 0, 'fits', null, 0.01), fitted('fable', 0, 'fits', null, 0.09, 'fable_reserved')];
+  assert.deepEqual(selectionOrder(pool('pace', 'allow', members, { protectFableAllowance: 'steer' }), pair, NOW, null)[0].next, ['open'], 'the router passes the member at the Fable line over while another member is open');
+});
+
 test('the count of members that take fresh sessions leaves out a member at a refusing line', () => {
   const pair = [account('open'), account('ceiling')];
   const refusing = at(pool('pace', 'allow', [fitted('open', 0, 'fits', null, 0.01), fitted('ceiling', 0, 'at_ceiling', null, 0.05, 'at_ceiling')]), 'active');

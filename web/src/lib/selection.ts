@@ -19,7 +19,7 @@ export const INELIGIBLE_LABEL: Record<Ineligible, string> = { budget: 'at budget
 
 /**
  * Why an eligible member takes a fresh session only once no better member can, or none at a line that refuses one: the
- * word of its fit.
+ * word of the line that the pools route serves on it, else the word of its fit.
  */
 export type LastResort = Exclude<MemberFit, 'fits'>;
 export const LAST_RESORT_LABEL: Record<LastResort, string> = {
@@ -43,11 +43,10 @@ export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
 /**
  * The rungs a fresh session lands on, best first. A member's worst word takes the order of `MEMBER_FIT_VALUES`, but
  * `fable_reserved` trails `spent` here: on a pool at `steer` the router passes a member at the Fable line over ahead of
- * the fit ladder while another member is open to the session, a spent one among them. A spent member that the pools
- * route serves at that line shares the rung of `fable_reserved`, since the router passes it over with the members at
- * that line. A member inside its wind-down ranks last on the rung of `spent` as on the rung of `fable_reserved`, since
- * the router's last partition drops a member inside its wind-down on each rung while another is left. Inside the
- * wind-down the fit reads `ending` in place of `fits`, `rewrite_only` and `least_bad`.
+ * the fit ladder while another member is open to the session, a spent one among them. A member inside its wind-down
+ * ranks last on the rung of `spent` as on the rung of `fable_reserved`, since the router's last partition drops a
+ * member inside its wind-down on each rung while another is left. Inside the wind-down the fit reads `ending` in place
+ * of `fits`, `rewrite_only` and `least_bad`.
  */
 const PLACEMENT_RUNGS: readonly MemberFit[] = ['fits', 'rewrite_only', 'least_bad', 'ending', 'at_ceiling', 'spent', 'fable_reserved'];
 
@@ -252,16 +251,13 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
   /**
    * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's place in
    * `PLACEMENT_RUNGS`, and a placement with none among the fitting ones. The router lands on the best rung before it
-   * picks a tier, so a member trails every better member of every tier. On a pool at `steer` a spent member whose
-   * served line reads `fable_reserved` takes the place of `fable_reserved`, and a placement on the rung of `spent` or of
+   * picks a tier, so a member trails every better member of every tier. A placement on the rung of `spent` or of
    * `fable_reserved` inside its wind-down takes half a step past it, behind the rung's other placements.
    */
-  const rungOf = (member: Pick<PoolMember, 'line'>, lastResort: LastResort | null, end: number | null) => {
+  const rungOf = (lastResort: LastResort | null, end: number | null) => {
     if (lastResort === null) return 0;
-    const lined = lastResort === 'spent' && pool.protectFableAllowance === 'steer' && member.line === 'fable_reserved';
-    const word = lined ? 'fable_reserved' : lastResort;
-    const rung = PLACEMENT_RUNGS.indexOf(word);
-    return (word === 'spent' || word === 'fable_reserved') && windingDown(pool, end, now) ? rung + 0.5 : rung;
+    const rung = PLACEMENT_RUNGS.indexOf(lastResort);
+    return (lastResort === 'spent' || lastResort === 'fable_reserved') && windingDown(pool, end, now) ? rung + 0.5 : rung;
   };
   const built = tiers.map(({ group, priority }) => {
     const placements: Placement[] = pool.members
@@ -270,7 +266,9 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
         const account = byId.get(m.accountId);
         if (!account) return [];
         const ineligible = m.eligible === 'eligible' ? null : m.eligible;
-        const lastResort = ineligible === null ? resortOf(regimeFitOf(m, regime)) : null;
+        // The router closes a member at its served line ahead of the fit, which words a spent window ahead of the line
+        // and reads `fits` on a member with no priced tier, so the line's word takes the place of the fit's.
+        const lastResort = ineligible === null ? (m.line ?? resortOf(regimeFitOf(m, regime))) : null;
         const end = endOf(account, now);
         return [
           {
@@ -286,7 +284,7 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
             pins: m.activePins,
             rank: null,
             refused: ineligible === null && refusedAt(pool, m),
-            rung: rungOf(m, lastResort, end),
+            rung: rungOf(lastResort, end),
           },
         ];
       });
@@ -329,8 +327,7 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
       previous = { deferred: p.deferred, rung: p.rung, runway, score };
     }
     const ordered = [...eligible, ...placements.filter((p) => p.ineligible !== null).sort((a, b) => a.account.label.localeCompare(b.account.label))];
-    // A refused member can share the settled rung and its rank, as one spent on its 7-day window beside one spent on
-    // its 5-hour window alone does.
+    // Only a member that no line refuses is `next`, whatever rank it shares on the settled rung.
     const taking = eligible.filter((p) => !p.refused);
     const lead = taking.find((p) => p.rung === settled && runwayFor(p) === longest)?.rank;
     const next = !nextFound && lead !== undefined ? taking.filter((p) => p.rank === lead).map((p) => p.account.id) : [];
