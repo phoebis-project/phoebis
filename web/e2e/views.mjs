@@ -13776,8 +13776,11 @@ async function sessionsFoldLine(theme) {
 
 /**
  * The Sessions table's fork badge against the row's other badges: it reads `fork` alone at the head of the client line
- * under the session id, in the face of the Status badges. Both seeds record a fork, so both passes measure the fork
- * badge, and only the mock's pass fails when none is drawn.
+ * under the session id, in the face of the Status badges, or of the Cache badges where no Status cell draws one. The
+ * router seed's one session that a mod reports has ended, and the view leaves a finished row out by default, so the
+ * Status cells of its rows draw the muted `unreported` alone. `sessionsRowBadges` holds the Status badge in the face of
+ * the Cache badge on the mock's rows. Both seeds record a fork, so both passes measure the fork badge, and only the
+ * mock's pass fails when none is drawn.
  */
 async function sessionForkMark(theme) {
   const say = (what) => failures.push(`${theme} /sessions: ${what}`);
@@ -13788,8 +13791,8 @@ async function sessionForkMark(theme) {
       return `${s.fontFamily}/${s.fontSize}/${s.lineHeight}/${s.paddingTop}/${s.paddingLeft}`;
     };
     const heads = [...document.querySelectorAll('.sessions-table thead th')].map((th) => th.textContent?.trim());
-    const status = heads.indexOf('Status');
     const rows = [...document.querySelectorAll('.sessions-table tbody tr.srow')];
+    const badgeOf = (head) => (heads.includes(head) ? rows.map((r) => r.children[heads.indexOf(head)]?.querySelector('.badge')).find(Boolean) : undefined);
     const fork = document.querySelector('.sessions-table .srow__fork');
     // The badge sits under the id's line, so its middle lies below that line's bottom.
     const below = (() => {
@@ -13799,8 +13802,9 @@ async function sessionForkMark(theme) {
       const box = fork.getBoundingClientRect();
       return (box.top + box.bottom) / 2 > line.bottom;
     })();
-    const rowBadge = rows.map((r) => r.children[status]?.querySelector('.badge')).find(Boolean);
-    return { below, forkBadge: face(fork), rowFace: face(rowBadge) };
+    const statusBadge = badgeOf('Status');
+    const rowBadge = statusBadge ?? badgeOf('Cache');
+    return { below, forkBadge: face(fork), rowFace: face(rowBadge), rowFrom: statusBadge ? 'Status' : rowBadge ? 'Cache' : null };
   });
   measurements.push(`${theme} /sessions fork mark ${JSON.stringify(read)}`);
   if (read.forkBadge === null) {
