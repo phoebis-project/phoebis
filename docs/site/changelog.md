@@ -63,6 +63,13 @@ the first release, 0.1.0.
   `equivalent` on `GET /admin/sessions` equals the sum of its requests' `cost_equivalent`.
 - The pool dialog's 5-hour shedding part shows no Preview line ([Pools](console.md#pools)), where the releases up to
   0.4.1 replay a 5-hour round there from the pool's pins.
+- The router is re-pinned on Claude Code 2.1.352 ([The pinned client build](development.md#the-pinned-client-build)).
+  Each connection toward the upstream offers the signature algorithms `mldsa65`, `mldsa87` and `mldsa44` at the head of
+  the list in its ClientHello, on both planes. The router's usage read, its read of the limit resets and its use of a
+  reset carry the user agent `claude-cli/2.1.352 (external, cli)`, and its profile, roles and models reads carry
+  `claude-code/2.1.352`. `GET /admin/settings` and `GET /admin/system` answer the profile
+  `claude-code-2.1.352-linux-x64`. The releases up to 0.4.1 offer none of the three algorithms, name 2.1.310 in those
+  agents and answer the profile `claude-code-2.1.310-linux-x64`.
 
 ## 0.4.1
 
