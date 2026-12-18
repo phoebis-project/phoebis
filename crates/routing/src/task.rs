@@ -3892,14 +3892,10 @@ fn session_runways(
             .any(|candidate| candidate.account_id == account_id)
             .then(|| {
                 // `run` sends the next request of a session that the record's bind holds to the recorded account.
-                let held = record
-                    .bind
-                    .as_ref()
-                    .is_some_and(|bind| bind.class == BindClass::Hold)
-                    .then(|| SelectRequest {
-                        portability: Portability::Hold,
-                        ..request.clone()
-                    });
+                let held = record.held().then(|| SelectRequest {
+                    portability: Portability::Hold,
+                    ..request.clone()
+                });
                 let (runway_ms, window) = read(held.as_ref().unwrap_or(&request), account_id);
                 OwnRunway {
                     runway_ms,
@@ -4739,13 +4735,7 @@ impl Task {
                     if off_spent || off_line {
                         // A session of the hold class keeps its account under both rules, and a steering line serves
                         // it there.
-                        let keep = |pin: &PinRow| {
-                            !lane_is_fast(&pin.lane)
-                                && pin
-                                    .bind
-                                    .as_ref()
-                                    .is_none_or(|bind| bind.class != BindClass::Hold)
-                        };
+                        let keep = |pin: &PinRow| !lane_is_fast(&pin.lane) && !pin.held();
                         // The ask writes no state, so the pins of one pool and one judged window share one read of
                         // the lines.
                         let mut closes: HashMap<(&str, &str), bool> = HashMap::new();
@@ -6267,10 +6257,9 @@ impl Task {
         // above 0, and only its other reset tells the second fall from the first.
         if selection.is_some() && conversation {
             let full = after
-                .bind
-                .as_ref()
-                .filter(|bind| bind.class == BindClass::Hold)
-                .and_then(|_| snapshot.key_pool(&after.key_id))
+                .held()
+                .then(|| snapshot.key_pool(&after.key_id))
+                .flatten()
                 .and_then(|pool| {
                     standing_runway(
                         &self.state,

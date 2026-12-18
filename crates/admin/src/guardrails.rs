@@ -441,6 +441,16 @@ fn preset_view(preset: &Preset) -> GuardrailPresetView {
     }
 }
 
+/// The preset `id` at `version`, or the `400` that a create and an edit answer for a version the build does not ship.
+fn shipped_version(id: &str, version: u32) -> Result<&'static Preset, Response> {
+    Preset::at(id, version).ok_or_else(|| {
+        failure(
+            StatusCode::BAD_REQUEST,
+            &format!("preset_version is not a shipped version of {id}"),
+        )
+    })
+}
+
 /// `Condition::from_words` over the list, the refusal `conditions[{i}]: {reason}` or `conditions holds 1 to 16
 /// entries`. The count is checked first, so a list of the wrong length names its length before any of its conditions.
 fn parse_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
@@ -670,12 +680,7 @@ pub(crate) async fn create(
                         })?;
                     match input.preset_version {
                         None => Ok(current),
-                        Some(version) => Preset::at(preset_id, version).ok_or_else(|| {
-                            failure(
-                                StatusCode::BAD_REQUEST,
-                                &format!("preset_version is not a shipped version of {preset_id}"),
-                            )
-                        }),
+                        Some(version) => shipped_version(preset_id, version),
                     }
                 })
                 .transpose()?;
@@ -1037,12 +1042,7 @@ pub(crate) async fn patch(
                 let Some(stamp) = row.preset.as_mut() else {
                     return Err(failure(StatusCode::BAD_REQUEST, "guardrail has no preset"));
                 };
-                if Preset::at(&stamp.id, version).is_none() {
-                    return Err(failure(
-                        StatusCode::BAD_REQUEST,
-                        &format!("preset_version is not a shipped version of {}", stamp.id),
-                    ));
-                }
+                shipped_version(&stamp.id, version)?;
                 stamp.version = version;
             }
             apply(&mut row, &input)?;

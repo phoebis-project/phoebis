@@ -233,6 +233,13 @@ impl PinRow {
     pub fn account_bound(&self) -> bool {
         self.bind.is_some()
     }
+
+    /// Whether the pin's session holds account state of the class `hold`, which a move fails.
+    pub fn held(&self) -> bool {
+        self.bind
+            .as_ref()
+            .is_some_and(|bind| bind.class == BindClass::Hold)
+    }
 }
 
 /// What the router keeps of an agent whose pin left, for a placement of that agent to read in place of a fresh
@@ -277,6 +284,13 @@ impl LapsedAgentRow {
     /// Whether the session held account state when the pin was taken.
     pub fn account_bound(&self) -> bool {
         self.bind.is_some()
+    }
+
+    /// Whether the session held account state of the class `hold` when the pin was taken.
+    pub fn held(&self) -> bool {
+        self.bind
+            .as_ref()
+            .is_some_and(|bind| bind.class == BindClass::Hold)
     }
 }
 

@@ -623,53 +623,51 @@ pub(crate) fn request_summary(
 ) -> RequestSummary {
     let last = attempts.last();
     let table = shares.prices.in_force(r.received_at);
-    let priced: Vec<(RowKey<'_>, Priced)> = attempts
+    let priced: Vec<_> = attempts
         .iter()
         .map(|a| {
             let key = RowKey::of_attempt(r, a, table, shares.now);
             let mut priced = price_row(&shares.prices, &shares.tables, &key, a.usage());
             priced.usd = table.with_web_search(priced.usd, a.web_search_requests.unwrap_or(0));
-            (key, priced)
+            // An advisor's turn prices at its own model's cells and the band of its own prompt, under the funding,
+            // tier and speed of the attempt that carries it, as the session's sums key it. Each attempt's turns join
+            // the request's dollars, and the serving attempt's turns alone its shares and its Pro-week figure, as they
+            // join its session's.
+            let turns: Vec<(RowKey<'_>, Priced)> = a
+                .iterations
+                .iter()
+                .map(|turn| {
+                    let usage = turn.usage();
+                    let turn_key = RowKey {
+                        model: &turn.canonical_model,
+                        band: table.band_of(&turn.canonical_model, usage.prompt_tokens()),
+                        ..key
+                    };
+                    (
+                        turn_key,
+                        price_row(&shares.prices, &shares.tables, &turn_key, usage),
+                    )
+                })
+                .collect();
+            (key, priced, turns)
         })
         .collect();
     let trail: Vec<Attempt> = attempts
         .iter()
         .zip(&priced)
-        .map(|(a, (_, priced))| attempt_json(a, estimated_usd(a, priced)))
+        .map(|(a, (_, priced, _))| attempt_json(a, estimated_usd(a, priced)))
         .collect();
-    // An advisor's turn prices at its own model's cells and the band of its own prompt, under the funding, tier and
-    // speed of the attempt that carries it, as the session's sums key it. Each attempt's turns join the request's
-    // dollars, and the serving attempt's turns alone its shares and its Pro-week figure, as they join its session's.
-    let turns: Vec<Vec<(RowKey<'_>, Priced)>> = attempts
+    let advisors_usd = priced
         .iter()
-        .zip(&priced)
-        .map(|(a, (attempt_key, _))| {
-            a.iterations
-                .iter()
-                .map(|turn| {
-                    let usage = turn.usage();
-                    let key = RowKey {
-                        model: &turn.canonical_model,
-                        band: table.band_of(&turn.canonical_model, usage.prompt_tokens()),
-                        ..*attempt_key
-                    };
-                    (key, price_row(&shares.prices, &shares.tables, &key, usage))
-                })
-                .collect()
-        })
-        .collect();
-    let advisors_usd = turns
-        .iter()
-        .flatten()
+        .flat_map(|(_, _, turns)| turns)
         .filter_map(|(_, turn)| turn.usd.as_ref().map(CostSplit::total))
         .fold(0.0, |a, b| a + b);
     // The serving attempt's figures with its turns', `None` for a request no subscription window paid: no attempt,
     // or a serving attempt whose funding is not plan.
     let plan = last
         .zip(priced.last())
-        .zip(turns.last())
-        .filter(|((a, _), _)| a.funding() == Funding::Plan)
-        .map(|((_, served), turns)| (served, turns));
+        .filter(|(a, _)| a.funding() == Funding::Plan)
+        .map(|(_, served)| served);
     RequestSummary {
         id: r.id.clone(),
         at: r.received_at,
@@ -720,14 +718,14 @@ pub(crate) fn request_summary(
             .iter()
             .filter_map(|a| a.estimated_usd)
             .fold(advisors_usd, |a, b| a + b),
-        cost_shares: plan.map(|((key, priced), turns)| cost_shares_json(key, priced, turns)),
+        cost_shares: plan.map(|(key, priced, turns)| cost_shares_json(key, priced, turns)),
         // A figure the cost model cannot price leaves the sum unknown, as it leaves the session's.
-        cost_equivalent: plan.and_then(|((_, priced), turns)| {
+        cost_equivalent: plan.and_then(|(_, priced, turns)| {
             turns.iter().fold(priced.equivalent, |sum, (_, turn)| {
                 sum.zip(turn.equivalent).map(|(sum, figure)| sum + figure)
             })
         }),
-        share_reason: plan.and_then(|((_, priced), _)| priced.share_reason.map(str::to_string)),
+        share_reason: plan.and_then(|(_, priced, _)| priced.share_reason.map(str::to_string)),
         tier: last.and_then(|a| a.tier.clone()),
         phases: phases_json(r, attempts),
         attempts: trail,

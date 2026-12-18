@@ -83,18 +83,13 @@ pub(crate) fn answer_from_json(body: &[u8], path: &[&str], named: bool) -> Answe
         usage.service_tier = text(block.get("service_tier"));
         let (sums, advisors) = read_iterations(block);
         usage.advisor_iterations = advisors;
-        let split = block
-            .get("cache_creation")
-            .filter(|split| split.is_object());
-        (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens) = match (sums, split) {
-            (Some((five_minute, hour)), _) => (Some(five_minute), Some(hour)),
-            // The split object is the newer shape and says which TTL was written, and the total is the older one.
-            (None, Some(split)) => (
-                count(split.get("ephemeral_5m_input_tokens")),
-                count(split.get("ephemeral_1h_input_tokens")),
-            ),
-            (None, None) => (count(block.get("cache_creation_input_tokens")), None),
-        };
+        (usage.cache_write_5m_tokens, usage.cache_write_1h_tokens) =
+            match (sums, write_split(block)) {
+                (Some((five_minute, hour)), _) => (Some(five_minute), Some(hour)),
+                // The split object is the newer shape and says which TTL was written, and the total is the older one.
+                (None, Some(split)) => split,
+                (None, None) => (count(block.get("cache_creation_input_tokens")), None),
+            };
         usage.thinking_tokens = count(
             block
                 .get("output_tokens_details")
@@ -174,15 +169,8 @@ fn read_iterations(block: &Value) -> (Option<(u64, u64)>, Vec<AdvisorIteration>)
     let mut advisors = Vec::new();
     for (place, entry) in entries.iter().enumerate() {
         let total = count(entry.get("cache_creation_input_tokens"));
-        let tiers = entry
-            .get("cache_creation")
-            .filter(|split| split.is_object())
-            .map(|split| {
-                (
-                    count(split.get("ephemeral_5m_input_tokens")),
-                    count(split.get("ephemeral_1h_input_tokens")),
-                )
-            });
+        let tiers = write_split(entry)
+            .map(|(write_5m, write_1h)| (write_5m.unwrap_or(0), write_1h.unwrap_or(0)));
         match entry.get("type").and_then(Value::as_str) {
             Some("message") => {
                 turns = true;
@@ -219,6 +207,19 @@ fn read_iterations(block: &Value) -> (Option<(u64, u64)>, Vec<AdvisorIteration>)
     }
     let sums = (turns && !unknown_tier).then_some((five_minute, hour));
     (sums, advisors)
+}
+
+/// The 5-minute and the 1-hour write counts of the `cache_creation` member of `holder`, `None` where that member is
+/// missing or no object.
+fn write_split(holder: &Value) -> Option<(Option<u64>, Option<u64>)> {
+    let split = holder
+        .get("cache_creation")
+        .filter(|split| split.is_object())?;
+    let count = |key: &str| split.get(key).and_then(Value::as_u64);
+    Some((
+        count("ephemeral_5m_input_tokens"),
+        count("ephemeral_1h_input_tokens"),
+    ))
 }
 
 /// Files the relay's own word on an answer's usage once every event of it merged, where the usage holds a report and

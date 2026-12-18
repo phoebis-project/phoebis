@@ -1907,6 +1907,12 @@ fn refuses(line: Line, pool: &PoolRow, request: &SelectRequest) -> bool {
     line.refuses_on(pool) && !(line == Line::Fable && placed_auxiliary_only(request))
 }
 
+/// Whether `line` refuses `request` on the account that its pin or its bind holds it to. With `migrate_when_spent` off
+/// a line binds placements and moves alone, so such a request goes on to its account.
+fn fences_bound(line: Line, pool: &PoolRow, request: &SelectRequest) -> bool {
+    pool.shedding.migrate_when_spent && refuses(line, pool, request)
+}
+
 /// The window of the line where the selector would not serve `pin`'s next request on its own account: `closed_at`
 /// names a line there for the window the pin's model is judged in, `migrate_when_spent` is on, and the line refuses
 /// the request or the spent rule moves the pin, which holds no bind of the class `hold`, to a destination that
@@ -1929,9 +1935,7 @@ pub(crate) fn standing_line_window(
     let window = window_for(&pin.model);
     let closed = closed_at(state, snapshot, pool, &pin.account_id, window, now)?;
     let moved = || {
-        pin.bind
-            .as_ref()
-            .is_none_or(|bind| bind.class != BindClass::Hold)
+        !pin.held()
             && standing_spent_move(
                 state,
                 snapshot,
@@ -1969,7 +1973,7 @@ pub(crate) fn line_zeroes(
     let zeroes = match judge {
         Judge::Move => true,
         Judge::Placement if request.portability == Portability::Hold => {
-            pool.shedding.migrate_when_spent && refuses(closed.line, pool, request)
+            fences_bound(closed.line, pool, request)
         }
         // A steering line binds a request judged in `seven_day` alone, for which step 6 reads no allowance, so its
         // partition falls through to the closed accounts only where a line closes each eligible account.
@@ -2079,8 +2083,8 @@ fn spent_fence(
     closed: Option<Closed>,
     rec: &mut Recorder,
 ) -> Option<Exhaustion> {
-    if pool.shedding.migrate_when_spent && request.portability == Portability::Hold {
-        if let Some(closed) = closed.filter(|closed| refuses(closed.line, pool, request)) {
+    if request.portability == Portability::Hold {
+        if let Some(closed) = closed.filter(|closed| fences_bound(closed.line, pool, request)) {
             let held = closed_obstacle(
                 state,
                 snapshot,
@@ -3305,9 +3309,8 @@ fn run(
         // deadline the pace holds once step 4 has read the account.
         rec.restamp_slow_down(state, current_key, request.now);
         let refused = directed.is_none()
-            && pool.shedding.migrate_when_spent
             && closed_of(state, &current.account_id)
-                .is_some_and(|closed| refuses(closed.line, pool, request));
+                .is_some_and(|closed| fences_bound(closed.line, pool, request));
         if let Some(candidate) = candidate_in(&eligible, &current.account_id).filter(|_| !refused) {
             if let Some(hold) =
                 renewal_hold(state, snapshot, pool, request, current, current_key, rec)
