@@ -119,7 +119,10 @@ export interface KindPreset {
   members: readonly string[];
 }
 
-/** The eight groups of related kinds, in the order a reader follows a request. Every kind belongs to exactly one, and a preset is exactly its members. */
+/**
+ * The eight groups of related kinds, in the order a reader follows a request. Every kind belongs to exactly one, and a
+ * preset is exactly its members.
+ */
 export const KIND_PRESETS: readonly KindPreset[] = [
   { label: 'placements and pins', members: ['placed', 'renewed', 'pin_created', 'pin_migrated', 'pin_released', 'pin_expired', 'reservation_expired'] },
   { label: 'moves and holds', members: ['moved', 'held', 'shedding_round', 'mark_cleared', 'wind_down_started', 'slow_down_started', 'slow_down_ended'] },
@@ -819,7 +822,9 @@ export function compareRows(a: OrderFields, b: OrderFields): number {
 /** A window as an address's range: a preset by name, and a fixed window as two instants under the custom preset. */
 export const rangeOfWindow = (link: LogWindow): RangeValue => ('range' in link ? { from: '', preset: link.range, to: '' } : { from: iso(link.from), preset: 'custom', to: iso(link.to) });
 
-/** The log's address for `link` through its codec: a preset by name, nothing for the hour, and a window as two instants. */
+/**
+ * The log's address for `link` through its codec: a preset by name, nothing for the hour, and a window as two instants.
+ */
 export function logHref(link: LogLink): string {
   const range = rangeOfWindow(link);
   const d = ROUTING_LOG_CODEC.defaults;
@@ -1107,7 +1112,10 @@ function textWord(key: string, value: string): string {
   return SNAKE.test(value) ? words(value) : value;
 }
 
-/** A rewrite or a booking is a small share of its window, so it reads to three figures where a whole percent would read 0%. */
+/**
+ * A rewrite or a booking is a small share of its window, so it reads to three figures where a whole percent would read
+ * 0%.
+ */
 const SHARE_KEY = /^(reserved|rewrite)_/;
 
 export const valueText = (key: string, value: unknown, unit: string | null, now: number): string => {

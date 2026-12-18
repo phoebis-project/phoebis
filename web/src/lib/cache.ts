@@ -43,7 +43,10 @@ const CACHE_MISS_SHORT: Record<CacheMissReason, string> = {
 /** A reason the console has no word for reads under the name the beta gave it. */
 export const missShort = (reason: CacheMissReason): string => lookup(CACHE_MISS_SHORT, reason) ?? reason;
 
-/** The columns a breakdown draws: the known reasons in reading order, then every other name the groups carry, alphabetically. */
+/**
+ * The columns a breakdown draws: the known reasons in reading order, then every other name the groups carry,
+ * alphabetically.
+ */
 export function missReasonOrder(groups: readonly { cacheMissReasons: Record<CacheMissReason, number> }[]): CacheMissReason[] {
   const others = new Set<CacheMissReason>();
   for (const g of groups) for (const reason of Object.keys(g.cacheMissReasons)) if (!CACHE_MISS_REASONS.includes(reason)) others.add(reason);

@@ -57,7 +57,8 @@ export function RefreshControl({ disabled, intervalMs, note, onIntervalChange, o
         <IconRefresh size={14} />
       </button>
       <button ref={setAnchor} type="button" className="refresh-control__part" aria-label="Auto reload interval" aria-haspopup="menu" aria-expanded={open} title={title} disabled={disabled !== undefined} onClick={() => setOpen((o) => !o)}>
-        {/* The widest word sits under the shown one in one grid cell, so the part keeps its width as the word changes. */}
+        {/* The widest word sits under the shown one in one grid cell, so the part keeps its width as the word
+            changes. */}
         <span className="refresh-control__word">
           <span className="refresh-control__sizer" aria-hidden="true">
             1 min

@@ -8,7 +8,10 @@ import { WEEK_SHORT, WEEK_TIER, type WeekPosition } from '@/lib/unit';
 /** The window a Dashboard ring pools: the 7-day window, or the Fable week, which the decoder holds as `fableWindow`. */
 export type RingWindow = '7d' | '7d_fable';
 
-/** An account on a quota ring: its own remaining share of the window, 1 for an expired window, and its weight in weeks of the chosen week's tier. */
+/**
+ * An account on a quota ring: its own remaining share of the window, 1 for an expired window, and its weight in weeks
+ * of the chosen week's tier.
+ */
 export interface RingRow { color?: never; id: string; label: string; remaining: number; weight: number }
 
 /** An account the ring cannot weigh, named under it with the reason. */
@@ -84,7 +87,8 @@ export function ringFigures(accounts: Account[], windowId: RingWindow, costs: Su
   }
   const capacity = rows.reduce((s, r) => s + r.weight, 0);
   const left = rows.reduce((s, r) => s + r.weight * r.remaining, 0);
-  // The ring's slices and the list beside it read one order, the most of its own window left first, so the legend reads the ring.
+  // The ring's slices and the list beside it read one order, the most of its own window left first, so the legend reads
+  // the ring.
   rows.sort((a, b) => b.remaining - a.remaining || a.label.localeCompare(b.label));
   return { capacity, emptyReason: !carried ? 'no_window' : unreported ? 'unreported' : 'unsized', left, leftOut, rows, week, window: windowId };
 }

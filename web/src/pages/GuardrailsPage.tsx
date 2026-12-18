@@ -450,7 +450,8 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
     } catch (e) {
       setBusy(false);
       if (isStaleEdit(e)) {
-        // The row moved under the dialog, so the operator reloads and applies the edit again rather than saving over it.
+        // The row moved under the dialog, so the operator reloads and applies the edit again rather than saving over
+        // it.
         setStale(e.message);
         return;
       }
@@ -547,7 +548,8 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
         <Field label="Enabled" beside hint="A disabled guardrail stays attached and is skipped.">
           <Toggle checked={form.enabled} onChange={(enabled) => edit({ enabled })} label="Enabled" />
         </Field>
-        {/* Field's frame without its label element: a label forwards a click on its text to the first button inside. */}
+        {/* Field's frame without its label element: a label forwards a click on its text to the first button
+            inside. */}
         <Field label="Mode" plain hint={MODE_HINT}>
           <div>
             <Segmented<GuardrailMode> ariaLabel="Mode" value={form.mode} options={MODES} onChange={(mode) => edit({ mode })} />
@@ -557,7 +559,8 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
     ),
     conditions: (
       <div className="cells">
-        {/* Field's frame without its label element: a label forwards a click on its text to the first control inside. */}
+        {/* Field's frame without its label element: a label forwards a click on its text to the first control
+            inside. */}
         <Field label="Conditions" plain hint={CONDITIONS_HINT}>
           <ConditionsEditor value={form.conditions} refusals={rowRefusals} onChange={(conditions) => edit({ conditions })} />
         </Field>

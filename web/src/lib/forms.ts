@@ -135,7 +135,10 @@ const listed = (label: string) => `${label} is one of its listed choices.`;
 export interface PoolChecks {
   /** The retention is checked only while capture is on, since the input sends 0 with it off. */
   capture?: {
-    /** The bootstrap's limit, absent until the settings read answers and after it fails, when the floor of 1 alone is checked. */
+    /**
+     * The bootstrap's limit, absent until the settings read answers and after it fails, when the floor of 1 alone is
+     * checked.
+     */
     maxHours?: number;
     on: boolean;
   };
@@ -569,7 +572,9 @@ export function keyRefusals(form: Pick<KeyForm, 'captureHours' | 'captureMode' |
   return out;
 }
 
-/** A grouped dialog's refusals as its controls read them: the first, a field's mark and text, and the refused groups. */
+/**
+ * A grouped dialog's refusals as its controls read them: the first, a field's mark and text, and the refused groups.
+ */
 export function refusalsView<R extends { field: string; group: string; text: string }>(
   refusals: readonly R[],
 ): { first: R | null; invalid: (field: string) => true | undefined; refusalOf: (field: string) => string | null; refusedFields: ReadonlySet<string>; refusedGroups: Set<string> } {
@@ -596,7 +601,9 @@ export function saveStatus<G extends string>({ error, first, stale, subject }: {
   };
 }
 
-/** The identity card's subscription end as the operator leaves it; `endsAt` is a `datetime-local` value, empty for none. */
+/**
+ * The identity card's subscription end as the operator leaves it; `endsAt` is a `datetime-local` value, empty for none.
+ */
 export interface SubscriptionEndForm {
   canceled: boolean;
   endsAt: string;

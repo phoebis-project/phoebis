@@ -471,8 +471,8 @@ export const UNPRICED_TITLE = 'No subscription request priced: its model has no 
  * A sum's native figures, each with its funding's word: the plan rows' figure in the chosen week, then the billed rows'
  * dollars. The sides read as `sidesOf` answers them: a side undefined for want of rows is left out, and a sum with no
  * row on either side reads both, so it shows its zero in each unit rather than nothing. A null figure is a plan row
- * that priced nothing, so the subscription side reads the dash whatever the other rows summed, since a partial sum would
- * read as the whole, and `unpriced` says so, so the figure's element takes `UNPRICED_TITLE`.
+ * that priced nothing, so the subscription side reads the dash whatever the other rows summed, since a partial sum
+ * would read as the whole, and `unpriced` says so, so the figure's element takes `UNPRICED_TITLE`.
  */
 export function nativeFiguresOf(sides: { billed: number | undefined; equivalent: number | null | undefined }, week: WeekPosition, scale: number): { figures: CostFigure[]; unpriced: boolean } {
   const unpriced = sides.equivalent === null;
@@ -510,7 +510,9 @@ export const nativeSidesOf = (s: FundedSum): { billed: number | undefined; equiv
   billed: s.billedUsd > 0 ? s.billedUsd : undefined,
   equivalent: s.equivalent === null || s.equivalent > 0 ? s.equivalent : undefined,
 });
-/** Several sums as one. One that priced nothing nulls the total, since the priced ones alone would read as the whole. */
+/**
+ * Several sums as one. One that priced nothing nulls the total, since the priced ones alone would read as the whole.
+ */
 export const sumFunded = (sums: readonly FundedSum[]): FundedSum => ({
   billedUsd: sums.reduce((s, x) => s + x.billedUsd, 0),
   cost: sums.reduce((s, x) => s + x.cost, 0),

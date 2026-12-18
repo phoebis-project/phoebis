@@ -250,8 +250,8 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
     // The router answers this cause wherever the session's own option holds the warming off, and no agent of such a
     // session keeps a prompt, so it reads as having no recipe too, whatever its lines' causes say.
     const optedOut = session.keepalive.cause === 'session_opted_out';
-    // The router's summary names an agent only where one of the session's agents holds a recipe, and the recipes read can
-    // trail the sessions read by a poll. So a row whose summary names an agent reads as having no recipe by its own
+    // The router's summary names an agent only where one of the session's agents holds a recipe, and the recipes read
+    // can trail the sessions read by a poll. So a row whose summary names an agent reads as having no recipe by its own
     // option alone, whatever the recipes read lists.
     const recipeless = optedOut || (session.keepalive.agentId === null && (agents.length === 0 || idleLimitOnly));
     const causes: string[] = [];
@@ -272,7 +272,8 @@ function buildRows(sessions: Session[], recipes: KeepaliveRecipe[], keys: ApiKey
     // whose lines the mod all released still holds records, so it is no session without a recipe.
     const lines = sessionLines(session, agents);
     const finished = isFinished(lines);
-    // A line that ended at the idle limit keeps no prompt, so where each listed line did the cell names no recipe state.
+    // A line that ended at the idle limit keeps no prompt, so where each listed line did the cell names no recipe
+    // state.
     const named = recipeless || idleLimitOnly ? null : rowRecipe(agents, session.keepalive.agentId);
     const cache: Row['cache'] = named !== null ? { kind: 'recipe', recipe: named } : session.keepalive.agentId !== null ? { kind: 'unlisted' } : { kind: 'none' };
     return {
@@ -1045,7 +1046,8 @@ function SessionRows({
           </td>
         )}
         {visible.has('cost') && <CostCell accountId={session.accountId} burn={<BurnLine cost={cost} session={session} />} cost={cost} spend={session.spend} />}
-        {/* Expiry rides under the last-used time rather than in a column of its own, which is 90px the 1600px window did not have. */}
+        {/* Expiry rides under the last-used time rather than in a column of its own, which is 90px the 1600px window
+            did not have. */}
         {visible.has('lastUsed') && (
           <td className="col-fit" title={fmtAbsolute(activity)}>
             {fmtRelative(activity, now)}
@@ -1279,7 +1281,8 @@ function SessionRows({
               <div className="srow__warming">
                 <Disclosure
                   controls={warmingId}
-                  // A row whose summary names an agent that the recipes read does not list claims no state, as its cell.
+                  // A row whose summary names an agent that the recipes read does not list claims no state, as its
+                  // cell.
                   hint={noRecipe !== null ? 'no recipe' : stateSummary(recipes) || (cache.kind === 'unlisted' ? '-' : 'no recipe')}
                   label="Cache warming"
                   onToggle={() => setWarmingOpen((v) => !v)}

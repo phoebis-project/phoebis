@@ -101,7 +101,10 @@ export interface PopoverProps {
    */
   onClose: () => void;
   open: boolean;
-  /** A value whose change places the box again, such as the step an opener shows, since new content can change the box's size. */
+  /**
+   * A value whose change places the box again, such as the step an opener shows, since new content can change the box's
+   * size.
+   */
   placeKey?: unknown;
   role?: 'dialog' | 'menu';
 }

@@ -843,8 +843,8 @@ function PoolCard({
 }
 
 /**
- * A pool card's 24-hour traffic. Memoized, since the Pools page's polls and clock re-render every card while the traffic
- * changes with the pools read alone, and recharts would redraw the bars and the line from it each time.
+ * A pool card's 24-hour traffic. Memoized, since the Pools page's polls and clock re-render every card while the
+ * traffic changes with the pools read alone, and recharts would redraw the bars and the line from it each time.
  */
 const PoolTraffic = memo(function PoolTraffic({ requests24h, traffic }: { requests24h: number; traffic: Pool['traffic24h'] }) {
   const ink = useChartInk();
@@ -1127,7 +1127,9 @@ interface PoolForm {
   featureAccounts: FeatureAccountIds;
   /** The pool's guardrail ids in the order they run, which the save sends apart from the input. */
   guardrails: string[];
-  /** Off sends the scheduled horizon as null, the recipe's break-even, and keeps the number for the switch coming back. */
+  /**
+   * Off sends the scheduled horizon as null, the recipe's break-even, and keeps the number for the switch coming back.
+   */
   horizonOn: boolean;
   horizonSeconds: number | null;
   keepalive: boolean;
@@ -1268,7 +1270,10 @@ function PoolDialog({
   initialGroup?: PoolGroup | null;
   keys: ApiKey[];
   models: { label: string; value: string }[];
-  /** `reload` is true from the stale save's Reload, and on a close after any refused save or a key move refused as stale, whose cause may be lists that are out of date. */
+  /**
+   * `reload` is true from the stale save's Reload, and on a close after any refused save or a key move refused as
+   * stale, whose cause may be lists that are out of date.
+   */
   onClose: (reload: boolean) => void;
   onKeysChanged: () => void;
   onSaved: (created: boolean) => void;

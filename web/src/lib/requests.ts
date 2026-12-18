@@ -323,8 +323,9 @@ export function revisionsTitle(settings: Pick<Settings, 'apiPrices' | 'subscript
 }
 
 /**
- * The Dashboard's recent Cost cell, a glance on one line. Every unit reads as the Requests cell, and the native figure's
- * title carries the revisions in force after the reading. Null while the scale is out, as the Requests cell is.
+ * The Dashboard's recent Cost cell, a glance on one line. Every unit reads as the Requests cell, and the native
+ * figure's title carries the revisions in force after the reading. Null while the scale is out, as the Requests cell
+ * is.
  */
 export function glanceCellOf(unit: CostUnit, revisions: string | null, week: WeekPosition, scale: number | null): { main: string; sub: string; title: string } | null {
   const cell = costCellOf(unit, week, scale);

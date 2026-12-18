@@ -25,7 +25,9 @@ export interface Loaded<T> {
   loading: boolean;
   /** Reads again, and settles once that read has landed or failed, so a caller can order a step behind it. */
   reload: () => Promise<void>;
-  /** `data` does not answer the current deps, which `data` is kept through for a caller that tolerates an older answer. */
+  /**
+   * `data` does not answer the current deps, which `data` is kept through for a caller that tolerates an older answer.
+   */
   stale: boolean;
 }
 
@@ -371,7 +373,8 @@ export function useCommittedText(value: string, onCommit: (next: string) => void
   const [draft, setDraft] = useState(value);
   const committed = useRef(value);
   const timer = useRef<number | null>(null);
-  // A pending commit fires after later renders, so it reads the caller's latest handler, never the one its keystroke saw.
+  // A pending commit fires after later renders, so it reads the caller's latest handler, never the one its keystroke
+  // saw.
   const latest = useLatest(onCommit);
   const clear = () => {
     if (timer.current !== null) clock.clearTimeout(timer.current);

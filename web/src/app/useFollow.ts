@@ -173,10 +173,10 @@ export function useFollow<R>(input: {
 
 /**
  * A log's paging under `address`. The cursor and the pages before it belong to the address they were read under, so a
- * change of the address (a filter, Reset, a link) drops them in the render that brings it, with no reset of their own to
- * render apart and read the old filters once more without the cursor. The stale entry is replaced in that same render,
- * so changing a filter back does not return to the page left behind under it. `pagedTo` is the end the walk's cursor
- * came from, and `reset` returns to the first page.
+ * change of the address (a filter, Reset, a link) drops them in the render that brings it, with no reset of their own
+ * to render apart and read the old filters once more without the cursor. The stale entry is replaced in that same
+ * render, so changing a filter back does not return to the page left behind under it. `pagedTo` is the end the walk's
+ * cursor came from, and `reset` returns to the first page.
  */
 export function usePaging(address: string): {
   /** Whether no page stands before this one, which is what the pager's First and Previous read. */

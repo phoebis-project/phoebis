@@ -9,7 +9,9 @@ export interface AddFilterProps {
   /** The "Add filter" button, for the chip line's focus fallback. */
   buttonRef: RefObject<HTMLButtonElement | null>;
   dimensions: Dimension[];
-  /** A dimension whose options did not load, by field, with the failure's words for its title and its description line. */
+  /**
+   * A dimension whose options did not load, by field, with the failure's words for its title and its description line.
+   */
   disabled?: Record<string, string>;
   /** A chip's click: step two for `field` anchored to the chip. Null while nothing is edited. */
   edit: { anchor: HTMLElement; field: string } | null;
@@ -42,7 +44,10 @@ function valueWords(dimension: Dimension, value: unknown, options: Option[]): st
   return values ?? 'on';
 }
 
-/** The 32 px secondary button (IconPlus at 14, "Add filter", aria-haspopup dialog, aria-expanded) and its Popover: step one the "Filter by" field over the grouped rows, step two by kind. */
+/**
+ * The 32 px secondary button (IconPlus at 14, "Add filter", aria-haspopup dialog, aria-expanded) and its Popover: step
+ * one the "Filter by" field over the grouped rows, step two by kind.
+ */
 export function AddFilter({ buttonRef, dimensions, disabled = {}, edit, filters, onEditDone, options, presets = {}, update }: AddFilterProps): JSX.Element {
   const boxId = useId();
   const titleId = useId();

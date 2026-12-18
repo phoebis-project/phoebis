@@ -44,7 +44,10 @@ const STATUS_OPTIONS = { status: ACCOUNT_STATUSES.map((s) => ({ label: STATUS_LA
 /** A save the router refused, as the editor's callout draws it. `stale` marks a row that moved under the editor. */
 type EditorRefusal = { message: string; stale: boolean };
 const END_HINT = "The date the plan's billing settings show as its end. An annual plan is marked canceled in its final month only. The time is in this browser's zone.";
-/** With auto reload off, how often the page reads the list while a pairing's first reading is in flight, and for how long. */
+/**
+ * With auto reload off, how often the page reads the list while a pairing's first reading is in flight, and for how
+ * long.
+ */
 const FIRST_READING_EVERY_MS = 2_000;
 const FIRST_READING_FOR_MS = 30_000;
 /**
@@ -118,10 +121,10 @@ export function AccountsPage() {
   }
   // The effect below keys on the id alone, so the flip of `listed` does not restart its span.
   const awaitingId = awaiting?.id ?? null;
-  // With auto reload off nothing else reads the row again, so the page reads the list on its own while the reading is in
-  // flight. A read that falls due under a dialog, an editor or a menu is skipped, as the auto reload holds there, and so
-  // is one that falls due while a list read is out, since a new read would replace that one and drop its answer, which
-  // a pairing's move waits on. The timer reads the pause, the read state and the reload through a ref, so neither
+  // With auto reload off nothing else reads the row again, so the page reads the list on its own while the reading is
+  // in flight. A read that falls due under a dialog, an editor or a menu is skipped, as the auto reload holds there,
+  // and so is one that falls due while a list read is out, since a new read would replace that one and drop its answer,
+  // which a pairing's move waits on. The timer reads the pause, the read state and the reload through a ref, so neither
   // restarts the span nor shifts the cadence.
   const reread = useLatest({ loading: accounts.loading, paused: pauseCause !== null, reload: accounts.reload });
   useEffect(() => {
@@ -136,8 +139,8 @@ export function AccountsPage() {
     return () => clock.clearTimeout(timer);
   }, [awaitingId, intervalMs, reread]);
   // A bare /accounts leads to the router's first account the list shows, so the detail never opens on a row the filters
-  // hide. Where they hide every row it is the router's first. The list leaves out a row that this page just deleted, and
-  // any other id the list lacks keeps its URL for the note.
+  // hide. Where they hide every row it is the router's first. The list leaves out a row that this page just deleted,
+  // and any other id the list lacks keeps its URL for the note.
   const first = loaded?.find((a) => list.includes(a)) ?? loaded?.[0];
   useEffect(() => {
     if (accountId === undefined && first !== undefined) void navigate(accountAt(location, first.id), { replace: true });
@@ -273,7 +276,8 @@ function AccountRow({ account, active, now }: { account: Account; active: boolea
         <div className="account-row__head">
           <span className="account-row__name">{account.label}</span>
           {account.plan && <Badge tone="neutral">{account.plan}</Badge>}
-          {/* The compact 5-hour bar has no room for the speed chip beside its label, so the chip stands by the status. */}
+          {/* The compact 5-hour bar has no room for the speed chip beside its label, so the chip stands by the
+              status. */}
           <SpeedChip {...slowDownChip(slowed, now)} />
           <Badge tone={STATUS_TONE[account.status]} dot>
             {STATUS_LABEL[account.status]}
@@ -312,8 +316,8 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
   // wait.
   const next = pollAwaited(account, allowance.data);
   if (next !== null && next !== awaited) setAwaited(next);
-  // The ledger reconciles hourly, so the drift card reads once per account and on the bar's Refresh, never at the list's
-  // cadence, and it reconciles plan windows alone, which neither an API-key account nor a seat reports.
+  // The ledger reconciles hourly, so the drift card reads once per account and on the bar's Refresh, never at the
+  // list's cadence, and it reconciles plan windows alone, which neither an API-key account nor a seat reports.
   const drift = useAsync(() => (allowanceShown ? api.getAnalyticsReconciliations({ accountIds: [account.id] }) : Promise.resolve(null)), [account.id, generation]);
   const [busy, setBusy] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -396,10 +400,10 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
     }
   };
   const act = (title: string, body: string, label: string, action: () => Promise<unknown>, done: string, danger = false) => setConfirm({ title, body, label, danger, onConfirm: () => void run(action, done) });
-  // The editors close only once the router took the change, so a refusal leaves what was typed in front of the operator.
-  // A save the router took moves the row's token one past the one it sent, which the other open editor holds too when
-  // both opened on the same row, so that editor takes the answer's token rather than meet the fence over the operator's
-  // own write.
+  // The editors close only once the router took the change, so a refusal leaves what was typed in front of the
+  // operator. A save the router took moves the row's token one past the one it sent, which the other open editor holds
+  // too when both opened on the same row, so that editor takes the answer's token rather than meet the fence over the
+  // operator's own write.
   const save = async () => {
     const sent = labelRevision;
     setLabelRefused(null);

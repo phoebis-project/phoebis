@@ -235,7 +235,10 @@ export interface Api {
   disconnectAccount(accountId: string): Promise<void>;
   /** `refresh` reads the upstream again before answering rather than the cache. */
   getAccountCatalog(accountId: string, refresh?: boolean): Promise<AccountCatalog>;
-  /** `funding` keeps the billed or the plan-funded rows. Under the account grouping a subscription account's row carries its shares. */
+  /**
+   * `funding` keeps the billed or the plan-funded rows. Under the account grouping a subscription account's row carries
+   * its shares.
+   */
   getAnalyticsBreakdown(query: AnalyticsQuery): Promise<AnalyticsGroup[]>;
   /**
    * The route reads the range, the grouping, the Accounts, Keys and Pools filters and the user agent groups, and no
@@ -247,13 +250,19 @@ export interface Api {
   getAnalyticsGuardrails(range: GuardrailRange): Promise<GuardrailCounts>;
   /** The route reads the Accounts filter alone: its windows are the trailing 30 days, whatever the page's range. */
   getAnalyticsReconciliations(filters?: Pick<AnalyticsQuery, 'accountIds'>): Promise<ReconciliationsAnswer>;
-  /** The answers the upstream refused in range by category, read off the attempts at the request, the outcome staying succeeded. */
+  /**
+   * The answers the upstream refused in range by category, read off the attempts at the request, the outcome staying
+   * succeeded.
+   */
   getAnalyticsRefusalCategories(query: AnalyticsQuery): Promise<RefusalCategoriesAnswer>;
   /**
    * The moves and the rewrite tokens keep the named accounts' rows, and the held time the named accounts' and pools'.
    */
   getAnalyticsRewrites(range: Pick<AnalyticsQuery, 'from' | 'to'>, filters?: Pick<AnalyticsQuery, 'accountIds' | 'poolIds'>): Promise<RewritesAnswer>;
-  /** `funding` keeps the billed or the plan-funded rows. Under the account grouping each point's subscription groups carry their shares. */
+  /**
+   * `funding` keeps the billed or the plan-funded rows. Under the account grouping each point's subscription groups
+   * carry their shares.
+   */
   getAnalyticsSeries(query: AnalyticsQuery): Promise<AnalyticsSeries>;
   /** The weekly resets of the span per subscription account, the Accounts filter alone narrowing it. */
   getAnalyticsUnusedAllowance(span: Pick<AnalyticsQuery, 'from' | 'to'>, filters?: Pick<AnalyticsQuery, 'accountIds'>): Promise<UnusedAllowanceAnswer>;

@@ -69,7 +69,8 @@ export function CostReferenceLink({ tab }: { tab: CostTab }) {
       >
         Cost reference
       </button>
-      {/* A link may sit in a card's subtitle paragraph, where a dialog cannot nest, so the dialog lives under the body. */}
+      {/* A link may sit in a card's subtitle paragraph, where a dialog cannot nest, so the dialog lives under the
+          body. */}
       {createPortal(
         <Dialog
           open={open}

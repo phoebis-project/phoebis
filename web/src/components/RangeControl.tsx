@@ -6,7 +6,10 @@ import { RANGE_PRESETS, type RangeValue } from '@/lib/address';
 import { fmtAbsolute, joinPresent, spanText, toLocalInput } from '@/lib/format';
 
 export interface RangeControlProps {
-  /** The clock, read while the popover is open and at Apply, so a typed end is capped at the instant the span is written rather than at the page's load. */
+  /**
+   * The clock, read while the popover is open and at Apply, so a typed end is capped at the instant the span is written
+   * rather than at the page's load.
+   */
   now: () => number;
   onChange: (next: RangeValue) => void;
   /** The window the view's reads cover, in a sentence the two titles carry after the span. */
@@ -44,7 +47,8 @@ export function RangeControl({ now, onChange, sentence, value, window: shown }: 
 
   // A field's minute drops the window's seconds and milliseconds, so an untouched field keeps the window's own instant.
   const bound = (side: Side) => (edit === null ? Number.NaN : edit[side] === toLocalInput(edit.base[side]) ? edit.base[side] : Date.parse(edit[side]));
-  // The end is capped before the pair is judged, so two dates after the clock read as a pair that ends before it starts.
+  // The end is capped before the pair is judged, so two dates after the clock read as a pair that ends before it
+  // starts.
   const capped = (at: number) => ({ from: bound('from'), to: Math.min(bound('to'), at) });
   const shownPair = edit === null ? null : capped(now());
   const invalid = shownPair !== null && !(shownPair.from < shownPair.to);

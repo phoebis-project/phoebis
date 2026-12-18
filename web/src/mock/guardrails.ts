@@ -59,7 +59,9 @@ export const sameConditions = (a: Condition[], b: Condition[]): boolean =>
 /** A header name as `HeaderMap` takes it: 1 to 128 bytes of the token charset. */
 const isHeaderToken = (name: string): boolean => /^[!#$%&'*+\-.^_`|~0-9A-Za-z]{1,128}$/.test(name);
 
-/** The route's reason for one condition, the text after `conditions[{i}]: `, in the order its check reads the members. */
+/**
+ * The route's reason for one condition, the text after `conditions[{i}]: `, in the order its check reads the members.
+ */
 export function conditionReason(c: Condition): string | null {
   if (!CONDITION_SUBJECT_VALUES.some((s) => s === c.subject)) return `unknown subject ${c.subject}`;
   if (!CONDITION_OPERATOR_VALUES.some((o) => o === c.operator)) return `unknown operator ${c.operator}`;

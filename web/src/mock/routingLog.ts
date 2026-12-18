@@ -2292,8 +2292,8 @@ function derivedSpecs(r: RequestLog): Spec[] {
   const allAtCap = () => Object.fromEntries((pool?.members ?? []).map((m) => [m.accountId, pool?.inFlightCap ?? 0]));
   const holds: RecordRequest['holds'] = [];
   let waitsRecorded = 0;
-  // The holds so far as the router's `cohort_hold` sums them, none for no hold. Each hold that a drawn row waits through
-  // waits for a slot.
+  // The holds so far as the router's `cohort_hold` sums them, none for no hold. Each hold that a drawn row waits
+  // through waits for a slot.
   const holdsSoFar = (entries: RecordRequest['holds']): CohortHold | undefined =>
     entries.length
       ? { cohort: entries[entries.length - 1].cohort, heldMs: entries.reduce((n, h) => n + h.heldMs, 0), waitedOn: entries.map((h) => h.accountId), waits: entries.map((h) => ({ heldMs: h.heldMs, reason: 'cap' })) }

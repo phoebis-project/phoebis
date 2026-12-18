@@ -37,7 +37,9 @@ export const ACTIVE_WITHIN = [
   { id: '24h', label: '24 h', ms: DAY },
 ] as const;
 
-/** A view's window as the address carries it: a preset by name with the instants empty, or `custom` with both instants. */
+/**
+ * A view's window as the address carries it: a preset by name with the instants empty, or `custom` with both instants.
+ */
 export interface RangeValue {
   from: string;
   preset: string;
@@ -212,7 +214,10 @@ export function codecOf<F extends object>(spec: { [K in keyof F]: KeySpec }): Co
   };
 }
 
-/** A preset's window from `now`, or a custom span's own instants. Named apart from quota.ts's windowOf, which the test entry also star-exports. */
+/**
+ * A preset's window from `now`, or a custom span's own instants. Named apart from quota.ts's windowOf, which the test
+ * entry also star-exports.
+ */
 export function addressWindow(range: RangeValue, fallback: string, now: number): { from: number; to: number } {
   if (range.preset === 'custom') {
     const from = Date.parse(range.from);

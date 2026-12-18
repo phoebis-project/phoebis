@@ -105,7 +105,9 @@ const transformationOptions = (rows: RequestLog[], selected: string[]) => {
   const served = rows.flatMap((r) => Object.keys(servingResponse(r)?.inputTransformations ?? {}));
   return transformationOrder([...TRANSFORMATION_KEYS, ...served, ...selected]).map((key) => ({ label: transformationLabel(key), value: key }));
 };
-/** The known words, then the loaded rows' other values and the filter's own, each as itself, then `-` labeled `none`. */
+/**
+ * The known words, then the loaded rows' other values and the filter's own, each as itself, then `-` labeled `none`.
+ */
 function wordOptions(known: readonly string[], loaded: (string | null)[], chosen: string[]): Option[] {
   const others = new Set([...loaded, ...chosen].filter((v): v is string => v !== null && v !== '-' && !known.includes(v)));
   return [...[...known, ...[...others].sort()].map((v) => ({ label: v, value: v })), { label: 'none', value: '-' }];
@@ -281,8 +283,8 @@ export function RequestsPage() {
   const accounts = useAsync(() => api.listAccounts(), []);
   const catalog = useAsync(() => api.listCatalog(), []);
   const { timeFormat, unit, week } = useAppSettings();
-  // The revisions the drawer's cost row names, and the cost model whose capacities scale every figure to the chosen week
-  // and whose band the hint reads at a request's completion.
+  // The revisions the drawer's cost row names, and the cost model whose capacities scale every figure to the chosen
+  // week and whose band the hint reads at a request's completion.
   const { reading, settings } = useWeekReading(week);
   const costs = settings.data?.subscriptionCosts ?? null;
   const context: CostContext = { accounts: accounts.data, costs, ...reading };

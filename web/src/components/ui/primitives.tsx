@@ -215,7 +215,9 @@ export function Meter({ value, tone, label, mark, thin = false, title }: { label
   );
 }
 
-/** A meter for a window that holds no share: the whole track in the absent ink, with nothing for a reader to announce. */
+/**
+ * A meter for a window that holds no share: the whole track in the absent ink, with nothing for a reader to announce.
+ */
 export function MeterAbsent() {
   return (
     <div className="meter meter--thin meter--absent" role="presentation">

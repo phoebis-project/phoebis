@@ -7,8 +7,8 @@ import { useSession } from './session';
 /**
  * The address's one-shot `edit` and `group`: once `items` has loaded, the entry is replaced by the address without
  * both, so closing the dialog, a reload or Back does not open it again, and the named item opens on the named group, or
- * the toast says that no item of `noun` carries the id. `open` is read through a ref, so the effect keys on the list and
- * the address alone, and each page guards the group and picks its default group there.
+ * the toast says that no item of `noun` carries the id. `open` is read through a ref, so the effect keys on the list
+ * and the address alone, and each page guards the group and picks its default group there.
  */
 export function useAddressEdit<T extends { id: string }>(items: readonly T[] | null, noun: string, open: (item: T, group: string | null) => void): void {
   const location = useLocation();

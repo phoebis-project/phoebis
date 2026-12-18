@@ -17,7 +17,9 @@ export interface Preset {
 export interface OptionListProps {
   /** Focus the search field, else the first row, on mount. */
   autoFocus?: boolean;
-  /** The value is every option because none is chosen, so a preset row's click replaces it with the preset's members. */
+  /**
+   * The value is every option because none is chosen, so a preset row's click replaces it with the preset's members.
+   */
   everyByDefault?: boolean;
   /** The search field's placeholder reads `Search ${label.toLowerCase()}`. */
   label: string;
@@ -28,7 +30,11 @@ export interface OptionListProps {
    */
   onChange: (next: string[], via?: 'all') => void;
   options: Option[];
-  /** Rows under a "Presets" heading after "Select all" and before the first group: checked while every member is on, mixed while some are, a click adds the members of an unchecked or mixed row and removes a checked row's. The search filters them by label. */
+  /**
+   * Rows under a "Presets" heading after "Select all" and before the first group: checked while every member is on,
+   * mixed while some are, a click adds the members of an unchecked or mixed row and removes a checked row's. The search
+   * filters them by label.
+   */
   presets?: readonly Preset[];
   searchable?: boolean;
   value: string[];
@@ -109,7 +115,11 @@ export function RadioRow({ checked, children, className = 'add-filter__row', dis
   );
 }
 
-/** The multi-select's body: `div.option-list[role=listbox][aria-multiselectable]`, the `.mselect__search` field, "No matches", the `.mselect__option--all` row with its three states, the `.mselect__group` headings and the `.mselect__option` rows, ArrowDown, ArrowUp, Home and End walking the field and the rows. Escape is the opener's. */
+/**
+ * The multi-select's body: `div.option-list[role=listbox][aria-multiselectable]`, the `.mselect__search` field,
+ * "No matches", the `.mselect__option--all` row with its three states, the `.mselect__group` headings and the
+ * `.mselect__option` rows, ArrowDown, ArrowUp, Home and End walking the field and the rows. Escape is the opener's.
+ */
 export function OptionList({ autoFocus = false, everyByDefault = false, label, mono = false, onChange, options, presets = [], searchable = false, value }: OptionListProps): JSX.Element {
   const [query, setQuery] = useState('');
   const ref = useRef<HTMLDivElement>(null);

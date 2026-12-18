@@ -328,8 +328,8 @@ function AccountMini({ account, now }: { account: Account; now: number }) {
     <Link to={accountHref(account.id)} className="card card--padded account-mini">
       <div className="account-mini__head">
         <span className="account-mini__name">{account.label}</span>
-        {/* The compact 5-hour bar has no room for the speed chip beside its label, so the chip stands by the status, the
-            two kept together at the head's far end. */}
+        {/* The compact 5-hour bar has no room for the speed chip beside its label, so the chip stands by the status,
+            the two kept together at the head's far end. */}
         {slowed ? (
           <span className="account-mini__status">
             <SpeedChip {...slowDownChip(slowed, now)} />

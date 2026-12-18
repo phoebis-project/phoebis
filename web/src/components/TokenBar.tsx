@@ -4,7 +4,10 @@ import { useChartInk } from '@/components/charts/useChartInk';
 import { fmtInt, joinPresent } from '@/lib/format';
 import { outputHover, tokenBarLabel, type TokenSegment, tokenSegments } from '@/lib/tokenBar';
 
-/** The request's token kinds as one horizontal bar in the Tokens chart's order and colors, with the chart's legend under it. */
+/**
+ * The request's token kinds as one horizontal bar in the Tokens chart's order and colors, with the chart's legend under
+ * it.
+ */
 export function TokenBar({ usage }: { usage: Usage }) {
   const ink = useChartInk();
   const segments = tokenSegments(usage);

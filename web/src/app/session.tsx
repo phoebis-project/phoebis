@@ -11,7 +11,9 @@ export interface SessionState {
   logout: () => Promise<void>;
   /** Puts a page's message on the shell's queue as a confirmation. */
   notify: (message: string) => void;
-  /** Puts a page's refusal on the shell's queue as a failure that names no route, so no read's recovery takes it down. */
+  /**
+   * Puts a page's refusal on the shell's queue as a failure that names no route, so no read's recovery takes it down.
+   */
   notifyFailure: (message: string) => void;
   sessionId: string;
 }

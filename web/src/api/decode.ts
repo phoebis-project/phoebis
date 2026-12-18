@@ -86,7 +86,9 @@ function decodeSpend(v: unknown): Spend | null {
   }));
 }
 
-/** Null unless both amounts read: the route forwards each on its own, and a used amount beside no limit has no share. */
+/**
+ * Null unless both amounts read: the route forwards each on its own, and a used amount beside no limit has no share.
+ */
 function extraCredits(x: Rec): ExtraUsage['credits'] {
   const limit = numOrNull(x.monthly_limit);
   const used = numOrNull(x.used_credits);
@@ -796,9 +798,9 @@ export function decodeAnalyticsGroup(v: unknown): AnalyticsGroup {
       requests: num(rec(g.kept_warm).requests), tokens1h: num(rec(g.kept_warm).tokens_1h), tokens5m: num(rec(g.kept_warm).tokens_5m),
     },
     key: str(g.key), keyCreatedAt, keyId,
-    // The route's label of an earlier holder is fixed to one zone, so the console builds it in the viewer's zone from the
-    // holder's members, and keeps the wire's label where the route alone knows it (a live key's id, the reserved id's
-    // `unattributed`).
+    // The route's label of an earlier holder is fixed to one zone, so the console builds it in the viewer's zone from
+    // the holder's members, and keeps the wire's label where the route alone knows it (a live key's id, the reserved
+    // id's `unattributed`).
     label: keyId !== null && keyCreatedAt !== null ? earlierHolderLabel(keyId, keyCreatedAt) : str(g.label, str(g.key)),
     percentiles: { durationMs: quartet(p.duration_ms), outputTps: quartet(p.output_tps), ttfbMs: quartet(p.ttfb_ms), ttftMs: quartet(p.ttft_ms) },
     planOutputTokens: numOrNull(g.plan_output_tokens),
@@ -914,8 +916,8 @@ export function decodeAccountRollups(v: unknown): AccountRollup[] {
       accountId: str(a.account_id), cooldownSeconds: num(h.cooldown_seconds), hour: hourIso, overageSeconds: num(h.overage_seconds),
       peak: { '5h': numOrNull(h.utilization_5h_max), '7d': numOrNull(h.utilization_7d_max), '7d_fable': numOrNull(h.utilization_7d_oi_max) },
       pins: { created: num(h.pins_created), migratedIn: num(h.pins_migrated_in), migratedOut: num(h.pins_migrated_out) },
-      // The keys stay as the ledger spells them, with no `windowId` fold, since the cards never draw two windows as one.
-      // The lead reads `numOrNull`, so a reset-only sample's null never reads as zero, exactly on pace.
+      // The keys stay as the ledger spells them, with no `windowId` fold, since the cards never draw two windows as
+      // one. The lead reads `numOrNull`, so a reset-only sample's null never reads as zero, exactly on pace.
       windows: Object.fromEntries(Object.entries(rec(h.windows)).flatMap(([id, w]) => (w === null ? [] : [[id, { deadline: isoOrNull(rec(w).deadline), lead: numOrNull(rec(w).lead), resetsAt: isoOrNull(rec(w).reset_at), sampledAt: isoOr(rec(w).sampled_at, hourIso), utilization: numOrNull(rec(w).utilization) }] as [string, WindowSample]]))),
     };
   }));
@@ -1280,7 +1282,9 @@ export function decodeGuardrailMatch(v: unknown): GuardrailMatch {
 
 const attachmentsOf = (v: unknown): GuardrailAttachment[] => byPosition(list(v).map(rec).map((a) => ({ id: str(a.id), label: str(a.label), position: num(a.position) })));
 
-/** The member is on the wire whether null or the stamp, while the OpenAPI document marks it optional: absent reads none. */
+/**
+ * The member is on the wire whether null or the stamp, while the OpenAPI document marks it optional: absent reads none.
+ */
 const presetStateOf = (v: unknown): GuardrailPresetState | null => {
   if (!isMap(v)) return null;
   const version = num(v.version, 1);

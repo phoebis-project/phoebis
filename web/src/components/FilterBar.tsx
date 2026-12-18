@@ -14,7 +14,10 @@ export interface FilterBarProps<F extends object> {
   address: string;
   /** The extras in the view's order: the group-by, Columns, Sort, Refresh all, the primary action last. */
   children?: ReactNode;
-  /** The right edge's count ("25 shown, more available", or a node with the attention part in the critical ink), which Analytics leaves out. */
+  /**
+   * The right edge's count ("25 shown, more available", or a node with the attention part in the critical ink), which
+   * Analytics leaves out.
+   */
   count?: ReactNode;
   /**
    * The widest text the count draws in the view's usual range, such as a freshly read page's on Requests. Where given,
@@ -26,7 +29,10 @@ export interface FilterBarProps<F extends object> {
   disabled?: Record<string, string>;
   filters: F & { range?: RangeValue; search?: string };
   options?: Record<string, Option[]>;
-  /** The search's placeholder and label, which a view without a search leaves out. The field reads and writes `filters.search` through useCommittedText. */
+  /**
+   * The search's placeholder and label, which a view without a search leaves out. The field reads and writes
+   * `filters.search` through useCommittedText.
+   */
   placeholder?: string;
   presets?: Record<string, readonly Preset[]>;
   /**

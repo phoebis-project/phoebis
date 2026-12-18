@@ -12,7 +12,10 @@ export type DimensionKind = 'choice' | 'flag' | 'id' | 'list' | 'pattern';
 export interface Dimension {
   /** A choice's first option, which removes the chip ("Any kind", "All statuses"). */
   anyLabel?: string;
-  /** A choice's value that means none, which hasValue, Remove, Clear all and the any row read and write: the empty string unless set, `all` on the Keys Status. */
+  /**
+   * A choice's value that means none, which hasValue, Remove, Clear all and the any row read and write: the empty
+   * string unless set, `all` on the Keys Status.
+   */
   defaultValue?: string;
   /** A list whose empty value means every option, which its values step draws with every row checked. */
   emptyMeansAll?: true;
@@ -31,7 +34,10 @@ export interface Dimension {
   searchable?: true;
   /** The words after the chip's values and the close of its title. */
   suffix?: ChipSuffix;
-  /** The chip's text, title and values for a value, in place of chipText's forms. The chip draws `values` as given, whatever `text` reads. */
+  /**
+   * The chip's text, title and values for a value, in place of chipText's forms. The chip draws `values` as given,
+   * whatever `text` reads.
+   */
   text?: (value: unknown, options: Option[]) => ChipText;
   /** A list that also takes a typed value through the field under its rows, a chip's value cut after 32 characters. */
   typed?: true;
@@ -42,7 +48,10 @@ export interface Dimension {
 export interface ChipText {
   text: string;
   title: string;
-  /** The text past the word and its colon, which the chip draws in the value ink. Null for a flag, whose text is the word alone. */
+  /**
+   * The text past the word and its colon, which the chip draws in the value ink. Null for a flag, whose text is the
+   * word alone.
+   */
   values: string | null;
 }
 
@@ -218,7 +227,10 @@ export function keyOptions(keys: ApiKey[] | null, selected: string[]): Option[] 
   return [...keys.map((k) => ({ label: k.name, value: k.id })), ...earlier];
 }
 
-/** Routing, Outcome, Request, Subject. A status chip prints the codes alone, since an option's label adds the code's name. */
+/**
+ * Routing, Outcome, Request, Subject. A status chip prints the codes alone, since an option's label adds the code's
+ * name.
+ */
 export const REQUESTS_DIMENSIONS: Dimension[] = [
   ACCOUNT,
   KEY,

@@ -272,7 +272,8 @@ export function KeysPage() {
                           <tr key={k.id} id={k.id} tabIndex={-1} className="key-row">
                             <td className="col-fill" title={k.name}>
                               <b>{k.name}</b>
-                              {/* A fill column cuts a line with the ellipsis, so each line carries its whole text on its title. */}
+                              {/* A fill column cuts a line with the ellipsis, so each line carries its whole text on
+                                  its title. */}
                               <span className="sub" title={captureLine(captureHours, k.bodyCaptureHours === null)}>
                                 {captureLabel(captureHours)}
                                 {k.bodyCaptureHours === null && (
@@ -309,7 +310,8 @@ export function KeysPage() {
                                 <span className="key-row__badge-label ellipsis">{k.status}</span>
                               </Badge>
                               {k.lastUsedAt && <span className="sub" title={`used ${fmtRelative(k.lastUsedAt, now)}`}>used {fmtRelative(k.lastUsedAt, now)}</span>}
-                              {/* The route answers 0 once the rotation grace has passed, so the page needs no clock of its own. */}
+                              {/* The route answers 0 once the rotation grace has passed, so the page needs no clock of
+                                  its own. */}
                               {k.sessionsOnRetiredSecret > 0 && (
                                 <span className="sub" title={`${retiredNote(k.sessionsOnRetiredSecret)}. ${k.retiredSecretLastUsedAt ? `${RETIRED_SECRET_HINT} Previous secret last used ${fmtRelative(k.retiredSecretLastUsedAt, now)}.` : RETIRED_SECRET_HINT}`}>
                                   {retiredNote(k.sessionsOnRetiredSecret)}

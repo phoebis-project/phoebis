@@ -82,7 +82,10 @@ export interface HourlyRollup {
   /** Requests whose cache read was kept alive by a probe, and the tokens they read under each TTL. */
   keptWarm: { requests: number; tokens1h: number; tokens5m: number };
   keyId: string;
-  /** The `created_at` of the key the row belongs to; the live key's for a current row, an earlier one's for a deleted holder's. */
+  /**
+   * The `created_at` of the key the row belongs to; the live key's for a current row, an earlier one's for a deleted
+   * holder's.
+   */
   keyGeneration: number;
   kind: RequestKind;
   /** Session pins moved to another member during the hour. */
@@ -839,7 +842,8 @@ export function rewritesOf(rollups: AccountRollup[], requests: RequestLog[], eve
     return { at: iso(at), rewriteTokens };
   });
   // The ledger files a move in its hour's row, so the range keeps it wherever it keeps that hour's synthetic moves. The
-  // move's word stands in its serving attempt's trace, so the ledger books that attempt's cache write as rewrite tokens.
+  // move's word stands in its serving attempt's trace, so the ledger books that attempt's cache write as rewrite
+  // tokens.
   for (const e of events) {
     const hour = startOfHour(Date.parse(e.at));
     if (forcedReasons(e) === null || !inHours(hour) || !ofAccounts(e.accountId ?? '-')) continue;

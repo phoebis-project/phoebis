@@ -29,7 +29,8 @@ const PAGE_SIZE = 25;
 const DECISION_KINDS = Object.keys(DECISION_KIND_LABEL).sort() as DecisionKind[];
 const KIND_OPTIONS: Option[] = [
   ...DECISION_KINDS.map((k) => ({ group: 'Decisions', label: upperFirst(DECISION_KIND_LABEL[k]), value: k })),
-  // The pseudo-kind ends its group, since it names the probes among the six kinds above it rather than a kind of its own.
+  // The pseudo-kind ends its group, since it names the probes among the six kinds above it rather than a kind of its
+  // own.
   { group: 'Decisions', label: 'Probe decisions', value: 'probe' },
   ...Object.keys(EVENT_KIND_LABEL)
     .map((k) => ({ group: 'Events', label: upperFirst(EVENT_KIND_LABEL[k]), value: k }))

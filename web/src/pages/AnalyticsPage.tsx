@@ -100,7 +100,9 @@ const rateCell = (rate: number | null): ReactNode => (rate === null ? <span clas
 const inputOf = (g: AnalyticsGroup) => g.tokens.uncachedInput + g.tokens.cacheRead + g.tokens.cacheWrite5m + g.tokens.cacheWrite1h;
 const cachedShareOf = (g: AnalyticsGroup) => (inputOf(g) ? g.tokens.cacheRead / inputOf(g) : null);
 const usdOrDash = (v: number | null | undefined) => (v === null || v === undefined ? '-' : fmtUsd(v));
-/** A figure per counted unit, scaled, and null where the figure or the count is unknown or the count is not positive. */
+/**
+ * A figure per counted unit, scaled, and null where the figure or the count is unknown or the count is not positive.
+ */
 const per = (v: number | null, count: number | null, scale: number) => (v === null || count === null || !(count > 0) ? null : (v / count) * scale);
 /** The billed rows' count, the whole less the plan rows, unknown where the plan count is. */
 const billedCount = (plan: number | null, whole: number) => (plan === null ? null : whole - plan);
@@ -150,7 +152,9 @@ function nativeRatiosOf(totals: AnalyticsGroup, week: WeekPosition, weekFactor: 
   return { perRequest: ratio(totals.planRequests, totals.requests, 1, 'requests', fmtInt), perThousand: ratio(totals.planOutputTokens, totals.tokens.output, 1000, 'output tokens', fmtCompact) };
 }
 
-/** The native table's columns: Cost, the figure in the chosen week with the billed dollars under it, then the ratios. */
+/**
+ * The native table's columns: Cost, the figure in the chosen week with the billed dollars under it, then the ratios.
+ */
 const NATIVE_COLUMNS = analyticsKeysOf('cost', 'native').slice(1).map((k) => k.label);
 /** The Traffic heads whose count leaves the refused requests or the client's cancels out, or counts either alone, say
  *  so on hover. */
@@ -1740,9 +1744,9 @@ const WASTED_PROBE_UNIT: Record<UnitPosition, string> = {
 
 type ProbeTile = { note?: string; value: ReactNode };
 /**
- * The Wasted cost and Share of probe cost tiles per position. Native stacks the wasted plan probes' figure in the chosen
- * week over the wasted billed probes' dollars and reads the share off the plan side, the billed side's where no plan
- * probe ran, and their skeletons while the scale is out. A dollar position reads its own rows' dollars.
+ * The Wasted cost and Share of probe cost tiles per position. Native stacks the wasted plan probes' figure in the
+ * chosen week over the wasted billed probes' dollars and reads the share off the plan side, the billed side's where no
+ * plan probe ran, and their skeletons while the scale is out. A dollar position reads its own rows' dollars.
  */
 function wastedTilesOf(unit: UnitPosition, group: AnalyticsGroup, billed: AnalyticsGroup | null, reading: WeekReading): { cost: ProbeTile; share: ProbeTile } {
   if (unit === 'native') {
@@ -2218,8 +2222,8 @@ function stackOf(points: AnalyticsPoint[], value: (g: AnalyticsGroup) => number 
 }
 
 /**
- * Native stacks the plan rows' Pro-week figure per bucket, its axis and tooltip in the chosen week, and draws the billed
- * rows' dollars on a card of their own. A group sums every account it holds, so the chart carries no hint.
+ * Native stacks the plan rows' Pro-week figure per bucket, its axis and tooltip in the chosen week, and draws the
+ * billed rows' dollars on a card of their own. A group sums every account it holds, so the chart carries no hint.
  */
 function CostByGroup({ axis, failure, points, groupBy, groupSlot, loading, partial, reading, unit }: { axis: TimeAxis; failure: WeekReading['failure']; groupBy: GroupBy; groupSlot: (key: string) => string; loading: boolean; partial: PartialEnds; points: AnalyticsPoint[]; reading: WeekReading; unit: UnitPosition }) {
   const ink = useChartInk();

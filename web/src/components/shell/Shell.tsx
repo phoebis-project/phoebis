@@ -171,7 +171,8 @@ export function Shell() {
           </header>
         </div>
         <main className="content">
-          {/* A titled badge a page draws outside its cards, such as the attention line's, describes through this host. */}
+          {/* A titled badge a page draws outside its cards, such as the attention line's, describes through this
+              host. */}
           <Descriptions>
             <ChartInkProvider>
               <Outlet />

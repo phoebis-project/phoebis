@@ -21,7 +21,9 @@ export function boundPatterns(text: string): { cut: boolean; text: string } {
 export interface GroupByProps<G extends string> {
   /** Greys the select out with this as its reason, for a view state whose figures no grouping splits. */
   disabledTitle?: string;
-  /** The options in the page's order, the label the select prints, and a title where an option needs a word on itself. */
+  /**
+   * The options in the page's order, the label the select prints, and a title where an option needs a word on itself.
+   */
   options: readonly { label: string; title?: string; value: G }[];
   onChange: (next: G) => void;
   /** The select's title while it stands enabled: what a grouping splits. */
@@ -56,7 +58,11 @@ export interface GroupsButtonProps {
   value: string;
 }
 
-/** A 32 px secondary button "Groups (N)", N the non-empty lines of `value`, aria-haspopup dialog, aria-expanded, whose Popover holds the textarea under the stacked label "User agent groups" with the page's placeholder, title, maxLength, boundPatterns and PATTERN_BOUND_HINT, committing on blur, on the 400 ms pause and as the popover closes. */
+/**
+ * A 32 px secondary button "Groups (N)", N the non-empty lines of `value`, aria-haspopup dialog, aria-expanded, whose
+ * Popover holds the textarea under the stacked label "User agent groups" with the page's placeholder, title, maxLength,
+ * boundPatterns and PATTERN_BOUND_HINT, committing on blur, on the 400 ms pause and as the popover closes.
+ */
 export function GroupsButton({ disabledTitle, onCommit, value }: GroupsButtonProps): JSX.Element {
   const boxId = useId();
   const labelId = useId();
