@@ -422,6 +422,14 @@ test('a spent window ranks behind the wind-down, and a pool of spent members sti
   assert.equal(read(spent, trio), 'Degraded: 1 of 2 members takes fresh sessions, and the next one goes to spent.', 'the sentence counts the spent member and names it');
 });
 
+test('a spent member inside its wind-down ranks behind a steady spent member, whatever its score', () => {
+  // Ten minutes from its end, inside the default half-hour wind-down.
+  const subscription = { billingType: 'monthly', endsAt: new Date(NOW + 10 * MINUTE).toISOString(), organizationType: 'claude_max', plan: 'max', rateLimitTier: 'max_5x', since: null, trialEndsAt: null };
+  const pair = [account('ending', { canceled: true, subscription }), account('steady')];
+  const [tier] = selectionOrder(pool('pace', 'allow', [fitted('ending', 0, 'spent', null, 0.05), fitted('steady', 0, 'spent', null, 0.01)]), pair, NOW, null);
+  assert.deepEqual(tier.next, ['steady'], 'the router drops the member inside its wind-down while another spent member is left');
+});
+
 test('a member at a refusing line is never next, a member at a steering line is, and a pool of one refused member names none', () => {
   const pair = [account('ceiling'), account('fable')];
   const members = [fitted('ceiling', 0, 'at_ceiling', null, 0.05, 'at_ceiling'), fitted('fable', 0, 'fable_reserved', null, 0.01, 'fable_reserved')];

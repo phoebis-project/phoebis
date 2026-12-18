@@ -45,8 +45,9 @@ export const LAST_RESORT_TONE: Record<LastResort, 'serious' | 'warning'> = {
  * `fable_reserved` trails `spent` here: on a pool at `steer` the router passes a member at the Fable line over ahead of
  * the fit ladder while another member is open to the session, a spent one among them. A spent member that the pools
  * route serves at that line shares the rung of `fable_reserved`, since the router passes it over with the members at
- * that line, and a member inside its wind-down ranks last on that rung, since the router lets the strategy pick among
- * the members it passed over and drops each one inside its wind-down while another is left.
+ * that line. A member inside its wind-down ranks last on the rung of `spent` as on the rung of `fable_reserved`, since
+ * the router's last partition drops a member inside its wind-down on each rung while another is left. Inside the
+ * wind-down the fit reads `ending` in place of `fits`, `rewrite_only` and `least_bad`.
  */
 const PLACEMENT_RUNGS: readonly MemberFit[] = ['fits', 'rewrite_only', 'least_bad', 'ending', 'at_ceiling', 'spent', 'fable_reserved'];
 
@@ -252,15 +253,15 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
    * Where a placement falls in the router's ladder for a fresh session, lowest first: its last resort's place in
    * `PLACEMENT_RUNGS`, and a placement with none among the fitting ones. The router lands on the best rung before it
    * picks a tier, so a member trails every better member of every tier. On a pool at `steer` a spent member whose
-   * served line reads `fable_reserved` takes the place of `fable_reserved`, and a placement on that rung inside its
-   * wind-down takes half a step past it, behind the rung's other placements.
+   * served line reads `fable_reserved` takes the place of `fable_reserved`, and a placement on the rung of `spent` or of
+   * `fable_reserved` inside its wind-down takes half a step past it, behind the rung's other placements.
    */
   const rungOf = (member: Pick<PoolMember, 'line'>, lastResort: LastResort | null, end: number | null) => {
     if (lastResort === null) return 0;
     const lined = lastResort === 'spent' && pool.protectFableAllowance === 'steer' && member.line === 'fable_reserved';
     const word = lined ? 'fable_reserved' : lastResort;
     const rung = PLACEMENT_RUNGS.indexOf(word);
-    return word === 'fable_reserved' && windingDown(pool, end, now) ? rung + 0.5 : rung;
+    return (word === 'spent' || word === 'fable_reserved') && windingDown(pool, end, now) ? rung + 0.5 : rung;
   };
   const built = tiers.map(({ group, priority }) => {
     const placements: Placement[] = pool.members
