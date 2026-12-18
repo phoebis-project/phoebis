@@ -1933,10 +1933,12 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
-  test(`no token count starts between nightly's spend cap raise and its overage start, so a count's order and the records read its overage alike, at ${at}`, async () => {
+  test(`no token count starts between nightly's spend cap raise and its overage start, so no count keeps the order its draw read with nightly in overage ahead of the records, at ${at}`, async () => {
     const s = await story;
-    // A token count's order reads nightly in overage from the raise, and the records from its first head after it. Any
-    // other request in between is placed by its record alone, which reads the head.
+    // The draws order a token count with nightly in overage from the raise, and the records read its overage strictly
+    // after its first head behind the raise. The pass behind `RENEWED_ON_PIN` orders a count between the two again with
+    // nightly outside its overage, which lands the count on nightly as that first head, so a count left in between
+    // would keep its draw's order. Any other request in between is placed by its record alone, which reads the head.
     const nightly = (await logOf(s)).filter((x) => x.type === 'event' && x.accountId === 'nightly');
     const raise = nightly.find((e) => e.kind === 'fast_credits_changed' && e.detail.blocked_before === 'org_spend_cap_reached' && e.detail.blocked_after === null);
     const started = nightly.find((e) => e.kind === 'overage_started');
