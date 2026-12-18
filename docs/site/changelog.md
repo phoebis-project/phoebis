@@ -17,6 +17,11 @@ the first release, 0.1.0.
   preset's current version.
 - On the Pools card a member that reads `window spent` inside the pool's wind-down ranks behind the steady members that
   read it ([Pools](console.md#pools)), where the releases up to 0.4.1 rank it by the strategy alone.
+- The pool option `load_shedding` reads `five_hour_shedding` in the pool body, in the pool answer and in `fields` of the
+  warning `shedding_off`, and a pool body that sends `load_shedding` gets the `400` of an unknown member
+  ([Pools](routing.md#pools)), where the releases up to 0.4.1 take and answer `load_shedding`. The routing log's records
+  and a pool's change records keep the name `load_shedding`, and `shed_cap` and `shed_dwell_seconds` keep their names,
+  where the entry of 0.4.0 calls the three names deprecated.
 
 ## 0.4.1
 

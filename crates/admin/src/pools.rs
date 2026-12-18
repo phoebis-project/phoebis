@@ -172,9 +172,10 @@ pub(crate) struct PoolInput {
     /// Default `true`.
     #[serde(default)]
     prefer_subscription: Option<bool>,
-    /// Default `true`. Off, no shedding round runs. The spent move keeps `migrate_when_spent`.
+    /// Default `true`. Off, no shedding round runs. The spent move keeps `migrate_when_spent`. The routing log names
+    /// the switch `load_shedding`, the name that the store keeps.
     #[serde(default)]
-    load_shedding: Option<bool>,
+    five_hour_shedding: Option<bool>,
     /// `0.1` to `1.0`, default `0.5`.
     #[serde(default)]
     shed_cap: Option<f64>,
@@ -483,7 +484,7 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
             "body_capture_hours exceeds stats.body_capture_max_hours",
         )?;
     }
-    if let Some(on) = input.load_shedding {
+    if let Some(on) = input.five_hour_shedding {
         row.shedding.load_shedding = on;
     }
     if let Some(cap) = input.shed_cap {
@@ -923,7 +924,7 @@ pub(crate) struct Pool {
     pub model_rules: Vec<phoebis_store::ModelRule>,
     /// The first of the shedding fields, with `shed_cap`, `burn_average_seconds`, `shed_dwell_seconds`,
     /// `migrate_when_spent` and `warm_sessions`.
-    pub load_shedding: bool,
+    pub five_hour_shedding: bool,
     pub shed_cap: f64,
     pub burn_average_seconds: u64,
     pub shed_dwell_seconds: u64,
@@ -1099,7 +1100,7 @@ fn warnings_of(row: &PoolRow, cache_ttl: &CacheTtlPolicy, cohort: usize) -> Vec<
         // Both switches, since the check reads both: the console's dialog opens the group of the first.
         warnings.push(warning(
             "shedding_off",
-            &["load_shedding", "slow_down"],
+            &["five_hour_shedding", "slow_down"],
             "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the ceiling, \
              so a session stays until its window is spent or its account refuses it."
                 .into(),
@@ -1652,7 +1653,7 @@ pub(crate) fn pool_json_from(context: &PoolContext, row: &PoolRow) -> Pool {
         weekly_ceiling: row.weekly_ceiling,
         protect_fable_allowance: row.protect_fable_allowance.as_str().to_string(),
         model_rules: row.model_rules.clone(),
-        load_shedding: row.shedding.load_shedding,
+        five_hour_shedding: row.shedding.load_shedding,
         shed_cap: row.shedding.shed_cap,
         burn_average_seconds: row.shedding.burn_average_seconds,
         shed_dwell_seconds: row.shedding.shed_dwell_seconds,

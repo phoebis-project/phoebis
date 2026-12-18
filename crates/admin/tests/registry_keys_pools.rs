@@ -2314,7 +2314,7 @@ async fn a_pool_accepts_the_shedding_and_failover_fields_and_refuses_each_out_of
             &app,
             "/admin/pools",
             r#"{"id":"eng","label":"Engine","shed_cap":0.3,"burn_average_seconds":600,
-                "shed_dwell_seconds":300,"five_hour_ceiling":0.8,"load_shedding":false,
+                "shed_dwell_seconds":300,"five_hour_ceiling":0.8,"five_hour_shedding":false,
                 "migrate_when_spent":false,"warm_sessions":"always","retry_in_place_seconds":5,
                 "in_flight_cap":4,"overage_move_grace_minutes":10,"wind_down_minutes":15,
                 "slow_down":true,"slow_down_stretch_seconds":600,"slow_down_hold_seconds":30,
@@ -2330,7 +2330,7 @@ async fn a_pool_accepts_the_shedding_and_failover_fields_and_refuses_each_out_of
             created["burn_average_seconds"].as_u64(),
             created["shed_dwell_seconds"].as_u64(),
             created["five_hour_ceiling"].as_f64(),
-            created["load_shedding"].as_bool(),
+            created["five_hour_shedding"].as_bool(),
             created["migrate_when_spent"].as_bool(),
             created["warm_sessions"].as_str(),
             created["retry_in_place_seconds"].as_u64(),
@@ -2372,13 +2372,13 @@ async fn a_pool_accepts_the_shedding_and_failover_fields_and_refuses_each_out_of
         patch(
             &app,
             "/admin/pools/eng",
-            r#"{"load_shedding":true}"#,
+            r#"{"five_hour_shedding":true}"#,
             Some(&cookie),
         )
         .await,
     )
     .await;
-    assert_eq!(switched["load_shedding"].as_bool(), Some(true));
+    assert_eq!(switched["five_hour_shedding"].as_bool(), Some(true));
     for (body, message) in [
         (r#"{"shed_cap":0.09}"#, "shed_cap is between 0.1 and 1.0"),
         (r#"{"shed_cap":1.01}"#, "shed_cap is between 0.1 and 1.0"),
@@ -2447,8 +2447,9 @@ async fn a_pool_accepts_the_shedding_and_failover_fields_and_refuses_each_out_of
             r#"{"return_to_plan_dwell_seconds":86401}"#,
             "return_to_plan_dwell_seconds is between 0 and 86400",
         ),
-        // The three toggles take no bound: a value that is not a boolean fails the body's parse.
-        (r#"{"load_shedding":"off"}"#, "body must be a JSON object"),
+        // The toggles take no bound: a value that is not a boolean fails the body's parse. The switch's stored name
+        // fails it too, since the body takes `five_hour_shedding` under no alias.
+        (r#"{"load_shedding":false}"#, "body must be a JSON object"),
         (
             r#"{"migrate_when_spent":"off"}"#,
             "body must be a JSON object",
@@ -3042,7 +3043,7 @@ async fn a_patch_leaves_an_absent_engine_field_at_its_stored_value() {
         &app,
         "/admin/pools",
         r#"{"id":"eng","label":"Engine","shed_cap":0.3,"burn_average_seconds":900,
-            "shed_dwell_seconds":600,"five_hour_ceiling":0.9,"load_shedding":false,
+            "shed_dwell_seconds":600,"five_hour_ceiling":0.9,"five_hour_shedding":false,
             "migrate_when_spent":false,"warm_sessions":"always","retry_in_place_seconds":5,
             "in_flight_cap":4,"overage_move_grace_minutes":10,"wind_down_minutes":15,
             "slow_down":true,"slow_down_stretch_seconds":900,"slow_down_hold_seconds":60,
@@ -3067,7 +3068,7 @@ async fn a_patch_leaves_an_absent_engine_field_at_its_stored_value() {
             edited["burn_average_seconds"].as_u64(),
             edited["shed_dwell_seconds"].as_u64(),
             edited["five_hour_ceiling"].as_f64(),
-            edited["load_shedding"].as_bool(),
+            edited["five_hour_shedding"].as_bool(),
             edited["migrate_when_spent"].as_bool(),
             edited["warm_sessions"].as_str(),
             edited["retry_in_place_seconds"].as_u64(),
@@ -3261,10 +3262,10 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
         ),
         (
             "off",
-            r#""load_shedding":false"#,
-            r#"{"load_shedding":true}"#,
+            r#""five_hour_shedding":false"#,
+            r#"{"five_hour_shedding":true}"#,
             "shedding_off",
-            &["load_shedding", "slow_down"][..],
+            &["five_hour_shedding", "slow_down"][..],
             "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the \
              ceiling, so a session stays until its window is spent or its account refuses it.",
         ),
@@ -3332,7 +3333,7 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
     let shedding_off = || {
         serde_json::json!([warning(
             "shedding_off",
-            &["load_shedding", "slow_down"],
+            &["five_hour_shedding", "slow_down"],
             "With 5-hour shedding off no round marks sessions on a member whose 5-hour window would pass the \
              ceiling, so a session stays until its window is spent or its account refuses it."
         )])
@@ -3340,7 +3341,7 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
     let slowed = post(
         app,
         "/admin/pools",
-        r#"{"id":"slowed","label":"slowed","load_shedding":false,"slow_down":true}"#,
+        r#"{"id":"slowed","label":"slowed","five_hour_shedding":false,"slow_down":true}"#,
         Some(cookie),
     )
     .await;
@@ -3408,7 +3409,7 @@ async fn the_pool_answer_lists_each_warning_that_holds_and_none_that_does_not() 
         post(
             app,
             "/admin/pools",
-            r#"{"id":"several","label":"Several","warm_sessions":"never","load_shedding":false,"shed_cap":0.2}"#,
+            r#"{"id":"several","label":"Several","warm_sessions":"never","five_hour_shedding":false,"shed_cap":0.2}"#,
             Some(cookie),
         )
         .await,
@@ -5201,6 +5202,39 @@ async fn a_pool_policy_edit_through_the_route_reads_on_the_routing_log_as_the_do
         }),
         "the first edit over an empty stored policy names each member it gave a value, from null, and no null beside \
          a missing member"
+    );
+}
+
+#[tokio::test]
+async fn a_pool_edit_of_five_hour_shedding_reads_on_the_routing_log_under_the_stored_name_load_shedding(
+) {
+    // The mirror reads the change log every `event_poll`, so a short one lands the edit's row inside the wait.
+    let parts = common::admin_parts_full_retained(phoebis_ledger::LedgerConfig {
+        event_poll: std::time::Duration::from_millis(20),
+        ..phoebis_ledger::LedgerConfig::default()
+    })
+    .await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let created = post(
+        &parts.app,
+        "/admin/pools",
+        r#"{"id":"main","label":"Main"}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(created.status(), 201);
+    let edited = patch(
+        &parts.app,
+        "/admin/pools/main",
+        r#"{"five_hour_shedding":false}"#,
+        Some(&cookie),
+    )
+    .await;
+    assert_eq!(edited.status(), 200);
+    assert_eq!(
+        landed_diff(&parts.app, &cookie, "pool_updated", "main").await,
+        serde_json::json!({ "load_shedding": { "from": true, "to": false } }),
+        "the change record names the switch by the column it writes"
     );
 }
 

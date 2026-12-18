@@ -70,7 +70,7 @@ outside its bound gets:
 | `weekly_ceiling` | `1.0` | 0.5 to 1: `weekly_ceiling is between 0.5 and 1.0`. The ceiling of the 7-day window and each model week, under 1.0 the ceiling line. See The projection under Selection, and The ceiling line and the Fable line |
 | `protect_fable_allowance` | `off` | `off`, `refuse` or `steer`: `protect_fable_allowance must be off, refuse, or steer`. The pool dialog's "Protect Fable allowance": under `steer` and `refuse` the Fable line closes an account whose 7-day room reads under the room its Fable week left needs in the 7-day window to the requests of the other models, and under `refuse` the pool also refuses such a request where no account is open to it. See The ceiling line and the Fable line |
 | `model_rules` | empty | an ordered list of `{pattern, not}`, at most 256: `model_rules holds at most 256 entries`. See Model rules |
-| `load_shedding` | `true` | a switch, the pool dialog's "5-hour shedding": on, a shedding round moves sessions off an account whose 5-hour window would pass its ceiling, and off, no round runs. See Moves |
+| `five_hour_shedding` | `true` | a switch, the pool dialog's "5-hour shedding": on, a shedding round moves sessions off an account whose 5-hour window would pass its ceiling, and off, no round runs. The routing log names it `load_shedding`. See Moves |
 | `shed_cap` | `0.5` | 0.1 to 1: `shed_cap is between 0.1 and 1.0`. The most of the burn of an account's pins that one 5-hour round removes, the pool dialog's "Shed cap". See Moves |
 | `burn_average_seconds` | `1800` | 600 to 7200: `burn_average_seconds is between 600 and 7200`. See Moves |
 | `shed_dwell_seconds` | `900` | 300 to 7200: `shed_dwell_seconds is between 300 and 7200`. The least time between two 5-hour rounds on one account, and how long a shed session keeps off the account that shed it, the pool dialog's "Shed dwell". See Moves |
@@ -149,7 +149,7 @@ a member closed to the request loses the share its expected Fable use is to take
 
 The console's pool dialog offers, in its expert view, `shed_cap`, `burn_average_seconds` and `shed_dwell_seconds`
 together as three presets beside custom: balanced (0.5, 1800 s, 900 s, the default), fast (0.5, 900 s, 600 s) and
-conservative (0.3, 3600 s, 1800 s). A preset leaves `load_shedding` as it is. It offers `in_flight_cap` and
+conservative (0.3, 3600 s, 1800 s). A preset leaves `five_hour_shedding` as it is. It offers `in_flight_cap` and
 `retry_in_place_seconds` the same way: balanced (16, 60 s, the default), fast (8, 20 s) and conservative (16, 120 s),
 where balanced and conservative differ in the retry-in-place bound alone. The Pools view, its cards and the dialog are
 described on [Pools](console.md#pools).
@@ -860,8 +860,8 @@ winding down. A warm one stays (see **Subscription end**, below). A cold pin of 
 such sibling holds allowance: the account serves its requests, and its end moves the pin later. A request sent fast
 needs no allowance on the sibling, so its cold pin moves.
 
-**Shed** With the pool's `load_shedding` on (the default, the pool dialog's "5-hour shedding"), a request pinned to an
-account starts a shedding round there when the account's 5-hour window crosses its trigger. The weekly windows run no
+**Shed** With the pool's `five_hour_shedding` on (the default, the pool dialog's "5-hour shedding"), a request pinned to
+an account starts a shedding round there when the account's 5-hour window crosses its trigger. The weekly windows run no
 round: there a `weekly_ceiling` under 1.0 and the Fable line close an account, and the spent rule moves its sessions off
 it ([The ceiling line and the Fable line](#the-ceiling-line-and-the-fable-line)). No round fires on a usage-based seat,
 whose old plan readings project nothing (see **The projection**, above). No round fires on a window that already reads
@@ -897,10 +897,10 @@ demand's projection at the moved horizon on `five_hour_ceiling`. The round's tar
 `shed_cap` (default 0.5, the pool dialog's "Shed cap") of the burn of the round's pins on the window, so the excess sets
 the amount and the cap bounds it.
 
-With `load_shedding` off no round runs and nothing is marked, and a mark already standing is released at the session's
-next request, which renews the pin in place. The destination gate, the reservations, the two ceilings and the lines on
-every move and placement stay in force. The spent move has its own toggle, `migrate_when_spent`, which the switch does
-not touch.
+With `five_hour_shedding` off no round runs and nothing is marked, and a mark already standing is released at the
+session's next request, which renews the pin in place. The destination gate, the reservations, the two ceilings and the
+lines on every move and placement stay in force. The spent move has its own toggle, `migrate_when_spent`, which the
+switch does not touch.
 
 The round orders the pool's pins on the account, cold ones first, those whose move drops no thinking by burn and then
 the others by burn over the thinking they drop at the weight of output, then warm ones by burn over their move's size. A
@@ -1202,7 +1202,7 @@ expires, a count costs nothing on the window, a compaction lowers the burn that 
 usage credits and no plan window. A request a guardrail blocks never reaches the selection, so it is never held,
 refreshes no pin and adds no burn ([Guardrails](guardrails.md)).
 
-The handover to the round: with `load_shedding` on as well, the 5-hour window's trigger is the stretch in place of the
+The handover to the round: with `five_hour_shedding` also on, the 5-hour window's trigger is the stretch in place of the
 projection. The round fires when the stretch has read over `slow_down_stretch_seconds` at a pinned selection and still
 reads over at a pinned selection two minutes or more later, the safety wait, during which the slow-down already runs at
 the factor the stretch implies, so the wait costs no overrun and keeps one large turn's charge from firing a round on
@@ -1219,10 +1219,10 @@ next request, the stretch reads at or under the threshold, or when the window's 
 comes first, lies at or within the threshold, or the stretch test's projection reads at or under the ceiling. It stands
 while the window reads spent.
 
-The two switches are independent. With `slow_down` on and `load_shedding` off no round runs on any window and the
+The two switches are independent. With `slow_down` on and `five_hour_shedding` off no round runs on any window and the
 slow-down holds the line to the cap, where the ceiling's margin absorbs what the cap cannot. The chain of last resorts
-on the 5-hour window then reads: the slow-down, the round (with `load_shedding` on), `migrate_when_spent` on a spent
-window, and the wall, where the failover lands the session as a move ([Cooldowns and
+on the 5-hour window then reads: the slow-down, the round (with `five_hour_shedding` on), `migrate_when_spent` on a
+spent window, and the wall, where the failover lands the session as a move ([Cooldowns and
 failover](#cooldowns-and-failover)). With `slow_down` off the engine is the one the sections above describe, and with
 both off nothing proactive runs on the 5-hour window. The end state at the ceiling is a factor of zero: every held
 request of the account waits the full cap, so an account at the ceiling serves one request per pin every cycle plus the
