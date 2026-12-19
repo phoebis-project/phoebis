@@ -3227,7 +3227,9 @@ function phaseRequests() {
  * failover entry.
  *
  * A body's member names the message its agent's last answer carried, a fork's its parent's while it has none of its
- * own, so an agent's first answered turn that is no fork names none. The relay detaches the member's message on an
+ * own, so an agent's first answered turn that is no fork names none. A turn that the relay answered itself
+ * (`answeredByRelay`) leaves its agent with no last answer, since the router completes such a request with no response
+ * facts (`Relay::unreadable` of `crates/relay/src/messages.rs`). The relay detaches the member's message on an
  * attempt that lands off the account it leaves and on every probe. An answered attempt whose body carried a member and
  * named no message files `not_returned`. One the build left unfiled (a leg) that named one draws the comparison a turn
  * that stayed draws, `none` on a story row, which draws nothing. A turn behind a sweep leaves no account, so its member
@@ -3329,7 +3331,7 @@ function walkSessionTurns() {
       if (!auxiliary && (renews || (r.kind !== 'count_tokens' && !RELEASING_STATUSES.includes(last.upstreamStatus)))) newest.set(landing, { accountId: last.accountId, at: renews ? row.at : stamp });
     }
     const serving = servingAttempt(r);
-    if (turn && serving?.upstreamStatus === 200) answered.set(agent, serving.accountId);
+    if (turn && serving?.upstreamStatus === 200 && !answeredByRelay(r)) answered.set(agent, serving.accountId);
     const written = rows.get(pin);
     if (written !== undefined && serving !== null && written.accountId === serving.accountId && r.kind !== 'probe' && r.storedTokens.input !== null) written.size = promptOf(r.usage);
   }

@@ -4129,7 +4129,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(cut.filter((r) => r.kind === 'count_tokens').map((r) => r.id), []);
   });
 
-  test(`no attempt answered other than 200 and no token count's attempt carries a stop reason, a speed or a geography, a stream that ended behind its 200 head names no stop reason and keeps its speed and its geography, the relay's own 502 carries no answer fact, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
+  test(`no attempt answered other than 200 and no token count's attempt carries a stop reason, a speed or a geography, a stream that ended behind its 200 head names no stop reason and keeps its speed and its geography, the relay's own 502 carries no answer fact and leaves its retry no message to name, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
     const s = await story;
     const facts = (a) => [a.response.stopReason, a.response.speed, a.response.inferenceGeo];
     const attempts = s.requests.flatMap((r) => r.attempts.map((a) => ({ a, r })));
@@ -4166,6 +4166,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       },
       { cacheMissReason: null, inferenceGeo: null, inputTransformations: null, serviceTier: null, speed: null, stopReason: null, storedTokens: { input: null, output: null }, thinkingDiagnosticsSource: 'router', upstreamMessageId: null, upstreamStatus: 200 },
     );
+    // With no message behind the 502, the retry is its agent's first answered turn, so its body's member names none and
+    // the relay files `not_returned` (`close_miss_reason`, crates/relay/src/observe.rs).
+    assert.deepEqual(s.lib.requestById.get('req_5e3c8a41-d27').attempts.map((a) => a.cacheMissReason), ['not_returned']);
     // The drawn turns that succeeded are the answers that completed their message, so they carry the three.
     const completed = attempts.filter(({ a, r }) => a.upstreamStatus === 200 && r.kind === 'inference' && r.outcome === 'succeeded' && !s.lib.STORY_IDS.has(r.id));
     assert.ok(completed.length > 0, 'the log holds a drawn answer that completed its message');
