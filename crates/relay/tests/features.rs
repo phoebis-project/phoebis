@@ -892,8 +892,8 @@ async fn a_referral_read_under_any_organization_is_routine_and_a_longer_path_und
     assert_eq!(
         lines.len(),
         1,
-        "a refusal of a path with two segments under the organizations wrote other than one line to the default \
-         log: {}",
+        "a refusal of a path with two segments between the organizations prefix and the referral suffix wrote other \
+         than one line to the default log: {}",
         captured.text()
     );
     assert!(lines[0].contains(" INFO "), "{lines:?}");
