@@ -844,6 +844,63 @@ async fn a_refused_call_writes_the_default_log_for_a_known_key_alone() {
 }
 
 #[tokio::test]
+async fn a_referral_read_under_any_organization_is_routine_and_a_longer_path_under_it_is_not() {
+    let captured = Captured::default();
+    let _guard = install(&captured);
+    let up = upstream().await;
+    let h = feature_harness(&up).await;
+    let listener = feature_listener(&h).await;
+    let refused = || {
+        captured
+            .text()
+            .lines()
+            .filter(|line| line.contains("phoebis_relay::features: a feature call was refused"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let (status, headers, _) = listener
+        .send(
+            API,
+            &keyed(
+                "GET /api/oauth/organizations/6f1c2a9e-4b7d-4e21-9c3a-8d5f0b2e7a14/referral/eligibility?campaign=claude_code_guest_pass",
+                API,
+                "",
+                b"",
+            ),
+        )
+        .await;
+    assert_eq!(status, 403, "{headers:?}");
+    assert_eq!(
+        refused().len(),
+        0,
+        "the referral read wrote the default log: {}",
+        captured.text()
+    );
+    let (status, headers, _) = listener
+        .send(
+            API,
+            &keyed(
+                "GET /api/oauth/organizations/6f1c2a9e-4b7d-4e21-9c3a-8d5f0b2e7a14/members/referral/eligibility",
+                API,
+                "",
+                b"",
+            ),
+        )
+        .await;
+    assert_eq!(status, 403, "{headers:?}");
+    let lines = refused();
+    assert_eq!(
+        lines.len(),
+        1,
+        "a refusal of a path with two segments under the organizations wrote other than one line to the default \
+         log: {}",
+        captured.text()
+    );
+    assert!(lines[0].contains(" INFO "), "{lines:?}");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_feature_call_under_a_retired_secret_stamps_its_last_use() {
     let up = upstream().await;
     let h = feature_harness(&up).await;

@@ -17,7 +17,7 @@ use axum::http::{header, HeaderMap, Uri};
 use axum::response::Response;
 use axum::Router;
 use phoebis_bus::FeatureEnd;
-use phoebis_profile::{FeatureRow, FeatureTable, KeylessRow, PathRule, UploadRow};
+use phoebis_profile::{FeatureRow, FeatureTable, KeylessRow, PathRule, RoutinePath, UploadRow};
 use phoebis_routing::{feature_ready, UNATTRIBUTED_POOL};
 use phoebis_store::Feature;
 use phoebis_transport::control::ControlClient;
@@ -418,17 +418,24 @@ fn refused_line(code: &str, call: &Call, key: &str) {
 }
 
 /// Whether an entry of the table's routine refusals names the request: the host and the method as `matched` compares
-/// them, and the path as the client sent it without its query, byte for byte, equal to an entry's whole path. A decoded
-/// or folded spelling of a routine path is no routine call, since the client sends none, so its refusal stays in the
-/// default log as the refusal of a path the table does not know does.
+/// them, and the path as the client sent it without its query, byte for byte, as an entry's whole path or as a segment
+/// entry's prefix and suffix with one segment of the path between them. A decoded or folded spelling of a routine path
+/// is no routine call, since the client sends none, and no other path under a segment entry's prefix is one either, so
+/// the refusal of each stays in the default log as the refusal of a path the table does not know does.
 fn routine(table: &FeatureTable, method: &str, host: Option<&str>, path: &str) -> bool {
     let Some(host) = host else {
         return false;
     };
-    table
-        .routine_refusals
-        .iter()
-        .any(|entry| entry.host == host && entry.methods.contains(&method) && path == entry.path)
+    let path_matches = |rule: RoutinePath| match rule {
+        RoutinePath::Whole(whole) => path == whole,
+        RoutinePath::Segment { prefix, suffix } => path
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.strip_suffix(suffix))
+            .is_some_and(|segment| !segment.contains('/')),
+    };
+    table.routine_refusals.iter().any(|entry| {
+        entry.host == host && entry.methods.contains(&method) && path_matches(entry.path)
+    })
 }
 
 /// A domain check under the cap and its one deadline from `arrived`, which bounds the wait for a place, the send and

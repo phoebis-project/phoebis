@@ -79,12 +79,24 @@ pub struct KeylessRow {
     pub path: &'static str,
 }
 
+/// How the path of a routine refusal matches the path of a request without its query.
+#[derive(Clone, Copy, Debug)]
+pub enum RoutinePath {
+    /// The path starts with `prefix`, ends with `suffix` and holds no slash between the two.
+    Segment {
+        prefix: &'static str,
+        suffix: &'static str,
+    },
+    /// The path equals this one, byte for byte.
+    Whole(&'static str),
+}
+
 /// A call the client sends as a matter of routine and the router refuses by design.
 #[derive(Clone, Copy, Debug)]
 pub struct RoutineRefusal {
     pub host: &'static str,
     pub methods: &'static [&'static str],
-    pub path: &'static str,
+    pub path: RoutinePath,
 }
 
 /// One socket of a claude.ai feature: a `GET` that upgrades to a WebSocket on a whole path.
@@ -246,37 +258,45 @@ static PROFILE_2_1_352: Profile = Profile {
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: "/api/claude_cli/bootstrap",
+                path: RoutinePath::Whole("/api/claude_cli/bootstrap"),
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: "/api/claude_code/policy_limits",
+                path: RoutinePath::Whole("/api/claude_code/policy_limits"),
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: "/api/claude_code_grove",
+                path: RoutinePath::Whole("/api/claude_code_grove"),
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["POST"],
-                path: FRAME_TRACK,
+                path: RoutinePath::Whole(FRAME_TRACK),
+            },
+            RoutineRefusal {
+                host: "api.anthropic.com",
+                methods: &["GET", "PATCH"],
+                path: RoutinePath::Whole("/api/oauth/account/settings"),
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["GET"],
-                path: "/api/oauth/account/settings",
+                path: RoutinePath::Segment {
+                    prefix: "/api/oauth/organizations/",
+                    suffix: "/referral/eligibility",
+                },
             },
             RoutineRefusal {
                 host: PROFILE_READ.host,
                 methods: &["GET"],
-                path: PROFILE_READ.target,
+                path: RoutinePath::Whole(PROFILE_READ.target),
             },
             RoutineRefusal {
                 host: "api.anthropic.com",
                 methods: &["POST"],
-                path: "/v1/design/mcp",
+                path: RoutinePath::Whole("/v1/design/mcp"),
             },
         ],
         // A capture of the client's socket hello equals the inference connector's, so the socket leaves on that plane,
