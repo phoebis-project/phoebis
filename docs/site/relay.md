@@ -502,8 +502,8 @@ reading was taken before the use's answer arrived or its request failed, unless 
 account's plan ended while the use was out ([Quota samples](statistics.md#quota-samples)). No setting and no schedule
 uses a reset.
 
-**The catalog fetch.** The router reads each enabled account's model listing with `GET /v1/models?limit=1000`, its head
-measured from the one Claude Code release the profile records, every `routing.catalog_refresh_seconds` (default 21600,
+**The catalog fetch.** The router reads each enabled account's model listing with `GET /v1/models?limit=1000`, under the
+agent of the one Claude Code release that the profile records, every `routing.catalog_refresh_seconds` (default 21600,
 60 to 604800, the bootstrap file refused at start with
 `routing.catalog_refresh_seconds must be between 60 and 604800, not {value}`), on demand when the account has none, and
 holds a failed read for sixty seconds before the account is read again ([routing](installation.md#routing)). No switch:
