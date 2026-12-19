@@ -14,7 +14,7 @@ import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { ACCOUNTS, LEGACY_FIVE_HOUR_SPENT_AT, LEGACY_LAPSED_AT, SHARED_WINDOWS, SUNSET_WEEK_RESETS_IN, accountById, lastReadingOf, rankTier } from './accounts';
 import { promptOf } from './catalog';
-import { LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, isLineWord, lineBinds, predictedOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
+import { LADDER, LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, isLineWord, lineBinds, predictedOf, rungOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
 import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
@@ -896,18 +896,10 @@ function standLines(candidates: RecordCandidate[], pool: PoolSeed, judged: strin
  */
 const closedWordOf = (c: RecordCandidate, model: string): string | null => (c.closed === null ? null : holdsAllowance(c, model) ? c.closed.line : 'spent');
 
-/** The ladder's rungs from the best: the words of a landing's `ladder` fact. */
-const LADDER = ['fits', 'rewrite_only', 'least_bad', 'ending', 'every'];
 /** Whether a rung narrows its members to the longest runway. */
 const narrowsByRunway = (rung: string) => rung === 'rewrite_only' || rung === 'least_bad';
 /** The runway a read ranks by: the one to 1.0 under `least_bad`, the one to the ceiling otherwise. */
 const rankedRunwayOf = (read: FitRead): number | null => (read.verdict === 'least_bad' ? read.wallRunwayMs : read.runwayMs);
-
-/**
- * The rung a member's verdict stands on, a member read no fit for among the fitting ones. A `least_bad` or winding-down
- * member with no allowance left stands on the last rung alone.
- */
-const rungOf = (verdict: string | null, holds: boolean): string => (verdict === null ? 'fits' : verdict === 'fits' || verdict === 'rewrite_only' || holds ? verdict : 'every');
 
 /** A walk of the five rules: the lines, the rule that fired, its destinations after the gate and before it. */
 interface Move {
@@ -1355,8 +1347,9 @@ const outranksOnChoose = (spec: Spec, pool: PoolSeed, c: RecordCandidate, rival:
  * rung with a longer runway where that rung narrows to the longest, so the cap passes them over before the no-fit
  * partition, and where the strategy picks, every member of a better tier and under Pace every tier mate scoring above
  * the chosen member. A rung places among the members the partitions keep, so the ladder's marks stand on a placement a
- * rung made too. A token count takes no slot, so the request generator places it on the engine's pick instead. The
- * drawn picks read so until the request generator draws them in the engine's order.
+ * rung made too. A token count takes no slot, so no cap passes a rival over for it, and the request generator draws it
+ * in the engine's order, the ladder's rung ahead of the tier and the score. The drawn picks read so until the request
+ * generator draws them in the engine's order.
  */
 function fillDrawnRivals(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed): void {
   const winner = candidates.find((c) => c.accountId === spec.accountId);
@@ -1395,13 +1388,10 @@ const freshFitOf = (spec: Spec, c: RecordCandidate, pool: PoolSeed): FitRead => 
  * The no-fit partition's reading of a placement's members, drawn or written by hand, as the engine reads it: every
  * member the spent and cap partitions left, or the whole set the cap holds for a slot, and none of the members they
  * dropped. A `least_bad` or winding-down member with no allowance left reads `spent` with no runway and no window. A
- * drawn token count reads none: the request generator draws its account without the fit, and it takes no slot the cap
- * could keep that choice by. A drawn hold reads its members' fits, since the engine's pick names the account it waits
- * on.
+ * drawn hold reads its members' fits, since the engine's pick names the account it waits on.
  */
 function readPlacementFits(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed): void {
   const r = spec.request;
-  if (!spec.story && r.kind === 'count_tokens') return;
   const left = candidates.filter((c) => c.obstacle === null && keepsSpent(c, pool, r));
   const free = left.filter((c) => r.kind === 'count_tokens' || c.inFlight < c.inFlightCap);
   // A line's partition runs ahead of the cap and words each member it closes, which takes no rung.

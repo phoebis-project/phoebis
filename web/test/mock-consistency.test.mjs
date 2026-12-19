@@ -2568,11 +2568,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const pool = d.poolById.get(r.request.poolId);
       // A move's destinations carry its gate's fit. A placement and a hold read a fit on the members that the spent and
       // cap partitions left.
-      // A drawn token count reads no fit: the generator draws its account without one, and it takes no slot the cap
-      // could keep that choice by.
-      const unread = !d.STORY_IDS.has(r.requestId) && r.request.flags.count;
-      if (unread) assert.ok(set.every((c) => c.fit === null), `${r.requestId}/${r.seq} reads a fit`);
-      else if (!moving(r)) {
+      if (!moving(r)) {
         const read = fitReadOf(set, pool, r);
         for (const c of set.filter((x) => read.has(x))) {
           assert.notEqual(c.fit, null, `${r.requestId}/${r.seq}: ${c.accountId} reads no fit`);
@@ -4580,24 +4576,53 @@ test("a session's placements count no seeded creation of a pin that a subagent h
   assert.equal(row?.placements, 0, 'the placements the route counts');
 });
 
-// Catches a token count's order that reads nightly in overage from its spend cap's raise, where the count's record reads
-// it from the first head on nightly behind the raise, by the ties. Catches a record that reads that head's own
-// selection in overage by the members it ranks ahead, since the ties name the outcome's tier alone. Loaded at 01:30,
-// the day draws the count req_4ecd7706-b39 at 22:51:44, behind the raise at 22:30:12 and ahead of each head that the
-// draws place on nightly behind it, so its selection reads nightly outside its overage.
-const countAhead = (loading = loading.then(() => storyAt('2026-09-16T01:30:00Z')));
-
-test("a token count that starts ahead of nightly's first head behind its spend cap raise lands among the ties of its pick in the best tier, at 2026-09-16T01:30:00Z", async () => {
-  const s = await countAhead;
-  const id = 'req_4ecd7706-b39';
+/**
+ * Asserts that each decision record of the token count `id` names its outcome's account among the members its
+ * partitions kept and among the ties of its pick, and that no kept member stands in a better tier: the ladder's rung,
+ * then the tier, then the pick, as the engine takes a count's member. The pick names the outcome among its ties even
+ * where the partitions dropped it, so the ties alone read no rung.
+ */
+async function assertCountAmongTies(s, id) {
   const count = s.requests.find((r) => r.id === id);
   const { rows } = await s.api.listRoutingLog({ from: iso(Date.parse(count.at) - HOUR), limit: 200, request: id, to: iso(s.now) });
   const records = await Promise.all(rows.filter((x) => x.type === 'decision').map((x) => s.api.getDecision(id, x.seq)));
   const ties = (r) => r.walk.find((w) => w.step === 'pick')?.facts.find((f) => f.key === 'ties')?.value;
+  const kept = (r) => keptOf(r).map((c) => c.accountId);
   const ahead = (r) => keptOf(r).filter((c) => tierBefore(c.tier, r.candidates.find((x) => x.accountId === r.outcome.accountId).tier)).map((c) => c.accountId);
   assert.notEqual(records.length, 0, `the log holds ${id}'s records`);
-  const off = records.filter((r) => !ties(r)?.includes(r.outcome.accountId) || ahead(r).length > 0);
-  assert.deepEqual(off.map((r) => `${r.seq} on ${r.outcome.accountId} with the ties ${JSON.stringify(ties(r))} behind ${JSON.stringify(ahead(r))}`), []);
+  const off = records.filter((r) => !kept(r).includes(r.outcome.accountId) || !ties(r)?.includes(r.outcome.accountId) || ahead(r).length > 0);
+  assert.deepEqual(off.map((r) => `${r.seq} on ${r.outcome.accountId} among the kept ${JSON.stringify(kept(r))} with the ties ${JSON.stringify(ties(r))} behind ${JSON.stringify(ahead(r))}`), []);
+}
+
+// Loaded at 01:30, the day draws the count req_4ecd7706-b39 at 22:51:44, behind nightly's spend cap raise at 22:30:12
+// and ahead of each head that the draws place on nightly behind it, so its selection reads nightly outside its
+// overage. Its record reads primary's windows at 0.02 and 0.70, under all's ceilings of 0.75 and 0.78, nightly's
+// 5-hour window at 0.77 and secondary's at 0.99.
+const countAhead = (loading = loading.then(() => storyAt('2026-09-16T01:30:00Z')));
+
+// Catches a count whose draw ranks by tier and score alone, which lands it on nightly while its record's ladder keeps
+// primary, the one member that fits.
+test("a token count that starts ahead of nightly's first head behind its spend cap raise lands among the ties of its pick in the best tier, at 2026-09-16T01:30:00Z", async () => {
+  await assertCountAmongTies(await countAhead, 'req_4ecd7706-b39');
+});
+
+// Catches a count ranked by tier and score alone, which stands on nightly at 0.77 against the 5-hour ceiling of 0.75,
+// and a record that reads no fit for a drawn count.
+test('a token count lands on the member that fits where the others read past a ceiling, and its record reads the fit of each, at 2026-09-16T01:30:00Z', async () => {
+  const s = await countAhead;
+  const record = await s.api.getDecision('req_4ecd7706-b39', 1);
+  const fitOn = (id) => record?.candidates.find((c) => c.accountId === id)?.fit;
+  assert.deepEqual([record?.outcome.accountId, fitOn('primary'), fitOn('nightly'), fitOn('secondary')], ['primary', 'fits', 'least_bad', 'least_bad']);
+});
+
+// The regression case of a count that fails over between nightly's spend cap raise and its first head. Loaded at
+// 17:30, the day raises the cap at 14:30:12 and draws the count req_4339029f-272 at 14:54:33, ahead of each head on
+// nightly. Catches a count whose draw ranks by tier and score alone, which sends its first attempt to secondary, whose
+// 5-hour window reads 0.99, while its record's ladder keeps primary alone.
+const countFailsOver = (loading = loading.then(() => storyAt('2026-09-16T17:30:00Z')));
+
+test("each attempt of a token count that fails over ahead of nightly's first head behind its spend cap raise lands on a member its ladder kept, among the ties of its pick in the best tier, at 2026-09-16T17:30:00Z", async () => {
+  await assertCountAmongTies(await countFailsOver, 'req_4339029f-272');
 });
 
 // Catches a count that counts a creation that a helper's request placed, and one that adds the seeded pin's creation

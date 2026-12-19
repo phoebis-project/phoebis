@@ -19,7 +19,7 @@ import { WINDOW_KEY } from '@/lib/windows';
 import { ACCOUNTS, QUOTA_HISTORY, SAMPLED_WINDOWS, SHARED_WINDOWS, accountById, lastReadingOf, rankTier, sharedWindowsOf } from './accounts';
 import type { HourlyRollup } from './analytics';
 import { cellsFor, promptOf } from './catalog';
-import { figureHeld, isLineWord, openOn } from './fit';
+import { LADDER, ceilingOn, figureHeld, isLineWord, openOn, rungOf } from './fit';
 import { leadOf, paceOf } from './lead';
 import { DELETED_ACCOUNTS, RETIRED, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { createRng, type Rng } from './rng';
@@ -590,17 +590,40 @@ const onAccount = (a: Attempt, accountId: string, at: number): Attempt => {
 };
 
 /**
- * The order the engine takes a token count's members in: the best tier first, then under Pace the highest score off
- * the walk back, as `paceOf` works it. A count takes no slot, so no cap passes a member over for it and a draw cannot
- * stand where the engine picks another. Nightly reads in overage strictly after the first head it took behind its
- * spend cap's raise (`inOverageAt`), the evidence the router reads. A draw cannot know a head that a later draw places,
- * so the draws read the raise, and the pass behind `RENEWED_ON_PIN` orders a count that starts ahead of that head again
- * with nightly outside its overage, so a count's order and its record read nightly's overage from one instant. An API
- * key shares its tier with no other member here, so it keeps the pool's order, and outside Pace the drawn account leads
- * its tier. On a pool that protects the Fable allowance, the score of a 7-day request holds back the whole Fable room
- * of a member open to it (`openOn`), and the forecast of a closed one, which reads no Fable burn here.
+ * The index in `LADDER` of the rung that a drawn token count's record reads on member `id` with the plan windows
+ * `windows`: `fits` where each window that the model draws and that `windows` holds a reading of stands under the pool's
+ * ceiling on it, else `least_bad`, which holds allowance where each such window reads under 1. An API key fits, as the
+ * record reads each worst bucket of the story with room. The rung reads no burn, no runway and no line, since a drawn
+ * decision reads no burn, so no member reads `rewrite_only` and no runway narrows a rung, and a token count reads no
+ * line. It reads no rewrite either, since a count's rewrite, at most 0.0072 of a window, moves no reading on hundredths
+ * past a ceiling on hundredths.
  */
-function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string, nightlyInOverage: boolean): string[] {
+const countRungOf = (id: string, pool: PoolSeed, model: string, windows: AttemptWindow[]): number => {
+  if (kindOf(id) === 'api_key') return LADDER.indexOf('fits');
+  const planWindows = [...SHARED_WINDOWS, ...modelWeeks(TABLES, model)];
+  const readings = windows.flatMap((w) => {
+    const name = WINDOW_KEY[w.id];
+    return name !== undefined && w.utilization !== null && planWindows.includes(name) ? [{ name, utilization: w.utilization }] : [];
+  });
+  const fits = readings.every((x) => x.utilization < ceilingOn(pool, x.name));
+  return LADDER.indexOf(rungOf(fits ? 'fits' : 'least_bad', readings.every((x) => x.utilization < 1)));
+};
+
+/**
+ * The order the engine takes a token count's members in, the order of a fresh placement that passes over the cap: the
+ * best rung that the count's record reads (`countRungOf`), then the best tier, then under Pace the highest score off
+ * the walk back, as `paceOf` works it. The rung reads `drawnWindows` on `drawn`, the windows of the attempt's head where
+ * it answered no 429, and the walk back on each other member, as the record's `readingsOf` reads them. A count takes no
+ * slot, so no cap passes a member over for it and a draw cannot stand where the engine picks another. Nightly reads in
+ * overage strictly after the first head it took behind its spend cap's raise (`inOverageAt`), the evidence the router
+ * reads. A draw cannot know a head that a later draw places, so the draws read the raise, and the pass behind
+ * `RENEWED_ON_PIN` orders a count that starts ahead of that head again with nightly outside its overage, so a count's
+ * order and its record read nightly's overage from one instant. An API key shares its tier with no other member here,
+ * so it keeps the pool's order, and outside Pace the drawn account leads its tier. On a pool that protects the Fable
+ * allowance, the score of a 7-day request holds back the whole Fable room of a member open to it (`openOn`), and the
+ * forecast of a closed one, which reads no Fable burn here.
+ */
+function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string, nightlyInOverage: boolean, drawnWindows: AttemptWindow[] | null): string[] {
   const pool = poolById.get(poolId);
   if (!pool) return ids;
   const tierOf = (id: string): number[] => {
@@ -612,8 +635,9 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
     if (kindOf(id) === 'api_key') return 0;
     return walkedPaceOf(id, atMs, model, pool, SERVED_FACTOR).score;
   };
-  const ranked = ids.map((id) => ({ id, score: scoreOf(id), tier: tierOf(id) }));
-  ranked.sort((x, y) => compareTiers(x.tier, y.tier) || y.score - x.score);
+  const windowsOf = (id: string) => (id === drawn && drawnWindows !== null ? drawnWindows : oauthWindows(id, atMs, () => SERVED_FACTOR));
+  const ranked = ids.map((id) => ({ id, rung: countRungOf(id, pool, model, windowsOf(id)), score: scoreOf(id), tier: tierOf(id) }));
+  ranked.sort((x, y) => x.rung - y.rung || compareTiers(x.tier, y.tier) || y.score - x.score);
   return ranked.map((x) => x.id);
 }
 
@@ -680,6 +704,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
   const drawnTrail: string[] = [];
   const pool = [...lane.accountIds];
   const lanePool = poolById.get(lane.poolId);
+  const members = (lanePool?.members ?? []).map((m) => m.accountId);
   let cursor = atMs;
   let ended = false;
   let drawnEnded = false;
@@ -692,14 +717,19 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // The stream draws as it always has, so a request handed off an account keeps every later draw where it was: an
     // account it tried already, or one that could not serve then, hands the attempt to the lane's first account that
     // could and was not tried, and with none left the request ends at the attempt before. A token count goes where the
-    // engine's order puts it among the accounts that could take it.
+    // engine's order puts it among the members of the lane's pool that could take it.
     const upstreamStatus = last ? finalStatus : rng.weighted([{ value: 429, weight: 6 }, { value: 529, weight: 2 }, { value: 502, weight: 1 }]);
     const outcome: AttemptOutcome = upstreamStatus === 200 ? 'succeeded' : upstreamStatus === 429 ? 'rate_limited' : 'upstream_error';
+    // Drawn ahead of the hand-off, since a token count's order reads the drawn account's windows. The lines up to the
+    // attempt draw nothing, so the stream keeps its order.
+    const durationMs = last && finalStatus === 200 ? rng.int(900, 22_000) : rng.int(120, 900);
+    const drawnWindows = oauthWindows(drawnId, cursor);
     // Secondary serves Sonnet 4.5 alone, so it takes a request only as its last attempt, where the request is the
     // Sonnet 4.5 turn it serves rather than the model the lane drew. A token count goes where the engine's order puts
-    // it at any attempt, since the pick that order follows reads secondary beside the others.
+    // it at any attempt, since the pick that order follows reads secondary beside the others. The order reads the drawn
+    // account's own windows as the record reads an attempt's, and the walk back behind a 429.
     const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
-    const handedTo = count ? countOrder(lane.accountIds.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
+    const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnWindows)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
     if (handedTo === undefined) ended = true;
     // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
     const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
@@ -707,8 +737,6 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     if (drawnTo === undefined) drawnEnded = true;
     if (!drawnEnded) drawnTrail.push(drawnTo ?? drawnId);
     const accountId = handedTo ?? drawnId;
-    const durationMs = last && finalStatus === 200 ? rng.int(900, 22_000) : rng.int(120, 900);
-    const drawnWindows = oauthWindows(drawnId, cursor);
     // A head reads the account's windows as they stand, a 429's as much as any other.
     const windows = accountId === drawnId ? drawnWindows : oauthWindows(accountId, cursor, () => SERVED_FACTOR);
     const rateLimitHit = upstreamStatus === 429;
@@ -758,17 +786,17 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
   }
   // A 429 fails over until no member of the pool is left that could serve, so a request that answered one tried each
   // member the draw left, on no draw, in the order the reselect takes them: the pool's tiers, which its order follows
-  // (the plan-funded subscriptions, nightly once in overage, the API key), and a token count's by its Pace score
-  // inside a tier. They answer 429 too, but secondary, which serves Sonnet 4.5 alone: it refuses any other model, as
-  // the rejection story's account does, and its plan draws no usage credits for a fast request.
+  // (the plan-funded subscriptions, nightly once in overage, the API key), and a token count's by the ladder's rung
+  // ahead of the tiers and by its Pace score inside a tier, with no head of its own to read, since each leg answers a
+  // 429 or the refusal. They answer 429 too, but secondary, which serves Sonnet 4.5 alone: it refuses any other model,
+  // as the rejection story's account does, and its plan draws no usage credits for a fast request.
   const tail = attempts[attempts.length - 1];
   let added = 0;
   if (tail?.upstreamStatus === 429) {
     const sonnet45 = attempts.some((a) => a.accountId === UNPRICED_ACCOUNT);
     // A request secondary took is the Sonnet 4.5 turn it serves, which is no fast one.
     const stillFast = fast && !sonnet45;
-    const members = (lanePool?.members ?? []).map((m) => m.accountId);
-    for (const accountId of count ? countOrder(members, lane.poolId, cursor, model, '', cursor >= NIGHTLY_CAP_RAISED) : members) {
+    for (const accountId of count ? countOrder(members, lane.poolId, cursor, model, '', cursor >= NIGHTLY_CAP_RAISED, null) : members) {
       if (attempts.some((a) => a.accountId === accountId) || !servable(lanePool, accountId, cursor, model, stillFast) || (stillFast && accountId === UNPRICED_ACCOUNT)) continue;
       const leg = onAccount(tail, accountId, cursor);
       const refuses = accountId === UNPRICED_ACCOUNT && !sonnet45;
@@ -2512,7 +2540,9 @@ export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
     const lane = LANES.find((l) => l.keyId === r.keyId)!;
     const lanePool = poolById.get(lane.poolId);
     const fast = fastTurn(r.keyId, r.canonicalModel, r.kind);
-    const to = countOrder(lane.accountIds.filter((id) => servable(lanePool, id, at, r.canonicalModel, fast)), lane.poolId, at, r.canonicalModel, head.accountId, false)[0];
+    const members = (lanePool?.members ?? []).map((m) => m.accountId);
+    // The head set no cooldown, so it answered no 429 and the record reads its own windows.
+    const to = countOrder(members.filter((id) => servable(lanePool, id, at, r.canonicalModel, fast)), lane.poolId, at, r.canonicalModel, head.accountId, false, head.windows)[0];
     if (to === head.accountId) return;
     r.attempts = [onAccount(head, to, at)];
     r.accountId = to;
@@ -2883,7 +2913,13 @@ function traceRequests() {
       }
       if (drawnRenewal) return { ...a, selection: undrawnTrace(r, a, i === all.length - 1) };
       const tried = new Set(all.slice(0, i).map((x) => x.accountId));
-      const skipped = members.filter((id) => id !== a.accountId).map((accountId) => ({ accountId, obstacle: tried.has(accountId) ? 'attempted' : h.weighted(OBSTACLE_DRAWS) }));
+      // Attempt i of a token count takes n - 1 - i obstacle draws, n the lane's accounts, whatever account the count's
+      // order put it on: the draws that it takes on a lane account behind i attempts on others, so a count that lands
+      // off its lane moves no later request's draws. The lane accounts past that number read `ranked` with no draw,
+      // since the count's order passed them over.
+      const draws = r.kind === 'count_tokens' ? Math.max(0, members.length - 1 - i) : Number.POSITIVE_INFINITY;
+      const untried = members.filter((id) => id !== a.accountId && !tried.has(id));
+      const skipped = members.filter((id) => id !== a.accountId).map((accountId) => ({ accountId, obstacle: tried.has(accountId) ? 'attempted' : untried.indexOf(accountId) < draws ? h.weighted(OBSTACLE_DRAWS) : 'ranked' }));
       const placement = moved === undefined ? placementOf(p, r) : null;
       // Every placement draws its chance of a hold so the streams stay where they were. A request holds before its
       // first attempt alone, and only where it could have waited.
