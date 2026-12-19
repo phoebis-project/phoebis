@@ -122,6 +122,17 @@ test("a turn behind an answered probe reads the refresh at the probe's answer", 
   assert.deepEqual([turn.pin.lastUsedAt, turn.pin.idleMs, turn.pin.refreshAgeMs], ['2026-09-16T10:59:30.900Z', 29_100, 29_100], "the pin's last use and its idle age read the probe's answer");
 });
 
+// Catches a record that judges its pin's window from the selection's stamp alone. The turn `req_f43653c3-1e1` selects
+// at 20:18:18.233, 601,851 ms behind the selection of `req_4e87417f-46d`, the request that last wrote its pin, and
+// 597,300 ms behind that request's renewal report at the end of its one attempt, 20:08:20.933. The router stamps the
+// pin's last use again at that report (crates/routing/src/task.rs), so the pin stands live inside the pool's window of
+// 600,000 ms. A read of the selection's stamp falls through to the trace's own row and its idle age of 0.
+test("a turn past its pin's window from the last selection and inside it from that request's renewal report reads the row the report left", async () => {
+  const api = new (await storyAt('2026-09-16T14:30:00Z')).MockApi();
+  const turn = await api.getDecision('req_f43653c3-1e1', 1);
+  assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-15T20:08:20.933Z', 597_300]);
+});
+
 // The routing log's story holds one subagent request on its cohort's account and places it there once a slot frees,
 // at whichever clock the mock loads.
 for (const [at] of CLOCKS) {
