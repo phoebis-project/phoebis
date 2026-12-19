@@ -117,7 +117,7 @@ find or walk is refused rather than sent on under the account's credential ([ref
 | Cut the top-level `fallback_credit_token` member, refusing a body that spells its key with an escape | Send a credit token to the account that issued it, or to an account that the router knows to belong to the issuer's organization, and to no other | Each request that carries the member ([Admission](#admission)) | Both | None |
 | Splice the account's uuid into `metadata.user_id` on an OAuth leg, or blank it on an API-key leg (the empty uuid the client itself writes on an API key) | Bill the request to the selected account, and send an API-key leg the shape the native client sends | Inference and probe (the `count_tokens` schema has no `metadata`) | Both | None |
 | Replace `model` with the folded spelling: the `[1m]` suffix removed, ASCII lowercased | The long-context marker is a client-side routing hint | All three | Both | None |
-| Restore the absent fields of the billing line at `system[0].text`: `cch=00000` on every line, `cc_prev_req={id}` on a conversation class and on a conversation-shaped fork, and `cc_prompt_id={id}` from the client's `x-claude-code-prompt-id` header, each at its place in the client's own field order | Give a reduced-shape request the first-party fields, never rewriting a present one | Inference from a `claude-cli/` agent whose version the client itself would spell, when the line is there and `system` is an array | Both | None, but a field an account refused once is latched off for that account |
+| Restore the absent fields of the billing line at `system[0].text`: `cch=00000` on every line, `cc_prev_req={id}` on a conversation class and on a conversation-shaped fork, and `cc_prompt_id={id}` from the client's `x-claude-code-prompt-id` header, each at its place in the client's own field order | Give a reduced-shape request the first-party fields, never rewriting a present one | Inference and probe from a `claude-cli/` agent whose version the client itself would spell, when the line is there and `system` is an array, with `cc_prev_req` on inference alone | Both | None, but a field an account refused once is latched off for that account |
 | Insert the top-level `diagnostics` member before `stream` (else last), naming the previous message id on this account or `null` | Ask the upstream for cache diagnostics, naming `null` on the first request after a move and on a probe | Inference and probe, where the client sent cache markers and at least one tool and no `diagnostics` of its own | Both | The pool's `cache_diagnostics` |
 | Set a present `diagnostics.previous_message_id` to `null` | Name no message the account cannot find | The first request a session sends to an account other than the one its previous request landed on, whatever model the two requests named (a move, a failover's leg or its landing, a pin released or passed over, a session that switched model between its turns), an auxiliary request reading its own model's landing alone and a pin only auxiliary requests have used counting as no other model's landing, a request that carries the classifier marker reading no landing, since it holds no pin and the client sends it without the member, a request that takes no pin reading no landing, and every probe | Both | None |
 | Rewrite every ephemeral `cache_control` marker to the policy's TTL (`1h` writes `"ttl":"1h"` after `"type":"ephemeral"`, `5m` removes `ttl`), and under `inject_when_absent` add a top-level marker to a body with none, never on an auxiliary request | Apply the pool's cache TTL policy | Inference and probe | Both: the `metered` rules for an API-key account or an account in overage, else the `plan` rules, per model and per main or subagent branch | The pool's cache TTL policy ([Cache TTL](routing.md#cache-ttl)), off by default |
@@ -145,8 +145,8 @@ the registry, and is kept for `sessions.memory_retention_days` ([sessions](insta
 | `content-encoding` names the router's own coding, or is dropped when the body leaves as identity, and is appended when the client sent none | All | Both | `proxy.upstream_gzip` |
 | `content-length` is the length of the body the router sends | All | Both | None |
 | `host` is `api.anthropic.com` | All | Both | None |
-| `x-claude-1p-request-class: main` when the client sent none: right behind the client's `x-app` line, from client 2.1.325 on ([The restoration](#the-restoration)) | Inference of the class `main` with a restoration context | Both | None, latched off for an account that refused it |
-| `x-client-request-id`, a v4 uuid, when the client sent none: behind the last of the `x-claude-` lines that follow the client's `x-app` line, the restored one among them, right behind `x-app` where no such line follows, else right before the credential | Inference with a restoration context | Both | None, latched off for an account that refused it |
+| `x-claude-1p-request-class: main` when the client sent none: right behind the client's `x-app` line, from client 2.1.325 on ([The restoration](#the-restoration)) | Inference and probe of the class `main` with a restoration context | Both | None, latched off for an account that refused it |
+| `x-client-request-id`, a v4 uuid, when the client sent none: behind the last of the `x-claude-` lines that follow the client's `x-app` line, the restored one among them, right behind `x-app` where no such line follows, else right before the credential | Inference and probe with a restoration context | Both | None, latched off for an account that refused it |
 | Several `anthropic-beta` lines merge into one, each token once in the order sent, the betas below applied to the whole list once, and a line left empty is not sent | All | Both | None |
 | Everything else travels as sent, in the client's order and spelling | All | Both | None |
 
@@ -177,7 +177,7 @@ forwards](claude-ai-features.md#what-the-router-forwards)).
 | `extended-cache-ttl-2025-04-11` | Injected when the leg's TTL is one hour, dropped when it is five minutes, else passed through. Stripped and latched after a `400` naming it, after which the leg sends five minutes | Inference and probe (a count carries no TTL, so its token passes) | The pool's cache TTL policy |
 | `cache-diagnosis-2026-04-07` | Injected with the `diagnostics` member, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `cache_diagnostics` |
 | `thinking-binding-controls-2026-08-01` | Injected where thinking is on and the client's line lacks it, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `thinking_diagnostics` |
-| `tool-provenance-2026-10-26` | Injected from client 2.1.318 on where the client's line lacks it: behind the last of the tokens ahead of it in the pinned build's first-party list that the line holds, or at the end of a line that holds none of them ([The restoration](#the-restoration)). A client-sent one is passed through and never reported as injected | Inference of the class `main` with a restoration context | None, an OAuth account alone |
+| `tool-provenance-2026-10-26` | Injected from client 2.1.318 on where the client's line lacks it: behind the last of the tokens ahead of it in the pinned build's first-party list that the line holds, or at the end of a line that holds none of them ([The restoration](#the-restoration)). A client-sent one is passed through and never reported as injected | Inference and probe of the class `main` with a restoration context | None, an OAuth account alone |
 | `per-turn-control-2026-07-01` | Read for the cache lane key, passed through | All three | None |
 | `auto-mode-classifier-2026-07-16` | Read with the `auxiliary` class as the marker of a Claude Code client's own classifier call, passed through | All three | None |
 | Any other token | Passed through | All three | None |
@@ -202,13 +202,16 @@ Code request whose `system` is an array and carries no line, as under `CLAUDE_CO
 `403` `client_contract` before the restoration reads it ([The required set](client.md#the-required-set)), and the router
 still writes no line the client did not, so every restoration carries the client's own stamp.
 
-The restoration applies to an inference request whose body carries the line, and the version the contract admitted lands
-in it: `claude-cli/` followed by a version the client itself would spell, digits and dots with at most one `-` and a
-prerelease suffix of letters, digits, dots and hyphens, as in `claude-cli/2.1.352 (external, cli)`, any other spelling
-refused `403` `client_contract` under the item `client_version` ([The required set](client.md#the-required-set)). A
-request without the class header is refused before the restoration reads it, so the restoration reads the class from
-every request and falls back on nothing. A token count has no line to fill, and a probe replays a request as the client
-sent it.
+The restoration applies to an inference request and a keepalive probe whose body carries the line, and the version the
+contract admitted lands in it: `claude-cli/` followed by a version the client itself would spell, digits and dots with
+at most one `-` and a prerelease suffix of letters, digits, dots and hyphens, as in
+`claude-cli/2.1.352 (external, cli)`, any other spelling refused `403` `client_contract` under the item `client_version`
+([The required set](client.md#the-required-set)). A request without the class header is refused before the restoration
+reads it, so the restoration reads the class from every request and falls back on nothing. A token count has no line to
+fill. A probe takes the restoration of the turn it replays ([How a probe works](keepalive.md#how-a-probe-works)): the
+router reads the probe's replayed head and body by the same rules, so the probe carries the items that the restoration
+gave its turn, and it leaves the session memory as the turn left it. The probe writes no `cc_prev_req`, since by then
+the session memory holds the turn's own request id as the previous request, an id that the turn's line did not name.
 
 The restoration also writes an item of the pinned build's first-party head that the reduced shape lacks, where the
 request alone gives the value that the first-party client writes for the same request and the item asks nothing of the

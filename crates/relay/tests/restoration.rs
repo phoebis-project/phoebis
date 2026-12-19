@@ -615,9 +615,12 @@ async fn a_first_party_line_carrying_cc_turn_origin_keeps_its_order_when_a_field
     up.shutdown().await;
 }
 
-/// A probe replays what the client sent: the reduced line stays reduced and no header is generated.
+/// A probe replays its turn's head and body and leaves with what the restoration gave the turn. By then the session
+/// memory names the turn itself as the previous request, which the turn's line did not name, so the probe's line
+/// names none.
 #[tokio::test]
-async fn nothing_is_restored_for_a_probe_turn() {
+async fn a_probe_carries_the_restoration_of_its_turn_and_names_no_previous_request() {
+    const PROMPT_ID: &str = "7c2e9a41-3b5d-4f68-9a0c-1d2e3f4a5b6c";
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let h = harness(
         &up,
@@ -625,7 +628,10 @@ async fn nothing_is_restored_for_a_probe_turn() {
         PoolSpec::default(),
     )
     .await;
-    pin_session(&h, "s-p", "main", "claude-sonnet-4-5").await;
+    let turn = || with_prompt_id(cli_request("s-p", None, None), PROMPT_ID);
+    let resp = h.app.clone().oneshot(turn()).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    resp.into_body().collect().await.unwrap();
     let probe = phoebis_relay::Probe {
         key_id: "desktop".into(),
         key_generation: h.store.api_key("desktop").unwrap().unwrap().created_at,
@@ -634,18 +640,24 @@ async fn nothing_is_restored_for_a_probe_turn() {
             incarnation: h.store.account("acct").unwrap().unwrap().incarnation,
         },
     };
-    let resp = h.relay.probe(probe, cli_request("s-p", None, None)).await;
+    let resp = h.relay.probe(probe, turn()).await;
     assert_eq!(resp.status(), 200);
-    let sent = &up.requests()[0];
-    assert_eq!(header(sent, "x-client-request-id"), None);
+    let sent = &up.requests()[1];
+    assert_eq!(
+        header(sent, "x-client-request-id").map(str::len),
+        Some(UUID_RE_LEN)
+    );
+    assert_eq!(header(sent, "x-claude-1p-request-class"), Some("main"));
+    let tokens = beta_tokens(&sent.headers);
+    assert!(tokens.iter().any(|t| t == TOOL_PROVENANCE), "{tokens:?}");
     let line = billing_line(&sent.body);
     assert_eq!(
         (
             field(&line, "cch"),
-            field(&line, "cc_prev_req"),
-            field(&line, "cc_prompt_id")
+            field(&line, "cc_prompt_id"),
+            field(&line, "cc_prev_req")
         ),
-        (None, None, None)
+        (Some("00000"), Some(PROMPT_ID), None)
     );
     up.shutdown().await;
 }
@@ -733,6 +745,8 @@ async fn a_probe_on_an_api_key_account_carries_the_empty_uuid_too() {
         .await;
     assert_eq!(resp.status(), 200);
     assert_blanked(&up.requests()[0], &native);
+    let tokens = beta_tokens(&up.requests()[0].headers);
+    assert!(!tokens.iter().any(|t| t == TOOL_PROVENANCE), "{tokens:?}");
     up.shutdown().await;
 }
 

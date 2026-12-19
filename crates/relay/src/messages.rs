@@ -2044,15 +2044,24 @@ impl Relay {
         {
             self.memory.restore(key, received_at).await;
         }
-        let prev_req = restores_prev_req(hints.request_class.as_deref(), &parts.headers);
-        // Claude Code's own inference requests alone: a probe replays what the client sent, a token count has no
-        // line to fill, and a body without the block is relayed as sent and gets no client request id either. The
-        // contract admitted the version, so it lands in the line as the client spelled it.
+        // A probe writes no `cc_prev_req`: the answer of its turn recorded the turn's own request id on the account,
+        // so the lookup names the turn or a later request, not the one that the turn's line named.
+        let prev_req = trace.kind == Kind::Inference
+            && restores_prev_req(hints.request_class.as_deref(), &parts.headers);
+        // Claude Code's inference requests and their probes alone: a probe replays its turn's head and body, so it is
+        // read by the same rules and leaves with what the upstream saw on the turn. A token count has no line to
+        // fill, and a body without the block is relayed as sent and gets no client request id either. The contract
+        // admitted the version, so it lands in the line as the client spelled it.
         let restore = match client_version.as_deref() {
             Some(version)
-                if trace.kind == Kind::Inference && facts.line == AttributionLine::Present =>
+                if matches!(trace.kind, Kind::Inference | Kind::Probe)
+                    && facts.line == AttributionLine::Present =>
             {
-                if let Some(key) = memory_key.as_ref() {
+                // A probe is no turn of its conversation, so the entry stays as its turn left it.
+                if let Some(key) = memory_key
+                    .as_ref()
+                    .filter(|_| trace.kind == Kind::Inference)
+                {
                     self.memory
                         .touch(key, hints.prompt_id.as_deref(), received_at);
                 }
@@ -5229,7 +5238,7 @@ struct RestoreContext {
     prompt_units: Vec<[u16; 3]>,
     prompt_id: Option<String>,
     /// `cc_prev_req` is filled on this request's class (the conversation classes and the conversation-shaped
-    /// forks), read once at admission.
+    /// forks), read once at admission, and never on a probe.
     prev_req: bool,
 }
 
@@ -5323,7 +5332,7 @@ struct Admitted<'a> {
     pool_id: Option<String>,
     portability: Portability,
     raw: &'a Bytes,
-    /// The first-party fields to restore, absent for anything but a `claude-cli/` inference request.
+    /// The first-party fields to restore, absent for anything but a `claude-cli/` inference request or a probe of one.
     restore: Option<RestoreContext>,
     /// The pool's `retry_in_place_seconds`: the longest throttle waited out on the same account, and the
     /// longest a held selection waits for a slot.

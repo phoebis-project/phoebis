@@ -3,6 +3,16 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- A keepalive probe carries the items that the restoration gave the turn it replays ([The
+  restoration](relay.md#the-restoration)), where the releases up to 0.5.0 send a probe without them. A probe of a turn
+  in the reduced shape carries the `cch` placeholder and `cc_prompt_id` on its attribution line and a fresh
+  `x-client-request-id`, and a probe of a turn of the class `main` carries `x-claude-1p-request-class: main` from client
+  2.1.325 on and, toward an OAuth account, the beta token `tool-provenance-2026-10-26` from client 2.1.318 on, each
+  where the turn's request lacks it. A probe writes no `cc_prev_req` and leaves the session memory as its turn left it
+  ([How a probe works](keepalive.md#how-a-probe-works)).
+
 ## 0.5.0
 
 - `GET /admin/pools` answers each member's `line`, `at_ceiling` or `fable_reserved` where a line closes the member to a
