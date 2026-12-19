@@ -1284,19 +1284,20 @@ fn attempt_outcome(verdict: &Verdict, status: u16, rate_limit_event: bool) -> At
     }
 }
 
-/// One leg's edited body, what the body editor restored, the beta items it asks the header builder to add, the TTL it
-/// coupled the body to (the fourth element), `None` off the policy, and the `cc_prev_req` value its restoration wrote
-/// into the line (the fifth), `None` where it wrote none.
-type Built = Result<
-    (
-        Vec<u8>,
-        Vec<Injected>,
-        Vec<Injected>,
-        Option<CacheTtl>,
-        Option<String>,
-    ),
-    RelayError,
->;
+/// One leg's edited body and the build's reports on it, which each pass of the leg reads.
+struct LegBody {
+    body: Bytes,
+    /// What the body editor restored.
+    restored: Vec<Injected>,
+    /// The beta items the build asks the header builder to add.
+    betas: Vec<Injected>,
+    /// The TTL the build coupled the body to, `None` off the policy.
+    ttl: Option<CacheTtl>,
+    /// The `cc_prev_req` value the restoration wrote into the line, `None` where it wrote none.
+    prev_req: Option<String>,
+}
+
+type Built = Result<LegBody, RelayError>;
 
 /// The glue between what admission recorded and what this leg actually sends: builds a `Restore` from the
 /// context every account shares, the `cc_prev_req` value of the admission's source (this leg's previous-request lookup
@@ -2057,22 +2058,6 @@ impl Relay {
         if let Some(key) = memory_key.as_ref() {
             self.memory.restore(key, received_at).await;
         }
-        // An inference looks the value up per account in the failover loop. A probe takes the value that its marker
-        // carries and reads no session memory, since the answer of its turn recorded the turn's own request id on the
-        // account, and the class rule is not read for it, since the turn's leg applied the rule before it wrote the
-        // value.
-        let prev_req = match &probe {
-            Some(probe) => probe
-                .prev_req
-                .clone()
-                .map_or(PrevReqSource::Off, PrevReqSource::Kept),
-            None if trace.kind == Kind::Inference
-                && restores_prev_req(hints.request_class.as_deref(), &parts.headers) =>
-            {
-                PrevReqSource::Memory
-            }
-            None => PrevReqSource::Off,
-        };
         // Claude Code's inference requests and their probes alone: a probe replays its turn's head and body, so it is
         // read by the same rules and leaves with what the upstream saw on the turn. A token count has no line to
         // fill, and a body without the block is relayed as sent and gets no client request id either. The contract
@@ -2082,6 +2067,20 @@ impl Relay {
                 if matches!(trace.kind, Kind::Inference | Kind::Probe)
                     && facts.line == AttributionLine::Present =>
             {
+                // An inference looks the value up per account in the failover loop. A probe takes the value that its
+                // marker carries and reads no session memory, since the answer of its turn recorded the turn's own
+                // request id on the account, and the class rule is not read for it, since the turn's leg applied the
+                // rule before it wrote the value.
+                let prev_req = match &probe {
+                    Some(probe) => probe
+                        .prev_req
+                        .clone()
+                        .map_or(PrevReqSource::Off, PrevReqSource::Kept),
+                    None if restores_prev_req(hints.request_class.as_deref(), &parts.headers) => {
+                        PrevReqSource::Memory
+                    }
+                    None => PrevReqSource::Off,
+                };
                 if let Some(key) = memory_key.as_ref() {
                     self.memory
                         .touch(key, hints.prompt_id.as_deref(), received_at);
@@ -2871,22 +2870,27 @@ impl Relay {
             if ttl == Some(CacheTtl::OneHour) {
                 inject_betas.push(Injected::ExtendedTtlBeta);
             }
-            Ok((edited, body_injected, inject_betas, ttl, prev_req))
+            Ok(LegBody {
+                body: Bytes::from(edited),
+                restored: body_injected,
+                betas: inject_betas,
+                ttl,
+                prev_req,
+            })
         };
         // Seeded from what this account has already refused, so a leg the operator has not touched since the
         // last 400 never resubmits a field or a beta the upstream is known to reject.
         let mut skip: BTreeSet<Injected> = self.memory.refused(account);
-        let (edited, mut body_injected, mut inject_betas, mut ttl, mut prev_req) =
-            match build(&skip) {
-                Ok(built) => built,
-                Err(error) => {
-                    ending(end_guard, REFUSED);
-                    return Leg::Respond(
-                        self.refused_admitted(admitted, *attempt, relay_failure(&error))
-                            .await,
-                    );
-                }
-            };
+        let mut built = match build(&skip) {
+            Ok(built) => built,
+            Err(error) => {
+                ending(end_guard, REFUSED);
+                return Leg::Respond(
+                    self.refused_admitted(admitted, *attempt, relay_failure(&error))
+                        .await,
+                );
+            }
+        };
         let gzip_out = match self.limits.upstream_gzip {
             UpstreamGzip::On => true,
             UpstreamGzip::Off => false,
@@ -2901,8 +2905,7 @@ impl Relay {
                 edited.clone()
             }
         };
-        let mut edited = Bytes::from(edited);
-        let mut wire_body = on_the_wire(&edited);
+        let mut wire_body = on_the_wire(&built.body);
         let authority = dispatch::UPSTREAM_AUTHORITY;
         let pool_key = PoolKey {
             account_id: account.id.clone(),
@@ -2955,15 +2958,15 @@ impl Relay {
                     selection,
                     usage_based,
                     (self.clock)(),
-                    cache_ttl_ms(ttl),
-                    prev_req.clone(),
+                    cache_ttl_ms(built.ttl),
+                    built.prev_req.clone(),
                 )
                 .await;
-            // `inject_betas` is what this leg asks for; what the caller already sent is the head builder's to
-            // find, and only the builder's own report joins `body_injected` in what a 400 may be matched against.
+            // `built.betas` is what this leg asks for; what the caller already sent is the head builder's to
+            // find, and only the builder's own report joins `built.restored` in what a 400 may be matched against.
             // A five-minute body carries no extended beta, whichever leg wrote it: the caller's own
             // (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) or one an earlier attempt injected.
-            let drop_betas: &[&str] = if ttl == Some(CacheTtl::FiveMinutes) {
+            let drop_betas: &[&str] = if built.ttl == Some(CacheTtl::FiveMinutes) {
                 &[EXTENDED_TTL_BETA]
             } else {
                 &[]
@@ -2991,10 +2994,11 @@ impl Relay {
                 gzip_out.then_some("gzip"),
                 client_request_id.as_deref(),
                 restore_request_class,
-                &inject_betas,
+                &built.betas,
                 drop_betas,
             );
-            let injected: Vec<Injected> = body_injected
+            let injected: Vec<Injected> = built
+                .restored
                 .iter()
                 .chain(&head.injected)
                 .copied()
@@ -3003,13 +3007,13 @@ impl Relay {
             // reads none and remembers nothing.
             let diagnostics = source_of(
                 admitted.client_diagnostics,
-                body_injected.contains(&Injected::Diagnostics),
+                built.restored.contains(&Injected::Diagnostics),
             );
             // Read off the body this pass sends, so the client's own member and the router's insertion are judged
             // alike.
             let diagnostics_named = diagnostics.is_some()
                 && phoebis_cch::string_member_span(
-                    &edited,
+                    &built.body,
                     &["diagnostics", "previous_message_id"],
                 )
                 .is_some();
@@ -3027,9 +3031,9 @@ impl Relay {
                 account,
                 admitted,
                 attempt: *attempt,
-                body: &edited,
+                body: &built.body,
                 auth_marked: false,
-                cache_ttl_ms: cache_ttl_ms(ttl),
+                cache_ttl_ms: cache_ttl_ms(built.ttl),
                 can_retry_in_place: !retried_in_place,
                 can_strip: !stripped_once,
                 cancel,
@@ -3041,7 +3045,6 @@ impl Relay {
                 funding_ordinal,
                 head: &mut leg_head,
                 injected: &injected,
-                memory_key: admitted.memory_key.as_ref(),
                 pin_epoch,
                 replayed,
                 selection,
@@ -3101,7 +3104,7 @@ impl Relay {
                         *attempt,
                         false,
                         pin_epoch,
-                        cache_ttl_ms(ttl),
+                        cache_ttl_ms(built.ttl),
                     );
                     return Leg::Respond(
                         self.answer_failure(admitted.trace, ACCOUNT_CANCELED, outcome)
@@ -3122,7 +3125,7 @@ impl Relay {
                         *attempt,
                         written,
                         pin_epoch,
-                        cache_ttl_ms(ttl),
+                        cache_ttl_ms(built.ttl),
                     );
                     return Leg::Respond(
                         self.answer_failure(admitted.trace, UPSTREAM_UNREACHABLE, outcome)
@@ -3163,7 +3166,7 @@ impl Relay {
                             *attempt,
                             true,
                             pin_epoch,
-                            cache_ttl_ms(ttl),
+                            cache_ttl_ms(built.ttl),
                         );
                         return Leg::Respond(
                             self.answer_failure(admitted.trace, ACCOUNT_CANCELED, outcome)
@@ -3180,13 +3183,9 @@ impl Relay {
                     // `skip` only grew from a set `build` already succeeded with, so the rebuild fails only if
                     // the body stopped being editable between two edits of the same bytes.
                     match build(&skip) {
-                        Ok((rebuilt, restored, betas, rebuilt_ttl, rebuilt_prev_req)) => {
-                            edited = Bytes::from(rebuilt);
-                            wire_body = on_the_wire(&edited);
-                            body_injected = restored;
-                            inject_betas = betas;
-                            ttl = rebuilt_ttl;
-                            prev_req = rebuilt_prev_req;
+                        Ok(rebuilt) => {
+                            wire_body = on_the_wire(&rebuilt.body);
+                            built = rebuilt;
                         }
                         Err(error) => {
                             tracing::error!(account = %account.id, %error, "a strip retry could not rebuild the body it just stripped from");
@@ -3527,7 +3526,9 @@ impl Relay {
                         })
                         .await;
                 }
-                if let (Some(key), Some(id)) = (ctx.memory_key, head.get("request-id")) {
+                if let (Some(key), Some(id)) =
+                    (ctx.admitted.memory_key.as_ref(), head.get("request-id"))
+                {
                     self.memory
                         .record_request_id(key, &ctx.account.id, id, arrived)
                         .await;
@@ -3537,7 +3538,9 @@ impl Relay {
                 // answer is remembered only for a request that carried or received the member, so a helper the
                 // gate refused never becomes the next turn's named predecessor.
                 let on_message_id: Option<OnMessageId> = ctx
+                    .admitted
                     .memory_key
+                    .as_ref()
                     .filter(|_| ctx.diagnostics.is_some())
                     .map(|key| {
                         let memory = self.memory.clone();
@@ -4898,7 +4901,6 @@ struct Responding<'a> {
     head: &'a mut Option<HeadGuard>,
     /// The attempt's own additions, body and head, that a 400 might name.
     injected: &'a [Injected],
-    memory_key: Option<&'a MemoryKey>,
     pin_epoch: Option<u64>,
     replayed: bool,
     /// The selection that chose this leg's account, whose pin, judged value and shared windows the response half
