@@ -304,9 +304,10 @@ impl From<PinnedObstacle> for ProbeObstacle {
     }
 }
 
-/// Marks a request the keepalive engine sent on a session's behalf, and names the key it runs under. The
-/// engine never holds a key's secret (the store keeps a digest), so a probe authenticates by id; the extension
-/// can only be set in process, so the by-id path is not reachable from the socket.
+/// Marks a request the keepalive engine sent on a session's behalf, and names the key it runs under and the
+/// `cc_prev_req` value that its turn wrote. The engine never holds a key's secret (the store keeps a digest), so a
+/// probe authenticates by id; the extension can only be set in process, so the by-id path is not reachable from the
+/// socket.
 #[derive(Clone, Debug)]
 pub struct Probe {
     pub key_id: String,
@@ -315,6 +316,8 @@ pub struct Probe {
     pub key_generation: i64,
     /// The holder the recipe was last answered on, which the selection compares with the session's live pin.
     pub holder: Holder,
+    /// The `cc_prev_req` value that the leg of the probe's turn wrote on the holder, `None` where it wrote none.
+    pub prev_req: Option<String>,
 }
 
 pub struct Relay {
@@ -825,6 +828,7 @@ impl Trace {
         usage_based: bool,
         started_at: i64,
         cache_ttl_ms: Option<i64>,
+        prev_req: Option<String>,
     ) {
         let account = &selection.account;
         let landed = self.hand_fact(Event::AccountSelected(AccountSelected {
@@ -837,6 +841,7 @@ impl Trace {
             pin_epoch: selection.pin.as_ref().map(|pin| pin.epoch),
             started_at,
             cache_ttl_ms,
+            prev_req,
             // A probe replays a recipe rather than making its own placement, so its own trace names no choice worth
             // showing on a request drawer.
             selection: (self.kind != Kind::Probe)
@@ -1279,13 +1284,24 @@ fn attempt_outcome(verdict: &Verdict, status: u16, rate_limit_event: bool) -> At
     }
 }
 
-/// One leg's edited body, what the body editor restored, the beta items it asks the header builder to add, and
-/// the TTL it coupled the body to (the fourth element), `None` off the policy.
-type Built = Result<(Vec<u8>, Vec<Injected>, Vec<Injected>, Option<CacheTtl>), RelayError>;
+/// One leg's edited body, what the body editor restored, the beta items it asks the header builder to add, the TTL it
+/// coupled the body to (the fourth element), `None` off the policy, and the `cc_prev_req` value its restoration wrote
+/// into the line (the fifth), `None` where it wrote none.
+type Built = Result<
+    (
+        Vec<u8>,
+        Vec<Injected>,
+        Vec<Injected>,
+        Option<CacheTtl>,
+        Option<String>,
+    ),
+    RelayError,
+>;
 
 /// The glue between what admission recorded and what this leg actually sends: builds a `Restore` from the
-/// context every account shares, this leg's previous-request lookup, and the fields the account has refused, so
-/// `Restore::skip` mirrors the same set `NativeEdit::diagnostics` is gated on.
+/// context every account shares, the `cc_prev_req` value of the admission's source (this leg's previous-request lookup
+/// for an inference, the marker's value for a probe), and the fields the account has refused, so `Restore::skip`
+/// mirrors the same set `NativeEdit::diagnostics` is gated on.
 fn restore_with<'a>(
     restore: &'a Option<RestoreContext>,
     previous: &'a Previous,
@@ -1293,10 +1309,11 @@ fn restore_with<'a>(
 ) -> Option<Restore<'a>> {
     restore.as_ref().map(|r| Restore {
         prompt_id: r.prompt_id.as_deref(),
-        prev_req: r
-            .prev_req
-            .then_some(previous.request_id.as_deref())
-            .flatten(),
+        prev_req: match &r.prev_req {
+            PrevReqSource::Memory => previous.request_id.as_deref(),
+            PrevReqSource::Kept(id) => Some(id.as_str()),
+            PrevReqSource::Off => None,
+        },
         skip: skip.iter().copied().collect(),
     })
 }
@@ -2021,33 +2038,41 @@ impl Relay {
         }
         // A separate field from `restore`: every client inference request of a conversation gets one, because the
         // diagnostics member the option forces names the previous answer in that conversation whoever sent it.
-        // Keyed on the client's own session id, which the contract guarantees of an inference request and a probe.
-        // A probe reads under the same key, since it replays the session's own headers and the diagnostics report
-        // should name the turn it keeps warm. What a probe is answered is never remembered, which the response half
-        // enforces by reading no key for it. A count_tokens request has no slot for either, so it is neither read
-        // nor remembered. Dispatch reads the key to look up the previous request id per account, and the response
-        // half writes the upstream's `request-id` and message id back under it. What lands on the billing line stays
-        // gated on `restore` being `Some`.
+        // Keyed on the client's own session id, which the contract guarantees of an inference request. The key is an
+        // inference's alone. A probe is no turn of its conversation, so it reads nothing under the key and leaves the
+        // entry as its turn left it, and its answer is never remembered: the id that the probe was given belongs to
+        // the turn it replayed, and recording it would make the next real turn name a probe. A count_tokens request
+        // has no slot for either, so it is neither read nor remembered. Dispatch reads the key to look up the
+        // previous request id per account, and the response half writes the upstream's `request-id` and message id
+        // back under it. What lands on the billing line stays gated on `restore` being `Some`.
         let memory_key = match trace.kind {
-            Kind::Inference | Kind::Probe => identity.session_id.as_deref().map(|session| {
+            Kind::Inference => identity.session_id.as_deref().map(|session| {
                 MemoryKey::for_session(&key.id, key.created_at, session, &identity.agent_id)
             }),
             _ => None,
         };
         // The one store read of the request path, ahead of the entry's write: a miss after a restart or an
         // eviction is filled from tier 2 here, on the blocking pool, so no worker blocks on SQLite for it, and the
-        // write lands on the restored entry, so the leg's lookup of the previous request id finds it. A probe and
-        // a token count restore nothing here, since the entry is written for an inference alone.
-        if let Some(key) = memory_key
-            .as_ref()
-            .filter(|_| trace.kind == Kind::Inference)
-        {
+        // write lands on the restored entry, so the leg's lookup of the previous request id finds it.
+        if let Some(key) = memory_key.as_ref() {
             self.memory.restore(key, received_at).await;
         }
-        // A probe writes no `cc_prev_req`: the answer of its turn recorded the turn's own request id on the account,
-        // so the lookup names the turn or a later request, not the one that the turn's line named.
-        let prev_req = trace.kind == Kind::Inference
-            && restores_prev_req(hints.request_class.as_deref(), &parts.headers);
+        // An inference looks the value up per account in the failover loop. A probe takes the value that its marker
+        // carries and reads no session memory, since the answer of its turn recorded the turn's own request id on the
+        // account, and the class rule is not read for it, since the turn's leg applied the rule before it wrote the
+        // value.
+        let prev_req = match &probe {
+            Some(probe) => probe
+                .prev_req
+                .clone()
+                .map_or(PrevReqSource::Off, PrevReqSource::Kept),
+            None if trace.kind == Kind::Inference
+                && restores_prev_req(hints.request_class.as_deref(), &parts.headers) =>
+            {
+                PrevReqSource::Memory
+            }
+            None => PrevReqSource::Off,
+        };
         // Claude Code's inference requests and their probes alone: a probe replays its turn's head and body, so it is
         // read by the same rules and leaves with what the upstream saw on the turn. A token count has no line to
         // fill, and a body without the block is relayed as sent and gets no client request id either. The contract
@@ -2057,11 +2082,7 @@ impl Relay {
                 if matches!(trace.kind, Kind::Inference | Kind::Probe)
                     && facts.line == AttributionLine::Present =>
             {
-                // A probe is no turn of its conversation, so the entry stays as its turn left it.
-                if let Some(key) = memory_key
-                    .as_ref()
-                    .filter(|_| trace.kind == Kind::Inference)
-                {
+                if let Some(key) = memory_key.as_ref() {
                     self.memory
                         .touch(key, hints.prompt_id.as_deref(), received_at);
                 }
@@ -2794,12 +2815,19 @@ impl Relay {
                         .or_else(|| previous.message_id.clone())
                 });
             let diagnostics = named.as_ref().map(|id| id.as_deref());
+            let restore = restore_with(&admitted.restore, &previous, skip);
+            // The id the edit reads, never a second read of the session memory, since an answer of the same session
+            // and agent on this account can land between the two reads.
+            let prev_req = restore
+                .as_ref()
+                .and_then(|restore| restore.prev_req)
+                .map(str::to_string);
             let edits = edit_body(
                 &mut edited,
                 &NativeEdit {
                     account_uuid: uuid_edit,
                     upstream_model: &selection.upstream_model,
-                    restore: restore_with(&admitted.restore, &previous, skip),
+                    restore,
                     diagnostics,
                     cache_ttl: ttl,
                     markerless: admitted.markerless,
@@ -2820,6 +2848,9 @@ impl Relay {
             if !claims_its_ttl(&edits) {
                 ttl = None;
             }
+            // The edit leaves the value out of a line that holds the client's own field and off an account that
+            // refused the field.
+            let prev_req = prev_req.filter(|_| edits.restored.contains(&Injected::PrevReq));
             body_injected.extend(edits.restored);
             // Each recorded first-party head with the token is an OAuth one, so an API-key leg leaves without it.
             if account.kind == AccountKind::Oauth
@@ -2840,21 +2871,22 @@ impl Relay {
             if ttl == Some(CacheTtl::OneHour) {
                 inject_betas.push(Injected::ExtendedTtlBeta);
             }
-            Ok((edited, body_injected, inject_betas, ttl))
+            Ok((edited, body_injected, inject_betas, ttl, prev_req))
         };
         // Seeded from what this account has already refused, so a leg the operator has not touched since the
         // last 400 never resubmits a field or a beta the upstream is known to reject.
         let mut skip: BTreeSet<Injected> = self.memory.refused(account);
-        let (edited, mut body_injected, mut inject_betas, mut ttl) = match build(&skip) {
-            Ok(built) => built,
-            Err(error) => {
-                ending(end_guard, REFUSED);
-                return Leg::Respond(
-                    self.refused_admitted(admitted, *attempt, relay_failure(&error))
-                        .await,
-                );
-            }
-        };
+        let (edited, mut body_injected, mut inject_betas, mut ttl, mut prev_req) =
+            match build(&skip) {
+                Ok(built) => built,
+                Err(error) => {
+                    ending(end_guard, REFUSED);
+                    return Leg::Respond(
+                        self.refused_admitted(admitted, *attempt, relay_failure(&error))
+                            .await,
+                    );
+                }
+            };
         let gzip_out = match self.limits.upstream_gzip {
             UpstreamGzip::On => true,
             UpstreamGzip::Off => false,
@@ -2924,6 +2956,7 @@ impl Relay {
                     usage_based,
                     (self.clock)(),
                     cache_ttl_ms(ttl),
+                    prev_req.clone(),
                 )
                 .await;
             // `inject_betas` is what this leg asks for; what the caller already sent is the head builder's to
@@ -3007,12 +3040,7 @@ impl Relay {
                 funding_ordinal,
                 head: &mut leg_head,
                 injected: &injected,
-                // A probe's answer is never remembered: the id it was given belongs to the turn it replayed,
-                // and recording it would make the next real turn name a probe.
-                memory_key: admitted
-                    .memory_key
-                    .as_ref()
-                    .filter(|_| admitted.trace.kind != Kind::Probe),
+                memory_key: admitted.memory_key.as_ref(),
                 pin_epoch,
                 replayed,
                 selection,
@@ -3151,12 +3179,13 @@ impl Relay {
                     // `skip` only grew from a set `build` already succeeded with, so the rebuild fails only if
                     // the body stopped being editable between two edits of the same bytes.
                     match build(&skip) {
-                        Ok((rebuilt, restored, betas, rebuilt_ttl)) => {
+                        Ok((rebuilt, restored, betas, rebuilt_ttl, rebuilt_prev_req)) => {
                             edited = Bytes::from(rebuilt);
                             wire_body = on_the_wire(&edited);
                             body_injected = restored;
                             inject_betas = betas;
                             ttl = rebuilt_ttl;
+                            prev_req = rebuilt_prev_req;
                         }
                         Err(error) => {
                             tracing::error!(account = %account.id, %error, "a strip retry could not rebuild the body it just stripped from");
@@ -5225,8 +5254,10 @@ impl From<Failure> for LocalRefusal {
 }
 
 /// The restoration facts computed once at admission: the client version the wire already named, the
-/// version-suffix code units, and the prompt id the client's header names. The previous request id is not here
-/// because it is per-account, looked up in the failover loop against the account each attempt actually tries.
+/// version-suffix code units, the prompt id the client's header names, and where the previous request id comes from.
+/// An inference's id is not here because it is per-account, looked up in the failover loop against the account each
+/// attempt actually tries. A probe's is its marker's, which reads no session memory, since the answer of its turn
+/// recorded the turn's own request id on the account.
 struct RestoreContext {
     cli_version: String,
     /// Whether this request takes the `x-claude-1p-request-class` line of the pinned build's first-party head, by its
@@ -5237,9 +5268,20 @@ struct RestoreContext {
     tool_provenance_beta: bool,
     prompt_units: Vec<[u16; 3]>,
     prompt_id: Option<String>,
-    /// `cc_prev_req` is filled on this request's class (the conversation classes and the conversation-shaped
-    /// forks), read once at admission, and never on a probe.
-    prev_req: bool,
+    /// Where the leg's `cc_prev_req` value comes from, read once at admission: the session memory on an inference of
+    /// a class that takes the field (the conversation classes and the conversation-shaped forks), the marker's value on
+    /// a probe, and nowhere on each other request.
+    prev_req: PrevReqSource,
+}
+
+/// Where a leg's restoration takes its `cc_prev_req` value from.
+enum PrevReqSource {
+    /// The session memory's previous request on the leg's account: an inference whose class takes the field.
+    Memory,
+    /// The value that the leg of a probe's turn wrote on the holder, from the probe's marker.
+    Kept(String),
+    /// No value: an inference whose class takes no field, and a probe whose turn's leg wrote none.
+    Off,
 }
 
 // Each bound is the first build whose first-party head the captures show with the item. The builds from 2.1.311 to
@@ -5318,8 +5360,9 @@ struct Admitted<'a> {
     markerless: Markerless,
     /// The largest TTL of the client's own cache markers, the renewal's TTL when no rewrite applied.
     markers_ttl_ms: Option<i64>,
-    /// The session memory key this request reads under, absent when the request carries no session; a probe
-    /// reads under its session's key and the response half records nothing for it.
+    /// The session memory key this request reads under, absent when the request carries no session. The key is an
+    /// inference's alone, so a probe reads nothing under it, and its answer is never remembered, since the id that the
+    /// probe was given belongs to the turn it replayed.
     memory_key: Option<MemoryKey>,
     /// Whether a failover report hands this request's pin on: a portable request's, never a probe's, which never moves
     /// the pin it warms. A probe's next selection reads the cooldown or the mark on the pinned member and answers it.

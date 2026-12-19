@@ -1324,6 +1324,7 @@ async fn a_probe_takes_no_read_permit_and_no_budget() {
                     account_id: "a".into(),
                     incarnation: h.store.account("a").unwrap().unwrap().incarnation,
                 },
+                prev_req: None,
             },
             probe,
         )

@@ -872,6 +872,7 @@ mod tests {
             pin_epoch: Some(4),
             started_at: at,
             cache_ttl_ms: None,
+            prev_req: None,
             selection: None,
             previous_input_tokens: None,
             entry_expired: None,

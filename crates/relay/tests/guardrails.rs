@@ -494,6 +494,7 @@ async fn a_probe_is_not_evaluated() {
                     account_id: pinned,
                     incarnation,
                 },
+                prev_req: None,
             },
             req,
         )

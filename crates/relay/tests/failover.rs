@@ -2976,6 +2976,7 @@ fn probe_of(h: &Harness) -> phoebis_relay::Probe {
             account_id: "a".into(),
             incarnation: h.store.account("a").unwrap().unwrap().incarnation,
         },
+        prev_req: None,
     }
 }
 
@@ -3445,6 +3446,7 @@ async fn the_renewal_report_carries_the_usage_the_origin_and_the_ttl_and_a_probe
                     account_id: "k1".into(),
                     incarnation: h.store.account("k1").unwrap().unwrap().incarnation,
                 },
+                prev_req: None,
             },
             request_for(KEY, "claude-sonnet-4-5", "s1"),
         )

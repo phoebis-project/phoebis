@@ -165,6 +165,10 @@ pub(crate) struct PersistedObservation {
     #[serde(default)]
     pub usage_based: bool,
     pub in_overage: bool,
+    /// Absent from a row saved before the observation kept the value, which loads as `None`, so the recipe's probes
+    /// write no `cc_prev_req` until a turn of its agent arms the recipe again.
+    #[serde(default)]
+    pub prev_req: Option<String>,
     /// Saved at the payload's top level as `PersistedWarming::client_label`, which `PersistedWarming::restore` copies
     /// in here.
     #[serde(skip)]
@@ -400,6 +404,7 @@ impl PersistedWarming {
                 kind: o.funding.kind.map(|kind| kind.as_str().to_string()),
                 usage_based: o.funding.usage_based,
                 in_overage: o.funding.in_overage,
+                prev_req: o.prev_req.clone(),
                 client_label: None,
                 request_class: None,
                 effort: None,
@@ -614,6 +619,7 @@ impl PersistedObservation {
                 usage_based: self.usage_based,
                 in_overage: self.in_overage,
             },
+            prev_req: self.prev_req,
             client,
         })
     }

@@ -3480,6 +3480,36 @@ async fn a_loaded_recipe_probes_warm_when_due() {
     );
 }
 
+/// The kept request carries the `cc_prev_req` that the leg of its turn wrote across a restart of the engine, so the
+/// probe writes that id. The relay keeps its session memory through that restart, and the memory names the turn itself.
+#[tokio::test]
+async fn a_probe_after_a_restart_writes_the_cc_prev_req_that_its_turn_wrote() {
+    let mut r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        ..on_disk()
+    })
+    .await;
+    r.up.push_credential_rule(A, "/v1/messages", answered_under("req_up_0001"));
+    r.observe("main").await;
+    r.advance(40_000);
+    r.up.push_credential_rule(A, "/v1/messages", answered_under("req_up_0002"));
+    r.observe("main").await;
+    let turn = String::from_utf8_lossy(&r.up.requests()[1].body).into_owned();
+    assert!(
+        turn.contains("cc_prev_req=req_up_0001"),
+        "the second turn's line names the first: {turn}"
+    );
+    r.engine.flush_persisted().await;
+    r.engine = r.restart().await;
+    r.engine.load_persisted().await;
+    r.advance(270_000);
+    r.step().await;
+    let sent = r.up.requests();
+    assert_eq!(sent.len(), 3, "the two turns and the probe");
+    let probe = String::from_utf8_lossy(&sent[2].body);
+    assert!(probe.contains("cc_prev_req=req_up_0001"), "{probe}");
+}
+
 /// A rig of one account whose probe at 180 s answers 503 and fails, saved and restarted. The lead of 120 s puts that
 /// probe 120 s ahead of the entry's end at 300 s, so the ladder's first rungs land inside the entry. The rig's engine
 /// is the restarted one.

@@ -252,6 +252,9 @@ pub(crate) struct Observation {
     /// whether that attempt's head reported overage in use, the fact the request's own row files under, so a skip and a
     /// kept-warm credit file under the funding this request ran under whatever the registry holds by then.
     pub funding: AttemptFunding,
+    /// The `cc_prev_req` value that the restoration wrote on the last selection of the request, read off
+    /// `AccountSelected`, which a probe of this request writes on the holder.
+    pub prev_req: Option<String>,
     /// The request's whole client label, user agent, request class and effort: what a row about this request or about
     /// a probe that replays it keys. Its kept-warm credit keys them, a probe takes them at dispatch for its settlement,
     /// and a skip reads them, since a probe replays this request's headers.

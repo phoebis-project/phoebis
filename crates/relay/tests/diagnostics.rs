@@ -1511,6 +1511,7 @@ async fn a_probes_400_on_an_injected_beta_is_retried_without_it_and_latches_noth
             account_id: "acct".into(),
             incarnation: h.store.account("acct").unwrap().unwrap().incarnation,
         },
+        prev_req: None,
     };
     let resp = h.relay.probe(probe, api_key_turn()).await;
     assert_eq!(resp.status(), 200);
@@ -1569,6 +1570,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
             account_id: "acct".into(),
             incarnation: h.store.account("acct").unwrap().unwrap().incarnation,
         },
+        prev_req: None,
     };
     let recipe = first_party_naming(Some("msg_a01"));
     let resp = h

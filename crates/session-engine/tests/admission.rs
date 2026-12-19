@@ -74,6 +74,7 @@ async fn a_real_request_through_the_relay_arms_a_recipe_and_a_probe_is_ignored()
                         account_id: "a".into(),
                         incarnation: r.incarnation("a"),
                     },
+                    prev_req: None,
                 },
                 r.request("main"),
             )
@@ -596,6 +597,7 @@ async fn a_later_selection_supersedes_an_earlier_attempts_evidence() {
             pin_epoch: Some(2),
             started_at: r.now(),
             cache_ttl_ms: None,
+            prev_req: None,
             selection: None,
             previous_input_tokens: None,
             entry_expired: None,

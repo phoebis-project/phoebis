@@ -1173,6 +1173,7 @@ async fn a_probe_that_replays_a_subagents_turn_ends_no_agent_though_its_answer_e
                     account_id: "a".into(),
                     incarnation: h.store.account("a").unwrap().unwrap().incarnation,
                 },
+                prev_req: None,
             },
             probe,
         )

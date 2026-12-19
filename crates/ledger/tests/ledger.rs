@@ -5077,6 +5077,7 @@ async fn a_probe_through_the_relay_is_ledgered_with_kind_probe_and_origin_keepal
                     account_id: "a".into(),
                     incarnation: h.store.account("a").unwrap().unwrap().incarnation,
                 },
+                prev_req: None,
             },
             request_for(KEY, "claude-sonnet-4-5", "s1"),
         )
@@ -5122,6 +5123,7 @@ fn selected_event(id: &str, attempt: u8, account: &str, at: i64) -> BusEvent {
         pin_epoch: None,
         started_at: at,
         cache_ttl_ms: None,
+        prev_req: None,
         selection: None,
         previous_input_tokens: None,
         entry_expired: None,

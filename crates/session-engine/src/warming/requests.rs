@@ -354,6 +354,7 @@ impl WarmingState {
             poisoned,
             dispatched_ms: None,
             funding: AttemptFunding::default(),
+            prev_req: None,
             client: RowClient::of(observed),
         });
         warming.body_dirty = true;
@@ -443,6 +444,9 @@ impl WarmingState {
         observation.ttl_ms = 0;
         observation.dispatched_ms = selected.cache_ttl_ms;
         observation.funding = funding;
+        // Each selection writes its own value, a `None` as well, so the kept one is the leg's whose account the holder
+        // below names and never another account's request id.
+        observation.prev_req = selected.prev_req;
         warming.cache_started = observation.started;
         warming.expires = None;
         changes.append(self.set_reason(sessions, key, agent_id, Reason::AwaitingSelection));

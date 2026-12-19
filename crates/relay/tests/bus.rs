@@ -45,6 +45,7 @@ fn marker(h: &Harness, key_id: &str, key_generation: i64, account: &str) -> phoe
             account_id: account.into(),
             incarnation: h.store.account(account).unwrap().unwrap().incarnation,
         },
+        prev_req: None,
     }
 }
 

@@ -432,6 +432,7 @@ mod tests {
             poisoned: false,
             dispatched_ms: None,
             funding: AttemptFunding::default(),
+            prev_req: None,
             client: RowClient::default(),
         }
     }

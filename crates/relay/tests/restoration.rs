@@ -615,11 +615,11 @@ async fn a_first_party_line_carrying_cc_turn_origin_keeps_its_order_when_a_field
     up.shutdown().await;
 }
 
-/// A probe replays its turn's head and body and leaves with what the restoration gave the turn. By then the session
-/// memory names the turn itself as the previous request, which the turn's line did not name, so the probe's line
-/// names none.
+/// A probe replays its turn's head and body and leaves with what the restoration gave the turn. It writes the
+/// previous request that its marker carries and reads none from the session memory, which by then names the turn
+/// itself.
 #[tokio::test]
-async fn a_probe_carries_the_restoration_of_its_turn_and_names_no_previous_request() {
+async fn a_probe_carries_the_restoration_of_its_turn_and_the_previous_request_of_its_marker() {
     const PROMPT_ID: &str = "7c2e9a41-3b5d-4f68-9a0c-1d2e3f4a5b6c";
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let h = harness(
@@ -632,17 +632,30 @@ async fn a_probe_carries_the_restoration_of_its_turn_and_names_no_previous_reque
     let resp = h.app.clone().oneshot(turn()).await.unwrap();
     assert_eq!(resp.status(), 200);
     resp.into_body().collect().await.unwrap();
-    let probe = phoebis_relay::Probe {
+    up.set_rule_after(
+        1,
+        "/v1/messages",
+        Respond::Json {
+            status: 200,
+            headers: vec![("request-id".into(), "req_up_0002".into())],
+            body: b"{\"id\":\"msg_02\",\"type\":\"message\"}".to_vec(),
+        },
+    );
+    let resp = h.app.clone().oneshot(turn()).await.unwrap();
+    assert_eq!(resp.status(), 200);
+    resp.into_body().collect().await.unwrap();
+    let probe = |prev_req: Option<&str>| phoebis_relay::Probe {
         key_id: "desktop".into(),
         key_generation: h.store.api_key("desktop").unwrap().unwrap().created_at,
         holder: phoebis_routing::Holder {
             account_id: "acct".into(),
             incarnation: h.store.account("acct").unwrap().unwrap().incarnation,
         },
+        prev_req: prev_req.map(String::from),
     };
-    let resp = h.relay.probe(probe, turn()).await;
+    let resp = h.relay.probe(probe(Some("req_up_0001")), turn()).await;
     assert_eq!(resp.status(), 200);
-    let sent = &up.requests()[1];
+    let sent = &up.requests()[2];
     assert_eq!(
         header(sent, "x-client-request-id").map(str::len),
         Some(UUID_RE_LEN)
@@ -657,8 +670,79 @@ async fn a_probe_carries_the_restoration_of_its_turn_and_names_no_previous_reque
             field(&line, "cc_prompt_id"),
             field(&line, "cc_prev_req")
         ),
-        (Some("00000"), Some(PROMPT_ID), None)
+        (Some("00000"), Some(PROMPT_ID), Some("req_up_0001"))
     );
+    let resp = h.relay.probe(probe(None), turn()).await;
+    assert_eq!(resp.status(), 200);
+    assert_eq!(
+        field(&billing_line(&up.requests()[3].body), "cc_prev_req"),
+        None,
+        "a marker with no value writes none"
+    );
+    up.shutdown().await;
+}
+
+/// A strip of `cc_prev_req` rebuilds the body without the field, so the pass that sends it reports no value, and a
+/// probe of the turn sends no field that the turn's accepted body lacked, also once an account write or a restart has
+/// cleared the account's latch.
+#[tokio::test]
+async fn a_strip_retry_of_cc_prev_req_reports_no_value_where_its_first_pass_reported_the_id() {
+    const SECRET: &str = "sk-ant-oat01-STRIPPREV";
+    let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("acct", SECRET, 0)], PoolSpec::default(), bus).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(cli_request("s-1", None, None))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let _ = resp.into_body().collect().await;
+    drain_until_complete(&mut sub).await;
+
+    up.push_credential_rule(
+        SECRET,
+        "/v1/messages",
+        Respond::Json {
+            status: 400,
+            headers: vec![],
+            body: br#"{"type":"error","error":{"type":"invalid_request_error","message":"Unrecognized value in system[0]: cc_prev_req."}}"#.to_vec(),
+        },
+    );
+    up.push_credential_rule(
+        SECRET,
+        "/v1/messages",
+        ok_with_request_id("req_up_0002").respond,
+    );
+    let resp = h
+        .app
+        .clone()
+        .oneshot(cli_request("s-1", None, None))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let _ = resp.into_body().collect().await;
+    let events = drain_until_complete(&mut sub).await;
+    let sent = up.requests();
+    assert_eq!(
+        (
+            sent.len(),
+            field(&billing_line(&sent[1].body), "cc_prev_req"),
+            field(&billing_line(&sent[2].body), "cc_prev_req"),
+        ),
+        (3, Some("req_up_0001"), None),
+        "the retry goes without the field"
+    );
+    let reported: Vec<Option<String>> = events
+        .into_iter()
+        .filter_map(|event| match event {
+            phoebis_bus::Event::AccountSelected(selected) => Some(selected.prev_req),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(reported, [Some("req_up_0001".to_string()), None]);
     up.shutdown().await;
 }
 
@@ -735,6 +819,7 @@ async fn a_probe_on_an_api_key_account_carries_the_empty_uuid_too() {
             account_id: "acct".into(),
             incarnation: h.store.account("acct").unwrap().unwrap().incarnation,
         },
+        prev_req: None,
     };
     let resp = h
         .relay

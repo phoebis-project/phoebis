@@ -362,6 +362,38 @@ async fn a_probe_built_from_a_placeholder_request_carries_the_placeholder_and_th
     );
 }
 
+/// The kept `cc_prev_req` is the last selection's, the leg on the account the probe goes to, so a turn that failed over
+/// leaves no request id of the account it left on its probe.
+#[tokio::test]
+async fn a_probe_of_a_turn_that_failed_over_writes_no_cc_prev_req_of_the_account_it_left() {
+    let mut r = rig(RigSpec::default()).await;
+    r.up.push_credential_rule(A, "/v1/messages", answered_under("req_up_0001"));
+    r.observe("main").await;
+    r.up.push_credential_rule(
+        A,
+        "/v1/messages",
+        relay_common::json_429_unified(4_600, "five_hour"),
+    );
+    r.observe("main").await;
+    let left = String::from_utf8_lossy(&r.up.requests()[1].body).into_owned();
+    assert!(
+        left.contains("cc_prev_req=req_up_0001"),
+        "the leg on a names a's request: {left}"
+    );
+    r.advance(270_000);
+    r.step().await;
+    let sent = r.up.requests();
+    assert_eq!(
+        sent.len(),
+        4,
+        "the turn, the two legs of the next and the probe"
+    );
+    let probe = &sent[3];
+    assert_eq!(probe.credential(), Some(B), "the probe goes to b");
+    let body = String::from_utf8_lossy(&probe.body);
+    assert!(!body.contains("cc_prev_req"), "{body}");
+}
+
 #[tokio::test]
 async fn a_heartbeat_does_not_reset_idle_or_refresh() {
     let mut r = rig(RigSpec {
@@ -2138,6 +2170,7 @@ async fn a_running_total_without_the_split_keeps_the_hour() {
             pin_epoch: Some(1),
             started_at: r.now(),
             cache_ttl_ms: Some(ONE_HOUR_MS),
+            prev_req: None,
             selection: None,
             previous_input_tokens: None,
             entry_expired: None,

@@ -10,8 +10,10 @@ the first release, 0.1.0.
   in the reduced shape carries the `cch` placeholder and `cc_prompt_id` on its attribution line and a fresh
   `x-client-request-id`, and a probe of a turn of the class `main` carries `x-claude-1p-request-class: main` from client
   2.1.325 on and, toward an OAuth account, the beta token `tool-provenance-2026-10-26` from client 2.1.318 on, each
-  where the turn's request lacks it. A probe writes no `cc_prev_req` and leaves the session memory as its turn left it
-  ([How a probe works](keepalive.md#how-a-probe-works)).
+  where the turn's request lacks it. A probe writes the `cc_prev_req` that the leg of its turn wrote on the account that
+  the probe goes to, which the kept request holds, and none where that leg wrote none, with no read of the session
+  memory, and it leaves the session memory as its turn left it ([How a probe works](keepalive.md#how-a-probe-works)). A
+  probe of a kept request that a release up to 0.5.0 saved writes no `cc_prev_req` until the next turn of its agent.
 
 ## 0.5.0
 

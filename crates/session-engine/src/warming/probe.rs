@@ -58,6 +58,8 @@ pub(crate) struct ProbeJob {
     /// the same reason: the probe's own request row keys the client of the headers it replays and the class and the
     /// effort of the request it replays, and its settlement keys them too.
     pub client: RowClient,
+    /// The observation's `cc_prev_req` value at dispatch, which the probe's marker carries.
+    pub prev_req: Option<String>,
     pub recipe: Recipe,
     pub expected: u64,
 }
@@ -283,6 +285,7 @@ pub(crate) async fn run_job(
         key_id: job.key.0.clone(),
         key_generation: job.key_generation,
         holder: job.holder.clone(),
+        prev_req: job.prev_req.clone(),
     };
     // Read before the send, so an exchange the relay never answered keys the instant the relay would have received it.
     let sent = engine.now();
@@ -483,6 +486,7 @@ impl WarmingState {
             canonical_model: warming.canonical_model.clone(),
             entrypoint: warming.entrypoint.clone(),
             client: observation.client.clone(),
+            prev_req: observation.prev_req.clone(),
             recipe: observation.recipe.clone(),
             expected: observation.expected,
         };
@@ -1118,6 +1122,7 @@ mod tests {
             canonical_model: "m".into(),
             entrypoint: None,
             client: RowClient::default(),
+            prev_req: None,
             recipe: Recipe {
                 body: Bytes::new(),
                 headers: Vec::new(),
@@ -1162,6 +1167,7 @@ mod tests {
             poisoned: false,
             dispatched_ms: None,
             funding: AttemptFunding::default(),
+            prev_req: None,
             client: RowClient::default(),
         });
         (inner, key, job.holder)

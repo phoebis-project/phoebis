@@ -93,6 +93,20 @@ pub fn overage_in_use_answer(in_use: &str) -> Respond {
     }
 }
 
+/// The standing probe answer under the header `request-id: <id>`, so the relay records `id` as the session's previous
+/// request on the account that answered, and a turn's 2,000 read tokens arm its recipe as the standing answer does.
+/// Queue it with `push_credential_rule` on the account the router will pick.
+pub fn answered_under(id: &str) -> Respond {
+    let Respond::Json { body, .. } = probe_answer(2_000, 0) else {
+        unreachable!("the standing probe answer is a JSON body")
+    };
+    Respond::Json {
+        status: 200,
+        headers: vec![("request-id".into(), id.into())],
+        body,
+    }
+}
+
 /// Every rollup row the rig wrote, once the writer has landed what the test waits for. The whole table rather than the
 /// rig's own hour: a test that crosses into the next hour writes past it. It waits up to 30 s, since a case of the
 /// persistence suite waits across a restart, and it answers as soon as `want` holds.
@@ -1043,6 +1057,7 @@ impl Rig {
             pin_epoch: Some(1),
             started_at: self.now(),
             cache_ttl_ms: None,
+            prev_req: None,
             selection: None,
             previous_input_tokens: None,
             entry_expired: None,

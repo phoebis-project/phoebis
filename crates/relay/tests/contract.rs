@@ -159,6 +159,7 @@ fn probe_of(h: &Harness) -> Probe {
             account_id: "a".into(),
             incarnation: h.store.account("a").unwrap().unwrap().incarnation,
         },
+        prev_req: None,
     }
 }
 

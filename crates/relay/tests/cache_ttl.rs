@@ -651,6 +651,7 @@ async fn a_probe_writes_with_its_agents_branch_ttl() {
             account_id: "a".into(),
             incarnation: h.store.account("a").unwrap().unwrap().incarnation,
         },
+        prev_req: None,
     };
     let resp = h
         .relay
