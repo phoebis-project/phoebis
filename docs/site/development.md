@@ -456,16 +456,20 @@ runs a build re-pinned to the client. To re-pin the profile against a new build:
    want 4`, and the capture is taken again. Each run mounts a private tmpfs over the client state root
    `/tmp/cc-capture`, so the fixture bodies keep that path and no run reads another run's files or a file that another
    user placed there. The script refuses a root that is a symlink or that belongs to a user other than the caller or,
-   under `sudo`, the invoking user. The script ends with `python3 -I scripts/build-fixtures.py --check --through-router
-   --baseline <baseline-dir> <output-dir>`, which must print `fixtures match`. The `Content-Length` and `account_uuid`
-   masks are the only differences the check allows, and it treats the billing fields, `x-client-request-id`,
-   `x-claude-1p-request-class` and the beta token `tool-provenance-2026-10-26` that the relay restores on a
-   reduced-shape request as absent rather than masking them, since a field moving from absent to present is the
-   restoration at work. The fresh capture is the baseline because a client run stamps today's date into
-   its own system reminder, which no mask touches. The check re-signs every captured body through `cargo run -p
-   phoebis-cch --example resign` unless `--skip-hash-check` is added by hand, so cargo must be on the host. Pair the
-   account right before a run: the receiver's throwaway certificate carries `api.anthropic.com` alone, so a token
-   refresh the router attempts mid-run fails at the TLS handshake and the capture fails with it.
+   under `sudo`, the invoking user. Each of its client runs sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, since the router
+   refuses a reduced-shape request without the `x-claude-code-request-class` header that the switch adds ([The required
+   set](client.md#the-required-set)). The script ends with `python3 -I scripts/build-fixtures.py --check
+   --through-router --baseline <baseline-dir> <output-dir>`, which must print `fixtures match`. The `Content-Length`
+   and `account_uuid` masks are the only differences the check allows, and it treats the billing fields,
+   `x-client-request-id`, `x-claude-1p-request-class` and the beta token `tool-provenance-2026-10-26` that the relay
+   restores on a reduced-shape request as absent rather than masking them, since a field moving from absent to present
+   is the restoration at work. It treats the `x-claude-code-request-class` and `x-claude-code-prompt-id` lines that the
+   switch adds to a reduced-shape head as absent too, since the native capture of step 1 runs without the switch. The
+   fresh capture is the baseline because a client run stamps today's date into its own system reminder, which no mask
+   touches. The check re-signs every captured body through `cargo run -p phoebis-cch --example resign` unless
+   `--skip-hash-check` is added by hand, so cargo must be on the host. Pair the account right before a run: the
+   receiver's throwaway certificate carries `api.anthropic.com` alone, so a token refresh the router attempts mid-run
+   fails at the TLS handshake and the capture fails with it.
 7. `scripts/capture-count-tokens.sh <path-to-claude-binary> <output-dir>` records the client's own token count in each
    credential mode, inside the same namespace and past a receiver that answers the first request with a canned tool
    call, so the count the Read tool sends before a large file reaches the wire. `python3 -I scripts/build-fixtures.py

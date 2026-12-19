@@ -36,6 +36,11 @@
 #   anywhere else fails --check on every body as drift no mask touches. The capture refuses a root that is a symlink or
 #   that belongs to a user other than the caller or, under sudo, the invoking user, since the owner of that entry can
 #   move it behind the mount.
+# - Each client run sets CLAUDE_CODE_GATEWAY_HINT_HEADERS=1, since the router refuses a Claude Code request without the
+#   x-claude-code-request-class header, which a client in the reduced shape sends under the switch alone
+#   (docs/site/client.md, "The required set"). The two first-party runs send the hint headers without it, so the switch
+#   changes the heads of the two reduced runs alone. The native baseline captures those runs without the switch, and
+#   build-fixtures.py --through-router treats the request-class and prompt-id lines that it adds as absent.
 # - Every connection the router makes toward api.anthropic.com is redirected, inside this network namespace, to
 #   a throwaway TLS receiver on loopback: scripts/capture/rewrite_config.py writes $OUT/config.yaml from the
 #   given <config.yaml>, moving the admin, proxy, and metrics listeners to loopback ports this capture owns and
@@ -248,7 +253,7 @@ runcli() { # $1=label $2=config dir name $3=prompt; remaining args are VAR=value
       for var in $(compgen -e); do unset "$var"; done
       export PATH="$keep_path" HOME="$keep_home" CLAUDE_CONFIG_DIR="$cfg" \
         DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1 DISABLE_AUTOUPDATER=1 \
-        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_COST_WARNINGS=1
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_COST_WARNINGS=1 CLAUDE_CODE_GATEWAY_HINT_HEADERS=1
       # shellcheck disable=SC2163 # "$@" holds the caller's VAR=value assignments, not a literal name
       export "$@"
       exec timeout 45 "$BINARY" -p "$prompt" --model "$CAPTURE_MODEL"

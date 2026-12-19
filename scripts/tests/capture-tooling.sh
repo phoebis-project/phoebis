@@ -15,15 +15,15 @@
 # a phase whose control receiver cannot bind its port, stops where its inference receiver cannot bind its own, ends
 # non-zero at the stop of an inference receiver that bound nothing behind the start's read, removes the capture CA's
 # keys where its exit trap reads a failed receiver, and refuses a real token. capture-through-router.sh stops where its
-# receiver cannot bind its port and hands the check a relative baseline as the directory under the caller's own, and the
-# self-test of rewrite_config.py passes. lib.sh's runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's
-# prefix and never from the caller's environment, its start_receiver runs the receiver isolated, it refuses an output
-# directory at or below the state root ahead of any client, its namespace hides from the client a file that stood in the
-# state root before the run, and it refuses a state root that is a symlink. capture-through-router.sh removes the
-# capture CA's keys by the end of a run that reaches its last line, and where the rewrite refuses its configuration.
-# capture-feature-hellos.sh stops ahead of its hosts file's bind where no namespace of its own stands. Each case runs
-# against the throwaway tree of the harness's own namespace, never the host's /tmp/cc-capture or ~/.claude, and reaches
-# no host off loopback.
+# receiver cannot bind its port, hands the check a relative baseline as the directory under the caller's own and starts
+# each of its four client runs with the gateway hint switch, and the self-test of rewrite_config.py passes. lib.sh's
+# runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment,
+# its start_receiver runs the receiver isolated, it refuses an output directory at or below the state root ahead of any
+# client, its namespace hides from the client a file that stood in the state root before the run, and it refuses a
+# state root that is a symlink. capture-through-router.sh removes the capture CA's keys by the end of a run that
+# reaches its last line, and where the rewrite refuses its configuration. capture-feature-hellos.sh stops ahead of its
+# hosts file's bind where no namespace of its own stands. Each case runs against the throwaway tree of the harness's own
+# namespace, never the host's /tmp/cc-capture or ~/.claude, and reaches no host off loopback.
 set -euo pipefail
 
 # The capture scripts keep the client's directories under the fixed /tmp/cc-capture, which on a developer's host holds
@@ -734,11 +734,14 @@ done
 # --- capture-through-router.sh ---
 
 # The capture through the router finds a phoebis that answers its readiness probe in place of the router, and a client
-# that exits at once, since no case here reads what the router hands its upstream. The export ahead of capture_control
-# skips the capture's namespace, and the three secrets are invented.
+# that prints the hint switch it was started with and exits, since no case here reads what the router hands its
+# upstream. The export ahead of capture_control skips the capture's namespace, and the three secrets are invented.
 router_stubs="$tmp/router-stubs"
 mkdir -p "$router_stubs"
-printf '#!/usr/bin/env bash\nexit 0\n' >"$router_stubs/client"
+cat >"$router_stubs/client" <<'EOF'
+#!/usr/bin/env bash
+echo "hint ${CLAUDE_CODE_GATEWAY_HINT_HEADERS:-unset}"
+EOF
 cat >"$router_stubs/phoebis" <<'EOF'
 #!/usr/bin/env -S python3 -I
 import http.server, signal, sys
@@ -815,6 +818,12 @@ out=$(cd "$caller" && PATH="$check_bin:$PATH" capture_through_router "$tmp/throu
 want=$(realpath -m "$caller/baseline")
 [[ "$(<"$check_args")" == *$'\n--baseline\n'"$want"$'\n'* ]] \
   || fail "capture-through-router.sh handed the check a baseline other than $want: $(<"$check_args")"
+
+# The router refuses a Claude Code request without the class header, which a client in the reduced shape sends under
+# CLAUDE_CODE_GATEWAY_HINT_HEADERS=1 alone, so each of the four client runs of the same capture starts with the switch.
+# runcli prints the client's last lines in the capture's output.
+[[ "$(grep -cxF 'hint 1' <<<"$out")" -eq 4 ]] \
+  || fail "capture-through-router.sh started a client run without CLAUDE_CODE_GATEWAY_HINT_HEADERS=1: $out"
 
 # rewrite_config.py keeps its cases in its own self-test, and a case that no recurring run executes catches its break
 # once. The self-test opens the example configuration by a path under the repository's root.

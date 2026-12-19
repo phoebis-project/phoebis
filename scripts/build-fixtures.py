@@ -2115,6 +2115,10 @@ def _self_test_normalize_body() -> None:
     classed_head = (
         b"POST /v1/messages HTTP/1.1\r\n" + beta_line + b"x-app: cli\r\nx-claude-code-request-class: main\r\n\r\n"
     )
+    prompted_head = (
+        b"POST /v1/messages HTTP/1.1\r\n" + beta_line + b"x-app: cli\r\n"
+        b"x-claude-code-prompt-id: " + _TEST_PROMPT_ID + b"\r\n\r\n"
+    )
     assert reduced_body != restored_body and reduced_head != restored_head, "self-test feeds identical fixtures"
     THROUGH_ROUTER = True
     try:
@@ -2124,6 +2128,8 @@ def _self_test_normalize_body() -> None:
             raise AssertionError("THROUGH_ROUTER left x-client-request-id in the comparison")
         if normalize_head(classed_head) != normalize_head(reduced_head):
             raise AssertionError("THROUGH_ROUTER left x-claude-code-request-class in the comparison")
+        if normalize_head(prompted_head) != normalize_head(reduced_head):
+            raise AssertionError("THROUGH_ROUTER left x-claude-code-prompt-id in the comparison")
     finally:
         THROUGH_ROUTER = False
     if normalize_body(reduced_body) == normalize_body(restored_body):
@@ -2151,10 +2157,12 @@ def normalize_head(raw: bytes) -> bytes:
     body it edited (a change there is what the body comparison already covers). `x-client-request-id` is dropped
     outright rather than masked, since the relay generates one when the caller sent none: a line moving from
     absent to present is the point of restoration, and a placeholder value could not make the two compare equal.
-    `x-claude-code-request-class` is dropped the same way: the replay adds the header the recorded heads predate,
-    and a line moving from absent to present is no drift of the profile. The relay's restored first-party items go
-    the same way for the same reason: the `x-claude-1p-request-class` line, and `tool-provenance-2026-10-26` out of
-    the `anthropic-beta` list.
+    `x-claude-code-request-class` and `x-claude-code-prompt-id` are dropped the same way: the capture through the
+    router sets CLAUDE_CODE_GATEWAY_HINT_HEADERS, which adds both lines to a reduced-shape head that the native
+    baseline holds without them, the router passes both as sent, and the replay adds the class header the recorded
+    heads predate. A line moving from absent to present is no drift of the profile. The relay's restored first-party
+    items go the same way for the same reason: the `x-claude-1p-request-class` line, and `tool-provenance-2026-10-26`
+    out of the `anthropic-beta` list.
     """
     head_bytes, sep, rest = raw.partition(b"\r\n\r\n")
     lines = head_bytes.decode("latin1").split("\r\n")
@@ -2162,7 +2170,7 @@ def normalize_head(raw: bytes) -> bytes:
     for line in lines:
         name, colon, value = line.partition(":")
         key = name.strip().lower()
-        if THROUGH_ROUTER and key in ("x-claude-code-request-class", *RESTORED_HEADERS):
+        if THROUGH_ROUTER and key in ("x-claude-code-request-class", "x-claude-code-prompt-id", *RESTORED_HEADERS):
             continue
         if THROUGH_ROUTER and key == "anthropic-beta":
             line = f"{name}:" + ",".join(t for t in value.split(",") if t.strip() != RESTORED_BETA)
