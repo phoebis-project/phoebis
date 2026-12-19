@@ -117,10 +117,11 @@ export function servedFigures(accountId: string, now: number, pool: Pick<Pool, '
   if (account === undefined || UNLOADED_MEMBERS.has(accountId)) return NO_FIGURES;
   const inside = inBand(TABLES, now) === true;
   const ending = windingDown(pool, endOf(account, now), now);
-  const line = isPaidSource(account) ? null : lineWordOf(account, pool);
-  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(account, now, pool, regime, withRegime(TABLES, regime), inside, ending, line));
   // The router reads the readings it holds, which the answer withholds on a row that needs its pairing or a re-auth.
   const held = lastReadingOf(account);
+  const heldAccount = { ...account, ...held };
+  const line = isPaidSource(account) ? null : lineWordOf(heldAccount, pool);
+  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(heldAccount, now, pool, regime, withRegime(TABLES, regime), inside, ending, line));
   const week = held.windows.find((w) => w.id === '7d');
   const fable = held.fableWindow;
   const bucket = lookup(WORST_BUCKET, accountId);

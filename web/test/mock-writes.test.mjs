@@ -121,6 +121,15 @@ test('a new pool reads each member the way the pool route does', async () => {
   assert.equal((await verdicts('third', 'prefer_plan')).nightly, 'eligible');
 });
 
+test('a member that needs a re-auth reads the line of the 7-day reading the router holds', async () => {
+  const api = await signedIn();
+  // The accounts route withholds legacy's windows while it needs a re-auth, and the router still holds its 7-day
+  // reading of 0.52, which stands at a weekly ceiling of 0.5.
+  const created = await api.createPool({ ...(await storyPool(api)), members: [{ accountId: 'legacy', priority: 0 }], name: 'stale', weeklyCeiling: 0.5 });
+  const listed = (await api.listPools()).find((p) => p.id === created.id);
+  assert.deepEqual([created.members[0].line, listed.members[0].line], ['at_ceiling', 'at_ceiling']);
+});
+
 test('a pool write round-trips the pin and placement fields and the members\' budgets', async () => {
   const api = await signedIn();
   const all = await storyPool(api);
