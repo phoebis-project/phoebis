@@ -2963,10 +2963,11 @@ impl Relay {
             // find, and only the builder's own report joins `body_injected` in what a 400 may be matched against.
             // A five-minute body carries no extended beta, whichever leg wrote it: the caller's own
             // (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) or one an earlier attempt injected.
-            let mut drop_betas: Vec<&str> = Vec::new();
-            if ttl == Some(CacheTtl::FiveMinutes) {
-                drop_betas.push(EXTENDED_TTL_BETA);
-            }
+            let drop_betas: &[&str] = if ttl == Some(CacheTtl::FiveMinutes) {
+                &[EXTENDED_TTL_BETA]
+            } else {
+                &[]
+            };
             // A latched or freshly stripped `ClientRequestId` means this leg generates none: the id is the
             // relay's own addition, and the account has already refused it once.
             let client_request_id = admitted
@@ -2991,7 +2992,7 @@ impl Relay {
                 client_request_id.as_deref(),
                 restore_request_class,
                 &inject_betas,
-                &drop_betas,
+                drop_betas,
             );
             let injected: Vec<Injected> = body_injected
                 .iter()
