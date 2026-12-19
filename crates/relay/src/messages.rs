@@ -5257,8 +5257,8 @@ impl From<Failure> for LocalRefusal {
 /// The restoration facts computed once at admission: the client version the wire already named, the
 /// version-suffix code units, the prompt id the client's header names, and where the previous request id comes from.
 /// An inference's id is not here because it is per-account, looked up in the failover loop against the account each
-/// attempt actually tries. A probe's is its marker's, which reads no session memory, since the answer of its turn
-/// recorded the turn's own request id on the account.
+/// attempt actually tries. A probe's is the value that its marker carries, and the probe reads no session memory for
+/// it, since the answer of its turn recorded the turn's own request id on the account.
 struct RestoreContext {
     cli_version: String,
     /// Whether this request takes the `x-claude-1p-request-class` line of the pinned build's first-party head, by its
