@@ -14,6 +14,10 @@ the first release, 0.1.0.
   the probe goes to, which the kept request holds, and none where that leg wrote none, with no read of the session
   memory, and it leaves the session memory as its turn left it ([How a probe works](keepalive.md#how-a-probe-works)). A
   probe of a kept request that a release up to 0.5.0 saved writes no `cc_prev_req` until the next turn of its agent.
+- The refusals of `PATCH /api/oauth/account/settings` and of the referral read
+  `GET /api/oauth/organizations/{id}/referral/eligibility` write their line at `debug` ([The
+  records](claude-ai-features.md#the-records)), where the releases up to 0.5.0 write each at `info` under a key that
+  resolved.
 
 ## 0.5.0
 
