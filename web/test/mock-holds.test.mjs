@@ -112,13 +112,14 @@ test('a renewal behind an untouched one reads the refresh and the lane of the re
 });
 
 // The story's probe `req_0b7c2d94-e61` renews the pin of the subagent `e90b` on secondary at 10:59:30, and its answer
-// lands 900 ms on. The router's renewal report of an answered probe stamps the refresh then
-// (crates/routing/src/task.rs), so the subagent's turn behind it reads that instant.
+// lands 900 ms on. The router's renewal report of an answered probe stamps the refresh and the pin's last use then
+// (crates/routing/src/task.rs), so the subagent's turn behind it reads that instant for both.
 test("a turn behind an answered probe reads the refresh at the probe's answer", async () => {
   const api = new (await storyAt('2026-09-16T14:30:00Z')).MockApi();
   const [probe, turn] = await Promise.all([api.getDecision('req_0b7c2d94-e61', 1), api.getDecision('req_1eaa9bc1-a18', 1)]);
   assert.deepEqual([probe?.pin.warmthCause, probe?.pin.epoch], ['probe', turn?.pin.epoch], "the probe renews the turn's pin");
   assert.equal(turn.pin.lastRefreshAt, '2026-09-16T10:59:30.900Z');
+  assert.deepEqual([turn.pin.lastUsedAt, turn.pin.idleMs, turn.pin.refreshAgeMs], ['2026-09-16T10:59:30.900Z', 29_100, 29_100], "the pin's last use and its idle age read the probe's answer");
 });
 
 // The routing log's story holds one subagent request on its cohort's account and places it there once a slot frees,

@@ -2290,20 +2290,27 @@ export const pinReadAt = (lastUsedAt: number, ttlMs: number, at: number): PinRea
 /** The client errors that release a pin the request's own selection placed, as the relay answers them. */
 const RELEASING_STATUSES: readonly (number | null)[] = [400, 401, 403, 404];
 /**
+ * Whether the relay answered `r` with an error of its own behind its serving attempt's 200 head. `Relay::unreadable`
+ * (`crates/relay/src/messages.rs`) completes such a request with no usage, no response facts and no published chunk,
+ * and the ledger stores no response body for an empty assembly (`crates/ledger/src/assemble.rs`).
+ */
+const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean => servingAttempt(r)?.upstreamStatus === 200 && r.status !== 200;
+/**
  * Whether the relay reports a renewal at the end of a request's last attempt, where `renews` says the pin stood before
  * the request: where the request is no token count and that attempt answered 200, or answered a releasing client error
- * on a pin it did not place. A count sends no report.
+ * on a pin it did not place. A count sends no report, and neither does a request that the relay answered itself
+ * (`answeredByRelay`), since each call of `Relay::unreadable` returns ahead of `Renewal::send`.
  */
-const reportsRenewal = (r: Pick<RequestLog, 'attempts' | 'kind'>, renews: boolean): boolean => {
+export const reportsRenewal = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): boolean => {
   const last = r.attempts[r.attempts.length - 1];
-  return r.kind !== 'count_tokens' && (last.upstreamStatus === 200 || (renews && RELEASING_STATUSES.includes(last.upstreamStatus)));
+  return r.kind !== 'count_tokens' && !answeredByRelay(r) && (last.upstreamStatus === 200 || (renews && RELEASING_STATUSES.includes(last.upstreamStatus)));
 };
 /**
  * The instant a request leaves its pin's last use at, where `renews` says the pin stood before the request: the end of
  * its last attempt where the relay reports a renewal there (`reportsRenewal`), since the router stamps the pin again
  * with that report, and the start of its last attempt otherwise, the selection's own stamp.
  */
-export const pinStampOf = (r: Pick<RequestLog, 'attempts' | 'kind'>, renews: boolean): number => {
+export const pinStampOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): number => {
   const last = r.attempts[r.attempts.length - 1];
   return reportsRenewal(r, renews) ? attemptEnd(last) : Date.parse(last.startedAt);
 };
@@ -3132,13 +3139,6 @@ function costFiguresOf(r: RequestLog): Pick<RequestLog, 'costEquivalent' | 'cost
   const shares: CostShares = tier === undefined ? {} : Object.fromEntries(windows.map((w) => [w, inside === null ? null : shareIn(tables, w, tier, r.canonicalModel, r.usage, inside)]));
   return { costEquivalent: inside === null ? null : equivalentIn(tables, r.canonicalModel, r.usage, inside), costShares: shares, shareReason: null };
 }
-
-/**
- * Whether the relay answered `r` with an error of its own behind its serving attempt's 200 head. `Relay::unreadable`
- * (`crates/relay/src/messages.rs`) completes such a request with no usage, no response facts and no published chunk,
- * and the ledger stores no response body for an empty assembly (`crates/ledger/src/assemble.rs`).
- */
-const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean => servingAttempt(r)?.upstreamStatus === 200 && r.status !== 200;
 
 /**
  * Whether attempt `a` of `r` answered with the facts of an answer (its cache miss reason, its dropped blocks and its

@@ -19,7 +19,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, reportsRenewal, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, weekWindowOf } from './rewrite';
 import { createRng } from './rng';
@@ -1517,8 +1517,9 @@ interface PinState {
   /** The cycle the pin's pace holds, which the slow-down's holds are sized from. */
   cycleMs: number | null;
   /**
-   * Where the turn that last wrote the row ended its stream, the engine's stamp of the row's last use. The story's
-   * live reads stamp the selection instead, and only the read of a row the purge has not yet taken reads this.
+   * The end of the last attempt of the request that last wrote the row, where the relay reports the renewal there,
+   * which a selection at or past it reads as the row's last use (`lastUseOf`). A request that reports none leaves it
+   * unset.
    */
   endedAt?: number;
   epoch: number;
@@ -1547,6 +1548,8 @@ let epochs = 0;
 const pinReadOf = (p: PinState, at: number) => pinReadAt(p.stamp, affinityTtlMsOf(p.poolId), at);
 /** The row's last refresh as a selection at `at` reads it. */
 const refreshAtOf = (p: PinState, at: number) => (p.probeAnsweredAt !== undefined && at >= p.probeAnsweredAt ? p.probeAnsweredAt : p.lastRefreshAt);
+/** The row's last use as a selection at `at` reads it: the selection's stamp until the renewal report stamps it again. */
+const lastUseOf = (p: PinState, at: number): number => (p.endedAt !== undefined && at >= p.endedAt ? p.endedAt : p.lastUsedAt);
 /**
  * The models of the pins the routing state keeps on the account under the pool's keys at `at`. A pin counts where no
  * sweep has taken it, `live` or `expired_idle` under `pinReadAt`.
@@ -1693,7 +1696,7 @@ function pinStepOf(spec: Spec, pool: PoolSeed, pinKey: string): { pin: RecordPin
     // has not yet taken, with the reasons its release names, or none behind the sweep. The engine writes no warmth and
     // no mark for a row it releases.
     if (held !== undefined && pinReadOf(held, spec.at) === 'expired_idle') {
-      const lastUsedAt = held.endedAt ?? held.lastUsedAt;
+      const lastUsedAt = lastUseOf(held, spec.at);
       const idleMs = spec.at - lastUsedAt;
       const refreshAt = refreshAtOf(held, spec.at);
       const pin: RecordPin = {
@@ -1708,10 +1711,10 @@ function pinStepOf(spec: Spec, pool: PoolSeed, pinKey: string): { pin: RecordPin
   const on = spec.from ?? spec.accountId ?? '';
   // A drawn trace names where the pin lived. A pin the day's rows last left past its window was used by a request
   // the day does not hold, so the trace's own idle age stands.
-  const recent = held !== undefined && held.accountId === on && spec.at - held.lastUsedAt <= pool.affinityTtlSeconds * 1_000;
+  const recent = held !== undefined && held.accountId === on && spec.at - lastUseOf(held, spec.at) <= pool.affinityTtlSeconds * 1_000;
   const found = recent ? held : { accountId: on, createdAt: held?.createdAt ?? spec.at - 40 * MINUTE, cycleMs: null, epoch: held?.epoch ?? (epochs += 1), lane: laneOf(r), lastRefreshAt: spec.at - spec.pin.idleMs, lastUsedAt: spec.at - spec.pin.idleMs, model: r.canonicalModel, poolId: pool.id, shed: null, stamp: spec.at - spec.pin.idleMs };
   pins.set(pinKey, found);
-  const idleMs = spec.at - found.lastUsedAt;
+  const idleMs = spec.at - lastUseOf(found, spec.at);
   const refreshAt = refreshAtOf(found, spec.at);
   const refreshAgeMs = spec.at - refreshAt;
   const released = spec.failover ? [spec.failover === 'fast_lane' ? 'fast_rate_limit' : 'cooldown'] : (spec.reasons ?? []);
@@ -1896,6 +1899,8 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
   // whose request the relay ended before any attempt stamps its selection.
   const own = r.attempts.length > 0 ? pinStampOf(r, action === 'renewed') : spec.at;
   const stamp = kept ? Math.max(kept.stamp, own) : own;
+  const last = r.attempts.at(-1);
+  const endedAt = last !== undefined && reportsRenewal(r, action === 'renewed') ? attemptEnd(last) : undefined;
   // The router's `renew` moves the lane and the refresh only where its verdict stamps the refresh, and the renewal
   // report of an answered probe stamps the refresh at the answer, on the row's lane.
   const probeAnsweredAt = r.kind === 'probe' && dispatched?.upstreamStatus === 200 ? answerAt(r, dispatched) : undefined;
@@ -1903,7 +1908,7 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
     kept === undefined || stamps.refresh
       ? { lane: laneOf(r), lastRefreshAt: spec.at }
       : { lane: kept.lane, lastRefreshAt: probeAnsweredAt === undefined ? kept.lastRefreshAt : refreshAtOf(kept, spec.at), probeAnsweredAt: probeAnsweredAt ?? kept.probeAnsweredAt };
-  pins.set(pinKey, { accountId: spec.accountId ?? '', createdAt: kept?.createdAt ?? spec.at, cycleMs: spec.pinPace?.cycleMs ?? null, endedAt: dispatched ? answerAt(r, dispatched) : spec.at, epoch, ...refresh, lastUsedAt: spec.at, model: r.canonicalModel, poolId: r.poolId ?? '', shed, stamp });
+  pins.set(pinKey, { accountId: spec.accountId ?? '', createdAt: kept?.createdAt ?? spec.at, cycleMs: spec.pinPace?.cycleMs ?? null, endedAt, epoch, ...refresh, lastUsedAt: spec.at, model: r.canonicalModel, poolId: r.poolId ?? '', shed, stamp });
   return action === 'renewed' ? { action, epoch, hashesStamped: stamps.hashes, lane: refresh.lane, refreshStamped: stamps.refresh } : { action, epoch, hashesStamped: r.kind === 'inference', lane: refresh.lane, refreshStamped: true };
 }
 

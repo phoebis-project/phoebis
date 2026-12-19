@@ -2377,23 +2377,28 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`every cache write a record dates falls on a request of its hour, at ${at}`, async () => {
     const s = await story;
     // The instants a session's requests ran at: each arrival and each attempt's start, where a decision is made, and
-    // the answer of a probe's attempt, where the router's renewal report of the probe stamps the refresh.
+    // the answer of a probe's attempt, where the router's renewal report of the probe stamps the refresh. A pin's last
+    // use also reads the end of an attempt, where the renewal report of the request's stream end stamps it again.
     const instants = new Map();
+    const ends = new Map();
     for (const r of s.requests) {
       if (r.sessionId === null) continue;
       const own = instants.get(r.sessionId) ?? new Set();
       for (const at of [r.at, ...r.attempts.map((a) => a.startedAt)]) own.add(Date.parse(at));
       if (r.kind === 'probe') for (const a of r.attempts) if (a.upstreamStatus === 200) own.add(answeredAt(r, a));
       instants.set(r.sessionId, own);
+      const ended = ends.get(r.sessionId) ?? new Set();
+      for (const a of r.attempts) ended.add(Date.parse(a.startedAt) + (a.durationMs ?? 0));
+      ends.set(r.sessionId, ended);
     }
     const written = (session, at) => instants.get(session)?.has(Date.parse(at)) === true;
+    const used = (session, at) => written(session, at) || ends.get(session)?.has(Date.parse(at)) === true;
     let seen = 0;
     for (const r of await decisionsOf(s)) {
       if (r.pin?.found !== 'live') continue;
       const session = r.request.sessionId;
-      for (const [name, at] of [['refresh', r.pin.lastRefreshAt], ['last use', r.pin.lastUsedAt]]) {
-        assert.ok(written(session, at), `${r.requestId}/${r.seq}: the pin's ${name} at ${at} has no request of session ${session} at it`);
-      }
+      assert.ok(written(session, r.pin.lastRefreshAt), `${r.requestId}/${r.seq}: the pin's refresh at ${r.pin.lastRefreshAt} has no request of session ${session} at it`);
+      assert.ok(used(session, r.pin.lastUsedAt), `${r.requestId}/${r.seq}: the pin's last use at ${r.pin.lastUsedAt} has no request of session ${session} at it`);
       seen += 1;
     }
     assert.ok(seen > 0, 'the story reads a live pin');
@@ -4129,7 +4134,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(cut.filter((r) => r.kind === 'count_tokens').map((r) => r.id), []);
   });
 
-  test(`no attempt answered other than 200 and no token count's attempt carries a stop reason, a speed or a geography, a stream that ended behind its 200 head names no stop reason and keeps its speed and its geography, the relay's own 502 carries no answer fact and leaves its retry no message to name, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
+  test(`no attempt answered other than 200 and no token count's attempt carries a stop reason, a speed or a geography, a stream that ended behind its 200 head names no stop reason and keeps its speed and its geography, the relay's own 502 carries no answer fact and leaves its retry no message to name and no renewal of its pin, and a drawn attempt answered 200 carries the three, at ${at}`, async () => {
     const s = await story;
     const facts = (a) => [a.response.stopReason, a.response.speed, a.response.inferenceGeo];
     const attempts = s.requests.flatMap((r) => r.attempts.map((a) => ({ a, r })));
@@ -4169,6 +4174,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // With no message behind the 502, the retry is its agent's first answered turn, so its body's member names none and
     // the relay files `not_returned` (`close_miss_reason`, crates/relay/src/observe.rs).
     assert.deepEqual(s.lib.requestById.get('req_5e3c8a41-d27').attempts.map((a) => a.cacheMissReason), ['not_returned']);
+    // Each call of `Relay::unreadable` returns ahead of the renewal report, so the 502 leaves its pin's last use at its
+    // selection, the start of its one attempt, and the retry 5 s behind it reads that instant.
+    const retry = await s.api.getDecision('req_5e3c8a41-d27', 1);
+    assert.deepEqual([retry?.pin.lastUsedAt, retry?.pin.idleMs], [own.startedAt, 5_000], "the retry's pin reads no renewal of the relay's own 502");
     // The drawn turns that succeeded are the answers that completed their message, so they carry the three.
     const completed = attempts.filter(({ a, r }) => a.upstreamStatus === 200 && r.kind === 'inference' && r.outcome === 'succeeded' && !s.lib.STORY_IDS.has(r.id));
     assert.ok(completed.length > 0, 'the log holds a drawn answer that completed its message');
