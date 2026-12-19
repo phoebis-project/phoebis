@@ -246,8 +246,12 @@ the line `That doesn't look like the full code.` under its paste box. The captur
 `control/` with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, as the compared inference runs and the count runs have it,
 and into `control-unflagged/` without it. Each variant runs three phases, a login with a Claude account, a login with a
 Console account and a print-mode run whose stored token has expired so it starts with the refresh grant, each recorded
-into `<variant>/<phase>.json`. The usage read appears in the second variant alone: with the switch set the client's
-`/usage` dialog opens on an error row and sends nothing, so the control fixtures are written from `control-unflagged/`.
+into `<variant>/<phase>.json`. Build 2.1.352 ends the Console phase on its refusal of the canned profile answer
+(`responses/profile.json`), whose organization is of the type `claude_max`, where the build's Console login takes an
+organization of the type `api_individual` or `api_team`. The phase's file then holds the code grant, the profile read
+and the revoke, with no roles read and no usage read, and the script logs the driver's exit and runs the next phase. The
+usage read appears in the second variant alone: with the switch set the client's `/usage` dialog opens on an error row
+and sends nothing, so the control fixtures are written from `control-unflagged/`.
 With `CAPTURE_BASELINE` naming a baseline capture directory the script ends with
 `python3 -I scripts/build-fixtures.py --check --control <variant-dir> <baseline-dir>` for each variant, writes each
 output to `<variant>/check.txt` and exits with the first non-zero status of the two, and without it prints the two
