@@ -342,6 +342,11 @@ the table after any accepted re-pin.
   `https://platform.claude.com/oauth/authorize?` with a query of 44 characters and no client id, scope list or `state`
   parameter, and its code grant carries the client id `41077d10-94b8-4194-be48-d251e9eb21b4`, where the router's
   Console pairing sends the claude.ai client id and the full login scope list.
+- The head of the models read. Build 2.1.352 sends `GET /v1/models?limit=1000` as its gateway model discovery under
+  `CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` with an `ANTHROPIC_AUTH_TOKEN` or an API key, and no run of the capture
+  tooling sets the variable, so no capture holds the read. A run of the build under the variable, with
+  `ANTHROPIC_BASE_URL` at a loopback listener, carried `User-Agent: claude-code/2.1.352`, the agent that the router's
+  own models read sends ([What the router sends on its own](relay.md#what-the-router-sends-on-its-own)).
 - The paths under `/api/frame/` that no capture and no session sent. A session of Claude Code 2.1.327 that ran with
   `CLAUDE_CODE_ARTIFACT_ASSETS=1`, `CLAUDE_CODE_ARTIFACT_DB=1`, `CLAUDE_CODE_ARTIFACT_PRESENCE=1`,
   `CLAUDE_CODE_ARTIFACT_ROOM=1`, `CLAUDE_CODE_ARTIFACT_SHARE=1` and `CLAUDE_CODE_ARTIFACT_VERSIONS=1` in its environment
