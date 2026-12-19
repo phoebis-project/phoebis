@@ -22,7 +22,7 @@ set to `0`, `stream` set to `false` and the client's `safeguards` member removed
 mode check on the turn's tool use, which a replayed turn has no use for). The request's `anthropic-beta` line travels as
 kept, and the router edits it as it edits the line of any request (see [The betas](relay.md#the-betas)). A probe of a
 turn in the reduced shape carries the items that the restoration gave its turn, `cc_prev_req` among them as the leg of
-the turn wrote it ([The restoration](relay.md#the-restoration)). The kept request holds the `cc_prev_req` that the
+the turn wrote it ([The restoration](relay.md#the-restoration)). The retained request holds the `cc_prev_req` that the
 turn's leg wrote on the account that the probe goes to, and the probe writes that value, or none where the leg wrote
 none, with no read of the session memory. The probe follows the session's pin and renews it, and it never moves the pin.
 A probe goes out only while the pin stands on the account that last answered its recipe. Once a real request has moved
