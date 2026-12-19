@@ -98,7 +98,7 @@ fn assert_diagnosed_inference_turn(r: &fake_upstream::RecordedRequest, previous:
 }
 
 /// Asserts the shape `cache_diagnostics` forces on a native wire body, and that the member leaves no signed hash
-/// behind: a probe's line carries no `cch`, and an inference turn's carries the placeholder.
+/// behind: the line carries no `cch` or the unsigned placeholder.
 fn assert_diagnosed_turn(r: &fake_upstream::RecordedRequest, previous: Option<&str>) {
     assert_diagnosed_shape(r, previous);
     assert!(

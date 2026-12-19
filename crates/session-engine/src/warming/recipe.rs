@@ -220,7 +220,7 @@ pub fn make_recipe(
     // the relay relays a client-sent placeholder unsigned whatever `proxy.sign_cch_placeholder` says, and a probe
     // signed here would travel signed where the request it replays went out unsigned. A reduced-shape line
     // carries no stamp to touch, since the relay restores its fields on the request's way out, after the bus
-    // published the body, and never on a probe's. A body without a stamp is left alone.
+    // published the body, and again on the probe's. A body without a stamp is left alone.
     if client_hash {
         phoebis_cch::restamp_if_present(&mut edited).map_err(|_| Reason::InvalidRequest)?;
     }

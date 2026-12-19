@@ -30,7 +30,7 @@ pub enum Markerless {
 }
 
 /// The native edit's inputs: the account uuid spliced in, blanked or kept as sent, the model every request needs,
-/// the restoration a `claude-cli/` inference request carries, the diagnostics member the pool's
+/// the restoration a `claude-cli/` inference request or a probe of one carries, the diagnostics member the pool's
 /// `cache_diagnostics` switch forces, and the pool's cache TTL policy.
 pub struct NativeEdit<'a> {
     pub account_uuid: AccountUuidEdit<'a>,
