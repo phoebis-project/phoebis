@@ -30169,7 +30169,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       written: {
         companion: true,
         labels: LABELS,
-        routing: { Account: 'primary subscription', 'Pinned since': since(written?.pinnedAt ?? null), 'Shed mark': 'none', Moved: 'none', Runway: 'none', Speed: 'full speed', Cycle: 'not measured yet' },
+        routing: { Account: 'primary subscription', 'Pinned since': since(written?.pinnedAt ?? null), 'Shed mark': 'none', Moved: 'none', Runway: '35 min', Speed: 'full speed', Cycle: 'not measured yet' },
         session: { Created: since(written?.firstRequestAt ?? null), Key: `desktop in pool ${poolOf(written)}`, Client: 'Claude Code 2.1.310', Project: 'not reported', Repository: 'not reported', Branch: 'not reported', Fork: 'none', Placements: '3' },
         links: { account: '/accounts/primary', fork: null, forkTitle: null, key: '/keys#desktop', log: written === undefined ? null : window(written), logText: 'View in routing log' },
         speed: false,
@@ -30187,7 +30187,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       silent: {
         companion: true,
         labels: LABELS,
-        routing: { Account: 'secondary subscription', 'Pinned since': since(silent?.pinnedAt ?? null), 'Shed mark': 'none', Moved: 'none', Runway: 'unbounded', Speed: 'full speed', Cycle: 'not measured yet' },
+        routing: { Account: 'secondary subscription', 'Pinned since': since(silent?.pinnedAt ?? null), 'Shed mark': 'none', Moved: 'none', Runway: 'none', Speed: 'full speed', Cycle: 'not measured yet' },
         session: { Created: since(silent?.firstRequestAt ?? null), Key: `desktop in pool ${poolOf(silent)}`, Client: 'Claude Code 2.1.310', Project: 'not reported', Repository: 'not reported', Branch: 'not reported', Fork: `${silent?.forkedFrom?.slice(0, 13)}… at depth 3, on another account`, Placements: '4' },
         links: { account: '/accounts/secondary', fork: silent === undefined ? null : `#${sessionRowId({ ...silent, sessionId: silent.forkedFrom })}`, forkTitle: silent?.forkedFrom ?? null, key: '/keys#desktop', log: silent === undefined ? null : window(silent), logText: 'View in routing log' },
         speed: false,

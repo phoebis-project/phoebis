@@ -1,17 +1,20 @@
-import type { AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, MoveFigures, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
+import type { Account, AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, MoveFigures, Pool, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
 import { anchorTier, fundingOf, tierCapacity, weightOf, type CostWindow } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { expiredBetweenTurns, servingAttempt } from '@/lib/dimensions';
 import { byteOrder, tokensTotal } from '@/lib/format';
 import { pinTtlMs, recipeFiler } from '@/lib/keepalive';
+import { endOf, isPaidSource, readWindows } from '@/lib/quota';
 import { compareRequests } from '@/lib/requests';
 import { regimeFitOf } from '@/lib/selection';
-import { accountById, burnUnitOf, sharedWindowsOf } from './accounts';
+import { windowKeyId } from '@/lib/windows';
+import { accountById, burnUnitOf, lastReadingOf, sharedWindowsOf } from './accounts';
 import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './catalog';
+import { ceilingOn, windowFitOf } from './fit';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, eligibilityOf, keyById, poolById, servedFigures } from './pools';
 import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
-import { dropSizeOf, droppedThinkingOf, modelWeekRewriteOf, moveSizeOf } from './rewrite';
+import { drawnWindows, dropSizeOf, droppedThinkingOf, modelWeekRewriteOf, moveSizeOf } from './rewrite';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
 import { HOUR, MINUTE, NOW, ago, ahead, iso, startOfHour } from './time';
@@ -480,20 +483,36 @@ const servedBeside = (
 };
 
 /**
- * A pinned row's runway, set from the row's index rather than drawn, so the rows after it keep their rolls: the pinned
- * rows take a span, none, unbounded and no projection in turn, the four readings the Runway cell draws.
+ * A pinned row's runway as the router's `standing_runway` (crates/routing/src/task.rs) reads it, over the model of the
+ * row's display pin: per window the model draws, the time until the account's held reading reaches the pool's ceiling
+ * on the window at the reading's own burn. That burn already holds each pin on the account, so each pin that draws the
+ * same windows on one account reads one runway. A runway of 0 binds as it stands, and a longer one where it ends ahead
+ * of the earlier of the window's reset and the account's end that lie ahead, as the router's `runway` reads it. The row
+ * reads the shortest runway that binds, unbounded where none binds, and no projection where the account holds no
+ * reading of the windows, a paid source among them, or where the row names no model, no pool or no account. The router
+ * reads 0 ahead of this where `standing_line_window` names a line: a pin at the ceiling line reads 0 through its
+ * window's own runway here, and no pinned row of the story stands at the Fable line.
  */
-function runwayOf(i: number): Pick<Session, 'runwayBounded' | 'runwayMs'> {
-  switch (i % 4) {
-    case 0:
-      return { runwayBounded: true, runwayMs: (47 + i * 23) * MINUTE };
-    case 1:
-      return { runwayBounded: true, runwayMs: 0 };
-    case 2:
-      return { runwayBounded: false, runwayMs: null };
-    default:
-      return { runwayBounded: null, runwayMs: null };
-  }
+export function standingRunwayOf(
+  model: string | null,
+  pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'> | undefined,
+  account: Account | undefined,
+  now: number,
+): Pick<Session, 'runwayBounded' | 'runwayMs'> {
+  if (model === null || pool === undefined || account === undefined || isPaidSource(account)) return { runwayBounded: null, runwayMs: null };
+  const held = readWindows(lastReadingOf(account));
+  const end = endOf(account, now);
+  const runways = drawnWindows(model).flatMap((window) => {
+    const reading = held.find((w) => w.id === windowKeyId(window));
+    if (reading === undefined || reading.utilization === null) return [];
+    const { runwayMs } = windowFitOf({ reserved: null, utilization: reading.utilization }, ceilingOn(pool, window), 0, reading.burn ?? 0);
+    const walls = [reading.resetsAt === null ? null : Date.parse(reading.resetsAt), end].filter((at): at is number => at !== null && at > now);
+    const binds = runwayMs === 0 || (runwayMs !== null && (walls.length === 0 || now + runwayMs < Math.min(...walls)));
+    return [binds ? runwayMs : null];
+  });
+  if (runways.length === 0) return { runwayBounded: null, runwayMs: null };
+  const bound = runways.filter((r): r is number => r !== null);
+  return bound.length === 0 ? { runwayBounded: false, runwayMs: null } : { runwayBounded: true, runwayMs: Math.min(...bound) };
 }
 
 /**
@@ -711,7 +730,8 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
     ...(pinned ? moveFiguresOf({ accountId: spec.accountId, agentId: 'main', keyId: spec.keyId, model: spec.model, sessionId }, lastInputRoll, pinCacheTtlOf(sessionId)) : NO_MOVE),
     ...NO_MARK,
     shed: pinWrite?.shed ?? null,
-    ...(pinned ? runwayOf(i) : { runwayBounded: null, runwayMs: null }),
+    runwayBounded: null,
+    runwayMs: null,
     // A row's lines are written once the recipes exist, so every row starts with none, and its agents' facts with them.
     agentContexts: [],
     agentFacts: [],
@@ -1078,7 +1098,7 @@ SESSIONS.forEach((pin, i) => {
 });
 
 /**
- * A written row that names no fork, no cycle, no runway, no mark and no shed stamp: its lines priced as the route
+ * A written row that names no fork, no cycle, no mark and no shed stamp: its lines priced as the route
  * prices a display pin's, the line its caller lists first at the row's burn and its dollar burn per hour as folded at
  * its last use, on an account whose burn reads in dollars both its `dollars` where it writes them, else its burn, and
  * on a plan its burn and `dollars`, and the others beside it, and dated from its first sighting, its figures, its
@@ -1230,9 +1250,6 @@ const SLOWED_PINS: { agents: { agentId: string; model: string }[]; burn: number;
   { agents: [{ agentId: 'main', model: 'claude-sonnet-5-5' }], burn: 0.0113, burnUsd: 0.28, cycleMs: null, sessionId: OPENING_SESSION_IDS[1] },
   { agents: [{ agentId: 'main', model: 'claude-sonnet-5-5' }], burn: 0.0102, burnUsd: 0.25, cycleMs: null, sessionId: ACCOUNT_BOUND_SESSION_ID },
 ];
-// Every pin of the account reads the window's runway: until its burn carries the utilization to the pool's ceiling.
-const studioFive = accountById.get('studio')?.windows.find((w) => w.id === '5h');
-const studioRunwayMs = studioFive?.burn && studioFive.utilization !== null ? Math.round(((poolById.get('work')!.fiveHourCeiling - studioFive.utilization) / studioFive.burn) * HOUR) : null;
 const studioSlowed = servedFigures('studio', NOW, poolById.get('work')!);
 /**
  * The mark studio's stretch round set on the two sessions it marked, the round of 14:05 that the 5-hour window fired.
@@ -1265,8 +1282,6 @@ SLOWED_PINS.forEach((pin, k) => {
     cycleMs: pin.cycleMs,
     factor: studioSlowed.factor,
     lastRequestAt: rows[0].at,
-    runwayBounded: studioRunwayMs !== null,
-    runwayMs: studioRunwayMs,
     speed: studioSlowed.speed,
     ...(MARKED_SESSION_IDS.some((id) => id === pin.sessionId) ? STRETCH_MARK : {}),
   });

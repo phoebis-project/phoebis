@@ -28,7 +28,7 @@ import { RECONCILIATIONS, breakdownOf, burnOf, passesRequestMembers, placementsO
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
-import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt } from './operations';
+import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf } from './operations';
 import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, resolvedFor, servedFigures, type KeyRow, type PoolRow } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
@@ -1591,7 +1591,17 @@ export class MockApi implements Api {
 
   listSessions() {
     if (sessionsFail()) return Promise.reject(new ApiError(503, STORE_BUSY, null));
-    return latency(sessionsListedAt(NOW, this.registry().sessions, this.settings.sessions.nonCompanionIdleSeconds, writtenBy(mockClock.now()), ledger().routingEvents));
+    const { accounts, keys, pools, sessions } = this.registry();
+    const listed = sessionsListedAt(NOW, sessions, this.settings.sessions.nonCompanionIdleSeconds, writtenBy(mockClock.now()), ledger().routingEvents);
+    // The router reads a pin's runway at the answer against the registry as it stands, so a write of a pool's ceilings
+    // moves it.
+    return latency(
+      listed.map((row) => {
+        if (!row.pinned) return row;
+        const poolId = keys.find((k) => k.id === row.keyId)?.poolId;
+        return { ...row, ...standingRunwayOf(row.model, pools.find((p) => p.id === poolId), accounts.find((a) => a.id === row.accountId), NOW) };
+      }),
+    );
   }
 
   login(secret: string, stayLoggedIn = false): Promise<SessionInfo> {

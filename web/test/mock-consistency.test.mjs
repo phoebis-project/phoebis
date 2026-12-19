@@ -4574,6 +4574,39 @@ test("a pin reads ended where the mod released its agent and live where the sess
   assert.deepEqual(finished?.agentContexts.map((c) => [c.agentId, c.ended]), [['main', false], ['5d0e', true], ['a7f3', true]]);
 });
 
+// Catches a runway read from the row's index or from the row's own burn, under which two pins of one account read two
+// runways, one that reads no ceiling or the pools of the module's load, and one read from the 5-hour window's demand.
+// Primary holds its 5-hour window at 0.62, burning 0.224 an hour and resetting at 16:44, and its 7-day window at 0.73,
+// burning 0.006, under all's ceilings of 0.75 and 0.78 (mock/accounts.ts and mock/pools.ts). A pin on it reads the
+// 5-hour window's (0.75 - 0.62) / 0.224 hours, 2,089,286 ms, under the 7-day window's (0.78 - 0.73) / 0.006 hours,
+// 30,000,000 ms, and a Fable pin's Fable week burns nothing. A weekly ceiling of 0.7 stands under the 7-day reading,
+// whose runway then reads 0. Studio holds its 5-hour window at 0.887, burning 0.0643 an hour with a demand of 0.1286,
+// under work's ceiling of 0.95, so a pin on it reads (0.95 - 0.887) / 0.0643 hours, 3,527,216 ms, ahead of the reset at
+// 15:29.
+test("a pinned row's runway reads its account's held windows against the ceilings of its key's pool", async () => {
+  const s = await pinned;
+  const runwayOf = (sessions, prefix) => {
+    const row = sessions.find((x) => x.pinned && x.sessionId.startsWith(prefix));
+    return row && [row.runwayBounded, row.runwayMs];
+  };
+  assert.deepEqual([runwayOf(s.sessions, 'fa23a6da'), runwayOf(s.sessions, '4ef130f1')], [[true, 2_089_286], [true, 2_089_286]], "desktop's two Fable pins on primary");
+  assert.deepEqual(runwayOf(s.sessions, '0d588de5'), [true, 2_089_286], "desktop's Sonnet 4.5 pin on primary");
+  // A fresh mock, so the edit leaves the story the other cases read as it was.
+  const wall = Date.now;
+  Date.now = () => s.now;
+  try {
+    const api = new s.lib.MockApi();
+    await api.login('admin');
+    const { guardrails: _, ...all } = (await api.listPools()).find((p) => p.id === 'all');
+    const members = all.members.map((m) => ({ accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd, budgetMonthlyUsd: m.budgetMonthlyUsd, priority: m.priority }));
+    await api.updatePool('all', { ...all, members, weeklyCeiling: 0.7 });
+    assert.deepEqual(runwayOf(await api.listSessions(), '0d588de5'), [true, 0], 'the same pin under a weekly ceiling of 0.7');
+  } finally {
+    Date.now = wall;
+  }
+  assert.deepEqual(runwayOf(s.sessions, '5f8a3c1e'), [true, 3_527_216], 'the slowed pin on studio');
+});
+
 // Laptop's session c52dbc8e lists the pin its subagent's failover wrote. Loaded at 04:30, the log holds no pin event of
 // its main, so the route counts nothing for the row.
 const subagentPinned = (loading = loading.then(() => storyAt('2026-09-16T04:30:00.000Z')));
