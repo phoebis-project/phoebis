@@ -897,6 +897,27 @@ async fn a_referral_read_under_any_organization_is_routine_and_a_longer_path_und
         captured.text()
     );
     assert!(lines[0].contains(" INFO "), "{lines:?}");
+    let (status, headers, _) = listener
+        .send(
+            API,
+            &keyed(
+                "GET /api/oauth/organizations/a%2Fb/referral/eligibility",
+                API,
+                "",
+                b"",
+            ),
+        )
+        .await;
+    assert_eq!(status, 403, "{headers:?}");
+    let lines = refused();
+    assert_eq!(
+        lines.len(),
+        2,
+        "a refusal of an escaped slash between the organizations prefix and the referral suffix wrote other than one \
+         more line to the default log: {}",
+        captured.text()
+    );
+    assert!(lines[1].contains(" INFO "), "{lines:?}");
     up.shutdown().await;
 }
 

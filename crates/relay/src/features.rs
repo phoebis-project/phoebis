@@ -431,7 +431,7 @@ fn routine(table: &FeatureTable, method: &str, host: Option<&str>, path: &str) -
         RoutinePath::Segment { prefix, suffix } => path
             .strip_prefix(prefix)
             .and_then(|rest| rest.strip_suffix(suffix))
-            .is_some_and(|segment| !segment.contains('/')),
+            .is_some_and(url_safe),
     };
     table.routine_refusals.iter().any(|entry| {
         entry.host == host && entry.methods.contains(&method) && path_matches(entry.path)

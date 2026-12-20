@@ -82,7 +82,8 @@ pub struct KeylessRow {
 /// How the path of a routine refusal matches the path of a request without its query.
 #[derive(Clone, Copy, Debug)]
 pub enum RoutinePath {
-    /// The path starts with `prefix`, ends with `suffix` and holds no slash between the two.
+    /// The path starts with `prefix`, ends with `suffix` and holds one URL-safe segment between the two: at least one
+    /// byte, of `[A-Za-z0-9_-]` alone.
     Segment {
         prefix: &'static str,
         suffix: &'static str,
