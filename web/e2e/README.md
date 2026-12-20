@@ -552,10 +552,12 @@ page's Cache warming tab as `<theme>/analytics-cache-warming.png`, the Quota pag
 `<theme>/quota-windows.png` and the Requests view's Feature calls section as `<theme>/requests-feature-calls.png`. The
 mock pass writes each of these shots under both palettes, `<theme>/` for the default and `<theme>-github/` for the
 GitHub one, and the site's screenshots come from the default palette's directories. The router's pass writes none of
-these: one shot per view it runs, under the default palette alone, which its test counts. The dashboard's remaining
-cards and its empty state are checked against the router's seeded registry alone (`PHOEBIS_E2E_MOCK=1` skips them),
-since the mock's story has subscription accounts and no empty list on the dashboard. The subscription end editor needs
-the story's OAuth account, so against the router's seed that part stands down.
+these: one shot per view it runs, under the default palette alone, which its test counts. The mock pass draws the
+sidebar's version row and the value of the About card's Version row on the Settings page with no text, each in its box,
+so its shots carry no version and a release that changes the version leaves them as they are. The router's pass draws
+both. The dashboard's remaining cards and its empty state are checked against the router's seeded registry alone
+(`PHOEBIS_E2E_MOCK=1` skips them), since the mock's story has subscription accounts and no empty list on the dashboard.
+The subscription end editor needs the story's OAuth account, so against the router's seed that part stands down.
 
 `mock-pass.mjs` runs the pass in parts, one `views.mjs` per part, side by side against the one server: each walk
 (`light`, `dark`, `light-github` and `dark-github`) and `rest`, the parts behind the walks (the bare theme's measures

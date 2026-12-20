@@ -160,11 +160,13 @@ of the browser's storage. The README lists its assertions, and
 `cargo test -p phoebis-router --test end_to_end the_reference_page` runs it through the router it starts when
 `PHOEBIS_E2E_BROWSER=1` is set.
 
-The site's screenshots are the mock pass's. The committed names are `docs/site/assets/<view>-light.png` and
-`<view>-dark.png`, so after a pass that exited 0, copy `light/<view>.png` to `docs/site/assets/<view>-light.png` and
-`dark/<view>.png` to `docs/site/assets/<view>-dark.png` for the twenty pairs the pages embed: `accounts`, `analytics`,
-`analytics-burn`, `analytics-cache-warming`, `cost-reference-plan-rates`, `dashboard`, `guardrails`, `keys`, `meter`,
-`pools`, `pools-features`, `quota`, `quota-reset-confirm`, `quota-reset-pick`, `quota-windows`, `requests`,
+The site's screenshots are the mock pass's. The mock pass draws the sidebar's version row and the version in the About
+card of the Settings page with no text, so the shots carry no version and a release that changes the version leaves them
+as they are. The committed names are `docs/site/assets/<view>-light.png` and `<view>-dark.png`, so after a pass that
+exited 0, copy `light/<view>.png` to `docs/site/assets/<view>-light.png` and `dark/<view>.png` to
+`docs/site/assets/<view>-dark.png` for the twenty pairs the pages embed: `accounts`, `analytics`, `analytics-burn`,
+`analytics-cache-warming`, `cost-reference-plan-rates`, `dashboard`, `guardrails`, `keys`, `meter`, `pools`,
+`pools-features`, `quota`, `quota-reset-confirm`, `quota-reset-pick`, `quota-windows`, `requests`,
 `requests-feature-calls`, `routing-log`, `sessions` and `settings`. The six other shots the pass writes take no page.
 
 ## The fixtures

@@ -162,8 +162,10 @@ async function openPage(on) {
     timezoneId: 'UTC',
     viewport: { height: 800, width: 1280 },
   });
-  // Animations are cut so a screenshot never lands mid-transition.
-  await context.addInitScript(() => {
+  // Animations are cut so a screenshot never lands mid-transition. The mock pass's shots are the site's screenshots, so
+  // there the sidebar's version row and the About card's Version value draw no text, and a release moves no shot. Each
+  // keeps its box, so the layout around it and `expertRow`'s read of the sidebar stay as the console draws them.
+  await context.addInitScript((hideVersion) => {
     document.addEventListener('DOMContentLoaded', () => {
       const style = document.createElement('style');
       style.textContent = [
@@ -171,10 +173,11 @@ async function openPage(on) {
         '  animation-duration: 0s !important; animation-delay: 0s !important;',
         '  transition-duration: 0s !important; transition-delay: 0s !important;',
         '}',
+        ...(hideVersion ? ['.sidebar__status .sidebar__row.mono, .settings__about .kv__row:first-child dd { visibility: hidden; }'] : []),
       ].join('\n');
       document.head.append(style);
     });
-  });
+  }, mock);
   const opened = await context.newPage();
   // The first load asks /admin/session without a cookie and gets the 401 that shows the login screen; Chromium
   // logs that answer as a failed resource, and it is the one console error a page expects. Chromium puts the
