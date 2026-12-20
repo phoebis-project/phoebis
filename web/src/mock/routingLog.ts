@@ -1510,12 +1510,6 @@ interface PinState {
   createdAt: number;
   /** The cycle the pin's pace holds, which the slow-down's holds are sized from. */
   cycleMs: number | null;
-  /**
-   * The end of the last attempt of the request that last wrote the row, where the relay reports the renewal there,
-   * which a selection at or past it reads as the row's last use (`lastUseOf`). A request that reports none leaves it
-   * unset.
-   */
-  endedAt?: number;
   epoch: number;
   /** The lane of the request that last refreshed the row, which a refreshing request on another lane reads cold. */
   lane: string;
@@ -1531,6 +1525,11 @@ interface PinState {
    * then, so a request that starts ahead of the answer reads the refresh before the probe.
    */
   probeAnsweredAt?: number;
+  /**
+   * The renewal reports of the row's epoch, each at the end of its request's last attempt (`renewalEndOf`). The router
+   * stamps the row's last use at each report, so a report that ends after a later selection's own stands (`lastUseOf`).
+   */
+  reports: number[];
   /** The source a shed move or a failover's landing left, which a renewal keeps and any other write clears. */
   shed: { at: number; from: string; reason: string } | null;
   /** The last use the request walks read the row by (`pinStampOf`), which decides a placement's word. */
@@ -1542,8 +1541,11 @@ let epochs = 0;
 const pinReadOf = (p: PinState, at: number) => pinReadAt(p.stamp, affinityTtlMsOf(p.poolId), at);
 /** The row's last refresh as a selection at `at` reads it. */
 const refreshAtOf = (p: PinState, at: number) => (p.probeAnsweredAt !== undefined && at >= p.probeAnsweredAt ? p.probeAnsweredAt : p.lastRefreshAt);
-/** The row's last use as a selection at `at` reads it: the selection's stamp until the renewal report stamps it again. */
-const lastUseOf = (p: PinState, at: number): number => (p.endedAt !== undefined && at >= p.endedAt ? p.endedAt : p.lastUsedAt);
+/**
+ * The row's last use as a selection at `at` reads it: the latest of the row's last selection and of the renewal reports
+ * at or before `at`.
+ */
+const lastUseOf = (p: PinState, at: number): number => Math.max(p.lastUsedAt, ...p.reports.filter((t) => t <= at));
 /**
  * The models of the pins the routing state keeps on the account under the pool's keys at `at`. A pin counts where no
  * sweep has taken it, `live` or `expired_idle` under `pinReadAt`.
@@ -1723,7 +1725,7 @@ function pinStepOf(spec: Spec, pool: PoolSeed, pinKey: string): { pin: RecordPin
   // A drawn trace names where the pin lived. A pin the day's rows last left past its window was used by a request
   // the day does not hold, so the trace's own idle age stands.
   const recent = held !== undefined && held.accountId === on && spec.at - lastUseOf(held, spec.at) <= pool.affinityTtlSeconds * 1_000;
-  const found = recent ? held : { accountId: on, createdAt: held?.createdAt ?? spec.at - 40 * MINUTE, cycleMs: null, epoch: held?.epoch ?? (epochs += 1), lane: laneOf(r), lastRefreshAt: spec.at - spec.pin.idleMs, lastUsedAt: spec.at - spec.pin.idleMs, model: r.canonicalModel, poolId: pool.id, shed: null, stamp: spec.at - spec.pin.idleMs };
+  const found = recent ? held : { accountId: on, createdAt: held?.createdAt ?? spec.at - 40 * MINUTE, cycleMs: null, epoch: held?.epoch ?? (epochs += 1), lane: laneOf(r), lastRefreshAt: spec.at - spec.pin.idleMs, lastUsedAt: spec.at - spec.pin.idleMs, model: r.canonicalModel, poolId: pool.id, reports: [], shed: null, stamp: spec.at - spec.pin.idleMs };
   pins.set(pinKey, found);
   const idleMs = spec.at - lastUseOf(found, spec.at);
   const refreshAt = refreshAtOf(found, spec.at);
@@ -1910,6 +1912,7 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
   const own = r.attempts.length > 0 ? pinStampOf(r, action === 'renewed') : spec.at;
   const stamp = kept ? Math.max(kept.stamp, own) : own;
   const endedAt = renewalEndOf(r, action === 'renewed');
+  const reports = [...(kept?.reports ?? []), ...(endedAt === undefined ? [] : [endedAt])];
   // The router's `renew` moves the lane and the refresh only where its verdict stamps the refresh, and the renewal
   // report of an answered probe stamps the refresh at the answer, on the row's lane.
   const probeAnsweredAt = r.kind === 'probe' && dispatched?.upstreamStatus === 200 ? answerAt(r, dispatched) : undefined;
@@ -1917,7 +1920,7 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
     kept === undefined || stamps.refresh
       ? { lane: laneOf(r), lastRefreshAt: spec.at }
       : { lane: kept.lane, lastRefreshAt: probeAnsweredAt === undefined ? kept.lastRefreshAt : refreshAtOf(kept, spec.at), probeAnsweredAt: probeAnsweredAt ?? kept.probeAnsweredAt };
-  pins.set(pinKey, { accountId: spec.accountId ?? '', createdAt: kept?.createdAt ?? spec.at, cycleMs: spec.pinPace?.cycleMs ?? null, endedAt, epoch, ...refresh, lastUsedAt: spec.at, model: r.canonicalModel, poolId: r.poolId ?? '', shed, stamp });
+  pins.set(pinKey, { accountId: spec.accountId ?? '', createdAt: kept?.createdAt ?? spec.at, cycleMs: spec.pinPace?.cycleMs ?? null, epoch, ...refresh, lastUsedAt: spec.at, model: r.canonicalModel, poolId: r.poolId ?? '', reports, shed, stamp });
   return action === 'renewed' ? { action, epoch, hashesStamped: stamps.hashes, lane: refresh.lane, refreshStamped: stamps.refresh } : { action, epoch, hashesStamped: r.kind === 'inference', lane: refresh.lane, refreshStamped: true };
 }
 

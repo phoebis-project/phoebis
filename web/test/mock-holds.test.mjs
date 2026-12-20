@@ -133,6 +133,17 @@ test("a turn past its pin's window from the last selection and inside it from th
   assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-15T20:08:20.933Z', 597_300]);
 });
 
+// Catches a row that keeps the renewal report of the request that wrote it last in place of a report that ends later.
+// At this load the placement `req_23586ad8-6b9` selects secondary at 00:18:26.018 and its one attempt ends 8,011 ms on,
+// at 00:18:34.029, while the renewal `req_306c7549-316` of the same pin selects at 00:18:32.157 and ends at
+// 00:18:33.133. The router stamps the pin's last use at each report of its epoch (crates/routing/src/task.rs), so the
+// turn `req_c7c85c10-b08` at 00:25:40.021 reads the placement's end and an idle age of 425,992 ms.
+test('a turn behind two overlapping requests of its pin reads the later of their renewal reports', async () => {
+  const api = new (await storyAt('2026-09-16T20:20:00Z')).MockApi();
+  const turn = await api.getDecision('req_c7c85c10-b08', 1);
+  assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-16T00:18:34.029Z', 425_992]);
+});
+
 // The routing log's story holds one subagent request on its cohort's account and places it there once a slot frees,
 // at whichever clock the mock loads.
 for (const [at] of CLOCKS) {
