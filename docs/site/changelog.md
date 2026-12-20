@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.5.1
 
 - A keepalive probe carries the items that the restoration gave the turn it replays ([The
   restoration](relay.md#the-restoration)), where the releases up to 0.5.0 send a probe without them. A probe of a turn
