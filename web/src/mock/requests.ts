@@ -3233,15 +3233,15 @@ function phaseRequests() {
  *
  * A body's member names the message its agent's last answer carried, a fork's its parent's while it has none of its
  * own, so an agent's first answered turn that is no fork names none. A turn that the relay answered itself
- * (`answeredByRelay`) leaves its agent with no last answer, since the router completes such a request with no response
- * facts (`Relay::unreadable` of `crates/relay/src/messages.rs`). The relay detaches the member's message on an
- * attempt that lands off the account it leaves and on every probe. An answered attempt whose body carried a member and
- * named no message files `not_returned`. One the build left unfiled (a leg) that named one draws the comparison a turn
- * that stayed draws, `none` on a story row, which draws nothing. A turn behind a sweep leaves no account, so its member
- * travels as sent, and where it lands off the account that answered its agent's last turn, that account alone holds the
- * message it names: it files `previous_message_not_found`, the comparison drawn and set aside so every later draw keeps
- * its place. A row stored before the relay filed its words keeps its null, and a token count and a request that the
- * relay answered itself (`answeredByRelay`) file none.
+ * (`answeredByRelay`) counts as no answer, so its agent's last answer stays the one before it, or none, since the
+ * router completes such a request with no response facts (`Relay::unreadable` of `crates/relay/src/messages.rs`). The
+ * relay detaches the member's message on an attempt that lands off the account it leaves and on every probe. An
+ * answered attempt whose body carried a member and named no message files `not_returned`. One the build left unfiled (a
+ * leg) that named one draws the comparison a turn that stayed draws, `none` on a story row, which draws nothing. A turn
+ * behind a sweep leaves no account, so its member travels as sent, and where it lands off the account that answered its
+ * agent's last turn, that account alone holds the message it names: it files `previous_message_not_found`, the
+ * comparison drawn and set aside so every later draw keeps its place. A row stored before the relay filed its words
+ * keeps its null, and a token count and a request that the relay answered itself (`answeredByRelay`) file none.
  */
 function walkSessionTurns() {
   const rows = new Map<string, { accountId: string; at: number; auxiliaryOnly: boolean; ended: boolean; refreshedAt: number; size: number | null }>();
