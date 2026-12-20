@@ -2573,8 +2573,8 @@ test("a session row and its line decode the round's two facts", () => {
   // The one captured row that reads the end true reads it beside a pin, so the built row sets the end true beside a pin
   // that it sets false, and the case tells the end from a read off `pinned`. The captured rows carry the fast flag where
   // it reads true, since a flag missing from the wire reads null on a row and false on a line.
-  const { burn_at: _b, ...sent } = agentLine('7b2e', 'claude-haiku-4-5', { move_cost: 0.0004, move_size: 14_000 });
-  const s = d.decodeSession({ ...row, agent_contexts: [sent], ended: true, move_cost: 0.0021, move_size: 31_000, pinned: false });
+  const line = agentLine('7b2e', 'claude-haiku-4-5');
+  const s = d.decodeSession({ ...row, agent_contexts: [line], ended: true, pinned: false });
   assert.equal(s.ended, true);
   const sessions = fixture('sessions').sessions.map(d.decodeSession);
   const rowOf = (session) => sessions.find((r) => r.sessionId === session && r.agentId === 'main');
