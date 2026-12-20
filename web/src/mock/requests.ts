@@ -2553,8 +2553,10 @@ export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
     if (to === head.accountId) return;
     r.attempts = [onAccount(head, to, at)];
     r.accountId = to;
-    // This order differs from the draw's in nightly's tier alone, so the count lands on nightly, and each later count
-    // reads its overage.
+    // Where the count stands on its drawn account, this order reads the windows that the draw read and differs from it
+    // in nightly's tier alone, so the count lands on nightly, and each later count reads its overage. Where the draw
+    // handed the count to another member, this order reads the drawn account by the walk back where the draw read its
+    // own windows (`countOrder`), so a move could land off nightly, which no count of the day makes.
     firstHead = at;
   });
 }
