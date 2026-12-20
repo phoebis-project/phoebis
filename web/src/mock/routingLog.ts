@@ -125,7 +125,7 @@ interface Spec {
   inFlight?: Record<string, number>;
   kind: DecisionKind;
   /** The pin as step 1 found it, or why none was looked at. */
-  pin: { cause: string; idleMs: number; warmth: 'cold' | 'refresh' | 'untouched' } | 'none' | PinReason;
+  pin: { idleMs: number } | 'none' | PinReason;
   /** The moving pin's last prompt, which its rewrite is priced from, and its burn per hour by plan window. */
   pinFigures?: { burn: Record<string, number>; tokens: number };
   /** The pin's pace entry where its turns gave it a cycle or the slow-down stood a deadline on it. */
@@ -1607,6 +1607,23 @@ export const forcedReasons = (e: Pick<RequestEvent, 'detail' | 'kind'>): string[
 const laneOf = (r: RequestLog) => `${r.canonicalModel}|${r.shape.requestedSpeed === 'fast' ? 'fast' : 'standard'}|${r.shape.thinkingType ?? 'none'}|${r.shape.effort ?? '-'}`;
 
 /**
+ * The warmth a request reads off the live pin whose row stands on `rowLane`, and its cause, in the order of `warmth_of`
+ * (crates/routing/src/select.rs): a probe and a token count leave the pin untouched, a compacted turn reads it cold
+ * whatever its class, and a request that carries no conversation leaves it untouched. A request that would refresh
+ * the pin reads it cold on another lane than the row's, since `warmth_of` tests the lane for such a request alone, and
+ * refreshes it on the row's lane. A turn with no class continues the pin, where the router judges it by its
+ * boundaries.
+ */
+function warmthOf(r: RequestLog, rowLane: string): { cause: string; warmth: 'cold' | 'refresh' | 'untouched' } {
+  if (r.kind === 'probe') return { cause: 'probe', warmth: 'untouched' };
+  if (r.kind === 'count_tokens') return { cause: 'count', warmth: 'untouched' };
+  if (r.contextCompacted !== null) return { cause: 'compacted', warmth: 'cold' };
+  if (!carriesConversation(r)) return { cause: 'class_auxiliary', warmth: 'untouched' };
+  if (rowLane !== laneOf(r)) return { cause: 'lane_changed', warmth: 'cold' };
+  return r.requestClass === null ? { cause: 'continues_pin', warmth: 'refresh' } : { cause: 'class_refreshes', warmth: 'refresh' };
+}
+
+/**
  * Whether a pin of the account holds a cycle at the decision: the request's own by the pace the story names, or one
  * the routing state keeps live on the account. Until one does, the slow-down holds no pin, so the account's pins
  * realize full speed, as on the first turns after a placement.
@@ -1720,9 +1737,8 @@ function pinStepOf(spec: Spec, pool: PoolSeed, pinKey: string): { pin: RecordPin
   const released = spec.failover ? [spec.failover === 'fast_lane' ? 'fast_rate_limit' : 'cooldown'] : (spec.reasons ?? []);
   // A shed move's pin carries the mark the round on its account wrote.
   const mark = spec.rule === 'shed' ? markOf(found.accountId, spec.at) : null;
-  // `warmth_of` tests the lane between the compaction and the class, and the routing state holds the row's lane in
-  // the build's order alone, so the test stands here: a refreshing request on another lane than the row's reads cold.
-  const { cause, warmth } = spec.pin.warmth === 'refresh' && found.lane !== laneOf(r) ? { cause: 'lane_changed', warmth: 'cold' as const } : spec.pin;
+  // The routing state holds the row's lane in the build's order alone, so the warmth is read here.
+  const { cause, warmth } = warmthOf(r, found.lane);
   const pin: RecordPin = {
     accountId: found.accountId, createdAt: iso(found.createdAt), cycleMs: spec.pinPace?.cycleMs ?? null, epoch: found.epoch, found: 'live', idleMs, incarnation: 1, lane: found.lane, lastRefreshAt: iso(refreshAt), lastUsedAt: iso(spec.at - idleMs),
     marked: mark !== null, markedAt: mark === null ? null : iso(mark.at), markedOn: mark?.on ?? null, markedWindow: mark?.window ?? null, refreshAgeMs, released,
@@ -2013,7 +2029,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   // A renewal stamps the refresh and the hashes on each turn that touches the pin, a cold one included since it
   // rewrites the prefix it read cold. An untouched renewal leaves both: a probe, a token count, or a class outside the
   // conversation classes.
-  const warmth = typeof spec.pin === 'object' ? spec.pin.warmth : null;
+  const warmth = pin?.warmth ?? null;
   const stamps = { hashes: warmth !== 'untouched' && r.kind === 'inference', refresh: warmth !== 'untouched' };
   if (spec.kind === 'renewed') {
     // The row keeps its lane where the renewal leaves the refresh, as `pinWriteOf` writes it.
@@ -2399,26 +2415,9 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // move off such an account lands on the trace the purge kept and finds no pin.
     const purged = reasons !== undefined && from !== undefined && !accountById.has(from);
     const live = kind === 'renewed' || kind === 'moved' || failover !== undefined || (reasons !== undefined && !purged);
-    // The warmth and its cause in the order of `warmth_of` (crates/routing/src/select.rs): a probe and a token count
-    // leave the pin untouched, a compacted turn reads it cold whatever its class, a conversation class refreshes it,
-    // and any other class leaves it untouched. A turn with no class continues the pin, where the router judges it by
-    // its boundaries. The lane's test, which `warmth_of` makes between the compaction and the class, stands in
-    // `pinStepOf`, which reads the lane of the row that the request finds.
-    const warmth: Pick<Extract<Spec['pin'], object>, 'cause' | 'warmth'> =
-      r.kind === 'probe'
-        ? { cause: 'probe', warmth: 'untouched' }
-        : r.kind === 'count_tokens'
-          ? { cause: 'count', warmth: 'untouched' }
-          : r.contextCompacted !== null
-            ? { cause: 'compacted', warmth: 'cold' }
-            : !carriesConversation(r)
-              ? { cause: 'class_auxiliary', warmth: 'untouched' }
-              : r.requestClass === null
-                ? { cause: 'continues_pin', warmth: 'refresh' }
-                : { cause: 'class_refreshes', warmth: 'refresh' };
     // A written row takes no draw, and neither does a drawn row moved onto its live pin, whose drawn placement took
     // none: its live pin is the row its session's last turn wrote, whose idle age the Pin step reads.
-    const pinSpec: Spec['pin'] = live && pinning ? { ...warmth, idleMs: UNSEEDED_IDS.has(r.id) || RENEWED_ON_PIN.has(r.id) ? 0 : 20_000 + inFlightRng.int(0, 280) * 1_000 } : noPin;
+    const pinSpec: Spec['pin'] = live && pinning ? { idleMs: UNSEEDED_IDS.has(r.id) || RENEWED_ON_PIN.has(r.id) ? 0 : 20_000 + inFlightRng.int(0, 280) * 1_000 } : noPin;
     const prefix: Spec['prefix'] = {};
     const rung = s?.placement ?? null;
     if (rung && rung.rung !== 'with_main') {
@@ -2590,7 +2589,7 @@ function storySpecs(): Spec[] {
   const t = clock;
   const withReading = (windows: AttemptWindow[], id: string, utilization: number) => windows.map((w) => (w.id === id ? { ...w, utilization } : w));
   const at =(id: string, seq: number, attempt: number, when: number, kind: DecisionKind, accountId: string | null, extra: Partial<Spec> = {}): Spec => ({ accountId, at: when, attempt, attempted: [], kind, pin: 'none', request: requestById.get(id)!, seq, story: true, ...extra });
-  const live = (cause: string, idleMs = 60_000, warmth: 'cold' | 'refresh' | 'untouched' = 'refresh') => ({ cause, idleMs, warmth });
+  const live = (idleMs = 60_000) => ({ idleMs });
   const mainStatic = (when: number, writtenAt: number, refusedBy: string | null = null) => entry(staticBoundary('main', 2), { at: when, depth: 2, prefixTokens: 31_200, refusedBy, ttlMs: HOUR, writtenAt });
   const cohort = (when: number, refusedBy: string | null = null) => entry(staticBoundary('e90b', 1), { at: when, depth: 1, prefixTokens: 18_400, refusedBy, ttlMs: SHORTEST_CACHE_LIFETIME, writtenAt: t(14, 19, 52) });
   const message = (session: string, depth: number, prefixTokens: number, when: number, writtenAt: number, ttlMs: number) => entry(`message|${sessionId(session)}|${depth}`, { at: when, depth, prefixTokens, ttlMs, writtenAt });
@@ -2650,23 +2649,23 @@ function storySpecs(): Spec[] {
     // Two of the round's sessions placed on secondary just before it. Every pin a beat renews or moves is a request's.
     at('req_e5a1c093-4d7', 1, 1, t(10, 58, 59), 'placed', 'secondary'),
     at('req_f3b6d218-85a', 1, 1, t(10, 59, 10), 'placed', 'secondary'),
-    at('req_0b7c2d94-e61', 1, 1, t(10, 59, 30), 'renewed', 'secondary', { pin: live('probe', 31_000, 'untouched') }),
+    at('req_0b7c2d94-e61', 1, 1, t(10, 59, 30), 'renewed', 'secondary', { pin: live(31_000) }),
     // The laptop conversation's two renewals on secondary while its 5-hour window is under the hold. The first reads
     // the projection over all's ceiling and under the wall, which stamps the window and names the hold alone. The
     // second reads it past the wall inside the wait, so its line names the stamp and the wait beside the age and the
     // hold.
-    at('req_5f2c8b19-d73', 1, 1, t(10, 39, 30), 'renewed', 'secondary', { burns: climbBurn, pin: live('class_refreshes', 590_000) }),
-    at('req_b7d43a90-e26', 1, 1, t(10, 49, 10), 'renewed', 'secondary', { burns: climbBurn, pin: live('class_refreshes', 580_000) }),
+    at('req_5f2c8b19-d73', 1, 1, t(10, 39, 30), 'renewed', 'secondary', { burns: climbBurn, pin: live(590_000) }),
+    at('req_b7d43a90-e26', 1, 1, t(10, 49, 10), 'renewed', 'secondary', { burns: climbBurn, pin: live(580_000) }),
     // Secondary's 5-hour window opened at 09:55 and runs hot, so its projection to the reset reads past the wall, and
     // it has read over all's ceiling since the laptop conversation's renewal of 10:39:30, a quarter of the time to its
     // wall instant and more: this renewal runs the round, which marks two pins.
-    at('req_1eaa9bc1-a18', 1, 1, t(11, 0), 'renewed', 'secondary', { burns: roundBurn, inFlight: overflowFull, pin: live('class_refreshes', 30_000), round: roundOfPins(ROUND_PINS) }),
+    at('req_1eaa9bc1-a18', 1, 1, t(11, 0), 'renewed', 'secondary', { burns: roundBurn, inFlight: overflowFull, pin: live(30_000), round: roundOfPins(ROUND_PINS) }),
     // A marked pin moves at its next request inside the dwell, to the sibling where it fits.
     at('req_868264bc-611', 1, 1, t(11, 8, 30), 'moved', 'primary', {
       burns: roundBurn,
       from: 'secondary',
       inFlight: overflowFull,
-      pin: live('class_refreshes', 560_000),
+      pin: live(560_000),
       pinFigures: { burn: { five_hour: 0.0142, seven_day: 0.0016 }, tokens: 88_000 },
       prefix: { secondary: { content: message('c64358b5', 10, 72_000, t(11, 8, 30), t(11, 6, 2), SHORTEST_CACHE_LIFETIME), contentMatch: null } },
       rule: 'shed',
@@ -2675,12 +2674,12 @@ function storySpecs(): Spec[] {
     // Fable line's figure of 0.305, so a pick for another model holds back about the whole room. The conversation's
     // landing and the Sonnet 5.5 session's one turn are placements, which run no shed rule.
     at('req_2d8f6b14-a79', 1, 1, t(10, 4), 'placed', 'primary'),
-    at('req_8e1d5a36-c92', 1, 1, t(10, 13, 30), 'renewed', 'primary', { burns: reservationBurns, pin: live('class_refreshes', 570_000) }),
-    at('req_3f8c1d94-b57', 1, 1, t(10, 23, 20), 'renewed', 'primary', { burns: reservationBurns, pin: live('class_refreshes', 590_000) }),
-    at('req_a2c94e7b-f15', 1, 1, t(10, 33, 10), 'renewed', 'primary', { burns: reservationBurns, pin: live('class_refreshes', 590_000) }),
-    at('req_d06a4e73-c29', 1, 1, t(10, 43), 'renewed', 'primary', { burns: reservationBurns, pin: live('class_refreshes', 590_000) }),
-    at('req_71b5f2c8-e40', 1, 1, t(10, 52, 50), 'renewed', 'primary', { burns: reservationBurns, pin: live('class_refreshes', 590_000) }),
-    at('req_f15c7a28-d63', 1, 1, t(11, 2, 40), 'renewed', 'primary', { burns: reservationBurns, pin: live('class_refreshes', 590_000) }),
+    at('req_8e1d5a36-c92', 1, 1, t(10, 13, 30), 'renewed', 'primary', { burns: reservationBurns, pin: live(570_000) }),
+    at('req_3f8c1d94-b57', 1, 1, t(10, 23, 20), 'renewed', 'primary', { burns: reservationBurns, pin: live(590_000) }),
+    at('req_a2c94e7b-f15', 1, 1, t(10, 33, 10), 'renewed', 'primary', { burns: reservationBurns, pin: live(590_000) }),
+    at('req_d06a4e73-c29', 1, 1, t(10, 43), 'renewed', 'primary', { burns: reservationBurns, pin: live(590_000) }),
+    at('req_71b5f2c8-e40', 1, 1, t(10, 52, 50), 'renewed', 'primary', { burns: reservationBurns, pin: live(590_000) }),
+    at('req_f15c7a28-d63', 1, 1, t(11, 2, 40), 'renewed', 'primary', { burns: reservationBurns, pin: live(590_000) }),
     at('req_a96e3d52-b18', 1, 1, t(11, 5, 10), 'placed', 'primary'),
     // A laptop session's first turn lands on primary while its siblings sit at their caps: primary's 7-day room of 0.31
     // stands over the Fable line's figure of 0.305, so all's line leaves it open.
@@ -2688,7 +2687,7 @@ function storySpecs(): Spec[] {
     // Its next turn finds primary at the Fable line, the room of 0.30 under the figure since the selection of 10:49:10
     // noted the close, so the spent rule moves the pin to nightly, the one sibling with a free slot, and names the
     // line.
-    at(FABLE_LINE_MOVE_ID, 1, 1, t(10, 50, 30), 'moved', 'nightly', { from: 'primary', inFlight: { overflow: 16, secondary: 16 }, pin: live('class_refreshes', 390_000), rule: 'spent' }),
+    at(FABLE_LINE_MOVE_ID, 1, 1, t(10, 50, 30), 'moved', 'nightly', { from: 'primary', inFlight: { overflow: 16, secondary: 16 }, pin: live(390_000), rule: 'spent' }),
     // The bench session's next Fable turn finds the seat's Fable week at the workshop pool's weekly ceiling, which
     // refuses the request, as the pool holds no other member.
     at(WORKSHOP_REFUSED_ID, 1, 1, t(14, 27, 40), 'exhausted', null),
@@ -2697,15 +2696,15 @@ function storySpecs(): Spec[] {
     // its Fable week burn in the 7-day window's share, and the 5-hour burn the sessions' before the afternoon. The
     // Fable pin leaves with the sweep of 11:14:40 and takes its demand with it, so every later selection reads a room
     // that holds the reservation.
-    at('req_5d1f8c3a-b27', 1, 1, t(11, 13, 40), 'renewed', 'primary', { burns: reservationBurns, pin: live('class_refreshes', 310_000) }),
+    at('req_5d1f8c3a-b27', 1, 1, t(11, 13, 40), 'renewed', 'primary', { burns: reservationBurns, pin: live(310_000) }),
     // The hour's sessions placed on secondary before its spent edge.
     at('req_a1f04c2e-7b3', 1, 1, t(14, 0, 10), 'placed', 'secondary', { inFlight: secondaryOnly }),
     at('req_b72e9d05-c14', 1, 1, t(14, 1, 30), 'placed', 'secondary', { inFlight: secondaryOnly }),
     at('req_c90d3f61-a28', 1, 1, t(14, 1, 35), 'placed', 'secondary', { inFlight: secondaryOnly }),
     at('req_d4e8a7b2-916', 1, 1, t(14, 1, 40), 'placed', 'secondary', { inFlight: secondaryOnly }),
     // A token count follows its subagent's pin without walking the rules, to secondary before its window is spent.
-    at('req_3b8e51f4-0a9', 1, 1, t(14, 1, 50), 'renewed', 'secondary', { pin: live('count', 20_000, 'untouched') }),
-    at('req_1d9c3e55-0b2', 1, 1, t(14, 2, 10), 'renewed', 'secondary', { pin: live('class_refreshes', 120_000) }),
+    at('req_3b8e51f4-0a9', 1, 1, t(14, 1, 50), 'renewed', 'secondary', { pin: live(20_000) }),
+    at('req_1d9c3e55-0b2', 1, 1, t(14, 2, 10), 'renewed', 'secondary', { pin: live(120_000) }),
     at('req_1d9c3e55-0b2', 2, 2, t(14, 2, 11), 'placed', 'primary', {
       attempted: ['secondary'],
       // The failover lands the long conversation on primary, where each of its eleven message boundaries is new, and
@@ -2714,7 +2713,7 @@ function storySpecs(): Spec[] {
       cacheMap: { messages: 11, staticSizes: [26_800, 31_200] },
       failover: 'cooldown',
       from: 'secondary',
-      pin: live('class_refreshes'),
+      pin: live(),
       prefix: { primary: { static: mainStatic(t(14, 2, 11), t(13, 58, 2)), staticMatch: mainStatic(t(14, 2, 11), t(13, 58, 2)) }, secondary: { content: message('bcc805b6', 8, 58_900, t(14, 2, 11), t(14, 0, 24), HOUR), contentMatch: null } },
       rung: placedStatic,
     }),
@@ -2723,7 +2722,7 @@ function storySpecs(): Spec[] {
     // request finds it spent and free: the spent rule moves the pin to primary.
     at('req_da52d141-a5a', 1, 1, t(14, 5, 12), 'moved', 'primary', {
       from: 'secondary',
-      pin: live('class_refreshes', 217_000),
+      pin: live(217_000),
       prefix: { primary: { static: mainStatic(t(14, 5, 12), t(14, 2, 11)), staticMatch: mainStatic(t(14, 5, 12), t(14, 2, 11)) }, secondary: { content: message('0d588de5', 5, 44_600, t(14, 5, 12), t(14, 1, 47), HOUR), contentMatch: null } },
       rule: 'spent',
       rung: placedStatic,
@@ -2731,12 +2730,12 @@ function storySpecs(): Spec[] {
     // The keepalive's probe warms its pin on secondary, whose spent window is no obstacle to a probe, so it renews
     // there with every move rule unrun. Its leg's 429 cools secondary, and the selection behind that answer meets the
     // cooldown on the pinned member, which the router answers the probe rather than moving the pin.
-    at('req_c41d0311-200', 1, 1, t(14, 6, 30), 'renewed', 'secondary', { pin: live('probe', 290_000, 'untouched') }),
+    at('req_c41d0311-200', 1, 1, t(14, 6, 30), 'renewed', 'secondary', { pin: live(290_000) }),
     at('req_c41d0311-200', 2, 2, t(14, 6, 31), 'exhausted', null, {
       attempted: ['secondary'],
       exhaustion: { deadline: requestById.get('req_c41d0311-200')!.attempts[0].cooldownSet!.until, kind: 'pinned', obstacle: 'cooldown', reason: null, window: null },
       from: 'secondary',
-      pin: live('probe', 1_000, 'untouched'),
+      pin: live(1_000),
     }),
     at('req_ef099b34-453', 1, 1, t(14, 9, 41), 'placed', 'primary'),
     // The member placed by its static prefix holds a deeper entry the rung refused as expired beside the one it took.
@@ -2757,11 +2756,11 @@ function storySpecs(): Spec[] {
     // the body, so the placement sent no attempt and its completion reads no answer.
     at(UNAVAILABLE_TURN_ID, 1, 1, storyAt(UNAVAILABLE_TURN_ID, 'the laptop turn of the day before that the relay rejected as it built the body'), 'placed', 'secondary'),
     // The keepalive's probes of the session that failed over to primary renew its pin and walk past no rule.
-    at('req_6d0b3f85-a14', 1, 1, t(14, 11, 40), 'renewed', 'primary', { pin: live('probe', 569_000, 'untouched') }),
-    at('req_e4a92c17-b60', 1, 1, t(14, 20, 40), 'renewed', 'primary', { pin: live('probe', 540_000, 'untouched') }),
+    at('req_6d0b3f85-a14', 1, 1, t(14, 11, 40), 'renewed', 'primary', { pin: live(569_000) }),
+    at('req_e4a92c17-b60', 1, 1, t(14, 20, 40), 'renewed', 'primary', { pin: live(540_000) }),
     // The compacted conversation renews its pin cold.
-    at('req_31f0b7c2-6e1', 1, 1, t(14, 17, 52), 'renewed', 'primary', { pin: live('compacted', 491_000, 'cold') }),
-    at('req_9a07c4e1-d55', 1, 1, t(14, 19, 2), 'renewed', 'primary', { pin: live('class_refreshes', 438_000) }),
+    at('req_31f0b7c2-6e1', 1, 1, t(14, 17, 52), 'renewed', 'primary', { pin: live(491_000) }),
+    at('req_9a07c4e1-d55', 1, 1, t(14, 19, 2), 'renewed', 'primary', { pin: live(438_000) }),
     // A subagent's first request under all, whose cache markers the router injects, so it carries one whatever its
     // body marked. Its session and agent hold no pin: the held selection finds none, its cohort's static entry places
     // it once a slot frees, and the placement writes its pin.
@@ -2778,23 +2777,23 @@ function storySpecs(): Spec[] {
     at('req_5e2f7a19-b03', 1, 1, t(14, 22, 48), 'placed', 'primary'),
     // The client's retry renews the pin the 502 placed, and primary's head goes out before the relay finds the stream
     // past part of the body undecodable.
-    at('req_5e3c8a41-d27', 1, 1, t(14, 22, 53), 'renewed', 'primary', { pin: live('class_refreshes', 5_000) }),
+    at('req_5e3c8a41-d27', 1, 1, t(14, 22, 53), 'renewed', 'primary', { pin: live(5_000) }),
     at('req_a6c19e73-5d2', 1, 1, t(14, 23, 30), 'placed', 'primary'),
     at('req_2e7c90a1-6d4', 1, 1, t(14, 24, 9), 'placed', 'primary'),
-    at('req_2e7c90a1-6d4', 2, 2, t(14, 24, 10), 'placed', 'nightly', { attempted: ['primary'], failover: 'cooldown', from: 'primary', pin: live('class_refreshes') }),
+    at('req_2e7c90a1-6d4', 2, 2, t(14, 24, 10), 'placed', 'nightly', { attempted: ['primary'], failover: 'cooldown', from: 'primary', pin: live() }),
     at('req_4b0e9d17-c31', 1, 1, t(14, 26, 58), 'placed', 'primary'),
-    at('req_4b0e9d17-c31', 2, 2, t(14, 27, 1), 'placed', 'nightly', { attempted: ['primary'], failover: 'fast_lane', from: 'primary', pin: live('class_refreshes') }),
-    at('req_f8085653-422', 1, 1, t(14, 27, 28), 'renewed', 'primary', { pin: live('class_refreshes', 506_000) }),
+    at('req_4b0e9d17-c31', 2, 2, t(14, 27, 1), 'placed', 'nightly', { attempted: ['primary'], failover: 'fast_lane', from: 'primary', pin: live() }),
+    at('req_f8085653-422', 1, 1, t(14, 27, 28), 'renewed', 'primary', { pin: live(506_000) }),
     // The failover session's subagent lands beside its main on primary. Its auxiliary call renews the pin there and
     // leaves its warmth, and the call's 429 fails it over to nightly, which moves the pin off the recipe's holder. The
     // probe the move overtook meets the pin on nightly and answers that standing with no attempt.
     at(MOVED_PIN_TURN_ID, 1, 1, t(14, 25), 'placed', 'primary'),
-    at(MOVED_PIN_CALL_ID, 1, 1, storyAt(MOVED_PIN_CALL_ID, 'the auxiliary call whose renewal runs the last round on primary'), 'renewed', 'primary', { pin: live('class_auxiliary', 236_000, 'untouched'), round: roundOfPins(MOVED_PIN_ROUND_PINS) }),
-    at(MOVED_PIN_CALL_ID, 2, 2, t(14, 29, 1), 'placed', 'nightly', { attempted: ['primary'], failover: 'cooldown', from: 'primary', pin: live('class_auxiliary', 60_000, 'untouched') }),
+    at(MOVED_PIN_CALL_ID, 1, 1, storyAt(MOVED_PIN_CALL_ID, 'the auxiliary call whose renewal runs the last round on primary'), 'renewed', 'primary', { pin: live(236_000), round: roundOfPins(MOVED_PIN_ROUND_PINS) }),
+    at(MOVED_PIN_CALL_ID, 2, 2, t(14, 29, 1), 'placed', 'nightly', { attempted: ['primary'], failover: 'cooldown', from: 'primary', pin: live(60_000) }),
     at(MOVED_PIN_PROBE_ID, 1, 1, MOVED_PIN_PROBE_DUE + 400, 'exhausted', null, {
       exhaustion: { deadline: null, kind: 'pinned', obstacle: 'pin_moved', reason: null, window: null },
       from: 'nightly',
-      pin: live('probe', 300, 'untouched'),
+      pin: live(300),
     }),
     // The client's two classifier calls follow their judged turns to primary. A classifier call books nothing and holds
     // no pin.
@@ -2809,7 +2808,7 @@ function storySpecs(): Spec[] {
     at(FORCED_MOVE_ID, 1, 1, t(11, 1, 50), 'moved', 'nightly', {
       from: 'overflow',
       inFlight: { primary: 16 },
-      pin: live('lane_changed', 0, 'cold'),
+      pin: live(0),
       pinFigures: { burn: { five_hour: 0.21, seven_day: 0.025 }, tokens: 640_000 },
       rule: 'return_to_plan',
     }),
@@ -2818,12 +2817,12 @@ function storySpecs(): Spec[] {
     // renews a second later, when the head comes.
     at(REWRITE_HELD_ID, 1, 1, t(11, 1, 51), 'held', 'nightly', {
       hold: { cohort: null, place: 'rewrite', until: t(11, 3, 50), waitsFor: FORCED_MOVE_ID },
-      pin: live('class_refreshes', 1_000),
+      pin: live(1_000),
     }),
     at(REWRITE_HELD_ID, 2, 1, t(11, 1, 52), 'renewed', 'nightly', {
       heldBefore: { cohort: null, heldMs: 1_000, waitedOn: ['nightly'], waits: [{ heldMs: 1_000, reason: 'rewrite' }] },
       holds: [{ accountId: 'nightly', attempt: 1, cohort: null, heldMs: 1_000, ranOut: false }],
-      pin: live('class_refreshes', 2_000),
+      pin: live(2_000),
     }),
     // A new conversation lands on nightly with primary and secondary full, as its renewal at 13:11 finds them, and
     // nightly's spent window answers 429 40 s before it resets: the reselect finds the pin on a spent account whose
@@ -2833,10 +2832,10 @@ function storySpecs(): Spec[] {
     at('req_9d4c1a73-e58', 2, 2, t(13, 10, 21), 'held', 'nightly', {
       attempted: ['nightly'],
       hold: { cohort: null, place: 'reset', until: t(13, 11) },
-      pin: live('class_refreshes', 1_000),
+      pin: live(1_000),
       readings: { nightly: spentNightly(t(13, 10, 21)) },
     }),
-    at('req_9d4c1a73-e58', 3, 2, t(13, 11), 'renewed', 'nightly', { holds: [{ accountId: 'nightly', attempt: 2, cohort: null, heldMs: 39_000, ranOut: false }], inFlight: { primary: 16, secondary: 16 }, pin: live('class_refreshes', 40_000) }),
+    at('req_9d4c1a73-e58', 3, 2, t(13, 11), 'renewed', 'nightly', { holds: [{ accountId: 'nightly', attempt: 2, cohort: null, heldMs: 39_000, ranOut: false }], inFlight: { primary: 16, secondary: 16 }, pin: live(40_000) }),
     // A Fable conversation works on nightly through the hour ahead of the Fable session. Its first turn lands there
     // while its three siblings sit at their caps: nightly's old 5-hour window reads past all's ceiling, so primary and
     // the Overflow workspace would take the turn on the ladder, and secondary, which reads past the ceiling too, on
@@ -2844,11 +2843,11 @@ function storySpecs(): Spec[] {
     // weekly ceiling at the five-hour bound, which stamps the window, and each renewal after it reads the window over
     // inside the hour's wait and names the stamp and the wait.
     at('req_9c4a7e12-f08', 1, 1, t(7, 20), 'placed', 'nightly', { inFlight: nightlyOnly }),
-    at('req_4b9e2c71-a35', 1, 1, t(7, 29, 30), 'renewed', 'nightly', { burns: morningBurns, pin: live('class_refreshes', 570_000) }),
-    at('req_d27f5a83-e14', 1, 1, t(7, 39, 20), 'renewed', 'nightly', { burns: morningBurns, pin: live('class_refreshes', 590_000) }),
-    at('req_6a1c9e47-b90', 1, 1, t(7, 49, 10), 'renewed', 'nightly', { burns: morningBurns, pin: live('class_refreshes', 590_000) }),
-    at('req_e83b2d65-c57', 1, 1, t(7, 59), 'renewed', 'nightly', { burns: morningBurns, pin: live('class_refreshes', 590_000) }),
-    at('req_c8f2a61d-b74', 1, 1, t(8, 8, 50), 'renewed', 'nightly', { burns: morningBurns, pin: live('class_refreshes', 590_000) }),
+    at('req_4b9e2c71-a35', 1, 1, t(7, 29, 30), 'renewed', 'nightly', { burns: morningBurns, pin: live(570_000) }),
+    at('req_d27f5a83-e14', 1, 1, t(7, 39, 20), 'renewed', 'nightly', { burns: morningBurns, pin: live(590_000) }),
+    at('req_6a1c9e47-b90', 1, 1, t(7, 49, 10), 'renewed', 'nightly', { burns: morningBurns, pin: live(590_000) }),
+    at('req_e83b2d65-c57', 1, 1, t(7, 59), 'renewed', 'nightly', { burns: morningBurns, pin: live(590_000) }),
+    at('req_c8f2a61d-b74', 1, 1, t(8, 8, 50), 'renewed', 'nightly', { burns: morningBurns, pin: live(590_000) }),
     // The Fable session's first turn places it on nightly, and its next turn's renewal runs nightly's Fable-week round,
     // an hour and 30 seconds behind the stamp of 07:29:30, which is the cap of the window's wait, and before the
     // overage begins at the first head after 11:30:12: from then on the pool's overage rule fires on the
@@ -2861,7 +2860,7 @@ function storySpecs(): Spec[] {
     at('req_3e2b9d47-c18', 1, 1, t(8, 21, 40), 'placed', 'nightly'),
     at('req_3e7a5c19-f84', 1, 1, t(8, 30), 'renewed', 'nightly', {
       burns: fableWeekBurns,
-      pin: live('class_refreshes', 500_000),
+      pin: live(500_000),
       readings: nightlyAt(t(8, 30), 0.65),
       round: roundOfPins(FABLE_WEEK_PINS),
     }),
@@ -2873,18 +2872,18 @@ function storySpecs(): Spec[] {
     at('req_5a8e3c07-d19', 1, 1, t(8, 35), 'placed', 'nightly', { inFlight: nightlyOnly }),
     at('req_b4d29e61-a73', 1, 1, t(8, 40, 20), 'renewed', 'nightly', {
       burns: fableWeekBurns,
-      pin: live('class_refreshes', 320_000),
+      pin: live(320_000),
       readings: nightlyAt(t(8, 40, 20), 0.65),
     }),
     at('req_e61f0b48-c25', 1, 1, t(8, 41, 30), 'renewed', 'nightly', {
       burns: { nightly: { five_hour: 0.03 } },
-      pin: live('class_refreshes', 70_000),
+      pin: live(70_000),
       readings: nightlyAt(t(8, 41, 30), 0.65),
     }),
     // A fresh session the Overflow workspace's static prefix places there answers 429, and its failover ties primary
     // and nightly on Pace with both fitting: the runway keeps primary, so the pick leaves no draw.
     at(TIE_STORY_ID, 1, 1, t(8, 16, 20), 'placed', 'overflow', { burns: tieBurns, prefix: { overflow: { static: overflowStatic(t(8, 16, 20)), staticMatch: overflowStatic(t(8, 16, 20)) } }, rung: { depth: 2, prefixTokens: 31_200, rung: 'static' } }),
-    at(TIE_STORY_ID, 2, 2, tieAt, 'placed', 'primary', { attempted: ['overflow'], burns: tieBurns, failover: 'cooldown', from: 'overflow', pin: live('class_refreshes') }),
+    at(TIE_STORY_ID, 2, 2, tieAt, 'placed', 'primary', { attempted: ['overflow'], burns: tieBurns, failover: 'cooldown', from: 'overflow', pin: live() }),
     // A fresh session placed by the spare rate: secondary falls short of the ceiling, so the no-fit partition passes it
     // over, and its sessions' burn outruns its pace, so its spare rate reads negative.
     at('req_2c7d9f15-b63', 1, 1, t(13, 45), 'placed', 'primary', { burns: { secondary: { five_hour: 0.032, seven_day: 0.004 } } }),
@@ -2894,53 +2893,53 @@ function storySpecs(): Spec[] {
     // ahead of the sweep that takes that pin and its pace: primary's sessions burn 0.115 an hour, its 5-hour window
     // projects over all's ceiling and under the wall at the 16:44 reset, and the reading stamps the window. The
     // conversation's next turn finds its pin swept and lands on primary again.
-    at('req_c3a71e58-b46', 1, 1, t(13, 31, 30), 'renewed', 'primary', { burns: { primary: { five_hour: PRIMARY_STAMP_BURN, seven_day: 0.006 } }, pin: live('class_refreshes', 591_000) }),
+    at('req_c3a71e58-b46', 1, 1, t(13, 31, 30), 'renewed', 'primary', { burns: { primary: { five_hour: PRIMARY_STAMP_BURN, seven_day: 0.006 } }, pin: live(591_000) }),
     at('req_7e2b9f40-c81', 1, 1, t(13, 52, 30), 'placed', 'primary'),
     // Primary's sessions burn its 5-hour window at 0.224 an hour from its reading of 0.55, so it projects past the wall
     // at the 16:44 reset. The window has read over all's ceiling since the held conversation's renewal of 13:31:30, a
     // quarter of the time from there to its wall instant of 16:13:02 and 37 seconds more, and no selection on primary
     // read it in between, so this renewal runs a round, which finds no sibling with runway.
-    at('req_6e1f3b98-a24', 1, 1, t(14, 12, 30), 'renewed', 'primary', { pin: live('class_refreshes', 46_000), round: roundOfPins(NO_RUNWAY_PINS) }),
+    at('req_6e1f3b98-a24', 1, 1, t(14, 12, 30), 'renewed', 'primary', { pin: live(46_000), round: roundOfPins(NO_RUNWAY_PINS) }),
     // A session placed on secondary before its spent edge. Its next turn finds the spent rule's one destination full,
     // so it renews on secondary, whose 429 on the spent 5-hour window fails it over to primary once a slot frees.
     at('req_d2a8f6c1-d50', 1, 1, t(14, 1, 45), 'placed', 'secondary', { inFlight: secondaryOnly }),
-    at('req_b8c3e9d4-e61', 1, 1, t(14, 7, 50), 'renewed', 'secondary', { inFlight: { primary: 16 }, pin: live('class_refreshes', 365_000) }),
-    at('req_b8c3e9d4-e61', 2, 2, t(14, 7, 51), 'placed', 'primary', { attempted: ['secondary'], failover: 'cooldown', from: 'secondary', pin: live('class_refreshes') }),
+    at('req_b8c3e9d4-e61', 1, 1, t(14, 7, 50), 'renewed', 'secondary', { inFlight: { primary: 16 }, pin: live(365_000) }),
+    at('req_b8c3e9d4-e61', 2, 2, t(14, 7, 51), 'placed', 'primary', { attempted: ['secondary'], failover: 'cooldown', from: 'secondary', pin: live() }),
     // Its next turn renews the pin the landing wrote on primary, whose row carries the source the failover left.
-    at('req_e2c7a4f9-d13', 1, 1, t(14, 13, 5), 'renewed', 'primary', { pin: live('class_refreshes', 314_000) }),
+    at('req_e2c7a4f9-d13', 1, 1, t(14, 13, 5), 'renewed', 'primary', { pin: live(314_000) }),
     // Studio's closed span in work: a placement reads no entry, so the session placed at 09:11:24 opens the span at
     // its first turn after the placement, which reads the factor at 0.91 in the last 77 minutes of the window that
     // resets at 10:29.
     at('req_5c7e2a9d-b14', 1, 1, t(9, 11, 24), 'placed', 'studio'),
-    at('req_a3d8f1b6-c25', 1, 1, t(9, 12), 'renewed', 'studio', { pin: live('class_refreshes', 36_000) }),
+    at('req_a3d8f1b6-c25', 1, 1, t(9, 12), 'renewed', 'studio', { pin: live(36_000) }),
     // The morning session's first turn after its placement sets its pin's dispatch, and the next one, 24 s later,
     // gives the pin its cycle: at 0.40 it waits 36 s, and the renewal after the wait reads 0.35 and runs no round,
     // since the stretch reads under the threshold. Its turns after the reset read 1, and the second, past the wait,
     // ends the span. The first turn after the hold comes past the pool's burn average, a pause that folds nothing, and
     // the next folds its gap into the cycle.
     at('req_3d7b9e2f-a41', 1, 1, t(10, 11), 'placed', 'studio'),
-    at('req_2b9e4c7f-d36', 1, 1, t(10, 11, 36), 'renewed', 'studio', { pin: live('class_refreshes', 36_000) }),
+    at('req_2b9e4c7f-d36', 1, 1, t(10, 11, 36), 'renewed', 'studio', { pin: live(36_000) }),
     at('req_8e1c4a6d-b52', 1, 1, t(10, 12), 'held', 'studio', {
       hold: { cohort: null, place: 'slow_down', until: t(10, 12, 36) },
-      pin: live('class_refreshes', 24_000),
+      pin: live(24_000),
       pinPace: { cycleMs: 24_000, slowDownUntil: t(10, 12, 36) },
       readings: studioAt(t(10, 12), 0.9354),
     }),
     at('req_8e1c4a6d-b52', 2, 1, t(10, 12, 36), 'renewed', 'studio', {
       heldBefore: { cohort: null, heldMs: 36_000, waitedOn: ['studio'], waits: [{ heldMs: 36_000, reason: 'slow_down' }] },
       holds: [{ accountId: 'studio', attempt: 1, cohort: null, heldMs: 36_000, ranOut: false }],
-      pin: live('class_refreshes', 60_000),
+      pin: live(60_000),
       pinPace: { cycleMs: 24_000, slowDownUntil: t(10, 12, 36) },
     }),
-    at('req_f6a1d3e8-e47', 1, 1, t(10, 38, 20), 'renewed', 'studio', { pin: live('class_refreshes', 1_544_000), pinPace: { cycleMs: foldCycle(morningPace, t(10, 38, 20) - t(10, 12, 36)).cycleMs, slowDownUntil: null } }),
+    at('req_f6a1d3e8-e47', 1, 1, t(10, 38, 20), 'renewed', 'studio', { pin: live(1_544_000), pinPace: { cycleMs: foldCycle(morningPace, t(10, 38, 20) - t(10, 12, 36)).cycleMs, slowDownUntil: null } }),
     at('req_8d4b7f2c-f58', 1, 1, t(10, 40, 36), 'renewed', 'studio', {
-      pin: live('class_refreshes', 136_000),
+      pin: live(136_000),
       pinPace: { cycleMs: foldCycle(foldCycle(morningPace, t(10, 38, 20) - t(10, 12, 36)), t(10, 40, 36) - t(10, 38, 20)).cycleMs, slowDownUntil: null },
     }),
     // Studio's open span: a session placed at 13:47:24 opens it at its first turn after the placement, under the
     // threshold at 0.73, and the sessions placed after it are the round's other four pins.
     at('req_b1e7c4a9-a69', 1, 1, t(13, 47, 24), 'placed', 'studio'),
-    at('req_4f2a8d6e-b7a', 1, 1, t(13, 48), 'renewed', 'studio', { pin: live('class_refreshes', 36_000) }),
+    at('req_4f2a8d6e-b7a', 1, 1, t(13, 48), 'renewed', 'studio', { pin: live(36_000) }),
     // The annex stands at its cap from 13:50:30 to 13:59:05, so the slowed studio, which a fresh session no longer
     // fits, stays the engine's pick for the four sessions the stretch's round reads at 14:05.
     at('req_6b3e8d1a-c73', 1, 1, t(13, 50, 30), 'placed', 'studio', { inFlight: { annex: 16 } }),
@@ -2949,20 +2948,20 @@ function storySpecs(): Spec[] {
     at('req_7e4f1a9c-f16', 1, 1, t(13, 59, 5), 'placed', 'studio', { inFlight: { annex: 16 } }),
     // The first turns after the placements: no pin has a cycle yet, so neither is held, and the first reads the stretch
     // past the threshold, which starts the safety wait.
-    at('req_4a9c3e7b-a27', 1, 1, t(14, 2, 30), 'renewed', 'studio', { pin: live('class_refreshes', 720_000) }),
-    at('req_e1b6d4f8-b38', 1, 1, t(14, 3, 36), 'renewed', 'studio', { pin: live('class_refreshes', 296_000) }),
+    at('req_4a9c3e7b-a27', 1, 1, t(14, 2, 30), 'renewed', 'studio', { pin: live(720_000) }),
+    at('req_e1b6d4f8-b38', 1, 1, t(14, 3, 36), 'renewed', 'studio', { pin: live(296_000) }),
     // The slowed request: its pin's 42 s cycle at half speed waits 42 s inside the safety wait, and the renewal after
     // it, past the wait, runs the round the stretch fires, which marks two of studio's pins for the annex.
     at('req_9f2e7c5a-c49', 1, 1, t(14, 4, 18), 'held', 'studio', {
       hold: { cohort: null, place: 'slow_down', until: t(14, 5) },
-      pin: live('class_refreshes', 42_000),
+      pin: live(42_000),
       pinPace: { cycleMs: 42_000, slowDownUntil: t(14, 5) },
       readings: studioAt(t(14, 4, 18), 0.8591),
     }),
     at('req_9f2e7c5a-c49', 2, 1, t(14, 5), 'renewed', 'studio', {
       heldBefore: { cohort: null, heldMs: 42_000, waitedOn: ['studio'], waits: [{ heldMs: 42_000, reason: 'slow_down' }] },
       holds: [{ accountId: 'studio', attempt: 1, cohort: null, heldMs: 42_000, ranOut: false }],
-      pin: live('class_refreshes', 84_000),
+      pin: live(84_000),
       pinPace: { cycleMs: 42_000, slowDownUntil: t(14, 5) },
       round: roundOfPins(STRETCH_PINS),
     }),
@@ -2970,7 +2969,7 @@ function storySpecs(): Spec[] {
     // there, leaving its warmth, with no rule run and no slow-down read. The annex stands at its cap again at 14:08,
     // so the slowed studio, which a fresh session no longer fits, stays the engine's pick for the session.
     at('req_7c4a1e86-d39', 1, 1, t(14, 8), 'placed', 'studio', { inFlight: { annex: 16 } }),
-    at(ACCOUNT_BOUND_CALL_ID, 1, 1, t(14, 12), 'renewed', 'studio', { pin: live('class_auxiliary', 240_000, 'untouched') }),
+    at(ACCOUNT_BOUND_CALL_ID, 1, 1, t(14, 12), 'renewed', 'studio', { pin: live(240_000) }),
   ];
 }
 
