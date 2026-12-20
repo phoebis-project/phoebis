@@ -859,11 +859,11 @@ test('an agent line decodes each member that the capture holds with a value of i
   const [fixtureMain] = lines('s-fixture');
   assert.deepEqual(
     {
-      accountId: s1Main.accountId, bind: boundMain.bind, burnAt: fastMain.burnAt, burnUnit: s1Main.burnUnit, burnWindow: s1Main.burnWindow, cacheTtlMs: s1Main.cacheTtlMs, effort: s1Main.effort, ended: s1Worker2.ended,
+      accountId: s1Main.accountId, bind: boundMain.bind, burnUnit: s1Main.burnUnit, burnWindow: s1Main.burnWindow, cacheTtlMs: s1Main.cacheTtlMs, effort: s1Main.effort, ended: s1Worker2.ended,
       lastInputTokens: droppedMain.lastInputTokens, lastUsedAt: fastMain.lastUsedAt, lifecycle: s1Main.lifecycle, model: s1Main.model, pinnedAt: s1Main.pinnedAt, warm: fixtureMain.warm, warmUntil: s1Main.warmUntil,
     },
     {
-      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, burnAt: '2026-10-11T12:16:40.000Z', burnUnit: 'window_share', burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'high', ended: true,
+      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, burnUnit: 'window_share', burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'high', ended: true,
       lastInputTokens: 46_000, lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinnedAt: '2026-10-11T11:15:40.000Z', warm: true, warmUntil: '2026-10-11T11:20:40.000Z',
     },
   );
@@ -2552,8 +2552,7 @@ test("a session row reads main's effort and every agent line with all its member
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
   // Sent out of the alphabet's order, so a decoder that sorted would read the second line first.
   // The second line sits on an API-key account, whose burn reads dollars with no window, no Pro-week figure and no plan
-  // dollars beside it, and its burn was decayed to the read's instant, behind its last use, so the two instants read
-  // apart.
+  // dollars beside it.
   const sent = [
     agentLine('7b2e', 'claude-haiku-4-5', { effort: 'low', lifecycle: 'idle', warm: false }),
     agentLine('4f0c', 'claude-sonnet-5', { account_id: 'direct', burn: 0.074, burn_at: 1_791_721_200_000, burn_equivalent: null, burn_unit: 'usd', burn_usd: null, burn_window: null, effort: 'high', last_input_tokens: 31_000 }),
@@ -2561,36 +2560,27 @@ test("a session row reads main's effort and every agent line with all its member
   const s = d.decodeSession({ ...row, agent_contexts: sent, effort: 'high' });
   assert.equal(s.effort, 'high');
   const used = new Date(1_791_721_000_000).toISOString();
-  const readAt = new Date(1_791_721_200_000).toISOString();
   const pinnedAt = new Date(1_791_719_000_000).toISOString();
   const warmUntil = new Date(1_791_721_300_000).toISOString();
   assert.deepEqual(s.agentContexts, [
-    { accountBound: false, accountId: 'business', agentId: '7b2e', bind: null, burn: 0.00104, burnAt: used, burnEquivalent: 0.0017333333333333335, burnUnit: 'window_share', burnUsd: 0.0215, burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'low', ended: true, fast: false, lastInputTokens: 12_000, lastUsedAt: used, lifecycle: 'idle', model: 'claude-haiku-4-5', moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null, pinnedAt, warm: false, warmUntil },
-    { accountBound: false, accountId: 'direct', agentId: '4f0c', bind: null, burn: 0.074, burnAt: readAt, burnEquivalent: null, burnUnit: 'usd', burnUsd: null, burnWindow: null, cacheTtlMs: 300_000, effort: 'high', ended: true, fast: false, lastInputTokens: 31_000, lastUsedAt: used, lifecycle: 'busy', model: 'claude-sonnet-5', moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null, pinnedAt, warm: true, warmUntil },
+    { accountBound: false, accountId: 'business', agentId: '7b2e', bind: null, burn: 0.00104, burnEquivalent: 0.0017333333333333335, burnUnit: 'window_share', burnUsd: 0.0215, burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'low', ended: true, fast: false, lastInputTokens: 12_000, lastUsedAt: used, lifecycle: 'idle', model: 'claude-haiku-4-5', pinnedAt, warm: false, warmUntil },
+    { accountBound: false, accountId: 'direct', agentId: '4f0c', bind: null, burn: 0.074, burnEquivalent: null, burnUnit: 'usd', burnUsd: null, burnWindow: null, cacheTtlMs: 300_000, effort: 'high', ended: true, fast: false, lastInputTokens: 31_000, lastUsedAt: used, lifecycle: 'busy', model: 'claude-sonnet-5', pinnedAt, warm: true, warmUntil },
   ]);
 });
 
-test("a session row and its line decode the round's three facts", () => {
+test("a session row and its line decode the round's two facts", () => {
   const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
   // The one captured row that reads the end true reads it beside a pin, so the built row sets the end true beside a pin
-  // that it sets false, and the case tells the end from a read off `pinned`. The row and its line carry a move's cost
-  // and size, each figure apart from every other, so a member read under its neighbor's wire name reads another's
-  // figure. The captured rows carry the fast flag where it reads true, since a flag missing from the wire reads null on
-  // a row and false on a line, and the drop's two figures.
+  // that it sets false, and the case tells the end from a read off `pinned`. The captured rows carry the fast flag where
+  // it reads true, since a flag missing from the wire reads null on a row and false on a line.
   const { burn_at: _b, ...sent } = agentLine('7b2e', 'claude-haiku-4-5', { move_cost: 0.0004, move_size: 14_000 });
   const s = d.decodeSession({ ...row, agent_contexts: [sent], ended: true, move_cost: 0.0021, move_size: 31_000, pinned: false });
-  const [line] = s.agentContexts;
-  assert.deepEqual([s.ended, s.moveCost, s.moveSize, line.moveCost, line.moveSize], [true, 0.0021, 31_000, 0.0004, 14_000]);
+  assert.equal(s.ended, true);
   const sessions = fixture('sessions').sessions.map(d.decodeSession);
   const rowOf = (session) => sessions.find((r) => r.sessionId === session && r.agentId === 'main');
   const mainLine = (r) => r.agentContexts.find((c) => c.agentId === 'main');
   const fast = rowOf('s-fast');
-  const dropped = rowOf('s-dropped');
-  assert.deepEqual(
-    [fast.fast, mainLine(fast).fast, dropped.moveDropCost, dropped.moveDropSize, mainLine(dropped).moveDropCost, mainLine(dropped).moveDropSize],
-    [true, true, 0.01, 36_000, 0.01, 36_000],
-    'the fast and the dropped rows and their lines as the route answers them',
-  );
+  assert.deepEqual([fast.fast, mainLine(fast).fast], [true, true], 'the fast row and its line as the route answers them');
 });
 
 test('an agent line reads null for each nullable member the route sends as null, and cold without warm', () => {

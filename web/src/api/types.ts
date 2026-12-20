@@ -2271,8 +2271,6 @@ export interface BurnFigures {
    *  whose account left the registry, on a subscription account whose tier is unknown, or on a model it has no weight
    *  for, or a tier it has no capacity for on that window. */
   burn: number | null;
-  /** The instant the pin's served burn is decayed to. Null for a pin never renewed with usage. */
-  burnAt: string | null;
   /** The Pro-week burn per hour, the share of the Pro 7-day window a Pro account would spend on it, null where
    *  `burnUnit` is not `window_share` or the model has no weight. */
   burnEquivalent: number | null;
@@ -2289,25 +2287,7 @@ export interface BurnFigures {
   burnWindow: string | null;
 }
 
-/** A pin's move figures: a row's for its display pin, a line's for its own. */
-export interface MoveFigures {
-  /** The cost a move of the pin pays as a warm pin, as a shedding round's pick compares it: 0 for a move whose
-   *  destination holds the whole rewrite and that drops no priced thinking. Null where nothing prices the move, as for
-   *  a model with no weight on that week, for a pin with no prompt size whose move drops no priced thinking and for a
-   *  move that drops priced thinking where the cost model's cache writes weigh nothing. Null too for a pin that no
-   *  round can move: one with no destination, one whose pool left the registry and one that holds account state. */
-  moveCost: number | null;
-  /** The share of the dropped thinking as output on the window moveCost reads, which a cold pin's move pays. Null
-   *  where moveDropSize is. */
-  moveDropCost: number | null;
-  /** The dropped thinking at the output's weight, in tokens, which orders a cold pin whose move drops thinking. Null
-   *  where the move drops nothing, a pin with no destination among them, and where the cost model weighs none. */
-  moveDropSize: number | null;
-  /** The size the round's order divides the pin's burn by, in tokens. Null on a pin with no prompt size. */
-  moveSize: number | null;
-}
-
-export interface AgentContext extends BurnFigures, MoveFigures {
+export interface AgentContext extends BurnFigures {
   /** Whether the pin holds state on its account, such as a file, a container or a skill. */
   accountBound: boolean;
   /** The pin's account. */
@@ -2403,12 +2383,7 @@ export interface SessionAgentFacts {
   name: string | null;
 }
 
-/**
- * On a row with no pin, `burnAt`, `moveCost` and `moveSize` read null. For the other cases where `moveCost` reads null
- * and for what a `moveCost` of 0 means, see `MoveFigures.moveCost`. The row's `moveSize` is the rewrite at the pin's
- * destination plus the dropped thinking at the output's weight.
- */
-export interface Session extends BurnFigures, MoveFigures {
+export interface Session extends BurnFigures {
   /** Whether the pin holds state on its account, such as a file, a container or a skill. Null on a row with no pin. */
   accountBound: boolean | null;
   accountId: string | null;

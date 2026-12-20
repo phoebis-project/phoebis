@@ -1,4 +1,4 @@
-import type { Account, AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, MoveFigures, Pool, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
+import type { Account, AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, Pool, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
 import { anchorTier, fundingOf, tierCapacity, weightOf, type CostWindow } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { expiredBetweenTurns, servingAttempt } from '@/lib/dimensions';
@@ -6,17 +6,16 @@ import { byteOrder, tokensTotal } from '@/lib/format';
 import { pinTtlMs, recipeFiler } from '@/lib/keepalive';
 import { endOf, isPaidSource, readWindows } from '@/lib/quota';
 import { compareRequests } from '@/lib/requests';
-import { regimeFitOf } from '@/lib/selection';
 import { windowKeyId } from '@/lib/windows';
 import { accountById, burnUnitOf, lastReadingOf, sharedWindowsOf } from './accounts';
 import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './catalog';
 import { ceilingOn, windowFitOf } from './fit';
 import { FIXTURES } from './generated/fixtures';
-import { affinityTtlMsOf, eligibilityOf, keyById, poolById, servedFigures } from './pools';
+import { affinityTtlMsOf, keyById, poolById, servedFigures } from './pools';
 import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
-import { drawnWindows, dropSizeOf, droppedThinkingOf, modelWeekRewriteOf, moveSizeOf } from './rewrite';
+import { drawnWindows } from './rewrite';
 import { createRng } from './rng';
-import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
+import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, tablesFor } from './samples';
 import { HOUR, MINUTE, NOW, ago, ahead, iso, startOfHour } from './time';
 
 const rng = createRng(2_024);
@@ -395,70 +394,19 @@ const decayToNow = (foldAt: string | null, keyId: string): number => {
   const age = NOW - Date.parse(foldAt);
   return age > BURN_DECAY_CUTOFF_AVERAGES * averageMs ? 0 : Math.exp(-Math.max(age, 0) / averageMs);
 };
-/** The instant the route answers beside a decayed burn: its read, or a fold that lies past it. */
-const servedBurnAt = (foldAt: string | null): string | null => (foldAt === null ? null : iso(Math.max(NOW, Date.parse(foldAt))));
-/**
- * Each answer of `hasDestination` by account and key. Only the module's build asks, while the seed pools, the seed
- * accounts, the story's clock and the keys' client labels stand fixed, so an answer holds for every later ask.
- */
-const DESTINATIONS = new Map<string, boolean>();
-/**
- * Whether a pin on `accountId` under `keyId` has a destination: a sibling of the pin's pool, its own account apart,
- * with room for the pin. A sibling counts where the pools route reads it as eligible, and it has room where its entry
- * of `regimeFits` under the regime of the key's client label, the base entry for a key with no label, reads `fits`.
- * The router's move fit also books the pin's own rewrite and burn, which the served figures do not hold, so a fresh
- * session's fit stands in for it.
- */
-const hasDestination = (accountId: string, keyId: string): boolean => {
-  const memo = `${accountId}|${keyId}`;
-  const known = DESTINATIONS.get(memo);
-  if (known !== undefined) return known;
-  const pool = poolById.get(keyById.get(keyId)?.poolId ?? '');
-  const regime = regimeFor(CLIENTS[keyId] ?? null);
-  const found =
-    pool !== undefined &&
-    pool.members.some(
-      (m) =>
-        m.accountId !== accountId &&
-        eligibilityOf(accountById.get(m.accountId), pool.overagePolicy, m, NOW) === 'eligible' &&
-        regimeFitOf(servedFigures(m.accountId, NOW, pool), regime)?.fit === 'fits',
-    );
-  DESTINATIONS.set(memo, found);
-  return found;
-};
-type MoveMembers = 'accountBound' | 'bind' | keyof MoveFigures;
-/**
- * A pin's move as the mock's rounds read it, under the regime its key's client label names: the size the round divides
- * its burn by, the dropped thinking at the output's weight, and the cost of each that a warm move and a cold one pay,
- * each written to the cache at the pin's TTL `ttlMs` as its lane's write and priced as the Pro share of the week the
- * pin's model draws, the Fable week for a Fable pin. The size reads null where the pin holds no prompt size and the
- * drop where it drops nothing, each with its cost, and a cost reads null for a model without a weight on that week. A
- * prompt of 0 tokens is no size, as the router prices a move at 0 where the cost model prices it at nothing and reads a
- * pin with no prompt size as one that holds no rewrite to price, so a pin with a drop and no size pays the drop's cost
- * alone. A pin that no round can move reads no cost and keeps its other figures: one that holds state on its account,
- * whose flag and bind the figures carry, and one whose pool holds no destination for it by `hasDestination`.
- */
-const moveFiguresOf = (pin: Parameters<typeof droppedThinkingOf>[0], tokens: number | null, ttlMs: number): Pick<AgentContext, MoveMembers> => {
-  const pinKey = pinKeyFor(pin.keyId, pin.sessionId, pin.agentId, pin.model);
-  const turn = boundTurnAt(pinKey, NOW);
-  const dropped = droppedThinkingOf(pin, NOW);
-  const client = CLIENTS[pin.keyId] ?? null;
-  const drop = dropSizeOf(dropped, pin.model, client, ttlMs);
-  const size = moveSizeOf(tokens, dropped, drop);
-  const dropCost = drop === null ? null : modelWeekRewriteOf(drop, pin.model, client, ttlMs);
+type MoveMembers = 'accountBound' | 'bind';
+/** A pin's flag of held account state and its bind. A shedding round leaves a pin that holds such state out. */
+const moveFiguresOf = (pin: { agentId: string; keyId: string; model: string; sessionId: string }): Pick<AgentContext, MoveMembers> => {
+  const turn = boundTurnAt(pinKeyFor(pin.keyId, pin.sessionId, pin.agentId, pin.model), NOW);
   return {
     accountBound: turn !== null,
     // The story reads the bound turn's account state as a document in its first message, the one message of a
     // session's first turn.
     bind: turn === null ? null : { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 0, requestId: turn.id, since: turn.at },
-    moveCost: turn !== null || !hasDestination(pin.accountId, pin.keyId) ? null : size === null ? dropCost : modelWeekRewriteOf(size, pin.model, client, ttlMs),
-    moveDropCost: dropCost,
-    moveDropSize: drop,
-    moveSize: size,
   };
 };
-/** A row with no pin, which answers no flag of held account state, no bind and none of its move's figures. */
-const NO_MOVE: Pick<Session, MoveMembers> = { accountBound: null, bind: null, moveCost: null, moveDropCost: null, moveDropSize: null, moveSize: null };
+/** A row with no pin, which answers no flag of held account state and no bind. */
+const NO_MOVE: Pick<Session, MoveMembers> = { accountBound: null, bind: null };
 /** A pin's lane by the story's rule for its key's turns on its model, which the router stores on the pin. */
 const fastPin = (keyId: string, model: string): boolean => fastTurn(keyId, model, 'inference');
 /**
@@ -532,32 +480,33 @@ type UndatedLine = Omit<AgentContext, 'pinnedAt'> & Partial<Pick<AgentContext, '
  * A pin's line as the route answers it: warm until its last refresh plus its cache TTL, the refresh its caller names
  * and the TTL its session's entries live for (`pinCacheTtlOf`), its burn and dollars as folded priced on the pin's own
  * account and model, in that account's unit and window, as the row's are for the display pin, and its lane, its flag of
- * held account state and its move's figures as the row's are. Its burn folded at its last use unless its caller names
- * the instant, as the display pin's line takes its row's, since the route keeps one fold per pin, and the line serves
- * it decayed to the story's clock with that instant beside it.
+ * held account state and its bind as the row's are. Its burn folded at its last use unless its caller names the
+ * instant, as the display pin's line takes its row's, since the route keeps one fold per pin, and the line serves it
+ * decayed to the story's clock.
  */
 const pinLine = (
-  line: Omit<UndatedLine, keyof BurnFigures | 'cacheTtlMs' | 'fast' | MoveMembers | 'warm' | 'warmUntil'> & Partial<Pick<AgentContext, 'burnAt'>>,
+  line: Omit<UndatedLine, keyof BurnFigures | 'cacheTtlMs' | 'fast' | MoveMembers | 'warm' | 'warmUntil'> & { burnAt?: string | null },
   keyId: string,
   sessionId: string,
   folded: { burn: number | null; dollars: number | null },
   lastRefreshAt: string | null,
 ): UndatedLine => {
+  // The fold's instant is the mock's own input, which a spread of the line would carry into the answer.
+  const { burnAt, ...rest } = line;
   const cacheTtlMs = pinCacheTtlOf(sessionId);
   const unit = burnUnitOf(line.accountId);
-  const foldAt = line.burnAt === undefined ? line.lastUsedAt : line.burnAt;
+  const foldAt = burnAt === undefined ? line.lastUsedAt : burnAt;
   const factor = decayToNow(foldAt, keyId);
   const burn = unit === null || folded.burn === null ? null : folded.burn * factor;
   const warmUntil = warmUntilOf(lastRefreshAt, cacheTtlMs);
   return {
-    ...line,
+    ...rest,
     burn,
-    burnAt: servedBurnAt(foldAt),
     ...burnReadingOf(line.accountId, keyId, burn, unit),
     burnUsd: burnUsdOf(folded.dollars === null ? null : folded.dollars * factor, unit, line.model),
     cacheTtlMs,
     fast: fastPin(keyId, line.model),
-    ...moveFiguresOf({ accountId: line.accountId, agentId: line.agentId, keyId, model: line.model, sessionId }, line.lastInputTokens, cacheTtlMs),
+    ...moveFiguresOf({ agentId: line.agentId, keyId, model: line.model, sessionId }),
     warm: warmAt(warmUntil),
     warmUntil,
   };
@@ -717,7 +666,6 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
     lifecycle: null,
     pinned,
     burn,
-    burnAt: pinned ? servedBurnAt(burnAtRoll) : null,
     ...burnReadingOf(spec.accountId, spec.keyId, burn, unit),
     burnUsd: burnUsdOf(burnUsdRoll * factor, unit, spec.model),
     cacheTtlMs: pinned ? pinCacheTtlOf(sessionId) : null,
@@ -727,7 +675,7 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
     // Read off the display pin's line once the lines are written.
     ended: null,
     fast: pinned ? fastPin(spec.keyId, spec.model) : null,
-    ...(pinned ? moveFiguresOf({ accountId: spec.accountId, agentId: 'main', keyId: spec.keyId, model: spec.model, sessionId }, lastInputRoll, pinCacheTtlOf(sessionId)) : NO_MOVE),
+    ...(pinned ? moveFiguresOf({ agentId: 'main', keyId: spec.keyId, model: spec.model, sessionId }) : NO_MOVE),
     ...NO_MARK,
     shed: pinWrite?.shed ?? null,
     runwayBounded: null,
@@ -1128,7 +1076,6 @@ const writtenRow = (
     agentFacts: [],
     bind: line.bind,
     burn: line.burn,
-    burnAt: line.burnAt,
     burnEquivalent: line.burnEquivalent,
     burnUnit: line.burnUnit,
     burnUsd: line.burnUsd,
@@ -1154,10 +1101,6 @@ const writtenRow = (
     lifecycle: null,
     ...NO_MARK,
     model: line.model,
-    moveCost: line.moveCost,
-    moveDropCost: line.moveDropCost,
-    moveDropSize: line.moveDropSize,
-    moveSize: line.moveSize,
     pinned: true,
     pinnedAt: agentContexts.find((l) => l.agentId === line.agentId && l.model === line.model)!.pinnedAt,
     // The placement the router's ledger holds for the pin, which the listing counts with the routing log's.
@@ -1181,7 +1124,6 @@ const ledgerOnlyRow = (fields: Pick<Session, 'accountId' | 'historical' | 'keyGe
   agentFacts: [],
   agentId: null,
   burn: null,
-  burnAt: null,
   burnEquivalent: null,
   burnUnit: null,
   burnUsd: null,
