@@ -543,6 +543,7 @@ test('the status sentence covers a member without an account and an order withou
   assert.equal(read(at(pool('pace', 'allow', [member('ghost', 0)]), 'active')), 'Active: ghost takes every fresh session.');
   assert.deepEqual(linked(at(pool('pace', 'allow', [member('ghost', 0)]), 'active')), []);
   assert.equal(read(at(pool('pace', 'allow', [member('ghost', 0), member('plan', 0, 'cooldown')]), 'degraded')), 'Degraded: no listed member takes fresh sessions.');
+  assert.equal(read(at(pool('pace', 'allow', [{ ...member('ghost', 0), line: 'at_ceiling' }]), 'active')), 'Active: no listed member takes fresh sessions.', 'the one member stands at its ceiling, whatever the list lacks');
 });
 
 test('under never an overage window holds a member past its cooldown or budget', () => {
@@ -614,6 +615,13 @@ test('while the accounts are unread the status sentence says only what the verdi
   assert.equal(read(degraded), `Degraded: 1 of 2 members takes fresh sessions, and the next one goes to ${labelOf('plan')}.`);
   assert.equal(read(single), `Active: ${labelOf('plan')} takes every fresh session.`);
   assert.equal(read(exhausted, cooled), `Exhausted: no member can take a request until ${labelOf('over')}'s cooldown ends ${fmtRelative(hoursFromNow(1), NOW)}.`);
+});
+
+test('while the accounts are unread the count leaves out a member at a refusing line', () => {
+  const pair = at(pool('priority', 'allow', [{ ...member('plan', 0), line: 'at_ceiling' }, { ...member('over', 1), line: null }]), 'active');
+  assert.equal(read(pair, null), 'Active: 1 of 2 members takes fresh sessions.', 'the unread list places no member, so the count reads the served line');
+  const single = at(pool('pace', 'allow', [{ ...member('plan', 0), line: 'at_ceiling' }]), 'active');
+  assert.equal(read(single, null), 'Active: no member takes a fresh session right now.', 'the one member stands at its ceiling');
 });
 
 test("a pool's regimes read in the cost file's order", () => {

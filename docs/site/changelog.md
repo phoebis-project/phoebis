@@ -18,6 +18,9 @@ the first release, 0.1.0.
   `GET /api/oauth/organizations/{id}/referral/eligibility` write their line at `debug` ([The
   records](claude-ai-features.md#the-records)), where the releases up to 0.5.0 write each at `info` under a key that
   resolved.
+- On the Pools card, while the account list is unread, its read failed or the list lacks the member, the status sentence
+  leaves a member at a line that refuses a fresh session out of its count of the members that take fresh sessions
+  ([Pools](console.md#pools)), where release 0.5.0, the first that serves the line, counts such a member.
 
 ## 0.5.0
 
