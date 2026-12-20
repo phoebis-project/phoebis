@@ -1626,7 +1626,7 @@ function warmthOf(r: RequestLog, rowLane: string): { cause: string; warmth: 'col
  */
 function cycleStands(spec: Spec, accountId: string, pool: PoolSeed): boolean {
   if ((spec.pinPace?.cycleMs ?? null) !== null) return true;
-  return [...pins.values()].some((p) => p.accountId === accountId && p.cycleMs !== null && spec.at - p.lastUsedAt <= pool.affinityTtlSeconds * 1_000);
+  return [...pins.values()].some((p) => p.accountId === accountId && p.cycleMs !== null && spec.at - lastUseOf(p, spec.at) <= pool.affinityTtlSeconds * 1_000);
 }
 
 /** A booking's reservation and the reserve step that names its facts. */
