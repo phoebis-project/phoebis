@@ -429,8 +429,9 @@ export function poolStatusSentence(pool: Pool, accounts: Account[] | null, now: 
   const next = tiers.find((tier) => tier.next.length > 0)?.next ?? [];
   // An eligible member that the order places names a next unless a line refuses it, so a pool whose eligible members
   // each stand at such a line reads this sentence too, a pool of one member among them. That holds for a pool of one
-  // member that the list lacks as well: the page hands over the list that it kept after a failed refresh, which can lack
-  // the member, and a refused member there would otherwise read as taking every fresh session.
+  // member that the list lacks as well: the Pools page hands over the list that it kept after a failed refresh, which
+  // can lack the member, and a refused member there would otherwise read as taking every fresh session. A pool of one
+  // member that the list lacks and no line refuses has no placement and names the member.
   const placed = tiers.some((tier) => tier.placements.some((p) => p.ineligible === null));
   if (next.length === 0 && (members > 1 || placed || taking === 0)) return say([{ text: 'no listed member takes fresh sessions.' }]);
   if (members === 1) return say([nameOf(eligible[0].accountId), { text: ' takes every fresh session.' }]);
