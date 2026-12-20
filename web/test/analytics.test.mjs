@@ -325,16 +325,6 @@ test('an account is sized for the plan chart when the router prices its stored t
   assert.deepEqual([...d.sizedAccounts([...ONE_WINDOW_ACCOUNTS, ...gated], ONE_WINDOW)].sort(), ['bare', 'max5', 'pro', 'stored', 'teamseat']);
 });
 
-test('an account is sized on a window only when its listed tier has a capacity there, as the shed preview reads the 5-hour one', () => {
-  assert.deepEqual([...d.sizedAccounts(SIZED_ACCOUNTS, SIZED_COSTS, 'five_hour')].sort(), ['bare', 'stored']);
-  assert.deepEqual(
-    [...d.sizedAccounts(ONE_WINDOW_ACCOUNTS, ONE_WINDOW, 'five_hour')].sort(),
-    ['bare', 'max5', 'stored'],
-    'the sessions route reads no burn for a pin of a tier with no 5-hour capacity, so the preview leaves it out',
-  );
-  assert.deepEqual([...d.sizedAccounts(ONE_WINDOW_ACCOUNTS, ONE_WINDOW, 'seven_day')].sort(), ['bare', 'pro', 'stored'], 'the window named is the one read');
-});
-
 test('a burn read where the shares do not answer reads no accounts, so a failed account read leaves it whole, and the filters travel with it', async () => {
   const sent = [];
   const source = {

@@ -1,7 +1,7 @@
 import type { Api } from '@/api/client';
 import type { Account, AccountRollup, AnalyticsGroup, AnalyticsPoint, AnalyticsQuery, BurnGroup, BurnPoint, BurnUnit, FundedSum, HeldPoint, MemberLine, PinMigrationReason, PinReleaseReason, Placement, PlacementRow, Reconciliation, RewritesAnswer, SubscriptionCosts, WindowSample } from '@/api/types';
 import type { AnalyticsAddress } from '@/lib/address';
-import { MODEL_WEEK_TIERS, tierCapacity, type CostWindow, type FiguredPoint } from '@/lib/costs';
+import { MODEL_WEEK_TIERS, type FiguredPoint } from '@/lib/costs';
 import { has, lookup } from '@/lib/counts';
 import { earlierHolderLabel, fmtCompact, fmtInt, fmtPct, fmtShare, fmtUsd, fmtWeek, joinPresent, parseKeyLifetime, plural, weekShort } from '@/lib/format';
 import { planLabel, pricedTier } from '@/lib/quota';
@@ -248,14 +248,13 @@ function burnLabelOf(groupBy: BurnGroup, key: string): string {
  * The accounts the router prices a tier for (`pricedTier`), whose stored tier the cost model lists, matched as the
  * ledger matches it: as stored, then with the `default_` prefix taken off or put on, since only one spelling has been
  * seen on the wire. The plan chart reads a listed tier as sized and draws a window it has no capacity on as model
- * unlisted. With `window`, a tier sizes an account only where it has a capacity on that window, as the shed preview
- * needs for the 5-hour window: the sessions route reads no burn for a pin of a tier without one.
+ * unlisted.
  */
-export function sizedAccounts(accounts: Account[], costs: SubscriptionCosts, window?: CostWindow): Set<string> {
+export function sizedAccounts(accounts: Account[], costs: SubscriptionCosts): Set<string> {
   const sizes = (a: Account) => {
     if (a.subscription === null) return false;
     const priced = pricedTier(a.subscription.plan, a.subscription.rateLimitTier, costs);
-    return priced.tier !== null && (window === undefined || tierCapacity(costs, priced.tier, window) !== null);
+    return priced.tier !== null;
   };
   return new Set(accounts.filter(sizes).map((a) => a.id));
 }
