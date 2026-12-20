@@ -12,8 +12,7 @@ import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './
 import { ceilingOn, windowFitOf } from './fit';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, keyById, poolById, servedFigures } from './pools';
-import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
-import { drawnWindows } from './rewrite';
+import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, drawnWindows, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, tablesFor } from './samples';
 import { HOUR, MINUTE, NOW, ago, ahead, iso, startOfHour } from './time';
@@ -447,7 +446,7 @@ export function standingRunwayOf(
   account: Account | undefined,
   now: number,
 ): Pick<Session, 'runwayBounded' | 'runwayMs'> {
-  if (model === null || pool === undefined || account === undefined || isPaidSource(account)) return { runwayBounded: null, runwayMs: null };
+  if (model === null || pool === undefined || account === undefined || isPaidSource(account)) return NO_RUNWAY;
   const held = readWindows(lastReadingOf(account));
   const end = endOf(account, now);
   const runways = drawnWindows(model).flatMap((window) => {
@@ -455,10 +454,10 @@ export function standingRunwayOf(
     if (reading === undefined || reading.utilization === null) return [];
     const { runwayMs } = windowFitOf({ reserved: null, utilization: reading.utilization }, ceilingOn(pool, window), 0, reading.burn ?? 0);
     const walls = [reading.resetsAt === null ? null : Date.parse(reading.resetsAt), end].filter((at): at is number => at !== null && at > now);
-    const binds = runwayMs === 0 || (runwayMs !== null && (walls.length === 0 || now + runwayMs < Math.min(...walls)));
+    const binds = runwayMs !== null && now + runwayMs < Math.min(...walls);
     return [binds ? runwayMs : null];
   });
-  if (runways.length === 0) return { runwayBounded: null, runwayMs: null };
+  if (runways.length === 0) return NO_RUNWAY;
   const bound = runways.filter((r): r is number => r !== null);
   return bound.length === 0 ? { runwayBounded: false, runwayMs: null } : { runwayBounded: true, runwayMs: Math.min(...bound) };
 }
@@ -485,22 +484,20 @@ type UndatedLine = Omit<AgentContext, 'pinnedAt'> & Partial<Pick<AgentContext, '
  * decayed to the story's clock.
  */
 const pinLine = (
-  line: Omit<UndatedLine, keyof BurnFigures | 'cacheTtlMs' | 'fast' | MoveMembers | 'warm' | 'warmUntil'> & { burnAt?: string | null },
+  line: Omit<UndatedLine, keyof BurnFigures | 'cacheTtlMs' | 'fast' | MoveMembers | 'warm' | 'warmUntil'>,
   keyId: string,
   sessionId: string,
-  folded: { burn: number | null; dollars: number | null },
+  folded: { at?: string | null; burn: number | null; dollars: number | null },
   lastRefreshAt: string | null,
 ): UndatedLine => {
-  // The fold's instant is the mock's own input, which a spread of the line would carry into the answer.
-  const { burnAt, ...rest } = line;
   const cacheTtlMs = pinCacheTtlOf(sessionId);
   const unit = burnUnitOf(line.accountId);
-  const foldAt = burnAt === undefined ? line.lastUsedAt : burnAt;
+  const foldAt = folded.at === undefined ? line.lastUsedAt : folded.at;
   const factor = decayToNow(foldAt, keyId);
   const burn = unit === null || folded.burn === null ? null : folded.burn * factor;
   const warmUntil = warmUntilOf(lastRefreshAt, cacheTtlMs);
   return {
-    ...rest,
+    ...line,
     burn,
     ...burnReadingOf(line.accountId, keyId, burn, unit),
     burnUsd: burnUsdOf(folded.dollars === null ? null : folded.dollars * factor, unit, line.model),
@@ -543,6 +540,8 @@ const datedLines = (firstSeen: string | null, session: string, lines: readonly U
 const noRecipe = (): Session['keepalive'] => ({ agentId: null, cause: null, nextProbeAt: null });
 /** A pin no round marked, and a row with no pin. */
 const NO_MARK: Pick<Session, 'mark'> = { mark: null };
+/** A row that projects no runway. */
+const NO_RUNWAY: Pick<Session, 'runwayBounded' | 'runwayMs'> = { runwayBounded: null, runwayMs: null };
 /** A session whose companion reports no fact of it, or that no companion reports. */
 const NO_FACTS: SessionFacts = { branch: null, cwd: null, project: null, repository: null, repositoryRoot: null, title: null };
 /**
@@ -678,8 +677,7 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
     ...(pinned ? moveFiguresOf({ agentId: 'main', keyId: spec.keyId, model: spec.model, sessionId }) : NO_MOVE),
     ...NO_MARK,
     shed: pinWrite?.shed ?? null,
-    runwayBounded: null,
-    runwayMs: null,
+    ...NO_RUNWAY,
     // A row's lines are written once the recipes exist, so every row starts with none, and its agents' facts with them.
     agentContexts: [],
     agentFacts: [],
@@ -1009,8 +1007,8 @@ const agentPinOf = (row: Session, i: number, r: KeepaliveRecipe & { accountId: s
   const own = { accountId: moved?.accountId ?? r.accountId, agentId: r.agentId, model: r.model };
   const ended = pinEndedOf(i, r, j);
   if (r.agentId === 'main') {
-    const line = { ...own, burnAt: fold?.at ?? null, effort: row.effort, ended, lastInputTokens: row.lastInputTokens, lastUsedAt: row.lastUsedAt ?? r.lastRequestAt, lifecycle: r.agentState, pinnedAt: row.pinnedAt };
-    return pinLine(line, row.keyId, row.sessionId, display, row.lastRefreshAt);
+    const line = { ...own, effort: row.effort, ended, lastInputTokens: row.lastInputTokens, lastUsedAt: row.lastUsedAt ?? r.lastRequestAt, lifecycle: r.agentState, pinnedAt: row.pinnedAt };
+    return pinLine(line, row.keyId, row.sessionId, { ...display, at: fold?.at ?? null }, row.lastRefreshAt);
   }
   const line = { ...own, effort: effortAt(j), ended, lastInputTokens: agentTokens(i, j), lastUsedAt: r.lastRequestAt, lifecycle: r.agentState, ...(moved === null ? {} : { pinnedAt: moved.at }) };
   return pinLine(line, row.keyId, row.sessionId, servedBeside(display, line, firstSighting.get(row) ?? null), line.lastUsedAt);
@@ -1106,8 +1104,7 @@ const writtenRow = (
     // The placement the router's ledger holds for the pin, which the listing counts with the routing log's.
     placements: 1,
     presenceAgeSeconds: row.presenceAgeSeconds ?? null,
-    runwayBounded: null,
-    runwayMs: null,
+    ...NO_RUNWAY,
     ...NO_STAMP,
     speed: null,
     warm: line.warm,

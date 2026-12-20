@@ -19,9 +19,9 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, reportsRenewal, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf, weekWindowOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
-import { drawnWindows, dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf, weekWindowOf } from './rewrite';
+import { dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf } from './rewrite';
 import { createRng } from './rng';
 import { round } from './round';
 import { TABLES } from './samples';
@@ -266,12 +266,6 @@ function settingsNow(pool: PoolSeed): RecordSettings {
   };
 }
 
-/**
- * The share an older window's reading walks back to where no attempt names it. A draw would move the story's
- * streams.
- */
-const OLDER_FACTOR = 0.8;
-
 /** Whether the decision sent an attempt: a placement, a renewal or a move. */
 const isDispatched = (spec: Spec) => spec.kind === 'placed' || spec.kind === 'renewed' || spec.kind === 'moved';
 
@@ -315,7 +309,7 @@ function readingsOf(spec: Spec, accountId: string): AttemptWindow[] {
   if (story) return story;
   const attempt = dispatchedAttempt(spec);
   if (attempt?.accountId === accountId && attempt.windows.length > 0 && attempt.upstreamStatus !== 429) return attempt.windows;
-  return oauthWindows(accountId, spec.at, () => OLDER_FACTOR);
+  return oauthWindows(accountId, spec.at, () => SERVED_FACTOR);
 }
 
 /** A failover's cause from the cooldown that failed it over, in the words its cooldown row carries. */
@@ -1915,8 +1909,7 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
   // whose request the relay ended before any attempt stamps its selection.
   const own = r.attempts.length > 0 ? pinStampOf(r, action === 'renewed') : spec.at;
   const stamp = kept ? Math.max(kept.stamp, own) : own;
-  const last = r.attempts.at(-1);
-  const endedAt = last !== undefined && reportsRenewal(r, action === 'renewed') ? attemptEnd(last) : undefined;
+  const endedAt = renewalEndOf(r, action === 'renewed');
   // The router's `renew` moves the lane and the refresh only where its verdict stamps the refresh, and the renewal
   // report of an answered probe stamps the refresh at the answer, on the row's lane.
   const probeAnsweredAt = r.kind === 'probe' && dispatched?.upstreamStatus === 200 ? answerAt(r, dispatched) : undefined;
@@ -2613,11 +2606,11 @@ function storySpecs(): Spec[] {
   const secondaryOnly = { nightly: 16, primary: 16 };
   const nightlyOnly = { overflow: 16, primary: 16, secondary: 16 };
   // Nightly's last minute before its spent window resets, as the reset hold reads it.
-  const spentNightly = (when: number) => withReading(oauthWindows('nightly', when, () => OLDER_FACTOR), '5h', 1);
+  const spentNightly = (when: number) => withReading(oauthWindows('nightly', when, () => SERVED_FACTOR), '5h', 1);
   // Studio's 5-hour reading where a hold reads it before any answer's head: the utilization the slow-down read.
-  const studioAt = (when: number, utilization: number) => ({ studio: withReading(oauthWindows('studio', when, () => OLDER_FACTOR), '5h', utilization) });
+  const studioAt = (when: number, utilization: number) => ({ studio: withReading(oauthWindows('studio', when, () => SERVED_FACTOR), '5h', utilization) });
   // Nightly's 7-day Fable window where the morning's Fable session runs it ahead of the walk back's even climb.
-  const nightlyAt = (when: number, utilization: number) => ({ nightly: withReading(oauthWindows('nightly', when, () => OLDER_FACTOR), '7d_fable', utilization) });
+  const nightlyAt = (when: number, utilization: number) => ({ nightly: withReading(oauthWindows('nightly', when, () => SERVED_FACTOR), '7d_fable', utilization) });
   // A pin's pace after one more gap. A gap at or over the work pool's burn average is a pause that folds nothing, and
   // any other moves the cycle toward the gap by one over the number of gaps folded with it, capped at eight, so the
   // cycle reads about the mean of the pin's last eight gaps.
@@ -2639,7 +2632,7 @@ function storySpecs(): Spec[] {
   // The spare rate before rounding: the router ties on the unrounded score, which burns set off the rounded one would
   // leave apart.
   const spareOf = (id: string): number => {
-    const pace = walkedPaceOf(id, tieAt, tieModel, poolById.get('all')!, OLDER_FACTOR);
+    const pace = walkedPaceOf(id, tieAt, tieModel, poolById.get('all')!, SERVED_FACTOR);
     return (pace.remaining - (pace.fableReservation ?? 0)) / pace.hours!;
   };
   const TIE_SCORE = 0.0002;
@@ -3856,7 +3849,7 @@ function buildEvents(): RoutingEvent[] {
   const pool = poolById.get('all')!;
   const annex = accountById.get('annex')!;
   const { nightlyCredits, overflowPaused, overflowState } = STORY_ACCOUNT_CHANGES;
-  const beforeReset = oauthWindows('primary', fiveHourReset - 1, () => OLDER_FACTOR).find((w) => w.id === '5h')?.utilization ?? null;
+  const beforeReset = oauthWindows('primary', fiveHourReset - 1, () => SERVED_FACTOR).find((w) => w.id === '5h')?.utilization ?? null;
   const undecodable = requestById.get('req_5e3c8a41-d27')!;
   const cutAttempt = undecodable.attempts[undecodable.attempts.length - 1];
   seeds.push(

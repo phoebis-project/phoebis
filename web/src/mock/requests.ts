@@ -57,6 +57,13 @@ const kindOf = (accountId: string): AccountKind => {
  * weeks, which no set bounds.
  */
 const shareWindowsOf = (accountId: string, model: string): string[] => [...sharedWindowsOf(accountId), ...modelWeeks(TABLES, model)];
+/** The plan windows a model draws: both shared windows, and a Fable model its week as well. */
+export const drawnWindows = (model: string): string[] => [...SHARED_WINDOWS, ...modelWeeks(TABLES, model)];
+/**
+ * The weekly window of `model`: its own week where it draws one, else the 7-day window. The router judges a request of
+ * the model at the lines in it, and the pick prices a pin's rewrite in it.
+ */
+export const weekWindowOf = (model: string): string => modelWeeks(TABLES, model)[0] ?? 'seven_day';
 
 /** The account tier an attempt lands under: the subscription's, none for an API key account. */
 const accountTier = (accountId: string): string | null => accountById.get(accountId)?.subscription?.rateLimitTier ?? null;
@@ -239,18 +246,24 @@ export const oauthWindows = (accountId: string, atMs: number, olderFactor: () =>
   return [...reported, storyReading(accountId, account.fableWindow, walkBack(account.fableWindow, atMs, () => 0.8), atMs)];
 };
 
+/** The readings of `windows` by window key, where a window with no key or no share has none. */
+const readingsByKey = (windows: AttemptWindow[]): Record<string, { reset: string | null; utilization: number }> => {
+  const readings: Record<string, { reset: string | null; utilization: number }> = {};
+  for (const w of windows) {
+    const name = WINDOW_KEY[w.id];
+    if (name !== undefined && w.utilization !== null) readings[name] = { reset: w.resetsAt, utilization: w.utilization };
+  }
+  return readings;
+};
+
 /**
  * A member's Pace figures for a request of `model` at `at`, off its plan windows walked back at `factor`, with no burn
  * and the reservation held, as the figure of the Fable line where `figureHeld` says so.
  */
 export const walkedPaceOf = (id: string, at: number, model: string, pool: PoolSeed, factor: number) => {
   // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
-  const readings: Record<string, { reset: string | null; utilization: number }> = {};
-  for (const w of oauthWindows(id, at, () => factor)) {
-    const name = WINDOW_KEY[w.id];
-    if (name !== undefined && w.utilization !== null) readings[name] = { reset: w.resetsAt, utilization: w.utilization };
-  }
-  const judged = modelWeeks(TABLES, model)[0] ?? 'seven_day';
+  const readings = readingsByKey(oauthWindows(id, at, () => factor));
+  const judged = weekWindowOf(model);
   return paceOf(accountById.get(id)!, at, model, { burns: {}, figure: figureHeld(pool, judged, openOn(pool, judged, readings)), readings, reserve: true });
 };
 
@@ -580,8 +593,11 @@ function servable(pool: PoolSeed | undefined, accountId: string, atMs: number, m
   return !(fast && creditsAt(accountId, atMs)?.blocked) && !budgetReachedAt(pool, accountId, atMs);
 }
 
-/** An account a request is handed to, or a story attempt's, walks its windows back at a fixed factor, not a draw. */
-const SERVED_FACTOR = 0.8;
+/**
+ * An account a request is handed to, or a story attempt's, walks its windows back at a fixed factor, not a draw, and so
+ * does a member that a decision reads where no attempt names it. A draw would move the story's streams.
+ */
+export const SERVED_FACTOR = 0.8;
 
 /** An attempt handed to `accountId` at `at`, which reads that account's kind, tier, usage-based class and windows. */
 const onAccount = (a: Attempt, accountId: string, at: number): Attempt => {
@@ -600,19 +616,16 @@ const onAccount = (a: Attempt, accountId: string, at: number): Attempt => {
  */
 const countRungOf = (id: string, pool: PoolSeed, model: string, windows: AttemptWindow[]): number => {
   if (kindOf(id) === 'api_key') return LADDER.indexOf('fits');
-  const planWindows = [...SHARED_WINDOWS, ...modelWeeks(TABLES, model)];
-  const readings = windows.flatMap((w) => {
-    const name = WINDOW_KEY[w.id];
-    return name !== undefined && w.utilization !== null && planWindows.includes(name) ? [{ name, utilization: w.utilization }] : [];
-  });
-  const fits = readings.every((x) => x.utilization < ceilingOn(pool, x.name));
-  return LADDER.indexOf(rungOf(fits ? 'fits' : 'least_bad', readings.every((x) => x.utilization < 1)));
+  const planWindows = drawnWindows(model);
+  const readings = Object.entries(readingsByKey(windows)).filter(([name]) => planWindows.includes(name));
+  const fits = readings.every(([name, x]) => x.utilization < ceilingOn(pool, name));
+  return LADDER.indexOf(rungOf(fits ? 'fits' : 'least_bad', readings.every(([, x]) => x.utilization < 1)));
 };
 
 /**
  * The order the engine takes a token count's members in, the order of a fresh placement that passes over the cap: the
  * best rung that the count's record reads (`countRungOf`), then the best tier, then under Pace the highest score off
- * the walk back, as `paceOf` works it. The rung reads `drawnWindows` on `drawn`, the drawn account's own windows where
+ * the walk back, as `paceOf` works it. The rung reads `drawnReadings` on `drawn`, the drawn account's own windows where
  * its attempt answered no 429, and the walk back on each other member. The record's `readingsOf` reads the same where
  * the count lands on `drawn`. Where it lands on another member, the record reads `drawn` by the walk back as well, so
  * its rung there can differ from the one this order read. A count takes no slot, so no cap passes a member over for it
@@ -625,7 +638,7 @@ const countRungOf = (id: string, pool: PoolSeed, model: string, windows: Attempt
  * the whole Fable room of a member open to it (`openOn`), and the forecast of a closed one, which reads no Fable burn
  * here.
  */
-function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string, nightlyInOverage: boolean, drawnWindows: AttemptWindow[] | null): string[] {
+function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string, nightlyInOverage: boolean, drawnReadings: AttemptWindow[] | null): string[] {
   const pool = poolById.get(poolId);
   if (!pool) return ids;
   const tierOf = (id: string): number[] => {
@@ -637,7 +650,7 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
     if (kindOf(id) === 'api_key') return 0;
     return walkedPaceOf(id, atMs, model, pool, SERVED_FACTOR).score;
   };
-  const windowsOf = (id: string) => (id === drawn && drawnWindows !== null ? drawnWindows : oauthWindows(id, atMs, () => SERVED_FACTOR));
+  const windowsOf = (id: string) => (id === drawn && drawnReadings !== null ? drawnReadings : oauthWindows(id, atMs, () => SERVED_FACTOR));
   const ranked = ids.map((id) => ({ id, rung: countRungOf(id, pool, model, windowsOf(id)), score: scoreOf(id), tier: tierOf(id) }));
   ranked.sort((x, y) => x.rung - y.rung || compareTiers(x.tier, y.tier) || y.score - x.score);
   return ranked.map((x) => x.id);
@@ -725,14 +738,14 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // Drawn ahead of the hand-off, since a token count's order reads the drawn account's windows. The lines up to the
     // attempt draw nothing, so the stream keeps its order.
     const durationMs = last && finalStatus === 200 ? rng.int(900, 22_000) : rng.int(120, 900);
-    const drawnWindows = oauthWindows(drawnId, cursor);
+    const drawnReadings = oauthWindows(drawnId, cursor);
     // Secondary serves Sonnet 4.5 alone, so it takes a request only as its last attempt, where the request is the
     // Sonnet 4.5 turn it serves rather than the model the lane drew. A token count goes where the engine's order puts
     // it at any attempt, since the pick that order follows reads secondary beside the others. The order reads the drawn
     // account by its own windows, and by the walk back behind a 429. The record reads the drawn account the same way
     // where the count lands on it, and by the walk back where the count lands on another member (`countOrder`).
     const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
-    const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnWindows)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
+    const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnReadings)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
     if (handedTo === undefined) ended = true;
     // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
     const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
@@ -741,7 +754,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     if (!drawnEnded) drawnTrail.push(drawnTo ?? drawnId);
     const accountId = handedTo ?? drawnId;
     // A head reads the account's windows as they stand, a 429's as much as any other.
-    const windows = accountId === drawnId ? drawnWindows : oauthWindows(accountId, cursor, () => SERVED_FACTOR);
+    const windows = accountId === drawnId ? drawnReadings : oauthWindows(accountId, cursor, () => SERVED_FACTOR);
     const rateLimitHit = upstreamStatus === 429;
     // The stop reason, the speed and the geography come with the message of an answer, and neither an error document
     // nor a token count's `{"input_tokens":7}` carries one of them.
@@ -2304,19 +2317,25 @@ const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean =>
  * on a pin it did not place. A count sends no report, and neither does a request that the relay answered itself
  * (`answeredByRelay`), since each call of `Relay::unreadable` returns ahead of `Renewal::send`.
  */
-export const reportsRenewal = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): boolean => {
+const reportsRenewal = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): boolean => {
   const last = r.attempts[r.attempts.length - 1];
   return r.kind !== 'count_tokens' && !answeredByRelay(r) && (last.upstreamStatus === 200 || (renews && RELEASING_STATUSES.includes(last.upstreamStatus)));
 };
 /**
+ * The end of a request's last attempt where the relay reports a renewal there (`reportsRenewal`), with `renews` as that
+ * function reads it, and none where the request holds no attempt or the relay reports none.
+ */
+export const renewalEndOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): number | undefined => {
+  const last = r.attempts.at(-1);
+  return last !== undefined && reportsRenewal(r, renews) ? attemptEnd(last) : undefined;
+};
+/**
  * The instant a request leaves its pin's last use at, where `renews` says the pin stood before the request: the end of
- * its last attempt where the relay reports a renewal there (`reportsRenewal`), since the router stamps the pin again
+ * its last attempt where the relay reports a renewal there (`renewalEndOf`), since the router stamps the pin again
  * with that report, and the start of its last attempt otherwise, the selection's own stamp.
  */
-export const pinStampOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): number => {
-  const last = r.attempts[r.attempts.length - 1];
-  return reportsRenewal(r, renews) ? attemptEnd(last) : Date.parse(last.startedAt);
-};
+export const pinStampOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): number =>
+  renewalEndOf(r, renews) ?? Date.parse(r.attempts[r.attempts.length - 1].startedAt);
 /** The row under `key` as a selection at `at` reads it (`pinReadAt`), where a row the read finds swept is gone. */
 function readPinRow<T extends { at: number }>(rows: Map<string, T>, key: string, ttlMs: number, at: number): { read: PinRead; row: T | undefined } {
   const held = rows.get(key);

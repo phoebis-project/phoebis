@@ -251,11 +251,7 @@ function burnLabelOf(groupBy: BurnGroup, key: string): string {
  * unlisted.
  */
 export function sizedAccounts(accounts: Account[], costs: SubscriptionCosts): Set<string> {
-  const sizes = (a: Account) => {
-    if (a.subscription === null) return false;
-    const priced = pricedTier(a.subscription.plan, a.subscription.rateLimitTier, costs);
-    return priced.tier !== null;
-  };
+  const sizes = (a: Account) => a.subscription !== null && pricedTier(a.subscription.plan, a.subscription.rateLimitTier, costs).tier !== null;
   return new Set(accounts.filter(sizes).map((a) => a.id));
 }
 

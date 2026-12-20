@@ -1,20 +1,12 @@
-import { equivalentIn, modelWeeks, type Usage } from '@/lib/costs';
+import { equivalentIn, type Usage } from '@/lib/costs';
 import { servingAttempt } from '@/lib/dimensions';
-import { SHARED_WINDOWS } from './accounts';
 import { REQUESTS, bindsThinking } from './requests';
-import { TABLES, tablesFor } from './samples';
+import { tablesFor } from './samples';
 import { HOUR } from './time';
 
 // The routing log's rounds price a pin's move here: its rewrite at the destination, the thinking that it drops and the
 // size that a round divides the pin's burn by.
 
-/** The plan windows a model draws: both shared windows, and a Fable model its week as well. */
-export const drawnWindows = (model: string): string[] => [...SHARED_WINDOWS, ...modelWeeks(TABLES, model)];
-/**
- * The weekly window of `model`: its own week where it draws one, else the 7-day window. The router judges a request of
- * the model at the lines in it, and the pick prices a pin's rewrite in it.
- */
-export const weekWindowOf = (model: string): string => modelWeeks(TABLES, model)[0] ?? 'seven_day';
 const proWeekOf = (usage: Usage, model: string, client: string | null): number | null => equivalentIn(tablesFor(client), model, usage, false);
 /** A cache write of `tokens` at the TTL `ttlMs`, on the row the router books for that TTL. */
 const cacheWriteOf = (tokens: number, ttlMs: number): Usage => ({ cacheRead: 0, cacheWrite1h: ttlMs >= HOUR ? tokens : 0, cacheWrite5m: ttlMs >= HOUR ? 0 : tokens, input: 0, output: 0 });

@@ -199,7 +199,7 @@ function runwayOf(placement: Placement, entry: RegimeFit | null): number {
 
 /** A member's entry under `regime`: the entry of that name, the base entry where the list lacks it, and none where
  *  the router answers no list. */
-export function regimeFitOf(member: Pick<PoolMember, 'regimeFits'> | undefined, regime: string | null): RegimeFit | null {
+function regimeFitOf(member: Pick<PoolMember, 'regimeFits'> | undefined, regime: string | null): RegimeFit | null {
   const fits = member?.regimeFits ?? null;
   if (fits === null) return null;
   return fits.find((f) => f.regime === regime) ?? fits.find((f) => f.regime === null) ?? null;
@@ -417,23 +417,16 @@ export function poolStatusSentence(pool: Pool, accounts: Account[] | null, now: 
   }
   const members = pool.members.length;
   const eligible = pool.members.filter((m) => m.eligible === 'eligible');
-  if (eligible.length === 0) return say([{ text: 'no member takes a fresh session right now.' }]);
   // The count leaves out each eligible member at a line that refuses a fresh session. It reads the line that the route
   // serves on the member, whatever the account list holds, since the order places no member that the list lacks.
   const taking = eligible.filter((m) => !refusedAt(pool, m)).length;
+  if (taking === 0 && (accounts === null || eligible.length === 0)) return say([{ text: 'no member takes a fresh session right now.' }]);
   const count = taking === members ? `all ${members} members take fresh sessions` : `${taking} of ${members} members ${noun(taking, 'takes', 'take')} fresh sessions`;
-  if (accounts === null) {
-    if (taking === 0) return say([{ text: 'no member takes a fresh session right now.' }]);
-    return say([{ text: members === 1 ? "the pool's one member takes every fresh session." : `${count}.` }]);
-  }
+  if (accounts === null) return say([{ text: members === 1 ? "the pool's one member takes every fresh session." : `${count}.` }]);
   const next = tiers.find((tier) => tier.next.length > 0)?.next ?? [];
-  // An eligible member that the order places names a next unless a line refuses it, so a pool whose eligible members
-  // each stand at such a line reads this sentence too, a pool of one member among them. That holds for a pool of one
-  // member that the list lacks as well: the Pools page hands over the list that it kept after a failed refresh, which
-  // can lack the member, and a refused member there would otherwise read as taking every fresh session. A pool of one
-  // member that the list lacks and no line refuses has no placement and names the member.
-  const placed = tiers.some((tier) => tier.placements.some((p) => p.ineligible === null));
-  if (next.length === 0 && (members > 1 || placed || taking === 0)) return say([{ text: 'no listed member takes fresh sessions.' }]);
+  // A pool of one member names that member unless a line refuses it, whether or not the list holds it, since the Pools
+  // page hands over the list that it kept after a failed refresh, which can lack the member.
+  if (next.length === 0 && (members > 1 || taking === 0)) return say([{ text: 'no listed member takes fresh sessions.' }]);
   if (members === 1) return say([nameOf(eligible[0].accountId), { text: ' takes every fresh session.' }]);
   return say([{ text: `${count}, and the next one goes to ` }, ...listOf(next.map(nameOf)), { text: '.' }]);
 }
