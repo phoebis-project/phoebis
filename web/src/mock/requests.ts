@@ -612,16 +612,18 @@ const countRungOf = (id: string, pool: PoolSeed, model: string, windows: Attempt
 /**
  * The order the engine takes a token count's members in, the order of a fresh placement that passes over the cap: the
  * best rung that the count's record reads (`countRungOf`), then the best tier, then under Pace the highest score off
- * the walk back, as `paceOf` works it. The rung reads `drawnWindows` on `drawn`, the windows of the attempt's head where
- * it answered no 429, and the walk back on each other member, as the record's `readingsOf` reads them. A count takes no
- * slot, so no cap passes a member over for it and a draw cannot stand where the engine picks another. Nightly reads in
- * overage strictly after the first head it took behind its spend cap's raise (`inOverageAt`), the evidence the router
- * reads. A draw cannot know a head that a later draw places, so the draws read the raise, and the pass behind
- * `RENEWED_ON_PIN` orders a count that starts ahead of that head again with nightly outside its overage, so a count's
- * order and its record read nightly's overage from one instant. An API key shares its tier with no other member here,
- * so it keeps the pool's order, and outside Pace the drawn account leads its tier. On a pool that protects the Fable
- * allowance, the score of a 7-day request holds back the whole Fable room of a member open to it (`openOn`), and the
- * forecast of a closed one, which reads no Fable burn here.
+ * the walk back, as `paceOf` works it. The rung reads `drawnWindows` on `drawn`, the drawn account's own windows where
+ * its attempt answered no 429, and the walk back on each other member. The record's `readingsOf` reads the same where
+ * the count lands on `drawn`. Where it lands on another member, the record reads `drawn` by the walk back as well, so
+ * its rung there can differ from the one this order read. A count takes no slot, so no cap passes a member over for it
+ * and a draw cannot stand where the engine picks another. Nightly reads in overage strictly after the first head it
+ * took behind its spend cap's raise (`inOverageAt`), the evidence the router reads. A draw cannot know a head that a
+ * later draw places, so the draws read the raise, and the pass behind `RENEWED_ON_PIN` orders a count that starts ahead
+ * of that head again with nightly outside its overage, so a count's order and its record read nightly's overage from
+ * one instant. An API key shares its tier with no other member here, so it keeps the pool's order, and outside Pace the
+ * drawn account leads its tier. On a pool that protects the Fable allowance, the score of a 7-day request holds back
+ * the whole Fable room of a member open to it (`openOn`), and the forecast of a closed one, which reads no Fable burn
+ * here.
  */
 function countOrder(ids: string[], poolId: string, atMs: number, model: string, drawn: string, nightlyInOverage: boolean, drawnWindows: AttemptWindow[] | null): string[] {
   const pool = poolById.get(poolId);
@@ -727,7 +729,8 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // Secondary serves Sonnet 4.5 alone, so it takes a request only as its last attempt, where the request is the
     // Sonnet 4.5 turn it serves rather than the model the lane drew. A token count goes where the engine's order puts
     // it at any attempt, since the pick that order follows reads secondary beside the others. The order reads the drawn
-    // account's own windows as the record reads an attempt's, and the walk back behind a 429.
+    // account by its own windows, and by the walk back behind a 429. The record reads the drawn account the same way
+    // where the count lands on it, and by the walk back where the count lands on another member (`countOrder`).
     const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
     const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnWindows)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
     if (handedTo === undefined) ended = true;
