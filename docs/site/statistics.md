@@ -554,8 +554,9 @@ does not name takes the tier its id names after `claude-` when `tier_order` list
 A new model is one weight line and its `model_tier` entry, in the revision in force at its first request and in each
 later one: the weight is its plain input rate in percent of the Pro 7-day window per million tokens, measured outside
 the band through the headless client (`sdk-cli`), times 0.9, or times 1.125 when the measurement ran through an
-interactive one. An operator who cannot wait for a release copies the shipped file, adds both lines and points
-`stats.subscription_costs_path` at the copy.
+interactive one. The entry of 2026-12-21T19:00:00Z takes half that weight, and a rate measured from 2026-12-21T19:00:00Z
+to 2027-01-04T00:00:00Z reads half, so it is doubled before the factor gives the full weight. An operator who cannot
+wait for a release copies the shipped file, adds both lines and points `stats.subscription_costs_path` at the copy.
 
 ## Body capture
 
