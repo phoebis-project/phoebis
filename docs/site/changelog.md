@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.5.2
 
 - The shipped subscription cost model halves each model's weight from 2026-12-21T19:00:00Z to 2027-01-04T00:00:00Z, the
   period of the upstream's [holiday 2026 usage
