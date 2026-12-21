@@ -3,6 +3,16 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- The shipped subscription cost model halves each model's weight from 2026-12-21T19:00:00Z to 2027-01-04T00:00:00Z, the
+  period of the upstream's [holiday 2026 usage
+  promotion](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion), which counts plan usage at
+  half its rate ([Plan meter](statistics.md#plan-meter)). The ledger's rows of the period price at the halved weights at
+  their next read, where the releases up to 0.5.1 price them at the full weights and read each share at about twice the
+  meter. An operator with a file at `stats.subscription_costs_path` adds the two entries to that file, since the file
+  replaces the whole list.
+
 ## 0.5.1
 
 - A keepalive probe carries the items that the restoration gave the turn it replays ([The

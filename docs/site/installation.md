@@ -108,7 +108,7 @@ With both price files left uninstalled, `check-config` names the shipped revisio
 
 ```text
 api prices: built in (3 revisions, in force 2026-11-09T18:30:00Z, 12 models), since /etc/phoebis/api_prices.yaml was not found
-subscription costs: built in (1 revision, in force 2026-10-05, 11 weighted models, 3 account tiers, 1 regime: interactive), since /etc/phoebis/subscription_costs.yaml was not found
+subscription costs: built in (3 revisions, in force 2026-12-21T19:00:00Z, next 2027-01-04T00:00:00Z, 11 weighted models, 3 account tiers, 1 regime: interactive), since /etc/phoebis/subscription_costs.yaml was not found
 ```
 
 While a file holds an entry that takes effect after the one in force, its line adds `next {date}` after the entry in

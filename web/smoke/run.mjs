@@ -32464,7 +32464,8 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
     results.push({ name: '/sessions no sentence of the cost reference, its titles among them, carries a semicolon', ok: said.length === 0, missing: said.map((t) => t.slice(0, 160)) });
   }
   {
-    // The earlier price entry, chosen on the select: every tab redraws at it, and the one cost entry stays.
+    // The earlier price entry, chosen on the select: every tab redraws at it, and the cost entry in force stays, since
+    // it holds on that date too.
     const earlier = wired.apiPrices.revisions[0];
     const later = pricesAt;
     const tabText = async (label) => {
@@ -32487,7 +32488,7 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
     const drawn = [...(main.find((r) => nameOf(r) === changed?.model)?.children ?? [])].slice(1).map((td) => td.textContent?.trim());
     const chip = chipsOf(dlg)[0]?.[0];
     results.push({
-      name: '/sessions the Revision select redraws the API prices at an earlier entry, its models and cells, the chip naming it, and the plan rates at the one cost entry',
+      name: '/sessions the Revision select redraws the API prices at an earlier entry, its models and cells, the chip naming it, and the plan rates at the cost entry in force on both dates',
       ok:
         earlier.effective !== later.effective &&
         revisionSelect(dlg)?.value === earlier.effective &&
@@ -32497,7 +32498,7 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
         changed !== undefined &&
         JSON.stringify(drawn) === JSON.stringify(usdCells(changed)) &&
         chip === `API prices, effective ${effectiveLabel(earlier.effective)}, ${wired.apiPrices.source}` &&
-        wired.subscriptionCosts.revisions.length === 1 &&
+        revisionAt(wired.subscriptionCosts.revisions, earlier.effectiveDate) === costsAt &&
         ratesAfter === ratesBefore,
       missing: [revisionSelect(dlg)?.value ?? 'no select', `${main.length} rows against ${earlier.models.length}`, JSON.stringify(dropped), changed?.model ?? 'no changed model', JSON.stringify(drawn), String(chip), String(ratesAfter === ratesBefore)],
     });
@@ -32745,8 +32746,9 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
   }
 
   // A pending price entry dated 2099, one model short of the entry in force so the tab tells the two apart: the select
-  // lists it first, marked next and unselected, beside the story's own held entry of 2026-10-09, and the dialog opens on
-  // the entry in force. The held entry carries an instant, whose time reads in the viewer's zone, UTC under the smoke.
+  // lists it first, marked next and unselected, beside the story's own held entries, the price one of 2026-10-09 and the
+  // cost ones of 2026-10-12 and 2026-10-25, and the dialog opens on the entry in force. The story's held entries carry an
+  // instant, whose time reads in the viewer's zone, UTC under the smoke.
   {
     const { getSettings } = api;
     const pendingDate = '2099-01-01';
@@ -32777,7 +32779,7 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
         options[0]?.value === pendingDate &&
         options[0].text === `${effectiveLabel(pendingDate)} (next)` &&
         !options[0].selected &&
-        JSON.stringify(options.filter((o) => o.text.endsWith(' (next)')).map((o) => [o.value, o.text])) === JSON.stringify([[pendingDate, `${effectiveLabel(pendingDate)} (next)`], ['2026-10-09T18:30:00Z', 'Oct 09, 2026, 18:30 (next)']]) &&
+        JSON.stringify(options.filter((o) => o.text.endsWith(' (next)')).map((o) => [o.value, o.text])) === JSON.stringify([[pendingDate, `${effectiveLabel(pendingDate)} (next)`], ['2026-10-25T00:00:00Z', 'Oct 25, 2026, 00:00 (next)'], ['2026-10-12T19:00:00Z', 'Oct 12, 2026, 19:00 (next)'], ['2026-10-09T18:30:00Z', 'Oct 09, 2026, 18:30 (next)']]) &&
         listed === prices.length &&
         chip === `API prices, effective ${effectiveLabel(pricesAt.effective)}, ${wired.apiPrices.source}`,
       missing: [select?.value ?? 'no select', JSON.stringify(options), `${listed} rows against ${prices.length}`, String(chip)],
@@ -33239,16 +33241,16 @@ const showSetup = async (page, label) => {
   // The two cost files' rows open on the shipped table's words, since both captured tables read `shipped` beside the
   // two paths the mock's `SETTINGS_WIRE` configures.
   // Each cost file's row carries its date in force and its revision count, read off the captured revisions through the
-  // page's own label, and the price file's row then names the entry it holds next, whose date and time the check of a
-  // pending price entry reads. The three keepalive limits read on the Sessions page beside their counts, so About
-  // carries none of them. The session lines' words, 1d and 1h, are the mock's `SESSION_EXPIRE_SECONDS` and
-  // `NON_COMPANION_IDLE_SECONDS` (`web/src/mock/operations.ts`) as the page words them, written out since no other
-  // check reads the page's step from seconds to milliseconds.
+  // page's own label, and then names the entry it holds next: the cost model's is the earlier of its two held ones,
+  // written out here, and the check of a pending price entry reads the price file's. The three keepalive limits read on
+  // the Sessions page beside their counts, so About carries none of them. The session lines' words, 1d and 1h, are the
+  // mock's `SESSION_EXPIRE_SECONDS` and `NON_COMPANION_IDLE_SECONDS` (`web/src/mock/operations.ts`) as the page words
+  // them, written out since no other check reads the page's step from seconds to milliseconds.
   const wired = decodeSettings(SETTINGS_WIRE);
   const revisionsText = (revisions) => `effective ${effectiveLabel(revisionAt(revisions, CLOCK_ORIGIN).effective)}, ${revisions.length === 1 ? '1 revision' : `${revisions.length} revisions`}`;
   const priceRow = `API prices path=shipped table (no file at ${wired.storage.apiPricesPath}), ${revisionsText(wired.apiPrices.revisions)}`;
-  const costRow = `Subscription costs path=shipped table (no file at ${wired.storage.subscriptionCostsPath}), ${revisionsText(wired.subscriptionCosts.revisions)}`;
-  results.push({ name: "/settings About lists the version, the profile, the metrics listener, the four paths with the two cost files' dates in force and revision counts, the three retention lines, the two session lines, the reset warning line and the admin secret", ok: (rows[4] ?? '').startsWith(`${priceRow}, next `) && JSON.stringify([...rows.slice(0, 4), ...rows.slice(5)]) === JSON.stringify([`Version=${MOCK_VERSION}`, `Profile=${wired.about.profile}`, `Metrics listener=${wired.listeners.metrics}`, `Ledger path=${wired.storage.ledgerPath}`, costRow, `Storage path=${wired.storage.path}`, `Requests, samples and the routing log=kept for ${wired.retention.retentionDays} days`, `Rollups=kept for ${wired.retention.rollupRetentionDays} days`, `Body capture=at most ${wired.retention.bodyCaptureMaxHours} hours`, `Session expiry=1d (${wired.sessions.expireAfterSeconds} s)`, `Non-companion timeout=1h (${wired.sessions.nonCompanionIdleSeconds} s)`, `Reset warning=${wired.usage.limitResetWarningDays} days before a reset ends`, 'Admin secret=configured']) && !(about?.textContent ?? '').includes('Public URL'), missing: rows });
+  const costRow = `Subscription costs path=shipped table (no file at ${wired.storage.subscriptionCostsPath}), ${revisionsText(wired.subscriptionCosts.revisions)}, next Oct 12, 2026, 19:00`;
+  results.push({ name: "/settings About lists the version, the profile, the metrics listener, the four paths with the two cost files' dates in force, revision counts and next dates, the three retention lines, the two session lines, the reset warning line and the admin secret", ok: (rows[4] ?? '').startsWith(`${priceRow}, next `) && JSON.stringify([...rows.slice(0, 4), ...rows.slice(5)]) === JSON.stringify([`Version=${MOCK_VERSION}`, `Profile=${wired.about.profile}`, `Metrics listener=${wired.listeners.metrics}`, `Ledger path=${wired.storage.ledgerPath}`, costRow, `Storage path=${wired.storage.path}`, `Requests, samples and the routing log=kept for ${wired.retention.retentionDays} days`, `Rollups=kept for ${wired.retention.rollupRetentionDays} days`, `Body capture=at most ${wired.retention.bodyCaptureMaxHours} hours`, `Session expiry=1d (${wired.sessions.expireAfterSeconds} s)`, `Non-companion timeout=1h (${wired.sessions.nonCompanionIdleSeconds} s)`, `Reset warning=${wired.usage.limitResetWarningDays} days before a reset ends`, 'Admin secret=configured']) && !(about?.textContent ?? '').includes('Public URL'), missing: rows });
   const mirrored = ['Body capture, max hours', 'Cache TTL (seconds)', 'Catalog refresh (seconds)', 'Max workers', 'Sample retention (days)'].filter((w) => m.text().includes(w));
   results.push({ name: '/settings carries no mirror words', ok: mirrored.length === 0, missing: mirrored });
   results.push({ name: '/settings no card reads a configuration mirror', ok: ['Sessions', 'Retention', 'Keepalive', 'Listeners', 'Compatibility', 'Quota', 'Routing', 'Storage', 'Usage'].every((t) => !titles.includes(t)) && !m.text().includes('HTTP/1.1'), missing: titles });

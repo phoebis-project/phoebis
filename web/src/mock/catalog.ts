@@ -25,12 +25,12 @@ interface EnvelopeWire extends EntryWire {
 }
 
 /** The dates the story gives the shipped revisions, in their order: the story runs the month before its clock, so a
- *  shipped date would put every request before the first revision. The last price date lies after the clock, since the
- *  captured fixture holds that entry as the next one (the capture's clock sits before its shipped date), so the mock
- *  holds it as the next one too. That entry carries an instant, as the captured one does, so the story draws both
- *  forms of `effective`. */
+ *  shipped date would put every request before the first revision. The last price date and the last two cost dates lie
+ *  after the clock, since the captured fixture holds those entries as pending (the capture's clock sits before their
+ *  shipped dates), so the mock holds them as pending too and prices the story at the first cost entry's weights. Each
+ *  held entry carries an instant, as the captured one does, so the story draws both forms of `effective`. */
 const STORY_PRICE_DATES = ['2026-09-01', '2026-09-08', '2026-10-09T18:30:00Z'];
-const STORY_COST_DATES = ['2026-09-01'];
+const STORY_COST_DATES = ['2026-09-01', '2026-10-12T19:00:00Z', '2026-10-25T00:00:00Z'];
 
 /** The envelope with each revision's date, and the entry in force's, moved to the story's own, the tables untouched.
  *  A revision count the dates do not match fails the mock build rather than dating an entry by guess. */
@@ -45,7 +45,8 @@ const settingsBody = FIXTURES.settings.body as { api_prices: EnvelopeWire; subsc
 /** The shipped price table as the settings route answers it, its revisions moved to the story's dates so the story's
  *  requests price at them. The revision the captured answer holds as the next one keeps a date after the clock. */
 export const API_PRICES_WIRE = redated(settingsBody.api_prices, STORY_PRICE_DATES);
-/** The shipped cost model as the settings route answers it, dated into the story's past. */
+/** The shipped cost model as the settings route answers it, its revisions moved to the story's dates. The revisions the
+ *  captured answer holds as pending keep dates after the clock. */
 export const SUBSCRIPTION_COSTS_WIRE = redated(settingsBody.subscription_costs, STORY_COST_DATES);
 const PRICE_REVISIONS = decodePricing(API_PRICES_WIRE).revisions;
 

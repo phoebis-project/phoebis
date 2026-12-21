@@ -418,14 +418,16 @@ analytics routes answer a group's dollars as `cost` and `billed` and its Pro-wee
 split into parts. The `thinking` part of each split is the thinking tokens' share of the group's output part, and 0 for
 a group that counts no output. Where a route names one account, the request's shares of that account's own windows ride
 beside the figure as its hint, the 5-hour window with the peak band's weight, the 7-day window and the model week where
-the model has one on that plan, each only where the account's window set holds the window. A Fable 5.1 request of
-100,000 input tokens outside the band under the base regime is 1,000,000 units, 1.11% of a Pro week, 0.222% of a Max
-week and 0.111% of an Ultra week. One million plain input tokens of Opus 5.5 are 2,200,000 units, 2.44% of a Pro week,
-0.489% of a Max week and 0.244% of an Ultra week, and the same request on a Pro account spends 29.3% of its own 5-hour
-window. Under the interactive regime the same million tokens are 1.96% of a Pro week, 0.391% of a Max week and 0.196% of
-an Ultra week, and 14.7% of a Pro 5-hour window against 29.3%. The console reads the Pro-week figure in the week the top
-bar's Week control names, Ultra week until you pick one, under the Unit switch, whose default Native position shows a
-subscription request in it and a billed request in dollars ([The shell](console.md#the-shell)).
+the model has one on that plan, each only where the account's window set holds the window. The worked figures that
+follow hold outside the period from 2026-12-21T19:00:00Z to 2027-01-04T00:00:00Z, in which the shipped weights, and so
+each of these figures, are half. A Fable 5.1 request of 100,000 input tokens outside the band under the base regime is
+1,000,000 units, 1.11% of a Pro week, 0.222% of a Max week and 0.111% of an Ultra week. One million plain input tokens
+of Opus 5.5 are 2,200,000 units, 2.44% of a Pro week, 0.489% of a Max week and 0.244% of an Ultra week, and the same
+request on a Pro account spends 29.3% of its own 5-hour window. Under the interactive regime the same million tokens are
+1.96% of a Pro week, 0.391% of a Max week and 0.196% of an Ultra week, and 14.7% of a Pro 5-hour window against 29.3%.
+The console reads the Pro-week figure in the week the top bar's Week control names, Ultra week until you pick one, under
+the Unit switch, whose default Native position shows a subscription request in it and a billed request in dollars ([The
+shell](console.md#the-shell)).
 
 The base capacities the shipped file carries, in units per window, keyed by the tier the profile reports for the plans
 the cost model prices (a Pro subscription reports `default_claude_ai`, and a free organization reports the same tier
@@ -461,9 +463,10 @@ plan the router does not price records no tier, so the requests of a free organi
 with no plan take no share of a plan window, while a Team or Enterprise seat records its tier word whether or not the
 cost model holds it and prices no share until it does.
 
-The weights of the same file, in units per plain input token, and the share one million input tokens spend outside the
-band, derived from the weight over the capacity: of the Pro 5-hour window, the window the hint's 5-hour line reads in
-on a Pro account, and of the Pro, Max and Ultra weeks, the figures the week control shows:
+The weights of the same file, in units per plain input token, as the entries of 2026-10-05 and 2027-01-04T00:00:00Z hold
+them, and the share one million input tokens spend outside the band, derived from the weight over the capacity: of the
+Pro 5-hour window, the window the hint's 5-hour line reads in on a Pro account, and of the Pro, Max and Ultra weeks, the
+figures the week control shows:
 
 | Model | Weight | Pro 5-hour, input per million | Pro week | Max week | Ultra week |
 | --- | --- | --- | --- | --- | --- |
@@ -478,6 +481,10 @@ on a Pro account, and of the Pro, Max and Ultra weeks, the figures the week cont
 | `claude-sonnet-4-6` | 3 | 40.0% | 3.33% | 0.667% | 0.333% |
 | `claude-haiku-5-5` | 0.1 | 1.33% | 0.111% | 0.0222% | 0.0111% |
 | `claude-haiku-4-5` | 1 | 13.3% | 1.11% | 0.222% | 0.111% |
+
+The entry of 2026-12-21T19:00:00Z holds half of each weight, and so half of each share in the table, since the upstream
+counts plan usage at half its rate for its [holiday 2026 usage
+promotion](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion).
 
 Every priced model of the shipped table but one carries a weight. `claude-sonnet-4-5`, priced and tiered, has no weight
 row and prices nothing.
@@ -531,10 +538,12 @@ of them, and in the analytics an account on a tier the file lacks reads tier unk
 The file is a revision list in the price table's shape: `revisions`, each entry an `effective` and the whole model in
 force from it to the next entry's, an instant before the first entry reading the first. An `effective` is a date in
 `YYYY-MM-DD` form, in force from 00:00 UTC of that day, or an instant in UTC written `YYYY-MM-DDTHH:MM:SSZ`, in force
-from that second, and two entries on one instant are refused, whichever form each wrote. The shipped file carries one
-entry, and `stats.subscription_costs_path` replaces the whole list. A weight that corrects an entry's figure edits that
-entry and each later one that carried the figure on, up to the first entry that names another, since it says what the
-weight was from that entry's instant on.
+from that second, and two entries on one instant are refused, whichever form each wrote. The shipped file carries three
+entries. The first is in force from 2026-10-05. The second, from 2026-12-21T19:00:00Z, halves each weight for the
+holiday 2026 usage promotion, and the third, from 2027-01-04T00:00:00Z, returns to the figures of the first.
+`stats.subscription_costs_path` replaces the whole list. A weight that corrects an entry's figure edits that entry and
+each later one that carried the figure on, up to the first entry that names another, since it says what the weight was
+from that entry's instant on.
 
 Two members of each entry name the model tiers: `tier_order`, the tiers in display order (`fable`, `opus`, `sonnet` and
 `haiku` on the shipped file), and `model_tier`, each model's tier by undated id. The tiers order the cost reference's
@@ -542,10 +551,11 @@ rows and the routing log's model order, so a listed model's tier is never guesse
 answers both with the rest of the cost model, so a new model or a new family is an edit of the file. A model the map
 does not name takes the tier its id names after `claude-` when `tier_order` lists it.
 
-A new model is one weight line and its `model_tier` entry: the weight is its plain input rate in percent of the Pro
-7-day window per million tokens, measured outside the band through the headless client (`sdk-cli`), times 0.9, or times
-1.125 when the measurement ran through an interactive one. An operator who cannot wait for a release copies the shipped
-file, adds both lines and points `stats.subscription_costs_path` at the copy.
+A new model is one weight line and its `model_tier` entry, in the revision in force at its first request and in each
+later one: the weight is its plain input rate in percent of the Pro 7-day window per million tokens, measured outside
+the band through the headless client (`sdk-cli`), times 0.9, or times 1.125 when the measurement ran through an
+interactive one. An operator who cannot wait for a release copies the shipped file, adds both lines and points
+`stats.subscription_costs_path` at the copy.
 
 ## Body capture
 

@@ -24101,6 +24101,226 @@ export const FIXTURES: Record<string, Fixture> = {
                 }
               }
             }
+          },
+          {
+            "effective": "2026-12-21T19:00:00Z",
+            "content": {
+              "effective": "2026-12-21T19:00:00Z",
+              "capacity": {
+                "default_claude_ai": {
+                  "five_hour": 7500000,
+                  "seven_day": 90000000
+                },
+                "default_claude_max_5x": {
+                  "five_hour": 37500000,
+                  "seven_day": 450000000
+                },
+                "default_claude_max_20x": {
+                  "five_hour": 150000000,
+                  "seven_day": 900000000
+                }
+              },
+              "peak": {
+                "capacity_factor": {
+                  "five_hour": 0.7,
+                  "seven_day": 1
+                },
+                "from_hour": 5,
+                "to_hour": 11,
+                "weekdays": true,
+                "zone": "America/Los_Angeles"
+              },
+              "type_multiplier": {
+                "cache_read": 0.025,
+                "cache_write_1h": 1.25,
+                "cache_write_5m": 1.25,
+                "input": 1,
+                "output": 5
+              },
+              "model_weight": {
+                "claude-fable-5-2": 4,
+                "claude-fable-5-1": 5,
+                "claude-fable-5": 5,
+                "claude-opus-5-5": 1.1,
+                "claude-opus-5": 1.375,
+                "claude-opus-4-8": 1.625,
+                "claude-sonnet-5-5": 0.75,
+                "claude-sonnet-5": 0.75,
+                "claude-sonnet-4-6": 1.5,
+                "claude-haiku-5-5": 0.05,
+                "claude-haiku-4-5": 0.5
+              },
+              "model_windows": {
+                "seven_day_fable": {
+                  "capacity_factor": 0.5,
+                  "of": "seven_day"
+                }
+              },
+              "overrides": {},
+              "tier_order": [
+                "fable",
+                "opus",
+                "sonnet",
+                "haiku"
+              ],
+              "model_tier": {
+                "claude-fable-5-2": "fable",
+                "claude-fable-5-1": "fable",
+                "claude-fable-5": "fable",
+                "claude-opus-5-5": "opus",
+                "claude-opus-5": "opus",
+                "claude-opus-4-8": "opus",
+                "claude-opus-4-7": "opus",
+                "claude-opus-4-6": "opus",
+                "claude-opus-4-5": "opus",
+                "claude-sonnet-5-5": "sonnet",
+                "claude-sonnet-5": "sonnet",
+                "claude-sonnet-4-6": "sonnet",
+                "claude-sonnet-4-5": "sonnet",
+                "claude-haiku-5-5": "haiku",
+                "claude-haiku-4-5": "haiku"
+              },
+              "regimes": {
+                "interactive": {
+                  "entrypoints": [
+                    "claude-desktop",
+                    "claude-desktop-3p",
+                    "claude-vscode",
+                    "cli"
+                  ],
+                  "capacity": {
+                    "default_claude_ai": {
+                      "five_hour": 15000000,
+                      "seven_day": 112500000
+                    },
+                    "default_claude_max_5x": {
+                      "five_hour": 75000000,
+                      "seven_day": 562500000
+                    },
+                    "default_claude_max_20x": {
+                      "five_hour": 300000000,
+                      "seven_day": 1125000000
+                    }
+                  },
+                  "peak": {
+                    "capacity_factor": {
+                      "five_hour": 1,
+                      "seven_day": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "effective": "2027-01-04T00:00:00Z",
+            "content": {
+              "effective": "2027-01-04T00:00:00Z",
+              "capacity": {
+                "default_claude_ai": {
+                  "five_hour": 7500000,
+                  "seven_day": 90000000
+                },
+                "default_claude_max_5x": {
+                  "five_hour": 37500000,
+                  "seven_day": 450000000
+                },
+                "default_claude_max_20x": {
+                  "five_hour": 150000000,
+                  "seven_day": 900000000
+                }
+              },
+              "peak": {
+                "capacity_factor": {
+                  "five_hour": 0.7,
+                  "seven_day": 1
+                },
+                "from_hour": 5,
+                "to_hour": 11,
+                "weekdays": true,
+                "zone": "America/Los_Angeles"
+              },
+              "type_multiplier": {
+                "cache_read": 0.025,
+                "cache_write_1h": 1.25,
+                "cache_write_5m": 1.25,
+                "input": 1,
+                "output": 5
+              },
+              "model_weight": {
+                "claude-fable-5-2": 8,
+                "claude-fable-5-1": 10,
+                "claude-fable-5": 10,
+                "claude-opus-5-5": 2.2,
+                "claude-opus-5": 2.75,
+                "claude-opus-4-8": 3.25,
+                "claude-sonnet-5-5": 1.5,
+                "claude-sonnet-5": 1.5,
+                "claude-sonnet-4-6": 3,
+                "claude-haiku-5-5": 0.1,
+                "claude-haiku-4-5": 1
+              },
+              "model_windows": {
+                "seven_day_fable": {
+                  "capacity_factor": 0.5,
+                  "of": "seven_day"
+                }
+              },
+              "overrides": {},
+              "tier_order": [
+                "fable",
+                "opus",
+                "sonnet",
+                "haiku"
+              ],
+              "model_tier": {
+                "claude-fable-5-2": "fable",
+                "claude-fable-5-1": "fable",
+                "claude-fable-5": "fable",
+                "claude-opus-5-5": "opus",
+                "claude-opus-5": "opus",
+                "claude-opus-4-8": "opus",
+                "claude-opus-4-7": "opus",
+                "claude-opus-4-6": "opus",
+                "claude-opus-4-5": "opus",
+                "claude-sonnet-5-5": "sonnet",
+                "claude-sonnet-5": "sonnet",
+                "claude-sonnet-4-6": "sonnet",
+                "claude-sonnet-4-5": "sonnet",
+                "claude-haiku-5-5": "haiku",
+                "claude-haiku-4-5": "haiku"
+              },
+              "regimes": {
+                "interactive": {
+                  "entrypoints": [
+                    "claude-desktop",
+                    "claude-desktop-3p",
+                    "claude-vscode",
+                    "cli"
+                  ],
+                  "capacity": {
+                    "default_claude_ai": {
+                      "five_hour": 15000000,
+                      "seven_day": 112500000
+                    },
+                    "default_claude_max_5x": {
+                      "five_hour": 75000000,
+                      "seven_day": 562500000
+                    },
+                    "default_claude_max_20x": {
+                      "five_hour": 300000000,
+                      "seven_day": 1125000000
+                    }
+                  },
+                  "peak": {
+                    "capacity_factor": {
+                      "five_hour": 1,
+                      "seven_day": 1
+                    }
+                  }
+                }
+              }
+            }
           }
         ]
       }
@@ -39278,6 +39498,226 @@ export const FIXTURES: Record<string, Fixture> = {
                 }
               }
             }
+          },
+          {
+            "effective": "2026-12-21T19:00:00Z",
+            "content": {
+              "effective": "2026-12-21T19:00:00Z",
+              "capacity": {
+                "default_claude_ai": {
+                  "five_hour": 7500000,
+                  "seven_day": 90000000
+                },
+                "default_claude_max_5x": {
+                  "five_hour": 37500000,
+                  "seven_day": 450000000
+                },
+                "default_claude_max_20x": {
+                  "five_hour": 150000000,
+                  "seven_day": 900000000
+                }
+              },
+              "peak": {
+                "capacity_factor": {
+                  "five_hour": 0.7,
+                  "seven_day": 1
+                },
+                "from_hour": 5,
+                "to_hour": 11,
+                "weekdays": true,
+                "zone": "America/Los_Angeles"
+              },
+              "type_multiplier": {
+                "cache_read": 0.025,
+                "cache_write_1h": 1.25,
+                "cache_write_5m": 1.25,
+                "input": 1,
+                "output": 5
+              },
+              "model_weight": {
+                "claude-fable-5-2": 4,
+                "claude-fable-5-1": 5,
+                "claude-fable-5": 5,
+                "claude-opus-5-5": 1.1,
+                "claude-opus-5": 1.375,
+                "claude-opus-4-8": 1.625,
+                "claude-sonnet-5-5": 0.75,
+                "claude-sonnet-5": 0.75,
+                "claude-sonnet-4-6": 1.5,
+                "claude-haiku-5-5": 0.05,
+                "claude-haiku-4-5": 0.5
+              },
+              "model_windows": {
+                "seven_day_fable": {
+                  "capacity_factor": 0.5,
+                  "of": "seven_day"
+                }
+              },
+              "overrides": {},
+              "tier_order": [
+                "fable",
+                "opus",
+                "sonnet",
+                "haiku"
+              ],
+              "model_tier": {
+                "claude-fable-5-2": "fable",
+                "claude-fable-5-1": "fable",
+                "claude-fable-5": "fable",
+                "claude-opus-5-5": "opus",
+                "claude-opus-5": "opus",
+                "claude-opus-4-8": "opus",
+                "claude-opus-4-7": "opus",
+                "claude-opus-4-6": "opus",
+                "claude-opus-4-5": "opus",
+                "claude-sonnet-5-5": "sonnet",
+                "claude-sonnet-5": "sonnet",
+                "claude-sonnet-4-6": "sonnet",
+                "claude-sonnet-4-5": "sonnet",
+                "claude-haiku-5-5": "haiku",
+                "claude-haiku-4-5": "haiku"
+              },
+              "regimes": {
+                "interactive": {
+                  "entrypoints": [
+                    "claude-desktop",
+                    "claude-desktop-3p",
+                    "claude-vscode",
+                    "cli"
+                  ],
+                  "capacity": {
+                    "default_claude_ai": {
+                      "five_hour": 15000000,
+                      "seven_day": 112500000
+                    },
+                    "default_claude_max_5x": {
+                      "five_hour": 75000000,
+                      "seven_day": 562500000
+                    },
+                    "default_claude_max_20x": {
+                      "five_hour": 300000000,
+                      "seven_day": 1125000000
+                    }
+                  },
+                  "peak": {
+                    "capacity_factor": {
+                      "five_hour": 1,
+                      "seven_day": 1
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "effective": "2027-01-04T00:00:00Z",
+            "content": {
+              "effective": "2027-01-04T00:00:00Z",
+              "capacity": {
+                "default_claude_ai": {
+                  "five_hour": 7500000,
+                  "seven_day": 90000000
+                },
+                "default_claude_max_5x": {
+                  "five_hour": 37500000,
+                  "seven_day": 450000000
+                },
+                "default_claude_max_20x": {
+                  "five_hour": 150000000,
+                  "seven_day": 900000000
+                }
+              },
+              "peak": {
+                "capacity_factor": {
+                  "five_hour": 0.7,
+                  "seven_day": 1
+                },
+                "from_hour": 5,
+                "to_hour": 11,
+                "weekdays": true,
+                "zone": "America/Los_Angeles"
+              },
+              "type_multiplier": {
+                "cache_read": 0.025,
+                "cache_write_1h": 1.25,
+                "cache_write_5m": 1.25,
+                "input": 1,
+                "output": 5
+              },
+              "model_weight": {
+                "claude-fable-5-2": 8,
+                "claude-fable-5-1": 10,
+                "claude-fable-5": 10,
+                "claude-opus-5-5": 2.2,
+                "claude-opus-5": 2.75,
+                "claude-opus-4-8": 3.25,
+                "claude-sonnet-5-5": 1.5,
+                "claude-sonnet-5": 1.5,
+                "claude-sonnet-4-6": 3,
+                "claude-haiku-5-5": 0.1,
+                "claude-haiku-4-5": 1
+              },
+              "model_windows": {
+                "seven_day_fable": {
+                  "capacity_factor": 0.5,
+                  "of": "seven_day"
+                }
+              },
+              "overrides": {},
+              "tier_order": [
+                "fable",
+                "opus",
+                "sonnet",
+                "haiku"
+              ],
+              "model_tier": {
+                "claude-fable-5-2": "fable",
+                "claude-fable-5-1": "fable",
+                "claude-fable-5": "fable",
+                "claude-opus-5-5": "opus",
+                "claude-opus-5": "opus",
+                "claude-opus-4-8": "opus",
+                "claude-opus-4-7": "opus",
+                "claude-opus-4-6": "opus",
+                "claude-opus-4-5": "opus",
+                "claude-sonnet-5-5": "sonnet",
+                "claude-sonnet-5": "sonnet",
+                "claude-sonnet-4-6": "sonnet",
+                "claude-sonnet-4-5": "sonnet",
+                "claude-haiku-5-5": "haiku",
+                "claude-haiku-4-5": "haiku"
+              },
+              "regimes": {
+                "interactive": {
+                  "entrypoints": [
+                    "claude-desktop",
+                    "claude-desktop-3p",
+                    "claude-vscode",
+                    "cli"
+                  ],
+                  "capacity": {
+                    "default_claude_ai": {
+                      "five_hour": 15000000,
+                      "seven_day": 112500000
+                    },
+                    "default_claude_max_5x": {
+                      "five_hour": 75000000,
+                      "seven_day": 562500000
+                    },
+                    "default_claude_max_20x": {
+                      "five_hour": 300000000,
+                      "seven_day": 1125000000
+                    }
+                  },
+                  "peak": {
+                    "capacity_factor": {
+                      "five_hour": 1,
+                      "seven_day": 1
+                    }
+                  }
+                }
+              }
+            }
           }
         ]
       },
@@ -39370,8 +39810,8 @@ export const FIXTURES: Record<string, Fixture> = {
           "path": null,
           "source": "shipped",
           "effective": "2026-10-05",
-          "revisions": 1,
-          "next": null
+          "revisions": 3,
+          "next": "2026-12-21T19:00:00Z"
         }
       },
       "gaps": [],

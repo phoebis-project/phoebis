@@ -82,8 +82,8 @@
         "path": null,
         "source": "shipped",
         "effective": "2026-10-05",
-        "revisions": 1,
-        "next": null
+        "revisions": 3,
+        "next": "2026-12-21T19:00:00Z"
       }
     },
     "gaps": [],
