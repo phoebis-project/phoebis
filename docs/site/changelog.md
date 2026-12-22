@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.5.3
 
 - The shipped price table and the shipped subscription cost model price, weigh and tier Claude Opus 5.6 and Claude
   Sonnet 5.6 ([Pricing](statistics.md#pricing), [Plan meter](statistics.md#plan-meter)). The ledger's rows of the two
