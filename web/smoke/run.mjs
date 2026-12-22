@@ -32746,9 +32746,10 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
   }
 
   // A pending price entry dated 2099, one model short of the entry in force so the tab tells the two apart: the select
-  // lists it first, marked next and unselected, beside the story's own held entries, the price one of 2026-10-09 and the
-  // cost ones of 2026-10-12 and 2026-10-25, and the dialog opens on the entry in force. The story's held entries carry an
-  // instant, whose time reads in the viewer's zone, UTC under the smoke.
+  // lists it first, marked next and unselected, beside the story's own held entries, the price ones of 2026-10-09 and
+  // 2026-10-12 and the cost ones of 2026-10-12 and 2026-10-25, and the dialog opens on the entry in force. The later of
+  // the two price ones carries a date, which reads with no time, and each other an instant, whose time reads in the
+  // viewer's zone, UTC under the smoke.
   {
     const { getSettings } = api;
     const pendingDate = '2099-01-01';
@@ -32779,7 +32780,7 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
         options[0]?.value === pendingDate &&
         options[0].text === `${effectiveLabel(pendingDate)} (next)` &&
         !options[0].selected &&
-        JSON.stringify(options.filter((o) => o.text.endsWith(' (next)')).map((o) => [o.value, o.text])) === JSON.stringify([[pendingDate, `${effectiveLabel(pendingDate)} (next)`], ['2026-10-25T00:00:00Z', 'Oct 25, 2026, 00:00 (next)'], ['2026-10-12T19:00:00Z', 'Oct 12, 2026, 19:00 (next)'], ['2026-10-09T18:30:00Z', 'Oct 09, 2026, 18:30 (next)']]) &&
+        JSON.stringify(options.filter((o) => o.text.endsWith(' (next)')).map((o) => [o.value, o.text])) === JSON.stringify([[pendingDate, `${effectiveLabel(pendingDate)} (next)`], ['2026-10-25T00:00:00Z', 'Oct 25, 2026, 00:00 (next)'], ['2026-10-12T19:00:00Z', 'Oct 12, 2026, 19:00 (next)'], ['2026-10-12', 'Oct 12, 2026 (next)'], ['2026-10-09T18:30:00Z', 'Oct 09, 2026, 18:30 (next)']]) &&
         listed === prices.length &&
         chip === `API prices, effective ${effectiveLabel(pricesAt.effective)}, ${wired.apiPrices.source}`,
       missing: [select?.value ?? 'no select', JSON.stringify(options), `${listed} rows against ${prices.length}`, String(chip)],

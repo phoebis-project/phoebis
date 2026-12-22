@@ -316,17 +316,19 @@ after that instant. A correction of a figure the file had wrong edits every entr
 entry, since the correction says what was always true, while a provider's price change, a new model or a moved threshold
 adds one.
 
-The twelve rows of the shipped revision in force, in USD per million tokens, in the file's order (the fast cells of
-Fable 5.2 and the three Opus models are twice each figure):
+The fourteen rows of the shipped revision in force, in USD per million tokens, in the file's order (the fast cells of
+Fable 5.2 and the four Opus models are twice each figure):
 
 | Model | Input | Cache read | Cache write 5m | Cache write 1h | Output |
 | --- | --- | --- | --- | --- | --- |
 | `claude-fable-5-2` | 8.00 | 0.20 | 10.00 | 16.00 | 40.00 |
 | `claude-fable-5-1` | 10.00 | 0.25 | 12.50 | 20.00 | 50.00 |
 | `claude-fable-5` | 10.00 | 1.00 | 12.50 | 20.00 | 50.00 |
+| `claude-opus-5-6` | 4.00 | 0.20 | 5.00 | 8.00 | 20.00 |
 | `claude-opus-5-5` | 4.00 | 0.20 | 5.00 | 8.00 | 20.00 |
 | `claude-opus-5` | 5.00 | 0.50 | 6.25 | 10.00 | 25.00 |
 | `claude-opus-4-8` | 5.00 | 0.50 | 6.25 | 10.00 | 25.00 |
+| `claude-sonnet-5-6` | 2.00 | 0.10 | 2.50 | 4.00 | 10.00 |
 | `claude-sonnet-5-5` | 2.00 | 0.10 | 2.50 | 4.00 | 10.00 |
 | `claude-sonnet-5` | 2.00 | 0.20 | 2.50 | 4.00 | 10.00 |
 | `claude-sonnet-4-6` | 3.00 | 0.30 | 3.75 | 6.00 | 15.00 |
@@ -336,8 +338,8 @@ Fable 5.2 and the three Opus models are twice each figure):
 | `claude-haiku-4-5` | 1.00 | 0.10 | 1.25 | 2.00 | 5.00 |
 
 `GET /admin/sessions/costs` adds a sixth figure per model, `reads_per_write_5m`, the 5-minute cache write price over
-the cache read price of the standard cells: 50 for `claude-fable-5-2` and `claude-fable-5-1`, 25 for `claude-opus-5-5`
-and `claude-sonnet-5-5`, and 12.5 for the other eight.
+the cache read price of the standard cells: 50 for `claude-fable-5-2` and `claude-fable-5-1`, 25 for `claude-opus-5-6`,
+`claude-opus-5-5`, `claude-sonnet-5-6` and `claude-sonnet-5-5`, and 12.5 for the other eight.
 
 A model that serves fast mode carries a second set of five cells at the fast rates under the same date. An attempt
 whose answer reports `speed: fast` is priced at them, in dollars, as spend from usage credits, and one on a model
@@ -473,9 +475,11 @@ figures the week control shows:
 | `claude-fable-5-2` | 8 | 107% | 8.89% | 1.78% | 0.889% |
 | `claude-fable-5-1` | 10 | 133% | 11.1% | 2.22% | 1.11% |
 | `claude-fable-5` | 10 | 133% | 11.1% | 2.22% | 1.11% |
+| `claude-opus-5-6` | 2.2 | 29.3% | 2.44% | 0.489% | 0.244% |
 | `claude-opus-5-5` | 2.2 | 29.3% | 2.44% | 0.489% | 0.244% |
 | `claude-opus-5` | 2.75 | 36.7% | 3.06% | 0.611% | 0.306% |
 | `claude-opus-4-8` | 3.25 | 43.3% | 3.61% | 0.722% | 0.361% |
+| `claude-sonnet-5-6` | 1.5 | 20.0% | 1.67% | 0.333% | 0.167% |
 | `claude-sonnet-5-5` | 1.5 | 20.0% | 1.67% | 0.333% | 0.167% |
 | `claude-sonnet-5` | 1.5 | 20.0% | 1.67% | 0.333% | 0.167% |
 | `claude-sonnet-4-6` | 3 | 40.0% | 3.33% | 0.667% | 0.333% |

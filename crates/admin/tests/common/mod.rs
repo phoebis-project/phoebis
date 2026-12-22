@@ -50,9 +50,9 @@ pub const API_KEY: &str = "sk-ant-api03-PLACEHOLDER";
 
 /// Unix milliseconds every clock in these tests reports, so no deadline moves under a test: 2026-10-11 12:16:40 UTC,
 /// inside the price list's 2026-10-08 revision and the cost model's 2026-10-05 one, so the routes read those two in
-/// force and hold the price list's 2026-11-09 revision and the cost model's two later ones, 2026-12-21 and 2027-01-04,
-/// as pending. It sits off the hour boundary, so a 24-hour range touches 25 hour buckets and a seed an hour back lands
-/// in the hour before the clock's own.
+/// force and hold the price list's two later revisions, 2026-11-09 and 2026-12-21, and the cost model's two later ones,
+/// 2026-12-21 and 2027-01-04, as pending. It sits off the hour boundary, so a 24-hour range touches 25 hour buckets and
+/// a seed an hour back lands in the hour before the clock's own.
 pub const NOW: i64 = 1_791_721_000_000;
 
 /// The build every harness names, so the captured answers read the same commit on any head.

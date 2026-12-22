@@ -25,11 +25,12 @@ interface EnvelopeWire extends EntryWire {
 }
 
 /** The dates the story gives the shipped revisions, in their order: the story runs the month before its clock, so a
- *  shipped date would put every request before the first revision. The last price date and the last two cost dates lie
- *  after the clock, since the captured fixture holds those entries as pending (the capture's clock sits before their
+ *  shipped date would put every request before the first revision. The last two price dates and the last two cost dates
+ *  lie after the clock, since the captured fixture holds those entries as pending (the capture's clock sits before their
  *  shipped dates), so the mock holds them as pending too and prices the story at the first cost entry's weights. Each
- *  held entry carries an instant, as the captured one does, so the story draws both forms of `effective`. */
-const STORY_PRICE_DATES = ['2026-09-01', '2026-09-08', '2026-10-09T18:30:00Z'];
+ *  held entry carries a date or an instant, whichever the captured one does, so the story's held entries draw both forms
+ *  of `effective`. */
+const STORY_PRICE_DATES = ['2026-09-01', '2026-09-08', '2026-10-09T18:30:00Z', '2026-10-12'];
 const STORY_COST_DATES = ['2026-09-01', '2026-10-12T19:00:00Z', '2026-10-25T00:00:00Z'];
 
 /** The envelope with each revision's date, and the entry in force's, moved to the story's own, the tables untouched.
@@ -43,7 +44,7 @@ function redated(envelope: EnvelopeWire, dates: string[]): EnvelopeWire {
 
 const settingsBody = FIXTURES.settings.body as { api_prices: EnvelopeWire; subscription_costs: EnvelopeWire };
 /** The shipped price table as the settings route answers it, its revisions moved to the story's dates so the story's
- *  requests price at them. The revision the captured answer holds as the next one keeps a date after the clock. */
+ *  requests price at them. The revisions the captured answer holds as pending keep dates after the clock. */
 export const API_PRICES_WIRE = redated(settingsBody.api_prices, STORY_PRICE_DATES);
 /** The shipped cost model as the settings route answers it, its revisions moved to the story's dates. The revisions the
  *  captured answer holds as pending keep dates after the clock. */

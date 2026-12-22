@@ -3,6 +3,14 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- The shipped price table and the shipped subscription cost model price, weigh and tier Claude Opus 5.6 and Claude
+  Sonnet 5.6 ([Pricing](statistics.md#pricing), [Plan meter](statistics.md#plan-meter)). The ledger's rows of the two
+  models since their release on 2026-12-21 price at their next read, where the releases up to 0.5.2 read no cost and no
+  share for them. An operator with a file at `stats.api_prices_path` or `stats.subscription_costs_path` adds the rows to
+  that file, since each file replaces the whole list.
+
 ## 0.5.2
 
 - The shipped subscription cost model halves each model's weight from 2026-12-21T19:00:00Z to 2027-01-04T00:00:00Z, the

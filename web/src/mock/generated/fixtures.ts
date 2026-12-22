@@ -23874,6 +23874,155 @@ export const FIXTURES: Record<string, Fixture> = {
                 }
               }
             }
+          },
+          {
+            "effective": "2026-12-21",
+            "content": {
+              "effective": "2026-12-21",
+              "models": {
+                "claude-fable-5-2": {
+                  "input": 8,
+                  "cache_write_5m": 10,
+                  "cache_write_1h": 16,
+                  "cache_read": 0.2,
+                  "output": 40,
+                  "fast": {
+                    "input": 16,
+                    "cache_write_5m": 20,
+                    "cache_write_1h": 32,
+                    "cache_read": 0.4,
+                    "output": 80
+                  }
+                },
+                "claude-fable-5-1": {
+                  "input": 10,
+                  "cache_write_5m": 12.5,
+                  "cache_write_1h": 20,
+                  "cache_read": 0.25,
+                  "output": 50
+                },
+                "claude-fable-5": {
+                  "input": 10,
+                  "cache_write_5m": 12.5,
+                  "cache_write_1h": 20,
+                  "cache_read": 1,
+                  "output": 50
+                },
+                "claude-opus-5-6": {
+                  "input": 4,
+                  "cache_write_5m": 5,
+                  "cache_write_1h": 8,
+                  "cache_read": 0.2,
+                  "output": 20,
+                  "fast": {
+                    "input": 8,
+                    "cache_write_5m": 10,
+                    "cache_write_1h": 16,
+                    "cache_read": 0.4,
+                    "output": 40
+                  }
+                },
+                "claude-opus-5-5": {
+                  "input": 4,
+                  "cache_write_5m": 5,
+                  "cache_write_1h": 8,
+                  "cache_read": 0.2,
+                  "output": 20,
+                  "fast": {
+                    "input": 8,
+                    "cache_write_5m": 10,
+                    "cache_write_1h": 16,
+                    "cache_read": 0.4,
+                    "output": 40
+                  }
+                },
+                "claude-opus-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25,
+                  "fast": {
+                    "input": 10,
+                    "cache_write_5m": 12.5,
+                    "cache_write_1h": 20,
+                    "cache_read": 1,
+                    "output": 50
+                  }
+                },
+                "claude-opus-4-8": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25,
+                  "fast": {
+                    "input": 10,
+                    "cache_write_5m": 12.5,
+                    "cache_write_1h": 20,
+                    "cache_read": 1,
+                    "output": 50
+                  }
+                },
+                "claude-sonnet-5-6": {
+                  "input": 2,
+                  "cache_write_5m": 2.5,
+                  "cache_write_1h": 4,
+                  "cache_read": 0.1,
+                  "output": 10
+                },
+                "claude-sonnet-5-5": {
+                  "input": 2,
+                  "cache_write_5m": 2.5,
+                  "cache_write_1h": 4,
+                  "cache_read": 0.1,
+                  "output": 10
+                },
+                "claude-sonnet-5": {
+                  "input": 2,
+                  "cache_write_5m": 2.5,
+                  "cache_write_1h": 4,
+                  "cache_read": 0.2,
+                  "output": 10
+                },
+                "claude-sonnet-4-6": {
+                  "input": 3,
+                  "cache_write_5m": 3.75,
+                  "cache_write_1h": 6,
+                  "cache_read": 0.3,
+                  "output": 15
+                },
+                "claude-sonnet-4-5": {
+                  "input": 3,
+                  "cache_write_5m": 3.75,
+                  "cache_write_1h": 6,
+                  "cache_read": 0.3,
+                  "output": 15
+                },
+                "claude-haiku-5-5": {
+                  "input": 0.1,
+                  "cache_write_5m": 0.125,
+                  "cache_write_1h": 0.2,
+                  "cache_read": 0.01,
+                  "output": 0.5,
+                  "long_context": {
+                    "over": 100000,
+                    "input": 0.5,
+                    "cache_write_5m": 0.625,
+                    "cache_write_1h": 1,
+                    "cache_read": 0.05,
+                    "output": 2.5
+                  }
+                },
+                "claude-haiku-4-5": {
+                  "input": 1,
+                  "cache_write_5m": 1.25,
+                  "cache_write_1h": 2,
+                  "cache_read": 0.1,
+                  "output": 5
+                }
+              }
+            }
           }
         ]
       },
@@ -23921,9 +24070,11 @@ export const FIXTURES: Record<string, Fixture> = {
             "claude-fable-5-2": 8,
             "claude-fable-5-1": 10,
             "claude-fable-5": 10,
+            "claude-opus-5-6": 2.2,
             "claude-opus-5-5": 2.2,
             "claude-opus-5": 2.75,
             "claude-opus-4-8": 3.25,
+            "claude-sonnet-5-6": 1.5,
             "claude-sonnet-5-5": 1.5,
             "claude-sonnet-5": 1.5,
             "claude-sonnet-4-6": 3,
@@ -23947,12 +24098,14 @@ export const FIXTURES: Record<string, Fixture> = {
             "claude-fable-5-2": "fable",
             "claude-fable-5-1": "fable",
             "claude-fable-5": "fable",
+            "claude-opus-5-6": "opus",
             "claude-opus-5-5": "opus",
             "claude-opus-5": "opus",
             "claude-opus-4-8": "opus",
             "claude-opus-4-7": "opus",
             "claude-opus-4-6": "opus",
             "claude-opus-4-5": "opus",
+            "claude-sonnet-5-6": "sonnet",
             "claude-sonnet-5-5": "sonnet",
             "claude-sonnet-5": "sonnet",
             "claude-sonnet-4-6": "sonnet",
@@ -24031,9 +24184,11 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": 8,
                 "claude-fable-5-1": 10,
                 "claude-fable-5": 10,
+                "claude-opus-5-6": 2.2,
                 "claude-opus-5-5": 2.2,
                 "claude-opus-5": 2.75,
                 "claude-opus-4-8": 3.25,
+                "claude-sonnet-5-6": 1.5,
                 "claude-sonnet-5-5": 1.5,
                 "claude-sonnet-5": 1.5,
                 "claude-sonnet-4-6": 3,
@@ -24057,12 +24212,14 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": "fable",
                 "claude-fable-5-1": "fable",
                 "claude-fable-5": "fable",
+                "claude-opus-5-6": "opus",
                 "claude-opus-5-5": "opus",
                 "claude-opus-5": "opus",
                 "claude-opus-4-8": "opus",
                 "claude-opus-4-7": "opus",
                 "claude-opus-4-6": "opus",
                 "claude-opus-4-5": "opus",
+                "claude-sonnet-5-6": "sonnet",
                 "claude-sonnet-5-5": "sonnet",
                 "claude-sonnet-5": "sonnet",
                 "claude-sonnet-4-6": "sonnet",
@@ -24141,9 +24298,11 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": 4,
                 "claude-fable-5-1": 5,
                 "claude-fable-5": 5,
+                "claude-opus-5-6": 1.1,
                 "claude-opus-5-5": 1.1,
                 "claude-opus-5": 1.375,
                 "claude-opus-4-8": 1.625,
+                "claude-sonnet-5-6": 0.75,
                 "claude-sonnet-5-5": 0.75,
                 "claude-sonnet-5": 0.75,
                 "claude-sonnet-4-6": 1.5,
@@ -24167,12 +24326,14 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": "fable",
                 "claude-fable-5-1": "fable",
                 "claude-fable-5": "fable",
+                "claude-opus-5-6": "opus",
                 "claude-opus-5-5": "opus",
                 "claude-opus-5": "opus",
                 "claude-opus-4-8": "opus",
                 "claude-opus-4-7": "opus",
                 "claude-opus-4-6": "opus",
                 "claude-opus-4-5": "opus",
+                "claude-sonnet-5-6": "sonnet",
                 "claude-sonnet-5-5": "sonnet",
                 "claude-sonnet-5": "sonnet",
                 "claude-sonnet-4-6": "sonnet",
@@ -24251,9 +24412,11 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": 8,
                 "claude-fable-5-1": 10,
                 "claude-fable-5": 10,
+                "claude-opus-5-6": 2.2,
                 "claude-opus-5-5": 2.2,
                 "claude-opus-5": 2.75,
                 "claude-opus-4-8": 3.25,
+                "claude-sonnet-5-6": 1.5,
                 "claude-sonnet-5-5": 1.5,
                 "claude-sonnet-5": 1.5,
                 "claude-sonnet-4-6": 3,
@@ -24277,12 +24440,14 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": "fable",
                 "claude-fable-5-1": "fable",
                 "claude-fable-5": "fable",
+                "claude-opus-5-6": "opus",
                 "claude-opus-5-5": "opus",
                 "claude-opus-5": "opus",
                 "claude-opus-4-8": "opus",
                 "claude-opus-4-7": "opus",
                 "claude-opus-4-6": "opus",
                 "claude-opus-4-5": "opus",
+                "claude-sonnet-5-6": "sonnet",
                 "claude-sonnet-5-5": "sonnet",
                 "claude-sonnet-5": "sonnet",
                 "claude-sonnet-4-6": "sonnet",
@@ -39245,6 +39410,155 @@ export const FIXTURES: Record<string, Fixture> = {
                 }
               }
             }
+          },
+          {
+            "effective": "2026-12-21",
+            "content": {
+              "effective": "2026-12-21",
+              "models": {
+                "claude-fable-5-2": {
+                  "input": 8,
+                  "cache_write_5m": 10,
+                  "cache_write_1h": 16,
+                  "cache_read": 0.2,
+                  "output": 40,
+                  "fast": {
+                    "input": 16,
+                    "cache_write_5m": 20,
+                    "cache_write_1h": 32,
+                    "cache_read": 0.4,
+                    "output": 80
+                  }
+                },
+                "claude-fable-5-1": {
+                  "input": 10,
+                  "cache_write_5m": 12.5,
+                  "cache_write_1h": 20,
+                  "cache_read": 0.25,
+                  "output": 50
+                },
+                "claude-fable-5": {
+                  "input": 10,
+                  "cache_write_5m": 12.5,
+                  "cache_write_1h": 20,
+                  "cache_read": 1,
+                  "output": 50
+                },
+                "claude-opus-5-6": {
+                  "input": 4,
+                  "cache_write_5m": 5,
+                  "cache_write_1h": 8,
+                  "cache_read": 0.2,
+                  "output": 20,
+                  "fast": {
+                    "input": 8,
+                    "cache_write_5m": 10,
+                    "cache_write_1h": 16,
+                    "cache_read": 0.4,
+                    "output": 40
+                  }
+                },
+                "claude-opus-5-5": {
+                  "input": 4,
+                  "cache_write_5m": 5,
+                  "cache_write_1h": 8,
+                  "cache_read": 0.2,
+                  "output": 20,
+                  "fast": {
+                    "input": 8,
+                    "cache_write_5m": 10,
+                    "cache_write_1h": 16,
+                    "cache_read": 0.4,
+                    "output": 40
+                  }
+                },
+                "claude-opus-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25,
+                  "fast": {
+                    "input": 10,
+                    "cache_write_5m": 12.5,
+                    "cache_write_1h": 20,
+                    "cache_read": 1,
+                    "output": 50
+                  }
+                },
+                "claude-opus-4-8": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25,
+                  "fast": {
+                    "input": 10,
+                    "cache_write_5m": 12.5,
+                    "cache_write_1h": 20,
+                    "cache_read": 1,
+                    "output": 50
+                  }
+                },
+                "claude-sonnet-5-6": {
+                  "input": 2,
+                  "cache_write_5m": 2.5,
+                  "cache_write_1h": 4,
+                  "cache_read": 0.1,
+                  "output": 10
+                },
+                "claude-sonnet-5-5": {
+                  "input": 2,
+                  "cache_write_5m": 2.5,
+                  "cache_write_1h": 4,
+                  "cache_read": 0.1,
+                  "output": 10
+                },
+                "claude-sonnet-5": {
+                  "input": 2,
+                  "cache_write_5m": 2.5,
+                  "cache_write_1h": 4,
+                  "cache_read": 0.2,
+                  "output": 10
+                },
+                "claude-sonnet-4-6": {
+                  "input": 3,
+                  "cache_write_5m": 3.75,
+                  "cache_write_1h": 6,
+                  "cache_read": 0.3,
+                  "output": 15
+                },
+                "claude-sonnet-4-5": {
+                  "input": 3,
+                  "cache_write_5m": 3.75,
+                  "cache_write_1h": 6,
+                  "cache_read": 0.3,
+                  "output": 15
+                },
+                "claude-haiku-5-5": {
+                  "input": 0.1,
+                  "cache_write_5m": 0.125,
+                  "cache_write_1h": 0.2,
+                  "cache_read": 0.01,
+                  "output": 0.5,
+                  "long_context": {
+                    "over": 100000,
+                    "input": 0.5,
+                    "cache_write_5m": 0.625,
+                    "cache_write_1h": 1,
+                    "cache_read": 0.05,
+                    "output": 2.5
+                  }
+                },
+                "claude-haiku-4-5": {
+                  "input": 1,
+                  "cache_write_5m": 1.25,
+                  "cache_write_1h": 2,
+                  "cache_read": 0.1,
+                  "output": 5
+                }
+              }
+            }
           }
         ]
       },
@@ -39318,9 +39632,11 @@ export const FIXTURES: Record<string, Fixture> = {
             "claude-fable-5-2": 8,
             "claude-fable-5-1": 10,
             "claude-fable-5": 10,
+            "claude-opus-5-6": 2.2,
             "claude-opus-5-5": 2.2,
             "claude-opus-5": 2.75,
             "claude-opus-4-8": 3.25,
+            "claude-sonnet-5-6": 1.5,
             "claude-sonnet-5-5": 1.5,
             "claude-sonnet-5": 1.5,
             "claude-sonnet-4-6": 3,
@@ -39344,12 +39660,14 @@ export const FIXTURES: Record<string, Fixture> = {
             "claude-fable-5-2": "fable",
             "claude-fable-5-1": "fable",
             "claude-fable-5": "fable",
+            "claude-opus-5-6": "opus",
             "claude-opus-5-5": "opus",
             "claude-opus-5": "opus",
             "claude-opus-4-8": "opus",
             "claude-opus-4-7": "opus",
             "claude-opus-4-6": "opus",
             "claude-opus-4-5": "opus",
+            "claude-sonnet-5-6": "sonnet",
             "claude-sonnet-5-5": "sonnet",
             "claude-sonnet-5": "sonnet",
             "claude-sonnet-4-6": "sonnet",
@@ -39428,9 +39746,11 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": 8,
                 "claude-fable-5-1": 10,
                 "claude-fable-5": 10,
+                "claude-opus-5-6": 2.2,
                 "claude-opus-5-5": 2.2,
                 "claude-opus-5": 2.75,
                 "claude-opus-4-8": 3.25,
+                "claude-sonnet-5-6": 1.5,
                 "claude-sonnet-5-5": 1.5,
                 "claude-sonnet-5": 1.5,
                 "claude-sonnet-4-6": 3,
@@ -39454,12 +39774,14 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": "fable",
                 "claude-fable-5-1": "fable",
                 "claude-fable-5": "fable",
+                "claude-opus-5-6": "opus",
                 "claude-opus-5-5": "opus",
                 "claude-opus-5": "opus",
                 "claude-opus-4-8": "opus",
                 "claude-opus-4-7": "opus",
                 "claude-opus-4-6": "opus",
                 "claude-opus-4-5": "opus",
+                "claude-sonnet-5-6": "sonnet",
                 "claude-sonnet-5-5": "sonnet",
                 "claude-sonnet-5": "sonnet",
                 "claude-sonnet-4-6": "sonnet",
@@ -39538,9 +39860,11 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": 4,
                 "claude-fable-5-1": 5,
                 "claude-fable-5": 5,
+                "claude-opus-5-6": 1.1,
                 "claude-opus-5-5": 1.1,
                 "claude-opus-5": 1.375,
                 "claude-opus-4-8": 1.625,
+                "claude-sonnet-5-6": 0.75,
                 "claude-sonnet-5-5": 0.75,
                 "claude-sonnet-5": 0.75,
                 "claude-sonnet-4-6": 1.5,
@@ -39564,12 +39888,14 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": "fable",
                 "claude-fable-5-1": "fable",
                 "claude-fable-5": "fable",
+                "claude-opus-5-6": "opus",
                 "claude-opus-5-5": "opus",
                 "claude-opus-5": "opus",
                 "claude-opus-4-8": "opus",
                 "claude-opus-4-7": "opus",
                 "claude-opus-4-6": "opus",
                 "claude-opus-4-5": "opus",
+                "claude-sonnet-5-6": "sonnet",
                 "claude-sonnet-5-5": "sonnet",
                 "claude-sonnet-5": "sonnet",
                 "claude-sonnet-4-6": "sonnet",
@@ -39648,9 +39974,11 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": 8,
                 "claude-fable-5-1": 10,
                 "claude-fable-5": 10,
+                "claude-opus-5-6": 2.2,
                 "claude-opus-5-5": 2.2,
                 "claude-opus-5": 2.75,
                 "claude-opus-4-8": 3.25,
+                "claude-sonnet-5-6": 1.5,
                 "claude-sonnet-5-5": 1.5,
                 "claude-sonnet-5": 1.5,
                 "claude-sonnet-4-6": 3,
@@ -39674,12 +40002,14 @@ export const FIXTURES: Record<string, Fixture> = {
                 "claude-fable-5-2": "fable",
                 "claude-fable-5-1": "fable",
                 "claude-fable-5": "fable",
+                "claude-opus-5-6": "opus",
                 "claude-opus-5-5": "opus",
                 "claude-opus-5": "opus",
                 "claude-opus-4-8": "opus",
                 "claude-opus-4-7": "opus",
                 "claude-opus-4-6": "opus",
                 "claude-opus-4-5": "opus",
+                "claude-sonnet-5-6": "sonnet",
                 "claude-sonnet-5-5": "sonnet",
                 "claude-sonnet-5": "sonnet",
                 "claude-sonnet-4-6": "sonnet",
@@ -39803,7 +40133,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "path": null,
           "source": "shipped",
           "effective": "2026-10-08",
-          "revisions": 3,
+          "revisions": 4,
           "next": "2026-11-09T18:30:00Z"
         },
         "subscription_costs": {
