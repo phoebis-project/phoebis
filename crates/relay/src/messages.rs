@@ -5,6 +5,7 @@ mod attempts;
 mod contract;
 mod guardrails;
 mod key;
+mod model;
 mod parse;
 mod read;
 mod stamp;
@@ -58,19 +59,15 @@ use crate::chains::Chains;
 use crate::credit::CreditStore;
 use crate::dispatch::{self, until_canceled, AttemptFailure};
 use crate::errors::{
-    body_budget_exhausted, body_over_budget, no_store_answer, relay_failure, ACCOUNT_CANCELED,
-    CLIENT_GONE_CODE, GUARDRAIL_BLOCKED, KEY_REFUSED, METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED,
-    NOT_FOUND, ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE, UPSTREAM_UNREACHABLE,
+    no_store_answer, relay_failure, ACCOUNT_CANCELED, CLIENT_GONE_CODE, GUARDRAIL_BLOCKED,
+    KEY_REFUSED, METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED, NOT_FOUND, ROUTER_SHUTDOWN_CODE,
+    ROUTER_UNAVAILABLE, UPSTREAM_UNREACHABLE,
 };
 use crate::exhaustion::pool_moved_failure;
-use crate::facts::{
-    element_count, reserved_first_key, AttributionLine, BodyFacts, ClientHints, MAX_BODY_ELEMENTS,
-    TREE_BYTES_PER_ELEMENT,
-};
+use crate::facts::{AttributionLine, BodyFacts, ClientHints};
 use crate::headers::outbound_headers;
 use crate::identity::{
-    climb, contract_gap, identify, restores_prev_req, single_value_fault, PendingReports,
-    RequestIdentity, PENDING_REPORT_WAIT,
+    contract_gap, identify, restores_prev_req, single_value_fault, PendingReports, RequestIdentity,
 };
 use crate::memory::{
     uuid_v4, Injected, MemoryKey, Previous, SessionMemory, MEMORY_CAP, MEMORY_IDLE_MS,
@@ -91,7 +88,6 @@ pub(crate) use forward::{built, copied_head, upstream_code, with_line};
 use guardrails::HeaderMapLookup;
 use guards::{ending, head_of, EndGuard, HeadEntry, HeadGuard, Heads, EXHAUSTED};
 pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
-use parse::repeated_member;
 pub(crate) use read::read_outcome;
 use respond::{Next, Responding};
 use stamp::{
@@ -791,34 +787,7 @@ impl Relay {
             Err(failure) => Err(failure),
         };
         let body_read = body_read.and_then(|(raw, client_gzip)| {
-            // A body of many tiny elements builds a tree far larger than itself, so the count is read off the bytes
-            // before the first parse.
-            let elements = element_count(&raw, MAX_BODY_ELEMENTS);
-            if elements > MAX_BODY_ELEMENTS {
-                return Err(relay_failure(&RelayError::BodyTooManyElements));
-            }
-            // The parser reads an object whose first key is serde_json's private `RawValue` key as the JSON of that
-            // key's string, so the tree that the checks below read would differ from the bytes that leave.
-            if reserved_first_key(&raw) {
-                return Err(relay_failure(&RelayError::BodyReservedKey));
-            }
-            // The parsed tree is held from here to the guardrail step, across the catalog's lookup, so the budget
-            // counts it before it is built and a budget that cannot grant it refuses here.
-            let tree_bytes = elements as u64 * TREE_BYTES_PER_ELEMENT;
-            let tree_budget = if reservation.is_some() {
-                // The body's reservation holds `raw.len()` here, after the shrinks of the read. Above the whole
-                // budget no wait makes room for the body and its tree, so the refusal is for good.
-                if raw.len() as u64 + tree_bytes > self.limits.body_budget_bytes {
-                    return Err(body_over_budget());
-                }
-                Some(
-                    self.body_budget
-                        .try_reserve(tree_bytes)
-                        .ok_or_else(body_budget_exhausted)?,
-                )
-            } else {
-                None
-            };
+            let tree_budget = self.reserve_tree(&raw, reservation.is_some())?;
             Ok((raw, client_gzip, tree_budget))
         });
         let (raw, client_gzip, tree_budget) = match body_read {
@@ -850,31 +819,7 @@ impl Relay {
         let tree = (tree, tree_budget);
         let auto_mode = facts.shape.safeguards.then_some(AutoMode::Server);
         let stream = wants_stream(&members);
-        // Read after the body, so the refusal's row carries the request's shape, and before the first fact is
-        // published, so no probe is paid for and no request is accepted that the ledger cannot record while its
-        // writer is behind. The refusal's own facts go best-effort: the bus queue fills behind a writer that
-        // stopped draining, and a 503 that waited for it would hold the very client it is meant to release.
-        let behind = self.ledger_standing(&trace, true);
-        // Each top-level member is refused where the body spells it twice: admission and the body edit act on the
-        // first spelling of a member, and a last-wins parser upstream would act on the second, which reaches the
-        // wire untouched. The billing line's path counts as well: the drift check and its placeholder exemption
-        // read the first `system` and the first `text` of its first block, so a second spelling would carry a hash
-        // nothing verified. So does `metadata.user_id`, the one `metadata` member the relay reads and splices the
-        // account into. Refused whole rather than repaired: the caller's body is not edited on its way through. A
-        // scan that could not finish proves nothing about the members past where it stopped, so it refuses as
-        // well. Behind them a body that the parse cannot read is refused: the walk checks no grammar, so each later
-        // reader of it would meet bytes that no parser read.
-        let repeated = repeated_member(&members);
-        let refusal = if behind {
-            Some(RelayError::LedgerBehind)
-        } else {
-            match repeated {
-                Ok(Some(error)) => Some(error),
-                Err(phoebis_cch::CchError::TooDeep(_)) => Some(RelayError::BodyTooDeep),
-                Err(error) => Some(RelayError::Cch(error)),
-                Ok(None) => tree.0.is_none().then_some(RelayError::UnreadableBody),
-            }
-        };
+        let standing = self.judge_standing(&trace, &members, tree.0.is_some());
         // Read once, for both observations and the climb that reads the request class, and reused on every attempt
         // of this request.
         let hints = ClientHints::read(&parts.headers);
@@ -894,7 +839,7 @@ impl Relay {
         // a body that carries none.
         let marker = facts.markers_ttl_ms.is_some()
             || (cache_ttl_policy.enabled && markerless == Markerless::TakesTheMember);
-        let identified = refusal.map_or_else(|| identify(&parts.headers, &members, client), Err);
+        let identified = standing.and_then(|()| identify(&parts.headers, &members, client));
         let mut identity = match identified {
             Ok(identity) => identity,
             Err(error) => {
@@ -932,34 +877,8 @@ impl Relay {
                     .await;
             }
         };
-        // The resolved name is substituted before anything downstream reads it, so the observed event, the
-        // routing decision, and the ledger agree.
-        identity.canonical_model = self.catalog.canonical_for(&identity.folded_model).await;
-        // The previous answer's report may still sit in the router task's queue when the client's next turn
-        // arrives within milliseconds; the climb reads the map directly, so it waits, bounded, for that report
-        // to land.
-        let boundaries = &facts.chains.message_boundaries[..];
-        let applied = self.router.applied_report();
-        if let Some(session_id) = identity.session_id.as_deref() {
-            if let Some(seq) =
-                self.pending_reports
-                    .pending(&key.id, key.created_at, session_id, applied)
-            {
-                let deadline = tokio::time::Instant::now() + PENDING_REPORT_WAIT;
-                if self.router.wait_for_report(seq, deadline).await {
-                    self.pending_reports
-                        .remove_if(&key.id, key.created_at, session_id, seq);
-                }
-            }
-        }
-        climb(
-            &mut identity,
-            &key.id,
-            key.created_at,
-            boundaries,
-            hints.request_class.as_deref(),
-            &self.router,
-        );
+        self.place_identity(&mut identity, &key, &facts, &hints)
+            .await;
         let class = TurnClass::of(hints.request_class.as_deref());
         crate::facts::note_entrypoint_disagreement(
             &trace.request_id,
