@@ -57,7 +57,9 @@ impl Relay {
         // published, so no probe is paid for and no request is accepted that the ledger cannot record while its
         // writer is behind. The refusal's own facts go best-effort: the bus queue fills behind a writer that
         // stopped draining, and a 503 that waited for it would hold the very client it is meant to release.
-        let behind = self.ledger_standing(trace, true);
+        if self.ledger_standing(trace, true) {
+            return Err(RelayError::LedgerBehind);
+        }
         // Each top-level member is refused where the body spells it twice: admission and the body edit act on the
         // first spelling of a member, and a last-wins parser upstream would act on the second, which reaches the
         // wire untouched. The billing line's path counts as well: the drift check and its placeholder exemption
@@ -67,11 +69,7 @@ impl Relay {
         // scan that could not finish proves nothing about the members past where it stopped, so it refuses as
         // well. Behind them a body that the parse cannot read is refused: the walk checks no grammar, so each later
         // reader of it would meet bytes that no parser read.
-        let repeated = repeated_member(members);
-        if behind {
-            return Err(RelayError::LedgerBehind);
-        }
-        match repeated {
+        match repeated_member(members) {
             Ok(Some(error)) => Err(error),
             Err(CchError::TooDeep(_)) => Err(RelayError::BodyTooDeep),
             Err(error) => Err(RelayError::Cch(error)),
