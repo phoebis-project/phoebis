@@ -3,7 +3,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { api } from '@/api';
 import { decodeSettings, effectiveLabel } from '@/api/decode';
-import { ApiError, call, noteBuild, reportFailure, SessionNotKept } from '@/api/http';
+import { call, noteBuild, SessionNotKept } from '@/api/http';
 import { routes } from '@/app/App';
 import { SessionProvider } from '@/app/session';
 import { AppSettingsProvider } from '@/app/settings';
@@ -99,25 +99,36 @@ installMockClock({
  */
 export const tick = (ms: number) => fake.tick(ms);
 
+/** Fails a call of `path` in the transport: a router that never answers where `status` is 0, else a refusal. */
+const refused = (path: string, message: string, status: number, report: 'all' | 'none' | 'quiet'): Promise<never> => {
+  const wire = globalThis.fetch;
+  globalThis.fetch = () => (status === 0 ? Promise.reject(new TypeError(message)) : Promise.resolve(new Response(JSON.stringify({ error: message }), { status })));
+  try {
+    // `call` reaches `fetch` before its first await, so no other call meets the stand-in.
+    return call<never>('GET', path, undefined, { report });
+  } finally {
+    globalThis.fetch = wire;
+  }
+};
+
+// The transport sends these with no failure hook, since the login and the session provider report their refusals.
+const UNREPORTED = ['getSession', 'login', 'logout'];
+
 /**
- * Fails one mock call the way the transport fails a real one: the rejection reaches the page's `useAsync`,
- * and the route reaches the shell's toast, which the mock would otherwise never report because it never goes
- * through `call`. The override puts the original method back as it fires, so a retry reads the mock again.
- * `network` fails it as a router that never answered, with status 0; otherwise the refusal carries `status`, 503
- * unless one is given. Every status reaches the toast as a route failure, where the transport takes three apart: a
- * 401 returns to the login, a 403 shows the router's own sentence, and a 404 reports nothing. `quiet` fails one of the
- * dialogs' writes, which the transport sends quiet, so its refusal reaches no toast.
+ * Fails one mock call through the transport: the rejection reaches the page's `useAsync`, and the transport reports
+ * the failure to the shell's toast. The override puts the original method back as it fires, so a retry reads the mock
+ * again. `network` fails it as a router that never answered, with status 0. Otherwise the refusal carries `status`,
+ * 503 unless one is given. `quiet` fails one of the dialogs' writes, which the transport sends quiet, so its refusal
+ * reaches no toast.
  */
 export const failNextCall = (name: string, path: string, message: string, options: { network?: boolean; quiet?: boolean; status?: number } = {}) => {
   const mock = api as unknown as Record<string, () => unknown>;
   const original = mock[name].bind(api);
   const status = options.network ? 0 : (options.status ?? 503);
+  const report = UNREPORTED.includes(name) ? 'none' : options.quiet ? 'quiet' : 'all';
   mock[name] = () => {
     mock[name] = original;
-    // The transport reads the session straight through and keeps the login's refusals to the login screen, so
-    // neither one reaches the shell.
-    if (name !== 'getSession' && name !== 'login' && !options.quiet) reportFailure({ message, path, status });
-    return Promise.reject(new ApiError(status, message, null, path));
+    return refused(path, message, status, report);
   };
 };
 
@@ -140,8 +151,7 @@ export const failCalls = (routes: Record<string, string>, message: string) => {
         calls[name].push(args);
         return originals[name].apply(api, args);
       }
-      reportFailure({ message, path, status: 503 });
-      return Promise.reject(new ApiError(503, message, null, path));
+      return refused(path, message, 503, 'all');
     };
   }
   return {

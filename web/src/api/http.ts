@@ -127,8 +127,8 @@ function sessionEnded(): void {
   sessionsEnded += 1;
 }
 
-/** The one place a failed call is reported from, so the mock build can stand in for the transport too. */
-export const reportFailure = (failure: Failure) => {
+/** The one place a failed call is reported from. */
+const reportFailure = (failure: Failure) => {
   if (!ambient.quiet) hooks.onFailure(failure);
 };
 
