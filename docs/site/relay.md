@@ -654,14 +654,16 @@ collapses into it: the queue keeps one activity per agent (a prompt over a prese
 it, and no heartbeat goes out before a registration has been acknowledged. What each answer makes the mod do:
 
 - A `2xx`: the report is done and the backoff starts over.
-- A transport failure, a `5xx`, a `session_limit`, or an `agent_limit` on a `session_start`: the report goes back to the
-  head of the queue and the whole queue is retried after 1, 2, 4, 8 and 16 seconds, then every 30 seconds. A facts
-  report that fails this way waits along the same steps under a backoff of its own and holds no other report.
+- A transport failure, a `403`, a `5xx`, a `session_limit`, or an `agent_limit` on a `session_start`: the report goes
+  back to the head of the queue and the whole queue is retried after 1, 2, 4, 8 and 16 seconds, then every 30 seconds. A
+  facts report that fails this way waits along the same steps under a backoff of its own and holds no other report.
 - An `agent_limit` on an `agent_start`: the start goes back and that agent's reports wait behind it, retried along the
   same backoff under the agent's own retry time, while the heartbeats and the other agents' reports go on.
-- A `401` or a `403`: the mod empties its queue and reports nothing more until a later start's check no longer refuses
-  the key ([The start check](../companion/start-check.md)), and a `401` also leaves the allowance tool unconfigured
-  until such a start.
+- A `401`: the mod empties its queue and reports nothing more until a later start's check no longer refuses the key
+  ([The start check](../companion/start-check.md)), and the allowance tool stays unconfigured until such a start. A
+  `403` has no such effect. The router answers none on this route, so it comes from a front ahead of the router, and it
+  counts as a failed send while the allowance tool goes on reading. The mod's releases up to 0.2.4 empty the queue on a
+  `403` too and report nothing more until such a start.
 - `agent_exists`: the mod drops the report, counts the agent as announced and registers again.
 - `agent_released` with a generation: the mod drops the report and adopts the generation, and the agent's next report
   starts it again with `agent_start`. Without a generation the mod drops the report and registers again.
@@ -676,7 +678,12 @@ it, and no heartbeat goes out before a registration has been acknowledged. What 
 - `unknown_agent`: the report goes back with an `agent_start` right before it. An `agent_facts` is dropped in place of
   that, so a facts report never registers an agent.
 - `unknown_previous_instance`: the mod registers again without `previous_instance_id`.
-- Any other answer, a `400` or a `413`: the mod drops the report, since the router never takes it.
+- Any other answer, such as a `400` or a `413`: where it carries a code of the table above, the mod drops the report,
+  since the router never takes it. An answer with no code, or with one that the table lacks, such as a front's
+  `not_found` or `conflict`, comes from a front in the router's place. A `session_start` or a `heartbeat` answered that
+  way counts as a failed send and goes back under the same backoff, since the session would otherwise lose its
+  registration or its lease, and each other report is dropped. The mod's releases up to 0.2.4 drop a `session_start` and
+  a `heartbeat` on such an answer too.
 
 At the end of a session the mod sends one `session_end` at once, ahead of the queue and past a request in flight, and
 drops what is still queued. Every `session.end` hook shares one short budget, so the end is a single request that is
