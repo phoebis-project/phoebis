@@ -6127,7 +6127,7 @@ async fn a_failed_retry_beside_an_uncertain_refresh_still_shows_as_quarantined()
     let (app, _up, store, _manager) =
         common::quarantined_parts("refresh response lost: connection closed").await;
     // Past the manager's floor one retry opens beside the uncertain attempt, and a retry that fails settles
-    // nothing: the uncertain attempt is still the one a restart quarantines the account for.
+    // nothing: the uncertain attempt may still have rotated the refresh token upstream.
     let retry = common::open_attempt(&store, "business");
     store
         .resolve_refresh_attempt(

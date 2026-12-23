@@ -237,16 +237,17 @@ const LOCK_POISONED: &str = "store connection mutex poisoned by a prior panic";
 
 // An attempt still open: unresolved, or resolved `uncertain`, since the upstream may already have rotated the
 // refresh token. Shared by every reader that lists or settles open attempts, so they cannot drift apart: a
-// commit's supersede and its own resolution, the disconnect and delete sweeps, the listing and the startup
-// quarantine that reads it, and `resolve_refresh_attempt`. An `uncertain` row does not block a new refresh:
-// `read_for_refresh`'s gate reads an attempt in flight alone, and the refresh manager's floor spaces the retry.
+// commit's supersede and its own resolution, the disconnect and delete sweeps, the listing, and
+// `resolve_refresh_attempt`. An `uncertain` row neither blocks a new refresh nor marks its account at a start:
+// `read_for_refresh`'s gate and the startup quarantine read an attempt in flight alone, and the refresh manager's
+// floor spaces the retry.
 const PENDING_WHERE: &str = "resolved_at IS NULL OR outcome = 'uncertain'";
 
 // One transaction of the history purge, so a writer of the registry waits behind a slice rather than the pass.
 const HISTORY_SLICE: usize = 1_000;
 
-// A resolved attempt under the cutoff, ordered along `refresh_attempts_resolved`. An `uncertain` row stays, since the
-// startup quarantine still reads it as open, and so do each holder's newest two settled rows and its newest row by
+// A resolved attempt under the cutoff, ordered along `refresh_attempts_resolved`. An `uncertain` row stays, since
+// it is open until something settles it, and so do each holder's newest two settled rows and its newest row by
 // id, whatever their age: the attention reader's run of failures reads the first by settling, and the account
 // view's last attempt the second, for a holder no refresh touched within the retention. The two orders part when
 // older uncertain rows settle after the newest attempt.

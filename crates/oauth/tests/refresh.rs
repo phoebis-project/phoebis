@@ -140,6 +140,12 @@ async fn manager_with_store(
     store: Store,
 ) -> (CredentialManager, Arc<Store>, FakeUpstream) {
     let up = FakeUpstream::start(rules).await;
+    let store = store_with_account(store);
+    (manager_over(store.clone(), &up, now), store, up)
+}
+
+/// A manager over a store that already holds its accounts. A second one over the same store stands for a restart.
+fn manager_over(store: Arc<Store>, up: &FakeUpstream, now: Arc<AtomicI64>) -> CredentialManager {
     let p = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(p, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
@@ -147,14 +153,8 @@ async fn manager_with_store(
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { Some(addr) }) as ResolveFuture);
     let control = Arc::new(ControlClient::new(p, b.build(), resolver));
-    let store = store_with_account(store);
-    let n = now.clone();
-    let clock: phoebis_oauth::Clock = Arc::new(move || n.load(Ordering::SeqCst));
-    (
-        CredentialManager::new(store.clone(), control, p, clock),
-        store,
-        up,
-    )
+    let clock: phoebis_oauth::Clock = Arc::new(move || now.load(Ordering::SeqCst));
+    CredentialManager::new(store, control, p, clock)
 }
 
 /// `manager_with_store` over a store on the file at `path`, for a case that writes a row through a raw connection.
@@ -726,7 +726,7 @@ async fn a_lost_response_keeps_the_old_token_through_the_floor_and_retries_once_
 }
 
 #[tokio::test]
-async fn a_second_lost_response_leaves_the_attempt_pending_and_a_restart_quarantines_it() {
+async fn a_second_lost_response_leaves_the_attempt_open_and_a_restart_retries_it() {
     let now = Arc::new(AtomicI64::new(1_120_000));
     let rule = Rule {
         path_prefix: "/v1/oauth/token".into(),
@@ -752,11 +752,24 @@ async fn a_second_lost_response_leaves_the_attempt_pending_and_a_restart_quarant
         Err(AcquireError::Quarantined)
     ));
     assert_eq!(up.requests().len(), 2);
-    assert_eq!(mgr.recover_on_start().unwrap(), vec!["a".to_string()]);
-    assert!(matches!(
-        mgr.acquire("a").await,
-        Err(AcquireError::ReauthRequired(..))
-    ));
+
+    drop(mgr);
+    let restarted = manager_over(store.clone(), &up, now);
+    assert_eq!(restarted.recover_on_start().unwrap(), Vec::<String>::new());
+    assert_eq!(
+        store.account("a").unwrap().unwrap().state,
+        AccountState::Ready
+    );
+    up.set_rule_after(2, "/v1/oauth/token", token_answer());
+    assert_eq!(
+        restarted.acquire("a").await.unwrap().secret.expose(),
+        "sk-ant-oat01-PLACEHOLDER"
+    );
+    let requests = up.requests();
+    assert_eq!(requests.len(), 3);
+    let body: serde_json::Value = serde_json::from_slice(&requests[2].body).unwrap();
+    assert_eq!(body["refresh_token"], "rt");
+    assert!(store.pending_refresh_attempts().unwrap().is_empty());
     up.shutdown().await;
 }
 

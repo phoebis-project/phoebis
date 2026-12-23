@@ -592,7 +592,8 @@ impl CredentialManager {
 
     /// Quarantines every account whose last refresh never resolved: the process died between sending a
     /// refresh and storing its result, so whether the upstream rotated the refresh token is unknowable and
-    /// only re-pairing can settle it. Returns the quarantined account ids.
+    /// only re-pairing can settle it. Returns the quarantined account ids. An attempt resolved `uncertain` stays
+    /// open for the next refresh to retry with the stored refresh token, as it does without a restart.
     ///
     /// An attempt whose incarnation or generations no longer describe the stored account and bundle is
     /// closed instead of acted on. It was about a holder the id no longer has, or credentials that a later
@@ -601,6 +602,9 @@ impl CredentialManager {
     pub fn recover_on_start(&self) -> Result<Vec<String>, StoreError> {
         let mut recovered: Vec<String> = Vec::new();
         for attempt in self.inner.store.pending_refresh_attempts()? {
+            if !attempt.in_flight {
+                continue;
+            }
             // The row standing under this id now, whose incarnation settles whether the attempt is even
             // about it. An id with no row left has orphaned attempts, which the store settles regardless.
             let incarnation = self
@@ -1084,8 +1088,8 @@ impl Inner {
             Err(error) => {
                 // The write happened and the answer did not: the endpoint may hold a rotated token, the one
                 // fact every uncertain outcome shares. Waiting out the floor before one retry with the stored
-                // token keeps a valid token serving and lets the retry settle the attempt either way; a restart
-                // in between still quarantines it.
+                // token keeps a valid token serving and lets the retry settle the attempt either way. The
+                // row stays open across a restart, whose first refresh is that retry.
                 return self.uncertain(
                     attempt,
                     &account,

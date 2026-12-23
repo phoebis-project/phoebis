@@ -480,7 +480,7 @@ impl Store {
             params![id],
         )?;
         // A disconnect settles every open attempt: one still in flight from before the disconnect would block
-        // every refresh after re-pairing, and an uncertain one would quarantine the re-paired account at start.
+        // every refresh after re-pairing, and an uncertain one is about the credentials that go here.
         let disconnected = AttemptOutcome::Disconnected;
         tx.execute(
             &format!(

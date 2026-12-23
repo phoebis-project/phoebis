@@ -4317,7 +4317,7 @@ fn the_history_purge_cuts_old_resolved_attempts_and_changes_and_keeps_what_their
             let outcome = if i % 2 == 0 { "failed" } else { "committed" };
             attempt("a", Some(1_000 + i), Some(outcome));
         }
-        // Still open: the startup quarantine reads it, whatever its age.
+        // Still open until something settles it, whatever its age.
         attempt("a", Some(500), Some("uncertain"));
         attempt("c", None, None);
         // A holder no refresh touched since: its newest two are what the attention reader and the account

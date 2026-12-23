@@ -18,6 +18,12 @@ the first release, 0.1.0.
   (`POST /admin/oauth/sessions/{id}/callback`). A client that sent an extra member to release 0.5.3 was answered as if
   the member were absent, so `{"enabeld": false}` on the account edit answered `200` and changed nothing. Such a client
   drops the member before the upgrade.
+- A restart behind a token refresh whose answer was lost no longer asks for a new pairing
+  ([Account states](pairing.md#account-states)). The first refresh behind the start sends the stored refresh token
+  again, as it does without a restart, and a token endpoint that refuses it for good marks the account
+  `reauth_required`. The same holds for an answer that the router could not read or could not store. The releases up to
+  0.5.3 mark such an account `reauth_required` at the start. A refresh still in flight as the process stopped marks its
+  account as before.
 
 ## 0.5.3
 

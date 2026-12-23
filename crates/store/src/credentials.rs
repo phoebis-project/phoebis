@@ -11,8 +11,8 @@ use crate::accounts::account_in;
 use crate::{crypto, AccountRow, StorageKey, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
 
 // The gate of `read_for_refresh` reads an attempt still in flight alone. An attempt resolved `uncertain` does
-// not block here: the refresh manager spaces the retry by its floor, and the startup quarantine still reads the
-// attempt through `PENDING_WHERE`.
+// not block here: the refresh manager spaces the retry by its floor, and the first refresh behind a restart retries it
+// too.
 const IN_FLIGHT_WHERE: &str = "resolved_at IS NULL";
 
 // `PENDING_WHERE` as one term is the predicate of the partial index `refresh_attempts_pending`, so SQLite answers
@@ -231,6 +231,8 @@ pub struct PendingAttempt {
     pub incarnation: u64,
     pub lifecycle_generation: u64,
     pub started_at: i64,
+    /// Whether no outcome is on record: the process died inside the call. False for an attempt resolved `uncertain`.
+    pub in_flight: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -344,8 +346,8 @@ fn credential_metadata_in(
     Ok(metadata)
 }
 
-/// Whether the holder `incarnation` names has an attempt still open, which a restart quarantines the account for: one
-/// in flight, or one resolved uncertain that no later commit has superseded. A later retry that failed leaves it open.
+/// Whether the holder `incarnation` names has an attempt still open: one in flight, or one resolved uncertain that no
+/// later commit has superseded. A later retry that failed leaves it open.
 fn has_pending_refresh_attempt_in(
     conn: &Connection,
     account_id: &str,
@@ -1180,12 +1182,14 @@ impl Store {
         Ok(updated > 0)
     }
 
-    // The partial index in the schema exists for this query: an attempt still in flight, or one that
-    // resolved uncertain and needs recovery, both stay visible until something resolves them further.
+    // The partial index in the schema exists for this query. An attempt that resolved uncertain stays listed beside
+    // the ones in flight until something resolves it further, and `in_flight` tells the two apart, since a start
+    // quarantines the account of an attempt in flight alone.
     pub fn pending_refresh_attempts(&self) -> Result<Vec<PendingAttempt>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
         let mut stmt = conn.prepare(&format!(
-            "SELECT id, account_id, credential_generation, lifecycle_generation, started_at, incarnation \
+            "SELECT id, account_id, credential_generation, lifecycle_generation, started_at, incarnation, \
+                    {IN_FLIGHT_WHERE} \
              FROM refresh_attempts WHERE {PENDING_WHERE} ORDER BY id"
         ))?;
         let rows = stmt.query_map([], |row| {
@@ -1196,6 +1200,7 @@ impl Store {
                 incarnation: row.get::<_, i64>(5)? as u64,
                 lifecycle_generation: row.get::<_, i64>(3)? as u64,
                 started_at: row.get(4)?,
+                in_flight: row.get(6)?,
             })
         })?;
         rows.collect::<rusqlite::Result<Vec<_>>>()

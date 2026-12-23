@@ -3210,7 +3210,7 @@ fn account_view(
     let attempt = standing.and_then(|s| s.last_attempt.as_ref().ok()?.as_ref());
     // Past the refresh manager's floor a retry opens beside an `uncertain` attempt, and a retry that fails leaves
     // that attempt open, so the flag reads every open attempt of this holder rather than the newest alone: any
-    // one of them is what a restart quarantines the account for.
+    // one of them may have rotated the refresh token upstream.
     let quarantined = standing.is_some_and(|s| matches!(s.pending, Ok(true)));
     // A failure that opened no attempt (a backoff or a quarantine) still updates the credential row, so
     // whichever of the two landed last is the one that answers `credential.last_error`.
