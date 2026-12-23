@@ -1,0 +1,10 @@
+{
+  "activity": {"event":"activity","agent_id":"main","kind":"prompt","protocol":1,"session_id":"session-a","instance_id":"03e23506-24b2-46b7-bd0c-9dcacd0dd384","sequence":1790000000001,"request_generation":1},
+  "agent_facts": {"event":"agent_facts","agent_id":"worker-1","agent_type":"code-reviewer","description":"Review the retry loop","name":"reviewer","protocol":1,"session_id":"session-a","instance_id":"d8b732a8-08d4-4061-9da2-b90c8f5eb2ca","sequence":1790000000002,"request_generation":1},
+  "agent_start": {"event":"agent_start","agent_id":"main","protocol":1,"session_id":"session-a","instance_id":"84e98731-332b-4d0a-9845-570a9c2fcead","sequence":1790000000002,"request_generation":1},
+  "heartbeat": {"event":"heartbeat","protocol":1,"session_id":"b432fa88-e3a2-43a5-8147-cbc8e4e3e0fa","instance_id":"89dc39b2-d1f2-4bf8-a489-df7a4828684d","sequence":1795442808684},
+  "session_end": {"event":"session_end","protocol":1,"session_id":"fe291190-0ebe-49d0-a941-738c20e8eb65","instance_id":"c05b1d7f-01ed-4098-be18-7ab700a9aecc","sequence":1790936284176},
+  "session_facts": {"event":"session_facts","branch":"main","cwd":"/home/dev/work/storefront","project":"/home/dev/work/storefront","repository":"git.example/acme/storefront","repository_root":"/home/dev/work/storefront","protocol":1,"session_id":"session-a","instance_id":"554c4a3f-4b1f-4164-8dbb-b03a262250de","sequence":1790000000001},
+  "session_start": {"event":"session_start","reported_facts":[],"cache_warming":true,"previous_instance_id":"instance-old","protocol":1,"session_id":"session-a","instance_id":"6a99b44d-9090-4a0f-9fb7-f1fd1acc2202","sequence":1790000000001},
+  "state": {"event":"state","agent_id":"main","state":"parked","park_kind":"both","wake_at":1790936770092,"deadline":1790938285092,"protocol":1,"session_id":"1cad27fc-c749-448a-ad5b-e5fa5ae2dcbf","instance_id":"c2ec9d6f-5e0b-443a-9be3-593d268fef65","sequence":1790936485094,"request_generation":1}
+}

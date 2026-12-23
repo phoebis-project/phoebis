@@ -1,7 +1,7 @@
 //! The companion mod's one route: a JSON report under the router key, scoped to that key, answered with the
 //! acknowledgment the mod reconciles from or with a code and the status it carries.
 mod common;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -2474,4 +2474,43 @@ async fn session_facts_renews_no_lease() {
         ack.lease_expires_ms, lease,
         "a facts report says nothing of the companion's liveness"
     );
+}
+
+/// `fixtures/events.json` holds one body of each kind of report, as release 0.2.4 of the companion mod writes it. To
+/// take the bodies again, print `init.body` of each request that `hooks/testing.ts` of the mod's repository records,
+/// run `claude plugin test .` there, and keep for each kind the first body with the most members. Leave out the bodies
+/// that a case of that suite posts itself through `router.post`, and replace a value that names the host or its user.
+#[tokio::test]
+async fn each_kind_of_report_that_the_mod_sends_is_read() {
+    let r = rig(RigSpec::default()).await;
+    let app = events_router(r.engine.clone());
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/events.json");
+    let bodies: BTreeMap<String, Value> =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let kinds = [
+        "session_start",
+        "activity",
+        "agent_facts",
+        "agent_start",
+        "heartbeat",
+        "session_end",
+        "session_facts",
+        "state",
+    ];
+    assert!(
+        bodies.keys().map(String::as_str).eq(BTreeSet::from(kinds)),
+        "the file holds the kinds {:?}",
+        bodies.keys()
+    );
+    for kind in kinds {
+        let answer = post(&app, bodies[kind].clone(), Some(KEY)).await;
+        // The bodies come from different sessions, so a 409 refuses the state of the session behind a body that was
+        // read.
+        assert!(
+            matches!(answer.status, 200 | 409),
+            "{kind}: {} {}",
+            answer.status,
+            answer.text
+        );
+    }
 }
