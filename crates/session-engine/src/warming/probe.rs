@@ -918,8 +918,8 @@ impl WarmingState {
 /// while `idle_open` holds, the flag the caller reads through `idle_ends_at`, and in an attended session only main has
 /// one. A park on a background command or a subagent is probed for `parked_ms` from its start, and one on a scheduled
 /// wakeup while the wake is at most `horizon_ms` away, held under `horizon` beyond it. A busy subagent is probed until
-/// `last_request`, which `last_request_at` reads, is `parked_ms` old. A silent session reads the window alone, for every
-/// agent: nothing reports its parks any more.
+/// `last_request`, which `last_request_at` reads, is `parked_ms` old. A silent session reads the window alone, for
+/// every agent: nothing reports its parks any more.
 pub(crate) fn ceiling(
     agent: &Agent,
     last_request: i64,
@@ -1033,9 +1033,9 @@ pub(crate) fn verdict_with_idle_end(
 }
 
 /// The last instant up to which `ceiling` says probe for `agent` as it stands at `now`: the latest of `idle_end`, the
-/// earlier of the deadline and the end of the parked limit on a background park, the wake of a scheduled park inside the
-/// horizon, and the end of the parked limit from `last_request` on for a busy subagent of an attended session. `None`
-/// where none of the four stands.
+/// earlier of the deadline and the end of the parked limit on a background park, the wake of a scheduled park inside
+/// the horizon, and the end of the parked limit from `last_request` on for a busy subagent of an attended session.
+/// `None` where none of the four stands.
 pub(crate) fn probes_until(
     agent: &Agent,
     last_request: i64,

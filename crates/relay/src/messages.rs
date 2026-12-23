@@ -4919,9 +4919,9 @@ struct Responding<'a> {
     /// The decision that selected this leg's account, its `seq` among the request's selections. Every pass of the
     /// leg answers under it.
     seq: u32,
-    /// The items that this leg's strip took off, empty ahead of it. The head of this pass says whether the strip cleared
-    /// the refusal. A strip retry is the router correcting its own edit on the same account, never a failover, and a
-    /// leg strips only while this list is empty: the one-round rule is the only gate.
+    /// The items that this leg's strip took off, empty ahead of it. The head of this pass says whether the strip
+    /// cleared the refusal. A strip retry is the router correcting its own edit on the same account, never a failover,
+    /// and a leg strips only while this list is empty: the one-round rule is the only gate.
     stripped: &'a [Injected],
     /// The source of the thinking-binding beta on this pass's head, read for the completion event.
     thinking_diagnostics: Option<DiagnosticsSource>,

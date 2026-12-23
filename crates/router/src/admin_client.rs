@@ -70,7 +70,8 @@ pub enum ClientError {
     /// The listener answered, with a body that is not JSON: something other than the admin API holds the address.
     #[error("{url}: answered {status} with a body that is not JSON")]
     NotJson { url: String, status: u16 },
-    /// The call ran into the client's deadline: the listener accepted it, or the network dropped it, and no answer came.
+    /// The call ran into the client's deadline: the listener accepted it, or the network dropped it, and no answer
+    /// came.
     #[error(
         "the admin listener did not answer on {url}: the call did not finish within {timeout:?}"
     )]

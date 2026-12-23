@@ -151,8 +151,8 @@ fn fixture_tail() -> String {
 }
 
 /// The affinity rows the store holds under `FABLE`, once the router's writer wrote the one at `boundary`. A report
-/// writes the rows of its new boundaries in one batch, and an entry that a later answer refreshes in place keeps its row
-/// until the next purge.
+/// writes the rows of its new boundaries in one batch, and an entry that a later answer refreshes in place keeps its
+/// row until the next purge.
 async fn rows_with(h: &Harness, boundary: &str) -> Vec<AffinityRow> {
     wait_for(Duration::from_secs(2), || {
         let mut rows = h.store.load_routing().unwrap().affinity;
