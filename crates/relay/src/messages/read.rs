@@ -112,8 +112,8 @@ impl Relay {
             }
         }
         let plain = inflate_request(&raw, bound).map_err(|error| relay_failure(&error))?;
-        // Once the shrink below counts the inflated bytes alone, the compressed copy kept to the end of the
-        // request would hold up to the per-body bound the budget no longer sees.
+        // Once the shrink below counts the inflated bytes alone, the compressed copy kept to the end of the read
+        // would hold up to the per-body bound the budget no longer sees.
         drop(raw);
         if let Some(reservation) = reservation {
             // The inflated bytes are what the bound and the budget measure from here, and a shrink never fails.

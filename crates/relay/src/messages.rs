@@ -89,7 +89,10 @@ pub const MEMORY_FLUSH_INTERVAL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
-    /// The bytes of request bodies the process holds at once, across every connection.
+    /// The bytes that the process holds at once for the request bodies in flight, across every connection. The budget
+    /// counts one copy of each body as the relay reads it, which is the inflated text of a gzip body, and the body's
+    /// parsed tree at `TREE_BYTES_PER_ELEMENT` for each element while the relay holds the tree. It leaves out the
+    /// edited copy that goes upstream and the gzip of that copy.
     pub body_budget_bytes: u64,
     /// The longest a request's bodies may be kept, whatever a key or pool was left holding: an operator who
     /// lowers the global maximum means it from the next request, not from the next write of every stored row.
@@ -687,8 +690,10 @@ impl Relay {
                         |policy| policy.get("enabled") == Some(&serde_json::Value::Bool(true)),
                     )
                 }));
-        // Declared ahead of the read, so a refusal inside it releases the permit and the reservation where the
-        // read leaves them: the permit once the read ends, the reservation with the request.
+        // Declared ahead of the read, so a refusal leaves each of the two where it finds it. The read drops the permit
+        // at its end, and a refusal ahead of the read, as the one of `reserve_body`, leaves it here to the end of the
+        // request. A reservation that a refusal finds taken stays to that end as well, and the refusal of
+        // `reserve_body` takes none.
         let mut read_permit = None;
         let mut reservation = None;
         let reserved = self.reserve_read(

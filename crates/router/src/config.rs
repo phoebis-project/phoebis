@@ -96,7 +96,10 @@ fn present_features<'de, D: serde::Deserializer<'de>>(
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProxyConfig {
-    /// The bytes of request bodies the process holds at once, across every connection, 512 MiB by default.
+    /// The bytes that the process holds at once for the request bodies in flight, across every connection, 512 MiB by
+    /// default. The budget counts one copy of each body as the relay reads it, which is the inflated text of a gzip
+    /// body, and the body's parsed tree at 363 bytes for each element while the relay holds the tree. It leaves out the
+    /// edited copy that goes upstream and the gzip of that copy.
     #[serde(default = "default_body_budget_bytes")]
     pub body_budget_bytes: u64,
     /// How long a request body may take to arrive after authentication, under the stream idle bound.
