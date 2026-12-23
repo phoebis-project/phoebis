@@ -66,27 +66,7 @@ impl Relay {
         } = sent;
         // Shared with the post-commit error hook, which outlives this call on the body task.
         let head = Arc::new(head);
-        // When the head arrived, which is what stamps the overage evidence below for an upstream that
-        // sends no `Date` of its own.
-        let head_at = (self.clock)();
-        let reading = HeadReading::parse(&head);
-        let observed_at = reading.date.unwrap_or(head_at);
-        let mut outcome = ctx.outcome(head.status);
-        outcome.head_at = Some(head_at);
-        outcome.upstream_request_id = head.get("request-id").map(str::to_string);
-        outcome.overage_in_use = reading.unified.as_ref().and_then(|u| u.overage_in_use);
-        self.report_overage(ctx.account, reading.unified.as_ref(), observed_at)
-            .await;
-        self.report_head_sample(
-            ctx.account,
-            &head,
-            &reading,
-            &ctx.admitted.identity.canonical_model,
-            observed_at,
-            &ctx.admitted.trace.request_id,
-        )
-        .await;
-        self.report_organization(ctx.account, &head).await;
+        let (head_at, reading, outcome) = self.read_head(&ctx, &head).await;
         // An answer that frames no body pools nothing: the return drops its connection with the unread bytes.
         let framing = match framing(&head) {
             Ok(framing) => framing,
@@ -97,159 +77,71 @@ impl Relay {
                     %error,
                     "the answer's length lines frame no body",
                 );
-                ctx.ending(TRANSPORT_ERROR);
-                ctx.answers();
-                return Next::Respond(self.unreadable(ctx.admitted.trace, &error, outcome).await);
+                return self
+                    .unread(&mut ctx, &head, written_at, Unread::Failed(error), outcome)
+                    .await;
             }
         };
         let reusable = keep_alive(&head, &framing);
         let kept = reusable.then_some(checkin);
         let mut reader = BodyReader::new(conn, leftover, framing);
 
-        // Heads the table reads a body for are drained within the bound. A body past the bound is classified from
-        // the prefix the drain read as if it were the whole body, and keeps its reader for the rest should the
-        // verdict forward it. A body drained whole has already handed its connection back to the pool where it ended
-        // with no byte behind it and the head lets the connection be kept.
-        let (buffered, mut reader, cut) = if matches!(head.status, 400 | 401 | 403 | 404 | 429) {
-            let Some(drained) = until_canceled(
-                drain_bounded(&mut reader, self.limits.idle_timeout),
-                ctx.cancel,
-            )
-            .await
-            else {
-                return Next::Respond(self.canceled(&ctx, &head, written_at).await);
-            };
-            match drained {
-                Ok(Drained::Complete(buffered)) => {
-                    if let Some(checkin) = &kept {
-                        checkin.clone().put(reader);
-                    }
-                    (Some(buffered), None, false)
-                }
-                Ok(Drained::TooLarge(prefix)) => (Some(prefix), Some(reader), true),
-                Err(error) => {
-                    tracing::warn!(
-                        target: LOG_TARGET,
-                        account = %ctx.account.id,
-                        %error,
-                        "the rejection body was not readable",
-                    );
-                    ctx.ending(TRANSPORT_ERROR);
-                    ctx.answers();
-                    return Next::Respond(
-                        self.unreadable(ctx.admitted.trace, &error, outcome).await,
-                    );
-                }
+        let drained = match self.drain(&ctx, &head, &mut reader).await {
+            Ok(drained) => drained,
+            Err(unread) => {
+                return self
+                    .unread(&mut ctx, &head, written_at, unread, outcome)
+                    .await;
             }
-        } else {
-            (None, Some(reader), false)
+        };
+        // A body drained whole hands its connection back to the pool where it ended with no byte behind it and the
+        // head lets the connection be kept.
+        let (buffered, mut reader, cut) = match drained {
+            Some(Drained::Complete(buffered)) => {
+                if let Some(checkin) = &kept {
+                    checkin.clone().put(reader);
+                }
+                (Some(buffered), None, false)
+            }
+            Some(Drained::TooLarge(prefix)) => (Some(prefix), Some(reader), true),
+            None => (None, Some(reader), false),
         };
         // Decoded once: the classification reads the text, and a body drained whole is forwarded as it decoded.
         let decoded = buffered.as_ref().map(|b| decode_drained(&head, b, cut));
         let text = decoded.as_ref().and_then(|d| d.as_deref().ok());
-        // A streaming 200 is held until it commits: an error event ahead of `message_start` is a
-        // rejection the caller must never see, because the request can still go to another account.
-        let streaming = head.status == 200 && is_event_stream(&head);
-        let mut held: Option<Held> = None;
-        let mut first_event: Option<Bytes> = None;
-        if let (true, Some(reader)) = (streaming, reader.as_mut()) {
-            let inspect = Inspect::new(match encoding(&head) {
-                Ok(Encoding::Identity) => None,
-                Ok(coding) => Some(self.copy_decoder(coding)),
-                Err(_) => None,
-            });
-            let Some(result) =
-                until_canceled(hold(reader, inspect, self.limits.hold_timeout), ctx.cancel).await
-            else {
-                return Next::Respond(self.canceled(&ctx, &head, written_at).await);
-            };
-            match result {
-                Ok(h) => {
-                    if let Commit::Error(data) = &h.commit {
-                        first_event = Some(data.clone());
-                    }
-                    held = Some(h);
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        target: LOG_TARGET,
-                        account = %ctx.account.id,
-                        %error,
-                        "the stream ended before it committed",
-                    );
-                    ctx.ending(TRANSPORT_ERROR);
-                    ctx.answers();
-                    return Next::Respond(
-                        self.unreadable(ctx.admitted.trace, &error, outcome).await,
-                    );
-                }
+        let held = match self.hold_stream(&ctx, &head, reader.as_mut()).await {
+            Ok(held) => held,
+            Err(unread) => {
+                return self
+                    .unread(&mut ctx, &head, written_at, unread, outcome)
+                    .await;
             }
-        }
+        };
+        let commit = held.as_ref().map(|h| &h.commit);
+        let first_event = match commit {
+            Some(Commit::Error(data)) => Some(data),
+            _ => None,
+        };
         // Read once for the verdict, for the attempt's recorded outcome and for the rate-limit families a
         // committed error keeps.
-        let rate_limit_event = first_event.as_deref().is_some_and(is_rate_limit_event);
-        // The commit's own arrival time: a held stream may have taken most of the hold timeout to commit.
-        let arrived = (self.clock)();
-        // A stream that commits on `message_start` is the leg's final answer: the upstream writes the cache from here.
-        if let (Some(leg_head), Some(Commit::MessageStart(_))) =
-            (ctx.head.as_mut(), held.as_ref().map(|h| &h.commit))
-        {
-            leg_head.arrived(arrived);
-        }
-        // A second refusal of an item the leg no longer sends quotes the request's own text and says nothing of the
-        // account. A 400 whose text was not read whole can be that refusal.
-        let unread = head.status == 400 && (cut || text.is_none());
-        if latches(ctx.admitted.trace) && !unread {
-            let refused = refused_injected(head.status, text, ctx.stripped);
-            for item in ctx.stripped.iter().filter(|item| !refused.contains(item)) {
-                self.memory.latch(ctx.account, *item);
-            }
-        }
-        let verdict = classify(
-            &head,
-            &HeadContext {
-                kind: ctx.account.kind,
-                canonical_model: &ctx.admitted.identity.canonical_model,
-                now: arrived,
-                fallback_ms: ctx.admitted.fallback_ms,
-                rate_limit_event,
-                body_prefix: text,
-                injected: ctx.injected,
-                can_strip: ctx.stripped.is_empty(),
-                wire_model: &ctx.admitted.identity.folded_model,
-                model_rejection_ms: self.limits.model_rejection.as_millis() as i64,
-                fast: ctx.admitted.fast,
-                reading: &reading,
-                shared_windows: ctx.selection.shared_windows,
-            },
-        );
-        let committing = match held.as_ref().map(|h| &h.commit) {
-            Some(Commit::MessageStart(data) | Commit::Error(data)) => Some(data.clone()),
-            _ => None,
-        };
-        let cooldown_seen = match &verdict {
-            Verdict::FailOver { cooldown, .. } => cooldown.as_ref(),
-            _ => None,
-        };
-        let auth_failed = matches!(
+        let rate_limit_event = first_event.is_some_and(|data| is_rate_limit_event(data));
+        let Judged {
+            arrived,
+            auth_failed,
             verdict,
-            Verdict::Refresh
-                | Verdict::FailOver {
-                    mark: Some((AccountState::ReauthRequired, _)),
-                    ..
-                }
-        );
-        let classified = attempt_outcome(&verdict, head.status, rate_limit_event);
-        ctx.admitted
-            .trace
-            .head(
-                ctx.attempt,
-                &head,
-                committing,
-                classified,
-                cooldown_set(cooldown_seen, &ctx.admitted.identity.canonical_model),
-                written_at,
-                head_at,
+        } = self
+            .judge(
+                &mut ctx,
+                HeadRead {
+                    commit,
+                    cut,
+                    head: &head,
+                    head_at,
+                    rate_limit_event,
+                    reading: &reading,
+                    text,
+                    written_at,
+                },
             )
             .await;
         let generations = ctx.generations();
@@ -645,8 +537,8 @@ impl Relay {
                     .await,
             );
         }
-        // Every failover row the table produces answers 400, 401, 403, 404, or 429, all of which were
-        // drained above, so the defaults below are the empty body of a head that carried none. A row
+        // Every failover row the table produces answers 400, 401, 403, 404, or 429, all of which
+        // `Relay::drain` drained, so the defaults below are the empty body of a head that carried none. A row
         // added for a status outside that set would forward nothing instead of its own body.
         let Some(reader) = reader else {
             // The answer the client gets is the upstream's rejection, and the guards stay with this pass.
@@ -686,6 +578,202 @@ impl Relay {
             })
             .await,
         )
+    }
+
+    /// The head's reading and outcome with the instant of its arrival, its three reports sent.
+    async fn read_head(
+        &self,
+        ctx: &Responding<'_>,
+        head: &ResponseHead,
+    ) -> (i64, HeadReading, RelayOutcome) {
+        // When the head arrived, which is what stamps the overage evidence below for an upstream that
+        // sends no `Date` of its own.
+        let head_at = (self.clock)();
+        let reading = HeadReading::parse(head);
+        let observed_at = reading.date.unwrap_or(head_at);
+        let mut outcome = ctx.outcome(head.status);
+        outcome.head_at = Some(head_at);
+        outcome.upstream_request_id = head.get("request-id").map(str::to_string);
+        outcome.overage_in_use = reading.unified.as_ref().and_then(|u| u.overage_in_use);
+        self.report_overage(ctx.account, reading.unified.as_ref(), observed_at)
+            .await;
+        self.report_head_sample(
+            ctx.account,
+            head,
+            &reading,
+            &ctx.admitted.identity.canonical_model,
+            observed_at,
+            &ctx.admitted.trace.request_id,
+        )
+        .await;
+        self.report_organization(ctx.account, head).await;
+        (head_at, reading, outcome)
+    }
+
+    /// The body of a head that the table reads one for, `None` for each other head.
+    async fn drain(
+        &self,
+        ctx: &Responding<'_>,
+        head: &ResponseHead,
+        reader: &mut BodyReader<Conn>,
+    ) -> Result<Option<Drained>, Unread> {
+        // The drain stops at a bound. A body past it is classified from the prefix the drain read as if it were the
+        // whole body, and keeps its reader for the rest should the verdict forward it.
+        if !matches!(head.status, 400 | 401 | 403 | 404 | 429) {
+            return Ok(None);
+        }
+        let Some(drained) =
+            until_canceled(drain_bounded(reader, self.limits.idle_timeout), ctx.cancel).await
+        else {
+            return Err(Unread::Canceled);
+        };
+        match drained {
+            Ok(drained) => Ok(Some(drained)),
+            Err(error) => {
+                tracing::warn!(
+                    target: LOG_TARGET,
+                    account = %ctx.account.id,
+                    %error,
+                    "the rejection body was not readable",
+                );
+                Err(Unread::Failed(error))
+            }
+        }
+    }
+
+    /// A streaming 200 held until it commits, `None` for each other answer.
+    async fn hold_stream(
+        &self,
+        ctx: &Responding<'_>,
+        head: &ResponseHead,
+        reader: Option<&mut BodyReader<Conn>>,
+    ) -> Result<Option<Held>, Unread> {
+        // An error event ahead of `message_start` is a rejection the caller must never see, because the request can
+        // still go to another account.
+        let streaming = head.status == 200 && is_event_stream(head);
+        let (true, Some(reader)) = (streaming, reader) else {
+            return Ok(None);
+        };
+        let inspect = Inspect::new(match encoding(head) {
+            Ok(Encoding::Identity) => None,
+            Ok(coding) => Some(self.copy_decoder(coding)),
+            Err(_) => None,
+        });
+        let Some(result) =
+            until_canceled(hold(reader, inspect, self.limits.hold_timeout), ctx.cancel).await
+        else {
+            return Err(Unread::Canceled);
+        };
+        match result {
+            Ok(held) => Ok(Some(held)),
+            Err(error) => {
+                tracing::warn!(
+                    target: LOG_TARGET,
+                    account = %ctx.account.id,
+                    %error,
+                    "the stream ended before it committed",
+                );
+                Err(Unread::Failed(error))
+            }
+        }
+    }
+
+    async fn judge(&self, ctx: &mut Responding<'_>, read: HeadRead<'_>) -> Judged {
+        let HeadRead {
+            commit,
+            cut,
+            head,
+            head_at,
+            rate_limit_event,
+            reading,
+            text,
+            written_at,
+        } = read;
+        // The commit's own arrival time: a held stream may have taken most of the hold timeout to commit.
+        let arrived = (self.clock)();
+        // A stream that commits on `message_start` is the leg's final answer: the upstream writes the cache from here.
+        if let (Some(leg_head), Some(Commit::MessageStart(_))) = (ctx.head.as_mut(), commit) {
+            leg_head.arrived(arrived);
+        }
+        // A second refusal of an item the leg no longer sends quotes the request's own text and says nothing of the
+        // account. A 400 whose text was not read whole can be that refusal.
+        let unread = head.status == 400 && (cut || text.is_none());
+        if latches(ctx.admitted.trace) && !unread {
+            let refused = refused_injected(head.status, text, ctx.stripped);
+            for item in ctx.stripped.iter().filter(|item| !refused.contains(item)) {
+                self.memory.latch(ctx.account, *item);
+            }
+        }
+        let verdict = classify(
+            head,
+            &HeadContext {
+                kind: ctx.account.kind,
+                canonical_model: &ctx.admitted.identity.canonical_model,
+                now: arrived,
+                fallback_ms: ctx.admitted.fallback_ms,
+                rate_limit_event,
+                body_prefix: text,
+                injected: ctx.injected,
+                can_strip: ctx.stripped.is_empty(),
+                wire_model: &ctx.admitted.identity.folded_model,
+                model_rejection_ms: self.limits.model_rejection.as_millis() as i64,
+                fast: ctx.admitted.fast,
+                reading,
+                shared_windows: ctx.selection.shared_windows,
+            },
+        );
+        let committing = match commit {
+            Some(Commit::MessageStart(data) | Commit::Error(data)) => Some(data.clone()),
+            _ => None,
+        };
+        let cooldown_seen = match &verdict {
+            Verdict::FailOver { cooldown, .. } => cooldown.as_ref(),
+            _ => None,
+        };
+        let auth_failed = matches!(
+            verdict,
+            Verdict::Refresh
+                | Verdict::FailOver {
+                    mark: Some((AccountState::ReauthRequired, _)),
+                    ..
+                }
+        );
+        let classified = attempt_outcome(&verdict, head.status, rate_limit_event);
+        ctx.admitted
+            .trace
+            .head(
+                ctx.attempt,
+                head,
+                committing,
+                classified,
+                cooldown_set(cooldown_seen, &ctx.admitted.identity.canonical_model),
+                written_at,
+                head_at,
+            )
+            .await;
+        Judged {
+            arrived,
+            auth_failed,
+            verdict,
+        }
+    }
+
+    async fn unread(
+        &self,
+        ctx: &mut Responding<'_>,
+        head: &ResponseHead,
+        written_at: i64,
+        unread: Unread,
+        outcome: RelayOutcome,
+    ) -> Next {
+        Next::Respond(match unread {
+            Unread::Canceled => self.canceled(ctx, head, written_at).await,
+            Unread::Failed(error) => {
+                ctx.ending(TRANSPORT_ERROR);
+                ctx.answers();
+                self.unreadable(ctx.admitted.trace, &error, outcome).await
+            }
+        })
     }
 
     /// The router's own answer when an account's authentication failure is the request's last word: the
@@ -982,6 +1070,31 @@ pub(super) enum Next {
     RetryInPlace(Duration),
     /// A 400 named these items; strip them and try again on the same account.
     Strip(Vec<Injected>),
+}
+
+/// What the verdict reads of the upstream's answer.
+struct HeadRead<'a> {
+    commit: Option<&'a Commit>,
+    cut: bool,
+    head: &'a ResponseHead,
+    head_at: i64,
+    rate_limit_event: bool,
+    reading: &'a HeadReading,
+    text: Option<&'a [u8]>,
+    written_at: i64,
+}
+
+struct Judged {
+    arrived: i64,
+    auth_failed: bool,
+    verdict: Verdict,
+}
+
+/// Why the upstream's answer gave nothing to judge.
+enum Unread {
+    /// The account left the router meanwhile.
+    Canceled,
+    Failed(TransportError),
 }
 
 /// The attempt outcome the verdict on a head implies. `rate_limit_event` is a held stream whose first event is a
