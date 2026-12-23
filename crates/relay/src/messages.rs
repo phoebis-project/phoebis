@@ -1,6 +1,7 @@
 //! The Messages routes: admission against the registry, the account the router selects, the failover loop
 //! across accounts, and the response the caller gets.
 
+mod answer;
 mod guards;
 mod trace;
 
@@ -24,7 +25,7 @@ use bytes::Bytes;
 use futures::future::BoxFuture;
 use phoebis_bus::{
     AttemptOutcome, AutoMode, Bus, CooldownSet, DiagnosticsSource, GuardrailMatch, Kind, Outcome,
-    RequestShape, ResponseChunk, ResponseFacts, Usage,
+    ResponseChunk, ResponseFacts, Usage,
 };
 use phoebis_cch::Stamp;
 use phoebis_guardrails::{evaluate_all, Evaluation, HeaderLookup, RequestFacts};
@@ -92,7 +93,7 @@ use crate::observe::{answer_from_json, wants_stream};
 use crate::ratelimit::{head_sample, retry_after, HeadReading, UnifiedHeaders};
 use crate::sse::SkippingParser;
 use crate::stream::{
-    drain_bounded, relay_body, AffinityFacts, BodyRead, Checkin, Cut, Drained, HeldText, OnError,
+    drain_bounded, relay_body, AffinityFacts, BodyRead, Checkin, Drained, HeldText, OnError,
     OnMessageId, Publish, Relayed, Renewal, TurnClass, Waiting, MAX_BUFFERED_BODY,
 };
 use crate::{
@@ -100,6 +101,7 @@ use crate::{
     HeaderFault, Markerless, NativeEdit, RelayError, TtlBranch, UpstreamGzip,
 };
 
+use answer::LocalRefusal;
 use guards::{ending, head_of, EndGuard, HeadEntry, HeadGuard, Heads, EXHAUSTED};
 pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
 use trace::{client_facts, Observed};
@@ -3552,127 +3554,6 @@ impl Relay {
         Ok(Some((secret, generation)))
     }
 
-    /// Reads the ledger's standing for a request refused or admitted before any dial, once per request. `counts`
-    /// is true at the ledger check alone, where a `behind` reading is a `ledger_behind` answer the ledger counts; a
-    /// refusal of another kind reads without counting. Behind, the request's own facts go best-effort: a writer that
-    /// stopped draining fills the bus queue behind its channel, and a refusal that waited there would hold its
-    /// connection. A request admitted past the reading publishes durably, so a priced record never takes that path.
-    fn ledger_standing(&self, trace: &Trace, counts: bool) -> bool {
-        let behind = self.ledger_behind(counts);
-        if behind {
-            trace.facts_best_effort();
-        }
-        behind
-    }
-
-    /// Whether the accounting source reads the ledger behind, `counts` as `ledger_standing` says. Without a source the
-    /// ledger never stands behind.
-    pub(crate) fn ledger_behind(&self, counts: bool) -> bool {
-        self.accounting
-            .as_ref()
-            .is_some_and(|source| source(counts).behind)
-    }
-
-    /// A refusal with no body to observe: decided on the head before the read, on a read that ended without a
-    /// whole body, or on a whole body refused before its parse. The observation carries the client facts the head
-    /// alone gives. `key` is `None` for a refusal decided before a key was known.
-    #[allow(clippy::too_many_arguments)]
-    async fn refused_before_body(
-        &self,
-        trace: &Trace,
-        key: Option<&ApiKeyRow>,
-        headers: &HeaderMap,
-        capture_hours: u32,
-        presented_retired: bool,
-        failure: Failure,
-        client_version: Option<&str>,
-    ) -> Response {
-        self.ledger_standing(trace, false);
-        trace
-            .observed(Observed {
-                auto_mode: None,
-                body: Bytes::new(),
-                body_capture_hours: capture_hours,
-                cache_marker: false,
-                chains: &Chains::default(),
-                client: client_facts(headers, &ClientHints::read(headers), None, None),
-                fallback_digest: None,
-                guardrail_id: None,
-                guardrails: Vec::new(),
-                headers,
-                identity: None,
-                inflated: false,
-                keeps_body: capture_hours > 0,
-                key,
-                presented_retired,
-                shape: RequestShape::default(),
-                stream: false,
-            })
-            .await;
-        self.refused(trace, 0, failure, key, None, client_version)
-            .await
-    }
-
-    async fn refused(
-        &self,
-        trace: &Trace,
-        attempt: u8,
-        refusal: impl Into<LocalRefusal>,
-        key: Option<&ApiKeyRow>,
-        identity: Option<&RequestIdentity>,
-        client_version: Option<&str>,
-    ) -> Response {
-        let LocalRefusal {
-            failure,
-            client_drift,
-            client_contract,
-        } = refusal.into();
-        let mut outcome = relay_outcome(
-            trace,
-            key,
-            identity,
-            "",
-            0,
-            attempt,
-            false,
-            client_version.map(str::to_string),
-            None,
-            None,
-        );
-        outcome.client_drift = client_drift;
-        outcome.client_contract = client_contract;
-        self.answer_failure(trace, failure, outcome).await
-    }
-
-    async fn refused_admitted(
-        &self,
-        admitted: &Admitted<'_>,
-        attempt: u8,
-        refusal: impl Into<LocalRefusal>,
-    ) -> Response {
-        self.refused(
-            admitted.trace,
-            attempt,
-            refusal,
-            Some(admitted.key),
-            Some(admitted.identity),
-            admitted.client_version.as_deref(),
-        )
-        .await
-    }
-
-    /// A local failure's answer, the ledger filing the code of the same `Failure` the caller reads.
-    async fn answer_failure(
-        &self,
-        trace: &Trace,
-        failure: Failure,
-        mut outcome: RelayOutcome,
-    ) -> Response {
-        outcome.answered(failure.code, failure.class.outcome(outcome.attempt));
-        self.answer(trace, failure.response(&trace.request_id), outcome)
-            .await
-    }
-
     /// A client-drift refusal with its trigger, the warn that tells the operator whether a re-pin cures it, and the
     /// refusal's record as the request's one decision. The record is try-sent, so a full router queue drops it
     /// rather than delaying the 403. A moved client is cured by the re-pin, so a hash drift and a resumed body's
@@ -3813,49 +3694,6 @@ impl Relay {
             client_drift: None,
             client_contract: Some(reason),
         }
-    }
-
-    /// A locally built answer: the outcome rides on the response for the accounting layer, and the completion
-    /// is published with the status the response carries, which for a local refusal is the refusal's own. Built
-    /// entirely in memory, so it carries no relayed chunks.
-    async fn answer(&self, trace: &Trace, response: Response, outcome: RelayOutcome) -> Response {
-        trace
-            .complete(
-                &outcome,
-                response.status().as_u16(),
-                None,
-                ResponseFacts::default(),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                0,
-                None,
-                (self.clock)(),
-            )
-            .await;
-        with_outcome(response, outcome)
-    }
-
-    /// The relay's own 502 for an upstream response it could not read after the head: `upstream_stalled` when the
-    /// upstream went silent past the idle bound, filed `stream_stalled`, `upstream_undecodable` for a coding the
-    /// relay cannot read or a payload that does not decode, filed `stream_undecodable`, and `upstream_cut` for a cut
-    /// connection, a body past its bound or a head whose length lines frame no body, filed `stream_cut`.
-    async fn unreadable(
-        &self,
-        trace: &Trace,
-        error: &TransportError,
-        outcome: RelayOutcome,
-    ) -> Response {
-        let cut = Cut::of(error);
-        self.answer(
-            trace,
-            cut.failure().response(&outcome.request_id),
-            unreachable_outcome(outcome, cut.code()),
-        )
-        .await
     }
 
     /// Sleeps until the relay's clock reaches `until`, or `deadline` when that comes first, or until `head` reads the
@@ -4269,13 +4107,6 @@ pub(crate) async fn report_landed(router: &RouterHandle, error: &AcquireError) -
     true
 }
 
-/// The outcome of a request the relay answered with its own 502 after an upstream head it could not use: `code`
-/// names how the response failed, not the head that never reached the caller.
-fn unreachable_outcome(mut outcome: RelayOutcome, code: &str) -> RelayOutcome {
-    outcome.answered(code, Outcome::Failed);
-    outcome
-}
-
 /// A response whose head is settled and whose body is still on the wire.
 struct Forward<'a> {
     /// The conversation report a committed answer sends, beside the renewal; `None` for a rejection.
@@ -4451,25 +4282,6 @@ enum Next {
 enum ContractBreach {
     Item(ContractItem),
     Header(&'static str, HeaderFault),
-}
-
-/// What a local refusal answers and files: the failure the caller is told, the client-drift trigger the request row
-/// carries and the attention reader raises its condition from, and the contract's item or header fault the request
-/// row names, each `None` for every other refusal.
-struct LocalRefusal {
-    failure: Failure,
-    client_drift: Option<DriftKind>,
-    client_contract: Option<&'static str>,
-}
-
-impl From<Failure> for LocalRefusal {
-    fn from(failure: Failure) -> Self {
-        LocalRefusal {
-            failure,
-            client_drift: None,
-            client_contract: None,
-        }
-    }
 }
 
 /// The restoration facts computed once at admission: the client version the wire already named, the
