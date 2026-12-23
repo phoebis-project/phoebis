@@ -8,7 +8,7 @@ use phoebis_bus::{DiagnosticsSource, Kind};
 use phoebis_routing::{
     AccountTicket, ConversationLookup, CreditAccount, PredecessorQuery, Selection, MAIN_AGENT,
 };
-use phoebis_store::AccountKind;
+use phoebis_store::{AccountKind, AccountRow};
 use phoebis_transport::pool::PoolKey;
 use phoebis_transport::request::RawRequest;
 use phoebis_transport::response::lists;
@@ -87,6 +87,192 @@ fn pays_for_writes(kind: AccountKind, usage_based: bool, in_overage: bool) -> bo
     in_overage || usage_based || kind == AccountKind::ApiKey
 }
 
+/// What each build of one leg's body reads, the same for the first build and for the one of a strip retry.
+struct LegBuild<'a> {
+    account: &'a AccountRow,
+    admitted: &'a Admitted<'a>,
+    cut_credit_token: bool,
+    relay: &'a Relay,
+    selection: &'a Selection,
+    usage_based: bool,
+    uuid_edit: AccountUuidEdit<'a>,
+}
+
+impl LegBuild<'_> {
+    /// The body for this leg and what the editor added to it. The head is built per pass and reports its own.
+    fn build(&self, skip: &BTreeSet<Injected>) -> Built {
+        let &Self {
+            account,
+            admitted,
+            cut_credit_token,
+            relay,
+            selection,
+            usage_based,
+            uuid_edit,
+        } = self;
+        let memory_key = admitted.memory_key.as_ref();
+        let canonical_model = &admitted.identity.canonical_model;
+        // Session memory tracks a repeat of the same wire spelling, not the resolved identity: a resolution
+        // landing between two requests for the same spelling must not make the second look like a fresh one.
+        let folded_model = &admitted.identity.folded_model;
+        let mut edited = admitted.raw.to_vec();
+        let mut body_injected = Vec::new();
+        let mut inject_betas: Vec<Injected> = Vec::new();
+        let writes_cost_money = pays_for_writes(account.kind, usage_based, selection.in_overage);
+        // Priced per attempt: a migrated attempt reads its destination's overage, and a same-account
+        // retry reuses this body rather than pricing again.
+        // A probe replays another turn's markers under that turn's agent, so the branch follows the agent for
+        // a probe as for the turn, and a subagent's rewrite never reads the main turn's per-model override.
+        let branch = if admitted.identity.agent_id == MAIN_AGENT {
+            TtlBranch::Main
+        } else {
+            TtlBranch::Subagent
+        };
+        // A client that sends no marker asked for no cache, and the policy adds one only where the
+        // operator said so; a count is not the request whose cache it measures, so its markers travel as
+        // the client wrote them.
+        let priced = match admitted.trace.kind {
+            Kind::CountTokens => None,
+            Kind::Inference | Kind::Probe => {
+                admitted
+                    .cache_ttl_policy
+                    .ttl_for(canonical_model, branch, writes_cost_money)
+            }
+        };
+        // The one-hour body and its beta stand or fall together: a host that refused the beta cannot
+        // serve the hour, so a leg that stripped it, or an account latched against it, dispatches five
+        // minutes and reports that.
+        let mut ttl = priced.map(|t| {
+            if skip.contains(&Injected::ExtendedTtlBeta) {
+                CacheTtl::FiveMinutes
+            } else {
+                t
+            }
+        });
+        // A marker-less body that went as sent claims no TTL, whether because it is a count, because the
+        // toggle left it alone or because its class is auxiliary: no beta for it, none dropped for it, and
+        // none reported. A body that already carried a marker claims the rewrite's TTL even where the marker
+        // already read that way, so a leg does not lose its report to a rewrite that had nothing left to
+        // change. A beta naming an hour the body does not carry would be the relay's to answer for on a 400.
+        let claims_its_ttl = |edits: &BodyEdits| edits.cache_ttl_marked || edits.cache_ttl_edited;
+        // Isolated per account, so a failover never carries one account's previous request id, or the
+        // previous message id a diagnostics member names, into another account's memory.
+        let previous = memory_key
+            .map(|key| relay.memory.previous(key, &account.id, folded_model))
+            .unwrap_or_default();
+        // The answer the request continues, on the selected account alone: the deepest boundary of its own
+        // conversation that holds an answer, else, while a fork has no answer of its own, of the conversation
+        // it forked from. A fork that regenerated its parent's tail holds its answer in the memory alone, as
+        // the shared boundary keeps the parent's. The session memory's last id is the fallback, as a first
+        // turn after a compaction or a model switch has no boundary to match.
+        let own_root = admitted
+            .identity
+            .session_id
+            .as_deref()
+            .expect("the contract admits no request without a session id");
+        let predecessor_under = |root: &str| {
+            relay.router.predecessor(&PredecessorQuery {
+                canonical_model: &admitted.identity.canonical_model,
+                account_id: &account.id,
+                key_id: &admitted.key.id,
+                key_generation: admitted.key.created_at,
+                roots: &[root],
+                message_boundaries: &admitted.chains.message_boundaries[..],
+            })
+        };
+        // The first request a session sends to an account other than the one its previous request landed on
+        // names a message only the account it left can find. A probe replays its recipe's member, which from a
+        // chain's second probe on names a message older than the upstream keeps, and the keepalive reads the
+        // cache tokens rather than the reason, so no probe names one. Read from the selection, so the relay keeps
+        // no memory of the session's last account, and whatever the pool's switch reads, since the client's
+        // member is the one that misses.
+        let detach = selection.left.is_some() || admitted.trace.kind == Kind::Probe;
+        let named: Option<Option<String>> = (admitted.diagnostics
+            && !skip.contains(&Injected::Diagnostics)
+            && !admitted.client_diagnostics)
+            .then(|| {
+                if detach {
+                    return None;
+                }
+                predecessor_under(own_root)
+                    .or_else(|| {
+                        admitted
+                            .identity
+                            .forked_from
+                            .as_deref()
+                            .filter(|_| previous.message_id.is_none())
+                            .and_then(predecessor_under)
+                    })
+                    .or_else(|| previous.message_id.clone())
+            });
+        let diagnostics = named.as_ref().map(|id| id.as_deref());
+        let restore = restore_with(&admitted.restore, &previous, skip);
+        // The id the edit reads, never a second read of the session memory, since an answer of the same session
+        // and agent on this account can land between the two reads.
+        let prev_req = restore
+            .as_ref()
+            .and_then(|restore| restore.prev_req)
+            .map(str::to_string);
+        let edits = edit_body(
+            &mut edited,
+            &NativeEdit {
+                account_uuid: uuid_edit,
+                upstream_model: &selection.upstream_model,
+                restore,
+                diagnostics,
+                cache_ttl: ttl,
+                markerless: admitted.markerless,
+                cut_credit_token,
+                client_hash: admitted.client_hash,
+                sign_placeholder: relay.sign_cch_placeholder,
+                detach_diagnostics: detach,
+            },
+        )?;
+        if edits.diagnostics_detached {
+            tracing::debug!(
+                target: LOG_TARGET,
+                account = %account.id,
+                re_signed = edits.cch_restamped,
+                blanked = matches!(uuid_edit, AccountUuidEdit::Blank),
+                "set the client's previous message id to null"
+            );
+        }
+        if !claims_its_ttl(&edits) {
+            ttl = None;
+        }
+        // The edit leaves the value out of a line that holds the client's own field and off an account that
+        // refused the field.
+        let prev_req = prev_req.filter(|_| edits.restored.contains(&Injected::PrevReq));
+        body_injected.extend(edits.restored);
+        // Each recorded first-party head with the token is an OAuth one, so an API-key leg leaves without it.
+        if account.kind == AccountKind::Oauth
+            && !skip.contains(&Injected::ToolProvenanceBeta)
+            && admitted
+                .restore
+                .as_ref()
+                .is_some_and(|restore| restore.tool_provenance_beta)
+        {
+            inject_betas.push(Injected::ToolProvenanceBeta);
+        }
+        if admitted.diagnostics && !skip.contains(&Injected::CacheDiagnosisBeta) {
+            inject_betas.push(Injected::CacheDiagnosisBeta);
+        }
+        if admitted.thinking_diagnostics && !skip.contains(&Injected::ThinkingBindingBeta) {
+            inject_betas.push(Injected::ThinkingBindingBeta);
+        }
+        if ttl == Some(CacheTtl::OneHour) {
+            inject_betas.push(Injected::ExtendedTtlBeta);
+        }
+        Ok(LegBody {
+            body: Bytes::from(edited),
+            restored: body_injected,
+            betas: inject_betas,
+            ttl,
+            prev_req,
+        })
+    }
+}
+
 impl Relay {
     /// One account's leg of the request. `attempt` is the wire-submission index every bus event and attempt row
     /// carries. `seq` is the selecting decision's, which every pass of the leg reports its cache map under.
@@ -150,7 +336,7 @@ impl Relay {
             }
         };
         // Stable across a same-account replay: an OAuth refresh replaces the token, never the account identity
-        // it names, so this is read once rather than through the closure below.
+        // it names, so this is read once rather than in `LegBuild::build`.
         let account_uuid = match admitted.trace.kind {
             Kind::CountTokens => None,
             Kind::Inference | Kind::Probe => credential.account_uuid.clone(),
@@ -170,10 +356,6 @@ impl Relay {
                 .map_or(AccountUuidEdit::Keep, AccountUuidEdit::Splice),
         };
         let memory_key = admitted.memory_key.as_ref();
-        let canonical_model = &admitted.identity.canonical_model;
-        // Session memory tracks a repeat of the same wire spelling, not the resolved identity: a resolution
-        // landing between two requests for the same spelling must not make the second look like a fresh one.
-        let folded_model = &admitted.identity.folded_model;
         // A failover leg may follow a long first one; the key may have been evicted and saved meanwhile, and
         // `build` reads the map alone.
         if let Some(key) = memory_key {
@@ -204,170 +386,19 @@ impl Relay {
                 .is_some_and(|(issuer, served)| issuer == served);
             !(own || same_organization)
         };
-        // The body for this leg and what the editor added to it; the head is built per pass and reports its own.
-        let build = |skip: &BTreeSet<Injected>| -> Built {
-            let mut edited = admitted.raw.to_vec();
-            let mut body_injected = Vec::new();
-            let mut inject_betas: Vec<Injected> = Vec::new();
-            let writes_cost_money =
-                pays_for_writes(account.kind, usage_based, selection.in_overage);
-            // Priced per attempt: a migrated attempt reads its destination's overage, and a same-account
-            // retry reuses this body rather than pricing again.
-            // A probe replays another turn's markers under that turn's agent, so the branch follows the agent for
-            // a probe as for the turn, and a subagent's rewrite never reads the main turn's per-model override.
-            let branch = if admitted.identity.agent_id == MAIN_AGENT {
-                TtlBranch::Main
-            } else {
-                TtlBranch::Subagent
-            };
-            // A client that sends no marker asked for no cache, and the policy adds one only where the
-            // operator said so; a count is not the request whose cache it measures, so its markers travel as
-            // the client wrote them.
-            let priced = match admitted.trace.kind {
-                Kind::CountTokens => None,
-                Kind::Inference | Kind::Probe => {
-                    admitted
-                        .cache_ttl_policy
-                        .ttl_for(canonical_model, branch, writes_cost_money)
-                }
-            };
-            // The one-hour body and its beta stand or fall together: a host that refused the beta cannot
-            // serve the hour, so a leg that stripped it, or an account latched against it, dispatches five
-            // minutes and reports that.
-            let mut ttl = priced.map(|t| {
-                if skip.contains(&Injected::ExtendedTtlBeta) {
-                    CacheTtl::FiveMinutes
-                } else {
-                    t
-                }
-            });
-            // A marker-less body that went as sent claims no TTL, whether because it is a count, because the
-            // toggle left it alone or because its class is auxiliary: no beta for it, none dropped for it, and
-            // none reported. A body that already carried a marker claims the rewrite's TTL even where the marker
-            // already read that way, so a leg does not lose its report to a rewrite that had nothing left to
-            // change. A beta naming an hour the body does not carry would be the relay's to answer for on a 400.
-            let claims_its_ttl =
-                |edits: &BodyEdits| edits.cache_ttl_marked || edits.cache_ttl_edited;
-            // Isolated per account, so a failover never carries one account's previous request id, or the
-            // previous message id a diagnostics member names, into another account's memory.
-            let previous = memory_key
-                .map(|key| self.memory.previous(key, &account.id, folded_model))
-                .unwrap_or_default();
-            // The answer the request continues, on the selected account alone: the deepest boundary of its own
-            // conversation that holds an answer, else, while a fork has no answer of its own, of the conversation
-            // it forked from. A fork that regenerated its parent's tail holds its answer in the memory alone, as
-            // the shared boundary keeps the parent's. The session memory's last id is the fallback, as a first
-            // turn after a compaction or a model switch has no boundary to match.
-            let own_root = admitted
-                .identity
-                .session_id
-                .as_deref()
-                .expect("the contract admits no request without a session id");
-            let predecessor_under = |root: &str| {
-                self.router.predecessor(&PredecessorQuery {
-                    canonical_model: &admitted.identity.canonical_model,
-                    account_id: &account.id,
-                    key_id: &admitted.key.id,
-                    key_generation: admitted.key.created_at,
-                    roots: &[root],
-                    message_boundaries: &admitted.chains.message_boundaries[..],
-                })
-            };
-            // The first request a session sends to an account other than the one its previous request landed on
-            // names a message only the account it left can find. A probe replays its recipe's member, which from a
-            // chain's second probe on names a message older than the upstream keeps, and the keepalive reads the
-            // cache tokens rather than the reason, so no probe names one. Read from the selection, so the relay keeps
-            // no memory of the session's last account, and whatever the pool's switch reads, since the client's
-            // member is the one that misses.
-            let detach = selection.left.is_some() || admitted.trace.kind == Kind::Probe;
-            let named: Option<Option<String>> = (admitted.diagnostics
-                && !skip.contains(&Injected::Diagnostics)
-                && !admitted.client_diagnostics)
-                .then(|| {
-                    if detach {
-                        return None;
-                    }
-                    predecessor_under(own_root)
-                        .or_else(|| {
-                            admitted
-                                .identity
-                                .forked_from
-                                .as_deref()
-                                .filter(|_| previous.message_id.is_none())
-                                .and_then(predecessor_under)
-                        })
-                        .or_else(|| previous.message_id.clone())
-                });
-            let diagnostics = named.as_ref().map(|id| id.as_deref());
-            let restore = restore_with(&admitted.restore, &previous, skip);
-            // The id the edit reads, never a second read of the session memory, since an answer of the same session
-            // and agent on this account can land between the two reads.
-            let prev_req = restore
-                .as_ref()
-                .and_then(|restore| restore.prev_req)
-                .map(str::to_string);
-            let edits = edit_body(
-                &mut edited,
-                &NativeEdit {
-                    account_uuid: uuid_edit,
-                    upstream_model: &selection.upstream_model,
-                    restore,
-                    diagnostics,
-                    cache_ttl: ttl,
-                    markerless: admitted.markerless,
-                    cut_credit_token,
-                    client_hash: admitted.client_hash,
-                    sign_placeholder: self.sign_cch_placeholder,
-                    detach_diagnostics: detach,
-                },
-            )?;
-            if edits.diagnostics_detached {
-                tracing::debug!(
-                    target: LOG_TARGET,
-                    account = %account.id,
-                    re_signed = edits.cch_restamped,
-                    blanked = matches!(uuid_edit, AccountUuidEdit::Blank),
-                    "set the client's previous message id to null"
-                );
-            }
-            if !claims_its_ttl(&edits) {
-                ttl = None;
-            }
-            // The edit leaves the value out of a line that holds the client's own field and off an account that
-            // refused the field.
-            let prev_req = prev_req.filter(|_| edits.restored.contains(&Injected::PrevReq));
-            body_injected.extend(edits.restored);
-            // Each recorded first-party head with the token is an OAuth one, so an API-key leg leaves without it.
-            if account.kind == AccountKind::Oauth
-                && !skip.contains(&Injected::ToolProvenanceBeta)
-                && admitted
-                    .restore
-                    .as_ref()
-                    .is_some_and(|restore| restore.tool_provenance_beta)
-            {
-                inject_betas.push(Injected::ToolProvenanceBeta);
-            }
-            if admitted.diagnostics && !skip.contains(&Injected::CacheDiagnosisBeta) {
-                inject_betas.push(Injected::CacheDiagnosisBeta);
-            }
-            if admitted.thinking_diagnostics && !skip.contains(&Injected::ThinkingBindingBeta) {
-                inject_betas.push(Injected::ThinkingBindingBeta);
-            }
-            if ttl == Some(CacheTtl::OneHour) {
-                inject_betas.push(Injected::ExtendedTtlBeta);
-            }
-            Ok(LegBody {
-                body: Bytes::from(edited),
-                restored: body_injected,
-                betas: inject_betas,
-                ttl,
-                prev_req,
-            })
+        let leg_build = LegBuild {
+            account,
+            admitted,
+            cut_credit_token,
+            relay: self,
+            selection,
+            usage_based,
+            uuid_edit,
         };
         // Seeded from what this account has already refused, so a leg the operator has not touched since the
         // last 400 never resubmits a field or a beta the upstream is known to reject.
         let mut skip: BTreeSet<Injected> = self.memory.refused(account);
-        let mut built = match build(&skip) {
+        let mut built = match leg_build.build(&skip) {
             Ok(built) => built,
             Err(error) => {
                 ending(end_guard, REFUSED);
@@ -676,7 +707,7 @@ impl Relay {
                     skip.extend(items.iter().copied());
                     // `skip` only grew from a set `build` already succeeded with, so the rebuild fails only if
                     // the body stopped being editable between two edits of the same bytes.
-                    match build(&skip) {
+                    match leg_build.build(&skip) {
                         Ok(rebuilt) => {
                             wire_body = on_the_wire(&rebuilt.body);
                             built = rebuilt;
