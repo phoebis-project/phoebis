@@ -23,7 +23,7 @@ use super::{
     Decided, Draw, Exhaustion, Figures, FitRead, FitWord, HoldFacts, HoldReason, Holder, Judge,
     Judged, JudgedCharge, JudgedTurn, LandingFigures, Line, MigrateReason, MoveVerdict, Obstacle,
     PinnedObstacle, Placement, Portability, PreviousRow, Priced, ReadContext, Recorder, Renewal,
-    SelectRequest, SelectResult, Selection, SelectionTrace, ShedRoundRecord, Skipped, Warmth,
+    SelectRequest, SelectResult, Selection, SelectionTrace, ShedRoundRecord, Skipped, Tier, Warmth,
     WarmthCause, BOUND_REASON, BUDGET_WINDOW, CREDIT_REASON, JUDGED_REASON, MAIN_AGENT,
     PLACED_DIRECTION, SHED_ROUND,
 };
@@ -259,6 +259,12 @@ fn steps(
     let moves = walk.move_pin(&pin_step, own, &eligible, &directed)?;
     walk.renew_live(&pin_step, &moves, &eligible, &directed)?;
     let narrowed = walk.narrow_set(&pin_step, &moves, &eligible);
+    let Picked {
+        chosen,
+        tier,
+        placement,
+        skipped,
+    } = walk.pick(&pin_step, &moves, &eligible, &directed, &narrowed, rng)?;
     let directed = directed.to;
     let Walk {
         snapshot,
@@ -266,8 +272,6 @@ fn steps(
         request,
         affinity,
         session,
-        ttl_ms,
-        window,
         ..
     } = *walk;
     let state = &mut *walk.state;
@@ -275,8 +279,6 @@ fn steps(
     let writes = &mut *walk.writes;
     let PinStep {
         lapsed,
-        own_key,
-        pinned_account,
         previous_account,
         ..
     } = &pin_step;
@@ -291,149 +293,6 @@ fn steps(
         &narrowed.prior,
         narrowed.replaces_row,
     );
-    let mut skipped = narrowed.skipped;
-    let ctx = ReadContext::new(state, snapshot, affinity);
-    let placed = match directed {
-        Some(_) => None,
-        None => placement_of(
-            ctx,
-            pool,
-            request,
-            figures,
-            &narrowed.allowed,
-            window,
-            own_key.as_ref(),
-            &narrowed.allowances,
-            &eligible.closes,
-            &narrowed.verdicts,
-            rec,
-        ),
-    };
-    let (chosen, tier, placement) = if let Some((candidate, reason)) = directed {
-        // Every station the console draws is recorded, the rungs and the pick naming the bind, the credit or the judged
-        // turn as their reason.
-        for rung in ["rung:content", "rung:with_main", "rung:static"] {
-            rec.step(rung, "none", vec![Fact::text("reason", reason)]);
-        }
-        rec.step(
-            "pick",
-            "chosen",
-            vec![
-                account_fact(&candidate.account_id),
-                Fact::text("reason", reason),
-            ],
-        );
-        (candidate, None, None)
-    } else if let Some((candidate, placement)) = placed {
-        (candidate, None, Some(placement))
-    } else {
-        // The runway breaks the strategy's tie for a move and a failed-over request alone: a fresh session, held at
-        // the cap or not, keeps the strategy's own draw among its ties, which spreads new sessions over them.
-        let tie_reads: &[(String, FitRead)] = match rule {
-            Some((_, _, move_reads)) => move_reads,
-            None if request.failed_over.is_some() => &narrowed.reads,
-            None => &[],
-        };
-        let Some((strategy_choice, tier)) = choose(
-            state,
-            snapshot,
-            pool,
-            window,
-            &narrowed.set,
-            tie_reads,
-            &narrowed.spent_model,
-            request.now,
-            request.fallback_ms,
-            !narrowed.held,
-            own_key.as_ref(),
-            rng,
-            rec,
-        ) else {
-            let (pinned, others): (Vec<_>, Vec<_>) = eligible
-                .obstacles
-                .into_iter()
-                .chain(narrowed.spent_deadlines)
-                .partition(|(id, _)| Some(id) == pinned_account.as_ref());
-            let weighed: Vec<(String, Obstacle)> = pinned.into_iter().chain(others).collect();
-            let names = weighed.iter().map(|(id, o)| weighed_name(id, o)).collect();
-            let exhaustion = exhaustion_of(weighed.into_iter().map(|(_, o)| o).collect());
-            rec.step(
-                "exhausted",
-                "exhausted",
-                exhausted_facts(&exhaustion, request.at_cap(), names),
-            );
-            return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
-        };
-        if narrowed.held {
-            // The cohort-aware hold is a cap exemption and nothing more: a session already on an account under
-            // any agent lands there rather than waiting, and a still-held subagent waits where its own cohort
-            // is rather than on the strategy's unrelated choice. A token count never gets here: it is never held.
-            let session_pin = any_agent_pin(
-                state,
-                snapshot,
-                pool,
-                request,
-                &narrowed.allowed,
-                window,
-                ttl_ms,
-                rec,
-            );
-            if let Some(candidate) = session_pin {
-                rec.step(
-                    "hold",
-                    "placed",
-                    vec![
-                        Fact::text("place", "session_pin"),
-                        account_fact(&candidate.account_id),
-                    ],
-                );
-                (
-                    candidate,
-                    None,
-                    Some(Placement {
-                        rung: "with_main",
-                        depth: 0,
-                        prefix_tokens: 0,
-                    }),
-                )
-            } else {
-                let ctx = ReadContext::new(state, snapshot, affinity);
-                let cohort = subagent_cohort(ctx, pool, request, &narrowed.allowed, window, rec);
-                let hold = HoldFacts {
-                    cohort: cohort.map(|c| c.account_id.clone()),
-                    ..hold_facts(
-                        request,
-                        &cohort.unwrap_or(strategy_choice).account_id,
-                        HoldReason::Cap,
-                        None,
-                        None,
-                    )
-                };
-                let place = *rec.hold_place.get_or_insert("strategy_pick");
-                rec.step(
-                    "hold",
-                    "held",
-                    vec![
-                        Fact::text("place", place),
-                        account_fact(&hold.account_id),
-                        Fact::int("bound_ms", seconds_ms(pool.failover.retry_in_place_seconds))
-                            .unit("ms"),
-                    ],
-                );
-                return ControlFlow::Break(SelectResult::Held(hold));
-            }
-        } else {
-            for c in &narrowed.set {
-                if c.account_id != strategy_choice.account_id {
-                    skipped.push(Skipped {
-                        account_id: c.account_id.clone(),
-                        obstacle: "ranked",
-                    });
-                }
-            }
-            (strategy_choice, Some(tier), None)
-        }
-    };
     let cohort_hold = cohort_hold(&request.holds);
 
     // A move or a fresh placement releases the request's previous booking first, so a failover's booking replaces it
@@ -818,6 +677,16 @@ struct Narrowed<'a> {
     creates: bool,
     replaces_row: bool,
     prior: Vec<PinRow>,
+}
+
+/// The account that the selection lands on.
+struct Picked<'a> {
+    chosen: &'a Candidate,
+    /// The tier that the strategy chose from, `None` for a landing that the strategy did not choose.
+    tier: Option<Tier>,
+    placement: Option<Placement>,
+    /// `Narrowed::skipped` with each candidate that the strategy ranked behind its choice.
+    skipped: Vec<Skipped>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -2090,6 +1959,196 @@ impl<'a> Walk<'a, '_> {
             replaces_row,
             prior,
         }
+    }
+
+    /// Step 6, behind the partitions: the account that the request lands on. A directed placement comes first, then
+    /// the placement's rungs over `Narrowed::allowed`, then the strategy over the set that the partitions left. A walk
+    /// with nothing to choose from answers the exhaustion, and one that the cap holds waits, unless its session already
+    /// has a pin to land on.
+    fn pick(
+        &mut self,
+        pin_step: &PinStep,
+        moves: &Moves<'a>,
+        eligible: &Eligible<'a>,
+        directed: &Directed<'a, '_>,
+        narrowed: &Narrowed<'a>,
+        rng: &mut impl Rng,
+    ) -> ControlFlow<SelectResult, Picked<'a>> {
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            affinity,
+            ttl_ms,
+            window,
+            ..
+        } = *self;
+        let state = &mut *self.state;
+        let rec = &mut *self.rec;
+        let PinStep {
+            own_key,
+            pinned_account,
+            ..
+        } = pin_step;
+        let rule = moves.moved().and_then(|moved| moved.rule.as_ref());
+        let figures = figures_of(
+            request,
+            pin_step,
+            moves,
+            &narrowed.prior,
+            narrowed.replaces_row,
+        );
+        let ctx = ReadContext::new(state, snapshot, affinity);
+        let placed = match directed.to {
+            Some(_) => None,
+            None => placement_of(
+                ctx,
+                pool,
+                request,
+                figures,
+                &narrowed.allowed,
+                window,
+                own_key.as_ref(),
+                &narrowed.allowances,
+                &eligible.closes,
+                &narrowed.verdicts,
+                rec,
+            ),
+        };
+        let mut skipped = narrowed.skipped.clone();
+        let (chosen, tier, placement) = if let Some((candidate, reason)) = directed.to {
+            // Every station the console draws is recorded, the rungs and the pick naming the bind, the credit or the
+            // judged turn as their reason.
+            for rung in ["rung:content", "rung:with_main", "rung:static"] {
+                rec.step(rung, "none", vec![Fact::text("reason", reason)]);
+            }
+            rec.step(
+                "pick",
+                "chosen",
+                vec![
+                    account_fact(&candidate.account_id),
+                    Fact::text("reason", reason),
+                ],
+            );
+            (candidate, None, None)
+        } else if let Some((candidate, placement)) = placed {
+            (candidate, None, Some(placement))
+        } else {
+            // The runway breaks the strategy's tie for a move and a failed-over request alone: a fresh session, held at
+            // the cap or not, keeps the strategy's own draw among its ties, which spreads new sessions over them.
+            let tie_reads: &[(String, FitRead)] = match rule {
+                Some((_, _, move_reads)) => move_reads,
+                None if request.failed_over.is_some() => &narrowed.reads,
+                None => &[],
+            };
+            let Some((strategy_choice, tier)) = choose(
+                state,
+                snapshot,
+                pool,
+                window,
+                &narrowed.set,
+                tie_reads,
+                &narrowed.spent_model,
+                request.now,
+                request.fallback_ms,
+                !narrowed.held,
+                own_key.as_ref(),
+                rng,
+                rec,
+            ) else {
+                let (pinned, others): (Vec<_>, Vec<_>) = eligible
+                    .obstacles
+                    .iter()
+                    .chain(&narrowed.spent_deadlines)
+                    .cloned()
+                    .partition(|(id, _)| Some(id) == pinned_account.as_ref());
+                let weighed: Vec<(String, Obstacle)> = pinned.into_iter().chain(others).collect();
+                let names = weighed.iter().map(|(id, o)| weighed_name(id, o)).collect();
+                let exhaustion = exhaustion_of(weighed.into_iter().map(|(_, o)| o).collect());
+                rec.step(
+                    "exhausted",
+                    "exhausted",
+                    exhausted_facts(&exhaustion, request.at_cap(), names),
+                );
+                return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
+            };
+            if narrowed.held {
+                // The cohort-aware hold is a cap exemption and nothing more: a session already on an account under
+                // any agent lands there rather than waiting, and a still-held subagent waits where its own cohort
+                // is rather than on the strategy's unrelated choice. A token count never gets here: it is never held.
+                let session_pin = any_agent_pin(
+                    state,
+                    snapshot,
+                    pool,
+                    request,
+                    &narrowed.allowed,
+                    window,
+                    ttl_ms,
+                    rec,
+                );
+                if let Some(candidate) = session_pin {
+                    rec.step(
+                        "hold",
+                        "placed",
+                        vec![
+                            Fact::text("place", "session_pin"),
+                            account_fact(&candidate.account_id),
+                        ],
+                    );
+                    (
+                        candidate,
+                        None,
+                        Some(Placement {
+                            rung: "with_main",
+                            depth: 0,
+                            prefix_tokens: 0,
+                        }),
+                    )
+                } else {
+                    let ctx = ReadContext::new(state, snapshot, affinity);
+                    let cohort =
+                        subagent_cohort(ctx, pool, request, &narrowed.allowed, window, rec);
+                    let hold = HoldFacts {
+                        cohort: cohort.map(|c| c.account_id.clone()),
+                        ..hold_facts(
+                            request,
+                            &cohort.unwrap_or(strategy_choice).account_id,
+                            HoldReason::Cap,
+                            None,
+                            None,
+                        )
+                    };
+                    let place = *rec.hold_place.get_or_insert("strategy_pick");
+                    rec.step(
+                        "hold",
+                        "held",
+                        vec![
+                            Fact::text("place", place),
+                            account_fact(&hold.account_id),
+                            Fact::int("bound_ms", seconds_ms(pool.failover.retry_in_place_seconds))
+                                .unit("ms"),
+                        ],
+                    );
+                    return ControlFlow::Break(SelectResult::Held(hold));
+                }
+            } else {
+                for c in &narrowed.set {
+                    if c.account_id != strategy_choice.account_id {
+                        skipped.push(Skipped {
+                            account_id: c.account_id.clone(),
+                            obstacle: "ranked",
+                        });
+                    }
+                }
+                (strategy_choice, Some(tier), None)
+            }
+        };
+        ControlFlow::Continue(Picked {
+            chosen,
+            tier,
+            placement,
+            skipped,
+        })
     }
 }
 

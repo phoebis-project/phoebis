@@ -34042,6 +34042,36 @@ fn a_request_without_a_pin_after_a_failed_attempt_names_no_account_left_and_brea
 }
 
 #[test]
+fn a_failover_that_takes_a_pin_breaks_the_strategys_tie_by_the_longer_runway() {
+    let s = tiered(Pool {
+        members: vec![("a", 0), ("b", 1), ("c", 1)],
+        ..Pool::default()
+    });
+    // The row that the failover took off a burns alike on b and c, so c, the less used of the two, has the longer
+    // runway.
+    let mut st = priced(vec![]);
+    st.record_sample(
+        "b",
+        refreshing(0.5, T + 3 * HOUR, T + 72 * HOUR, T - 500),
+        0,
+    );
+    st.record_sample(
+        "c",
+        refreshing(0.3, T + 3 * HOUR, T + 72 * HOUR, T - 500),
+        0,
+    );
+    let req = failing_over(&s, "a", "cooldown", gated_pin("s1", "a", 100.0), None, T);
+    let d = decide(&mut st, &s, &req, &mut rng());
+    assert_eq!(landed(d.result.clone()), ("c".into(), None));
+    let pick = line(&d.record, "pick");
+    assert_eq!(
+        fact(pick, "ties"),
+        &FactValue::List(vec!["b".into(), "c".into()])
+    );
+    assert_eq!(fact(pick, "by_runway"), &FactValue::List(vec!["c".into()]));
+}
+
+#[test]
 fn a_row_idle_past_the_ttl_re_placed_elsewhere_names_the_account_it_left() {
     let s = snapshot(Pool {
         members: vec![("a", 0), ("b", 1)],
