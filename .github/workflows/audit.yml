@@ -1,7 +1,8 @@
 name: Audit
 on:
-  # An advisory arrives with no change of the tree, so the audit runs on a schedule of its own and is no required
-  # check: Tests stays green for a pull request that caused no advisory. A change of a lockfile runs it too.
+  # An advisory arrives with no change of the tree, so the audit runs on a schedule of its own, and no push or
+  # merge waits for it: Tests stays green for a pull request that caused no advisory. A change of a lockfile runs it
+  # too.
   pull_request:
     paths:
       - .github/workflows/audit.yml
