@@ -2,7 +2,9 @@
 //! across accounts, and the response the caller gets.
 
 mod answer;
+mod credential;
 mod guards;
+mod reports;
 mod trace;
 
 use std::collections::{BTreeSet, HashMap};
@@ -24,23 +26,21 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use futures::future::BoxFuture;
 use phoebis_bus::{
-    AttemptOutcome, AutoMode, Bus, CooldownSet, DiagnosticsSource, GuardrailMatch, Kind, Outcome,
-    ResponseChunk, ResponseFacts, Usage,
+    AttemptOutcome, AutoMode, Bus, DiagnosticsSource, GuardrailMatch, Kind, Outcome, ResponseChunk,
+    ResponseFacts, Usage,
 };
 use phoebis_cch::Stamp;
 use phoebis_guardrails::{evaluate_all, Evaluation, HeaderLookup, RequestFacts};
-use phoebis_oauth::{AccessToken, AcquireError, Clock, CredentialManager};
+use phoebis_oauth::{AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
-    latest_full_reset, resolve, AccountTicket, AffinityReport, ChainFacts, ClientClass, CohortHold,
-    ConversationLookup, CreditAccount, EvidenceSource, Exhaustion, Generations, HoldFacts,
-    HoldReason, Holder, JudgedCharge, LaneFacts, OverageEvidence, PinRef, PinnedObstacle,
-    Portability, PredecessorQuery, Presented, Refusal, RefusalFacts, RefusedRequest, Report,
-    RequestFlags, ResolveError, RouterHandle, SelectRequest, SelectResult, Selection,
-    BUDGET_WINDOW, MAIN_AGENT,
+    resolve, AccountTicket, AffinityReport, ChainFacts, ClientClass, CohortHold,
+    ConversationLookup, CreditAccount, Exhaustion, Generations, HoldFacts, HoldReason, Holder,
+    JudgedCharge, LaneFacts, PinnedObstacle, Portability, PredecessorQuery, Presented, Refusal,
+    RefusalFacts, RefusedRequest, Report, RequestFlags, ResolveError, RouterHandle, SelectRequest,
+    SelectResult, Selection, BUDGET_WINDOW, MAIN_AGENT,
 };
 use phoebis_store::{
-    AccountKind, AccountRow, AccountState, ApiKeyRow, CooldownRow, CooldownScope, MemoryStore,
-    Secret, StateCause, Store,
+    AccountKind, AccountRow, AccountState, ApiKeyRow, MemoryStore, StateCause, Store,
 };
 use phoebis_transport::decode::{decoder, encoding, request_encoding, Decoder, Encoding};
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
@@ -63,7 +63,7 @@ use crate::catalog::CatalogService;
 use crate::chains::Chains;
 use crate::classify::{
     classify, error_message, filed_error_type, is_rate_limit_event, refused_injected, Cooldown,
-    HeadContext, Scope, Verdict,
+    HeadContext, Verdict,
 };
 use crate::credit::CreditStore;
 use crate::dispatch::{self, until_canceled, AttemptFailure, Sent};
@@ -78,9 +78,7 @@ use crate::facts::{
     element_count, reserved_first_key, AttributionLine, BodyFacts, ClientHints, MAX_BODY_ELEMENTS,
     TREE_BYTES_PER_ELEMENT,
 };
-use crate::headers::{
-    outbound_headers, sent_lines, starts_with_ignoring_case, values_named, CredentialKind,
-};
+use crate::headers::{outbound_headers, sent_lines, starts_with_ignoring_case, values_named};
 use crate::hold::{hold, Commit, Held, Inspect, INSPECT_BUFFER};
 use crate::identity::{
     client_of, climb, contract_gap, identify, restores_prev_req, single_value_fault,
@@ -90,7 +88,7 @@ use crate::memory::{
     uuid_v4, Injected, MemoryKey, Previous, SessionMemory, MEMORY_CAP, MEMORY_IDLE_MS,
 };
 use crate::observe::{answer_from_json, wants_stream};
-use crate::ratelimit::{head_sample, retry_after, HeadReading, UnifiedHeaders};
+use crate::ratelimit::{retry_after, HeadReading};
 use crate::sse::SkippingParser;
 use crate::stream::{
     drain_bounded, relay_body, AffinityFacts, BodyRead, Checkin, Drained, HeldText, OnError,
@@ -102,10 +100,17 @@ use crate::{
 };
 
 use answer::LocalRefusal;
+pub(crate) use credential::report_landed;
+use credential::{Credential, NoCredential, SecretEntry};
 use guards::{ending, head_of, EndGuard, HeadEntry, HeadGuard, Heads, EXHAUSTED};
 pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
+use reports::{cooldown_set, failover_reports};
 use trace::{client_facts, Observed};
 pub(crate) use trace::{publish_as, publish_from_drop, Trace};
+
+/// An operator's log filter or alert selects the relay's lines by this name, which is not the path of the child
+/// module that writes them.
+const LOG_TARGET: &str = "phoebis_relay::messages";
 
 /// How often the session memory's changes reach the store; a crash loses at most this much of it, and the
 /// shutdown flushes the rest.
@@ -369,19 +374,6 @@ pub struct Relay {
     sign_cch_placeholder: bool,
     store: Arc<Store>,
 }
-
-/// A cached API key and the lineage it was read under: the holder's incarnation and lifecycle generation
-/// beside the credential generation, since a deleted and recreated id and a disconnected and reconnected one both
-/// restart the generation at 1, and an entry keyed on the generation alone would serve the old holder's secret.
-struct SecretEntry {
-    incarnation: u64,
-    lifecycle_generation: u64,
-    generation: u64,
-    secret: Secret,
-}
-
-// A poisoned cache mutex means a prior panic happened mid-update, so an entry may not describe its secret.
-const SECRETS_POISONED: &str = "relay secret cache mutex poisoned by a prior panic";
 
 /// The components `/api/ready` names dead, read on every ask. A closure rather than the handles themselves, so
 /// the relay needs no dependency on the crate that composes them.
@@ -815,25 +807,6 @@ fn pays_for_writes(kind: AccountKind, usage_based: bool, in_overage: bool) -> bo
     in_overage || usage_based || kind == AccountKind::ApiKey
 }
 
-/// The row a verdict's scope cools, a model scope naming the request's canonical model.
-fn cooldown_scope(scope: Scope, canonical_model: &str) -> CooldownScope {
-    match scope {
-        Scope::Account => CooldownScope::Account,
-        Scope::Fast => CooldownScope::Fast,
-        Scope::FastCredits => CooldownScope::FastCredits,
-        Scope::Model => CooldownScope::Model(canonical_model.to_string()),
-    }
-}
-
-fn cooldown_set(cooldown: Option<&Cooldown>, canonical_model: &str) -> Option<CooldownSet> {
-    cooldown.map(|c| CooldownSet {
-        scope: cooldown_scope(c.scope, canonical_model).to_string(),
-        until: c.until,
-        reason: c.reason.to_string(),
-        window: c.window.clone(),
-    })
-}
-
 /// The relayed surface. A known path asked with an unsupported method answers an Anthropic-shaped 405 rather
 /// than the 404 an unknown path gets, so a client can tell a wrong method from a wrong route.
 pub fn router(relay: Arc<Relay>) -> Router {
@@ -914,33 +887,6 @@ where
 
 async fn messages(State(relay): State<Arc<Relay>>, request: Request) -> Response {
     relay.handle(request).await
-}
-
-/// The credential a request goes out with, and the two facts that go with it: the account identity spliced
-/// into the body, and the generation a verdict about it has to name.
-struct Credential {
-    account_uuid: Option<String>,
-    generation: u64,
-    kind: CredentialKind,
-}
-
-impl From<AccessToken> for Credential {
-    fn from(token: AccessToken) -> Credential {
-        let AccessToken {
-            secret,
-            generation,
-            account_uuid,
-            ..
-        } = token;
-        Credential {
-            account_uuid: (!account_uuid.is_empty()).then_some(account_uuid),
-            generation,
-            kind: CredentialKind {
-                kind: AccountKind::Oauth,
-                secret,
-            },
-        }
-    }
 }
 
 impl Relay {
@@ -3430,130 +3376,6 @@ impl Relay {
             .then_some(delay)
     }
 
-    /// The credential to dispatch with, from the same snapshot lineage as the row the selection chose: the row
-    /// (the router's snapshot at selection), the secret or bundle (the cache entry of that row's holder and
-    /// credential generation, read from the registry on a miss alone) and the fence (the router's snapshot once
-    /// the credential is in hand), so a worker never waits behind the session memory's flush or an admin write
-    /// while the lineage holds. A reload between selection and dispatch that moved the holder, the revision or the
-    /// generation past the credential refuses `Stale`. A write landed but not yet swapped passes with the old row
-    /// and the cached credential, which belong together. A miss inside that window reads the newer credential. One of
-    /// the row's own sign-in goes out under the old row for the one load the reload takes, and for one of another
-    /// sign-in the acquisition answers `Stale`, so nothing of it goes out.
-    async fn credential(&self, account: &AccountRow) -> Result<Credential, NoCredential> {
-        let expected = self.router.snapshot().credential_generation(&account.id);
-        let credential = match account.kind {
-            AccountKind::Oauth => match self.manager.acquire_for(account, expected).await {
-                Ok(token) => Credential::from(token),
-                Err(error) => {
-                    tracing::warn!(account = %account.id, %error, "no credential for the selected account");
-                    if report_landed(&self.router, &error).await {
-                        return Err(NoCredential::Marked);
-                    }
-                    return Err(NoCredential::Unavailable);
-                }
-            },
-            // The generation comes along so an api_key verdict is fenced by the same rule an OAuth one is.
-            AccountKind::ApiKey => match self.api_key_secret(account, expected).await {
-                Ok(Some((secret, generation))) => Credential {
-                    account_uuid: None,
-                    generation,
-                    kind: CredentialKind {
-                        kind: AccountKind::ApiKey,
-                        secret,
-                    },
-                },
-                Ok(None) => {
-                    tracing::warn!(account = %account.id, "the account has no API key stored");
-                    return Err(NoCredential::Unavailable);
-                }
-                Err(error) => {
-                    tracing::error!(account = %account.id, %error, "the stored API key is unreadable");
-                    return Err(NoCredential::Unavailable);
-                }
-            },
-        };
-        // Read after the awaits, on the snapshot in force now: an edit and a reload that landed while the
-        // credential was being acquired moved the row or its holder, and the credential in hand may be the old
-        // one. A generation ahead of the snapshot's under the same holder and revision is a refresh the reload has
-        // not caught up with and passes; one behind it is a cache a rotation outran and refuses.
-        let current = self.router.snapshot();
-        match current.account(&account.id) {
-            Some(row)
-                if row.incarnation == account.incarnation
-                    && row.revision == account.revision
-                    && current
-                        .credential_generation(&account.id)
-                        .is_none_or(|snapshot| credential.generation >= snapshot) =>
-            {
-                Ok(credential)
-            }
-            _ => {
-                tracing::warn!(
-                    account = %account.id,
-                    "the account changed while its credential was being acquired",
-                );
-                Err(NoCredential::Stale)
-            }
-        }
-    }
-
-    /// The account's API key and its generation: the cached entry while its holder and lifecycle are the
-    /// row's and its generation is at or above the snapshot's, else one store read on a blocking thread, which
-    /// replaces the entry under the row's lineage and the generation the store returned. The snapshot's figure
-    /// catches up with the store's at the next reload, so a mismatch between the two costs one more read at most.
-    async fn api_key_secret(
-        &self,
-        account: &AccountRow,
-        expected: Option<u64>,
-    ) -> Result<Option<(Secret, u64)>, String> {
-        let cached = self
-            .secrets
-            .lock()
-            .expect(SECRETS_POISONED)
-            .get(&account.id)
-            .filter(|entry| {
-                entry.incarnation == account.incarnation
-                    && entry.lifecycle_generation == account.lifecycle_generation
-                    && expected.is_none_or(|expected| entry.generation >= expected)
-            })
-            .map(|entry| (Secret::new(entry.secret.expose()), entry.generation));
-        if cached.is_some() {
-            return Ok(cached);
-        }
-        let store = self.store.clone();
-        let id = account.id.clone();
-        let read = tokio::task::spawn_blocking(move || store.api_key_credential(&id))
-            .await
-            .map_err(|error| format!("the key read failed: {error}"))?
-            .map_err(|error| error.to_string())?;
-        // The walk reads its own snapshot: a reload's purge is what takes an id out, and the next miss drops its
-        // entry here.
-        let current = self.router.snapshot();
-        let mut secrets = self.secrets.lock().expect(SECRETS_POISONED);
-        secrets.retain(|id, _| current.account(id).is_some());
-        let Some((secret, generation)) = read else {
-            return Ok(None);
-        };
-        // A read that lost a race to a newer one of the same holder would put the older key back.
-        let newer = secrets.get(&account.id).is_some_and(|entry| {
-            entry.incarnation == account.incarnation
-                && entry.lifecycle_generation == account.lifecycle_generation
-                && entry.generation > generation
-        });
-        if !newer {
-            secrets.insert(
-                account.id.clone(),
-                SecretEntry {
-                    incarnation: account.incarnation,
-                    lifecycle_generation: account.lifecycle_generation,
-                    generation,
-                    secret: Secret::new(secret.expose()),
-                },
-            );
-        }
-        Ok(Some((secret, generation)))
-    }
-
     /// A client-drift refusal with its trigger, the warn that tells the operator whether a re-pin cures it, and the
     /// refusal's record as the request's one decision. The record is try-sent, so a full router queue drops it
     /// rather than delaying the 403. A moved client is cured by the re-pin, so a hash drift and a resumed body's
@@ -3765,113 +3587,6 @@ impl Relay {
     async fn canceled_after_head(&self, ctx: &Responding<'_>, status: u16) -> Response {
         self.answer_failure(ctx.admitted.trace, ACCOUNT_CANCELED, ctx.outcome(status))
             .await
-    }
-
-    /// A head that answers none of the three header families (the api_key buckets, the fast lane's buckets, the
-    /// unified windows) carries no sample and changes nothing.
-    async fn report_head_sample(
-        &self,
-        account: &AccountRow,
-        head: &ResponseHead,
-        reading: &HeadReading,
-        canonical_model: &str,
-        observed_at: i64,
-        request_id: &str,
-    ) {
-        let Some(sample) = head_sample(head, reading, account.kind, canonical_model, observed_at)
-        else {
-            return;
-        };
-        self.router
-            .report(Report::Sample {
-                account_id: account.id.clone(),
-                sample,
-                incarnation: account.incarnation,
-                source_request_id: Some(request_id.to_string()),
-            })
-            .await;
-    }
-
-    /// Hands the routing task the organization that the head names for the leg's account. The common answer names the
-    /// one that the snapshot holds already, so the compare ahead of the send keeps it to one read and no mailbox slot.
-    async fn report_organization(&self, account: &AccountRow, head: &ResponseHead) {
-        // The upstream spells the id as a lowercase UUID, as a stored identity does, so the compare with a stored id
-        // is exact.
-        let Some(organization) = head
-            .get("anthropic-organization-id")
-            .filter(|value| crate::facts::is_lowercase_uuid(value))
-        else {
-            return;
-        };
-        if self.router.snapshot().organization(&account.id) == Some(organization) {
-            return;
-        }
-        self.router
-            .report(Report::Organization {
-                account_id: account.id.clone(),
-                incarnation: account.incarnation,
-                organization: organization.to_string(),
-            })
-            .await;
-    }
-
-    /// Only an OAuth head with the unified headers is evidence, and everything else changes nothing. A usage-based
-    /// seat's overage family is its spend window against the monthly cap, so its head reports the share and the reset
-    /// and never overage evidence.
-    async fn report_overage(
-        &self,
-        account: &AccountRow,
-        unified: Option<&UnifiedHeaders>,
-        observed_at: i64,
-    ) {
-        if account.kind != AccountKind::Oauth {
-            return;
-        }
-        let Some(unified) = unified else {
-            return;
-        };
-        if self.router.snapshot().usage_based(&account.id) {
-            let utilization = unified.overage_utilization;
-            if utilization.is_some() || unified.overage_reset.is_some() {
-                self.router
-                    .report(Report::SpendHead {
-                        account_id: account.id.clone(),
-                        utilization,
-                        reset: unified.overage_reset,
-                        observed_at,
-                        incarnation: account.incarnation,
-                    })
-                    .await;
-            }
-            return;
-        }
-        let in_use = match unified.overage_in_use {
-            Some(flag) => flag,
-            None if unified.present() => false,
-            None => return,
-        };
-        // The provider's overage reset when it sends one, else the latest reset among the shared windows that
-        // read full.
-        let reset = unified.overage_reset.or_else(|| {
-            latest_full_reset([
-                (unified.five_hour.utilization, unified.five_hour.reset),
-                (unified.seven_day.utilization, unified.seven_day.reset),
-            ])
-        });
-        self.router
-            .report(Report::Overage {
-                account_id: account.id.clone(),
-                evidence: OverageEvidence {
-                    in_use,
-                    since: in_use.then_some(observed_at),
-                    reset,
-                    observed_at,
-                    source: EvidenceSource::Head,
-                    incarnation: account.incarnation,
-                },
-                incarnation: account.incarnation,
-            })
-            .await;
     }
 
     async fn stream(&self, forward: Forward<'_>) -> Response {
@@ -4097,16 +3812,6 @@ impl Relay {
     }
 }
 
-/// Reports the mark a failed acquisition's refresh landed on the account, and answers whether one had landed. The
-/// manager's store write starts no reload, so the mark reaches the routing through this report.
-pub(crate) async fn report_landed(router: &RouterHandle, error: &AcquireError) -> bool {
-    let Some(mark) = error.landed_mark() else {
-        return false;
-    };
-    router.report(Report::from(mark)).await;
-    true
-}
-
 /// A response whose head is settled and whose body is still on the wire.
 struct Forward<'a> {
     /// The conversation report a committed answer sends, beside the renewal; `None` for a rejection.
@@ -4134,17 +3839,6 @@ struct Forward<'a> {
     /// pin its own rejection ends.
     renewal: Option<Renewal>,
     trace: &'a Trace,
-}
-
-/// Why a selected account produced nothing to dispatch with. No answer reaches the caller: the account is
-/// already in `attempted`, so each sends the loop back to select without a wire submission.
-enum NoCredential {
-    /// The acquisition's refresh landed the account's `reauth_required` mark, which is already reported.
-    Marked,
-    /// The account row moved between the selection and the acquisition.
-    Stale,
-    /// The manager or the store has no credential to hand out.
-    Unavailable,
 }
 
 /// What one attempt's response half reads about the request it belongs to.
@@ -4505,70 +4199,6 @@ enum Leg {
         auth_marked: bool,
     },
     Respond(Response),
-}
-
-/// The state a verdict marks its account with, who moved it as its mark site names it, and the upstream error's
-/// message where the verdict read one.
-pub(crate) type Mark = (AccountState, StateCause, Option<String>);
-
-/// What a failover verdict tells the router, in order: the cooldown, or without one the end of the pin, then the
-/// mark. `generations` is the attempt's `Generations`, whose members `incarnation`, `lifecycle` and `credential`
-/// fence the mark: a verdict about a credential that was replaced, or a holder the id lost, while the request was in
-/// flight lands nowhere. `refused_share` is the spend share that the refused head named, which the cooldown of a
-/// usage-based seat refused at its cap keeps. Between legs no client byte has gone out yet, so the response half awaits
-/// each report where it stands.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn failover_reports(
-    account_id: &str,
-    canonical_model: &str,
-    cooldown: Option<Cooldown>,
-    refused_share: Option<f64>,
-    mark: Option<Mark>,
-    pin: Option<PinRef>,
-    request_id: &str,
-    generations: Generations,
-    set_at: i64,
-) -> Vec<Report> {
-    let mut reports = Vec::new();
-    if let Some(cooldown) = cooldown {
-        let row = CooldownRow {
-            account_id: account_id.to_string(),
-            scope: cooldown_scope(cooldown.scope, canonical_model),
-            until: cooldown.until,
-            set_at,
-            reason: cooldown.reason.to_string(),
-            window: cooldown.window,
-            source_request_id: Some(request_id.to_string()),
-            incarnation: generations.incarnation,
-            spend_share: None,
-        };
-        reports.push(Report::Cooldown {
-            account_id: account_id.to_string(),
-            row,
-            refused_share,
-            pin,
-            generations,
-        });
-    } else if let Some(pin) = pin {
-        // A mark without a cooldown still ends the pin: the account cannot serve until an operator acts.
-        reports.push(Report::PinInvalidated {
-            account_id: account_id.to_string(),
-            pin,
-            mark: mark.as_ref().map(|(state, cause, _)| (*state, *cause)),
-            generations,
-        });
-    }
-    if let Some((state, cause, detail)) = mark {
-        reports.push(Report::AccountState {
-            account_id: account_id.to_string(),
-            state,
-            generations,
-            cause,
-            detail,
-            dispatched_ordinal: None,
-        });
-    }
-    reports
 }
 
 /// Decoded in pieces under the same bound as the inspection copy, so a small compressed rejection cannot
