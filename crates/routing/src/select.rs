@@ -214,8 +214,9 @@ impl SelectRequest {
             entrypoint: self.entrypoint.as_deref(),
             lane: &self.lane,
             static_boundaries: &self.static_boundaries,
-            body_tokens: self.body_tokens,
-            classifier: self.classifier,
+            // The plan windows see nothing of the client's classifier call, so its body is no rewrite to fit or to
+            // book.
+            body_tokens: if self.classifier { 0 } else { self.body_tokens },
             carries_conversation: carries_conversation(self),
             reads_mark: reads_mark(self),
         }
@@ -232,10 +233,8 @@ pub(crate) struct FitRequest<'a> {
     /// The cache lane and the static chain, which name the prefix that a destination holds warm.
     pub lane: &'a str,
     pub static_boundaries: &'a [String],
-    /// The relay's estimate of the body's prompt tokens.
+    /// The relay's estimate of the body's prompt tokens, 0 for the client's classifier call.
     pub body_tokens: u64,
-    /// The client's classifier call, whose body prices no rewrite.
-    pub classifier: bool,
     /// What `carries_conversation` answers for the request.
     pub carries_conversation: bool,
     /// What `reads_mark` answers for the request.
@@ -1387,13 +1386,6 @@ pub(crate) fn rewrite_write(
     destination: Option<&str>,
     now: i64,
 ) -> PinUsage {
-    // The plan windows see nothing of the client's classifier call, so its body is no rewrite to fit or to book. A
-    // renewed pin's own context stays the session's, since a move still rewrites it.
-    let body = if request.classifier {
-        0
-    } else {
-        request.body_tokens
-    };
     // A pin never renewed with usage reads its context from the body, as a fresh session does, and a fresh
     // session's TTL is unknown before a pin exists, so its write prices at five minutes.
     let (tokens, ttl_ms) = match figures {
@@ -1405,7 +1397,7 @@ pub(crate) fn rewrite_write(
         // left behind by its pool, so each rewrites only what its destination does not hold. A fresh session's and a
         // returning agent's placement keep their whole body, since a discount there would move where new sessions land.
         Figures::FailedOver(_) | Figures::Replaced(_) | Figures::LeftBehind(_) => (
-            body.saturating_sub(held_prefix(
+            request.body_tokens.saturating_sub(held_prefix(
                 ctx,
                 request,
                 request.static_boundaries,
@@ -1415,7 +1407,7 @@ pub(crate) fn rewrite_write(
             )),
             FIVE_MINUTES_MS,
         ),
-        Figures::Fresh(_) | Figures::Lapsed(..) => (body, FIVE_MINUTES_MS),
+        Figures::Fresh(_) | Figures::Lapsed(..) => (request.body_tokens, FIVE_MINUTES_MS),
     };
     cache_write(tokens, ttl_ms)
 }
@@ -3788,10 +3780,10 @@ fn fit_read(
 /// The fit a fresh placement reads on `candidate` at `now` for a request on `model` that prices no rewrite, over the
 /// pool's fresh prior `prior` (`fresh_prior`'s rows, read once for the pool): the entry of one regime in the list of
 /// fits that the pools route answers for a member. The fit request states `model` and `entrypoint`, an empty lane and
-/// static chain, no body tokens, no classifier call, and a request that carries the conversation and reads no
-/// compaction mark, so the read is the gate's own for a fresh session on the windows `model` draws. The prior prices
-/// under the regime that `entrypoint` names, the base one for `None`. `memo` holds the candidate's demand projection,
-/// which reads the same for every model and regime of one ask.
+/// static chain, no body tokens, and a request that carries the conversation and reads no compaction mark, so the read
+/// is the gate's own for a fresh session on the windows `model` draws. The prior prices under the regime that
+/// `entrypoint` names, the base one for `None`. `memo` holds the candidate's demand projection, which reads the same
+/// for every model and regime of one ask.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fresh_fit(
     state: &RoutingState,
@@ -3812,7 +3804,6 @@ pub(crate) fn fresh_fit(
         lane: "",
         static_boundaries: &[],
         body_tokens: 0,
-        classifier: false,
         carries_conversation: true,
         reads_mark: false,
     };
