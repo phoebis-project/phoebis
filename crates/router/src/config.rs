@@ -717,8 +717,8 @@ pub fn from_env(name: &str) -> Result<Secret, ConfigError> {
     Ok(Secret::new(&value))
 }
 
-/// Room for 512 one-MiB bodies at once, or sixteen at the per-body bound: a household whose keys carry agent tools
-/// that fan out.
+/// Room for about 500 one-MiB bodies at once, or fifteen at the per-body bound, since each body needs room for its
+/// parsed tree while the relay parses it: a household whose keys carry agent tools that fan out.
 fn default_body_budget_bytes() -> u64 {
     512 << 20
 }

@@ -1,11 +1,12 @@
-//! The bounds on request bodies before they are read: the bytes the whole process holds at once, and the bodies
-//! one key has arriving at once.
+//! The bounds on request bodies: the bytes the whole process holds at once, reserved for a body before it is read and
+//! for its parsed tree before the parse, and the bodies one key has arriving at once.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// The process-wide bytes of request bodies in flight, shared by every connection of the relay.
+/// The process-wide bytes of the request bodies in flight and of the parsed trees that the relay holds, shared by every
+/// connection of the relay.
 pub struct BodyBudget {
     held: AtomicU64,
     cap: u64,
