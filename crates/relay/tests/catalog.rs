@@ -1020,9 +1020,12 @@ async fn both_fills_end_on_the_newer_snapshot(a_listing: Respond, b_listing: Res
         2,
         "both accounts' listings landed after {first}"
     );
-    let resolutions = h.store.resolutions().unwrap();
-    assert_eq!(resolutions.len(), 1);
-    assert_eq!(resolutions[0].dated_id, "claude-sonnet-4-5-20250929");
+    // The acknowledgement moves the lookup at once, and the persisted row lands behind it on the router's writer.
+    wait_for(Duration::from_secs(2), || {
+        let rows = h.store.resolutions().unwrap();
+        (rows.len() == 1 && rows[0].dated_id == "claude-sonnet-4-5-20250929").then_some(())
+    })
+    .await;
     assert_eq!(
         h.router
             .canonicals(vec!["claude-sonnet-4-5".into()])
