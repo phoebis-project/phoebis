@@ -15,7 +15,7 @@ use phoebis_transport::TransportError;
 use tokio_util::sync::CancellationToken;
 
 use super::guards::{Guards, REFUSED, TRANSPORT_ERROR};
-use super::trace::Trace;
+use super::trace::{Completion, Trace};
 use super::{with_outcome, Relay, RelayOutcome, LOG_TARGET};
 use crate::classify::filed_error_type;
 use crate::headers::starts_with_ignoring_case;
@@ -273,18 +273,12 @@ impl Relay {
             .complete(
                 &outcome,
                 response.status().as_u16(),
-                None,
-                ResponseFacts::default(),
-                None,
-                Some(payload.len() as u64),
-                Some(1),
-                None,
-                upstream_code(head.status, Some(&payload)),
-                // An error document carries no message `id`.
-                None,
-                0,
-                None,
-                (self.clock)(),
+                Completion {
+                    response_bytes: Some(payload.len() as u64),
+                    response_chunks: Some(1),
+                    upstream: upstream_code(head.status, Some(&payload)),
+                    ..Completion::default()
+                },
             )
             .await;
         with_outcome(response, outcome)

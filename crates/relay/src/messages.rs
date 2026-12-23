@@ -77,7 +77,7 @@ pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
 pub(crate) use read::read_outcome;
 use stamp::RestoreContext;
 use trace::{client_facts, Observed};
-pub(crate) use trace::{publish_as, publish_from_drop, Trace};
+pub(crate) use trace::{publish_as, publish_from_drop, Completion, Trace};
 
 /// An operator's log filter or alert selects the relay's lines by this name, which is not the path of the child
 /// module that writes them.

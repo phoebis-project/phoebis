@@ -52,7 +52,7 @@ pub(crate) struct Trace {
     /// stopped draining fills the bus queue behind its channel and a refusal that waited there would hold its
     /// connection. Shared across the trace's clones, which the body task and the awaits each hold.
     pub(super) facts_best_effort: Arc<AtomicBool>,
-    /// The relay's clock, which stamps a completion the guard's drop publishes.
+    /// The relay's clock, which stamps each completion, the one that the guard's drop publishes among them.
     pub(super) clock: Clock,
     /// The relay's body tracker, under which the guard's drop spawns its publish, so the shutdown's drain waits for
     /// the completion a handler it cut still owes the ledger.
@@ -88,6 +88,26 @@ pub(super) struct Observed<'a> {
     pub(super) presented_retired: bool,
     pub(super) shape: RequestShape,
     pub(super) stream: bool,
+}
+
+/// What a completion says of the answer beside its outcome and its status. The default states each fact as absent, as
+/// an answer that the relay builds itself has it.
+#[derive(Default)]
+pub(crate) struct Completion {
+    /// The outcome of a body that ended other than cleanly, with the code that names its cause, in place of the outcome
+    /// that the `RelayOutcome` implies.
+    pub(crate) end: Option<(Outcome, String)>,
+    pub(crate) interruption: Option<Interruption>,
+    pub(crate) message_id: Option<String>,
+    pub(crate) response: ResponseFacts,
+    pub(crate) response_bytes: Option<u64>,
+    pub(crate) response_chunks: Option<u32>,
+    pub(crate) skipped_events: u32,
+    pub(crate) ttfc_ms: Option<i64>,
+    /// A forwarded failure's own word (`upstream_code`), the code only where `end` and the outcome name none. It stays
+    /// off the `RelayOutcome`, whose code the keepalive reads for the relay's own words.
+    pub(crate) upstream: Option<String>,
+    pub(crate) usage: Option<Usage>,
 }
 
 impl Trace {
@@ -337,33 +357,30 @@ impl Trace {
         .await;
     }
 
-    /// The last event of a request. `status` is what the client was answered with, which is the upstream's
-    /// only for a forwarded answer. `end` overrides the outcome derived from the `RelayOutcome` for a body that
-    /// ended other than cleanly, with the code that names its cause. `upstream` is a forwarded failure's own word
-    /// (`upstream_code`), the code only where the override and the outcome name none. It stays off `outcome`, whose
-    /// code the keepalive reads for the relay's own words.
-    #[allow(clippy::too_many_arguments)]
+    /// The last event of a request. `status` is what the client was answered with, which is the upstream's only for a
+    /// forwarded answer.
     pub(crate) async fn complete(
         &self,
         outcome: &RelayOutcome,
         status: u16,
-        usage: Option<Usage>,
-        response: ResponseFacts,
-        ttfc_ms: Option<i64>,
-        response_bytes: Option<u64>,
-        response_chunks: Option<u32>,
-        end: Option<(Outcome, Option<String>)>,
-        upstream: Option<String>,
-        message_id: Option<String>,
-        skipped_events: u32,
-        interruption: Option<Interruption>,
-        finished_at: i64,
+        completion: Completion,
     ) {
+        let Completion {
+            end,
+            interruption,
+            message_id,
+            response,
+            response_bytes,
+            response_chunks,
+            skipped_events,
+            ttfc_ms,
+            upstream,
+            usage,
+        } = completion;
         let (final_outcome, error_code) = match end {
-            Some((o, code)) => (o, code.or_else(|| outcome.error_code.clone())),
-            None => (outcome_of(outcome), outcome.error_code.clone()),
+            Some((ended, code)) => (ended, Some(code)),
+            None => (outcome_of(outcome), outcome.error_code.clone().or(upstream)),
         };
-        let error_code = error_code.or(upstream);
         let landed = self.hand_fact(Event::RequestComplete(RequestComplete {
             request_id: self.request_id.clone(),
             key_id: outcome.key_id.clone(),
@@ -399,7 +416,7 @@ impl Trace {
             skipped_events,
             interruption,
             classifier: client_off(outcome.judged),
-            finished_at,
+            finished_at: (self.clock)(),
         }));
         // Disarmed once the completion is handed to its task, which delivers it whether or not the caller stays, so a
         // caller that leaves during the durable wait files this answer rather than the guard's `canceled`.

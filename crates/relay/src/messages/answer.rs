@@ -3,11 +3,11 @@
 use axum::http::HeaderMap;
 use axum::response::Response;
 use bytes::Bytes;
-use phoebis_bus::{Outcome, RequestShape, ResponseFacts};
+use phoebis_bus::{Outcome, RequestShape};
 use phoebis_store::ApiKeyRow;
 use phoebis_transport::TransportError;
 
-use super::trace::{client_facts, Observed, Trace};
+use super::trace::{client_facts, Completion, Observed, Trace};
 use super::{relay_outcome, with_outcome, Admitted, Identified, Relay, RelayOutcome};
 use crate::chains::Chains;
 use crate::errors::Failure;
@@ -184,21 +184,7 @@ impl Relay {
         outcome: RelayOutcome,
     ) -> Response {
         trace
-            .complete(
-                &outcome,
-                response.status().as_u16(),
-                None,
-                ResponseFacts::default(),
-                None,
-                None,
-                None,
-                None,
-                None,
-                None,
-                0,
-                None,
-                (self.clock)(),
-            )
+            .complete(&outcome, response.status().as_u16(), Completion::default())
             .await;
         with_outcome(response, outcome)
     }

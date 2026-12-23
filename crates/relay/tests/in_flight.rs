@@ -1326,12 +1326,20 @@ async fn a_client_that_leaves_while_the_completion_waits_for_the_ledger_lands_on
     assert_eq!(
         completions
             .iter()
-            .map(|c| (c.outcome, c.error_code.as_deref(), c.status))
+            .map(|c| (
+                c.outcome,
+                c.error_code.as_deref(),
+                c.status,
+                c.response_chunks,
+                c.response_bytes
+            ))
             .collect::<Vec<_>>(),
         [(
             phoebis_bus::Outcome::Failed,
             Some("invalid_request_error"),
-            400
+            400,
+            Some(1),
+            Some(73)
         )],
         "the rejection's own completion lands from its task, once"
     );

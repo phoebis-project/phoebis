@@ -35,7 +35,8 @@ use crate::errors::{
 use crate::hold::INSPECT_BUFFER;
 use crate::identity::PendingReports;
 use crate::messages::{
-    cut_code, upstream_code, Guards, RelayOutcome, Trace, CANCELED, REFUSED, TRANSPORT_ERROR,
+    cut_code, upstream_code, Completion, Guards, RelayOutcome, Trace, CANCELED, REFUSED,
+    TRANSPORT_ERROR,
 };
 use crate::observe::{answer_from_json, is_tool_use_delta, Answer};
 use crate::sse::{SkippingParser, SseEvent};
@@ -663,23 +664,23 @@ impl Publish {
             (BodyEnd::Complete, None)
                 if committed && matches!(self.read, BodyRead::Events(_)) && !self.saw_stop =>
             {
-                Some((Outcome::Incomplete, Some(STREAM_INCOMPLETE.into())))
+                Some((Outcome::Incomplete, STREAM_INCOMPLETE.into()))
             }
             (BodyEnd::Complete, None) => None,
-            (BodyEnd::Complete, Some(error)) => Some((Outcome::Failed, Some(error))),
-            (BodyEnd::Canceled, _) => Some((Outcome::Canceled, Some(ACCOUNT_CANCELED_CODE.into()))),
+            (BodyEnd::Complete, Some(error)) => Some((Outcome::Failed, error)),
+            (BodyEnd::Canceled, _) => Some((Outcome::Canceled, ACCOUNT_CANCELED_CODE.into())),
             (BodyEnd::ClientGone, _) => Some((
                 Outcome::Canceled,
-                Some(cut_code(self.trace.shutdown_mark.as_ref()).into()),
+                cut_code(self.trace.shutdown_mark.as_ref()).into(),
             )),
-            (BodyEnd::Failed { .. }, Some(error)) => Some((Outcome::Failed, Some(error))),
+            (BodyEnd::Failed { .. }, Some(error)) => Some((Outcome::Failed, error)),
             (BodyEnd::Failed { cut, .. }, None) if committed => {
-                Some((Outcome::Incomplete, Some(cut.code().into())))
+                Some((Outcome::Incomplete, cut.code().into()))
             }
-            (BodyEnd::Failed { cut, .. }, None) => Some((Outcome::Failed, Some(cut.code().into()))),
+            (BodyEnd::Failed { cut, .. }, None) => Some((Outcome::Failed, cut.code().into())),
         };
         let interruption = words
-            .zip(outcome.as_ref().and_then(|(_, code)| code.clone()))
+            .zip(outcome.as_ref().map(|(_, code)| code.clone()))
             .map(|(text, code)| Interruption {
                 code,
                 text,
@@ -735,17 +736,18 @@ impl Publish {
             .complete(
                 &self.outcome,
                 self.status,
-                usage,
-                self.response.clone(),
-                ttfc_ms,
-                Some(self.bytes),
-                Some(self.index),
-                outcome,
-                upstream,
-                self.message_id.clone(),
-                skipped,
-                interruption,
-                (self.clock)(),
+                Completion {
+                    end: outcome,
+                    interruption,
+                    message_id: self.message_id.clone(),
+                    response: self.response.clone(),
+                    response_bytes: Some(self.bytes),
+                    response_chunks: Some(self.index),
+                    skipped_events: skipped,
+                    ttfc_ms,
+                    upstream,
+                    usage,
+                },
             )
             .await;
         usage_sent
