@@ -428,7 +428,7 @@ struct Moved<'a> {
     rule: Option<MoveRule<'a>>,
 }
 
-/// What the partitions of step 6 leave for the pick, the booking and step 7.
+/// What the partitions of step 6 leave for the pick, the booking, step 7 and the answer.
 struct Narrowed<'a> {
     /// The candidates placement may choose among, ahead of the first partition.
     allowed: Vec<&'a Candidate>,
@@ -540,7 +540,7 @@ impl<'a> Walk<'a, '_> {
             // finds no own row, since the failover took it, so the row it took stands in for it: an older row of
             // another model must not hide the failover's source.
             if !placed_auxiliary_only(request) {
-                let own = own_row
+                let own_stamp = own_row
                     .as_ref()
                     .or(request.failed_over.as_ref().map(|f| &f.row))
                     .map(|p| (p.last_used_at, p.created_at));
@@ -552,7 +552,8 @@ impl<'a> Walk<'a, '_> {
                         &request.canonical_model,
                     )
                     .filter(|latest| {
-                        own.is_none_or(|stamp| (latest.last_used_at, latest.created_at) > stamp)
+                        own_stamp
+                            .is_none_or(|stamp| (latest.last_used_at, latest.created_at) > stamp)
                     })
                     .map(|latest| latest.account_id.clone());
             }
@@ -1044,12 +1045,12 @@ impl<'a> Walk<'a, '_> {
                 }
                 rec.step("bound", "passed", vec![account_fact(&current.account_id)]);
             } else {
-                let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
+                let obstacle = own_obstacle(state, snapshot, pool, request, &current.account_id);
                 // An account that the request's candidates no longer hold serves no request of this key when its
                 // cooldown ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the
                 // account itself.
                 let end = if pin_step.serves {
-                    own.as_ref().and_then(Obstacle::until)
+                    obstacle.as_ref().and_then(Obstacle::until)
                 } else {
                     None
                 };
@@ -1060,7 +1061,7 @@ impl<'a> Walk<'a, '_> {
                     || request.probe.is_some()
                     || end.is_some_and(|end| end < expires_at);
                 if waits {
-                    let exhaustion = fenced(request, &current.account_id, own, rec);
+                    let exhaustion = fenced(request, &current.account_id, obstacle, rec);
                     return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
                 }
                 let mut facts = vec![account_fact(&current.account_id)];
@@ -1082,8 +1083,8 @@ impl<'a> Walk<'a, '_> {
         // stays, so the bind keeps its start at the pin's last use.
         if let Some(account_id) = directed.bound {
             let exhaustion = if directed.bound_to.is_none() {
-                let own = own_obstacle(state, snapshot, pool, request, account_id);
-                Some(fenced(request, account_id, own, rec))
+                let obstacle = own_obstacle(state, snapshot, pool, request, account_id);
+                Some(fenced(request, account_id, obstacle, rec))
             } else {
                 let closed = eligible.closed_of(account_id);
                 spent_fence(
@@ -1671,8 +1672,9 @@ impl<'a> Walk<'a, '_> {
         let replaces_row = creates && matches!(own, Some(Own::Live(_) | Own::Stale(_)));
         // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a
         // pin. A move and a failover's landing price their own row, and so does a placement over a live pin on an
-        // account that the pool still lists and a returning agent whose record kept a burn, so only a returning agent
-        // whose record kept none, a fresh session and a placement over a row that its pool left behind read it.
+        // account that the pool still lists. A returning agent whose record kept a burn prices that burn. So only a
+        // returning agent whose record kept none, a fresh session and a placement over a row that its pool left behind
+        // read it.
         let prior = match (moving, &request.failed_over, lapsed) {
             (None, None, None) if replaces_row && own.and_then(Own::live).is_some() => Vec::new(),
             (None, None, Some((kept, _))) if kept_burn(kept) => Vec::new(),
