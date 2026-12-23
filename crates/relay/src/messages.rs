@@ -34,12 +34,10 @@ use axum::{Json, Router};
 use bytes::Bytes;
 use phoebis_bus::{AutoMode, Bus, DiagnosticsSource, GuardrailMatch, Kind, Outcome};
 use phoebis_cch::Stamp;
-use phoebis_guardrails::{evaluate_all, Evaluation, RequestFacts};
 use phoebis_oauth::{Clock, CredentialManager};
 use phoebis_routing::{
-    resolve, ChainFacts, CohortHold, Exhaustion, HoldFacts, HoldReason, Holder, JudgedCharge,
-    LaneFacts, PinnedObstacle, Portability, Presented, Refusal, RefusalFacts, RefusedRequest,
-    RequestFlags, ResolveError, RouterHandle, SelectRequest, SelectResult,
+    CohortHold, Exhaustion, HoldFacts, HoldReason, Holder, JudgedCharge, PinnedObstacle,
+    Portability, Presented, Refusal, ResolveError, RouterHandle, SelectRequest, SelectResult,
 };
 use phoebis_store::{AccountKind, ApiKeyRow, MemoryStore, Store};
 use phoebis_transport::decode::{decoder, Decoder, Encoding};
@@ -47,32 +45,28 @@ use phoebis_transport::pool::Pool;
 use serde_json::json;
 use tokio_util::task::TaskTracker;
 
-use crate::body::{RepeatedMember, UserIdForm, VersionCheck};
+use crate::body::{RepeatedMember, VersionCheck};
 use crate::budget::{BodyBudget, BodyReads};
 use crate::casing::OriginalHead;
 use crate::catalog::CatalogService;
 use crate::chains::Chains;
 use crate::credit::CreditStore;
 use crate::errors::{
-    no_store_answer, relay_failure, CLIENT_GONE_CODE, GUARDRAIL_BLOCKED, KEY_REFUSED,
-    METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED, NOT_FOUND, ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE,
+    no_store_answer, relay_failure, CLIENT_GONE_CODE, KEY_REFUSED, METHOD_NOT_ALLOWED,
+    MODEL_NOT_ALLOWED, NOT_FOUND, ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE,
 };
 use crate::facts::{AttributionLine, BodyFacts, ClientHints};
-use crate::identity::{
-    contract_gap, identify, restores_prev_req, single_value_fault, PendingReports, RequestIdentity,
-};
+use crate::identity::{identify, restores_prev_req, PendingReports, RequestIdentity};
 use crate::memory::{MemoryKey, SessionMemory, MEMORY_CAP, MEMORY_IDLE_MS};
 use crate::observe::wants_stream;
 use crate::stream::TurnClass;
-use crate::{BodyMember, CacheTtlPolicy, DriftKind, Markerless, RelayError, UpstreamGzip};
+use crate::{CacheTtlPolicy, DriftKind, Markerless, UpstreamGzip};
 
 use answer::LocalRefusal;
 use attempts::{body_tokens, Waited, ATTEMPT_DEADLINE_MARGIN};
-use contract::ContractBreach;
 pub(crate) use credential::report_landed;
 use credential::SecretEntry;
 pub(crate) use forward::{built, copied_head, upstream_code, with_line};
-use guardrails::HeaderMapLookup;
 use guards::{ending, head_of, EndGuard, HeadEntry, Heads, EXHAUSTED};
 pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
 use leg::Leg;
@@ -815,27 +809,16 @@ impl Relay {
             facts.entrypoint.as_deref(),
         );
         // Before the facts are published and before any account is read: a block is a refusal the operator asked
-        // for, so no selection, pin or window sees the request. A probe is the router's own traffic and is never
-        // evaluated, and a key without guardrails pays the one lookup and builds no facts.
-        let set = snapshot.guardrails_for(&key);
-        let evaluation = if trace.kind == Kind::Probe || set.is_empty() {
-            Evaluation::default()
-        } else {
-            let headers = HeaderMapLookup::new(&parts.headers, original);
-            let user_agent =
-                crate::identity::user_agent_of(&parts.headers).map(phoebis_bus::user_agent_cut);
-            let request = RequestFacts {
-                kind: trace.kind.as_str(),
-                request_class: hints.request_class.as_deref(),
-                agent_type: hints.agent_type.as_deref(),
-                client: identity.client.as_str(),
-                model: &identity.canonical_model,
-                user_agent,
-                headers: &headers,
-                body: tree.0.as_ref(),
-            };
-            evaluate_all(set.iter().map(Arc::as_ref), &request)
-        };
+        // for, so no selection, pin or window sees the request.
+        let evaluation = guardrails::evaluation(
+            snapshot.guardrails_for(&key),
+            trace.kind,
+            &parts.headers,
+            original,
+            &hints,
+            &identity,
+            tree.0.as_ref(),
+        );
         drop(tree);
         let guardrails: Vec<GuardrailMatch> = evaluation
             .matched
@@ -870,62 +853,20 @@ impl Relay {
                 stream,
             })
             .await;
-        if let Some(id) = guardrail_id {
-            // The routes refuse a name that carries one of the client's phrases, but a stored row can predate that
-            // rule. "model:" or "OAuth token has been revoked" in a 403's message would start the client's own
-            // handling, so the id stands in for a stored name that carries any phrase of the list.
-            let name = snapshot
-                .guardrails()
-                .name_of(&id)
-                .filter(|name| phoebis_guardrails::client_phrase(name).is_none())
-                .unwrap_or(&id)
-                .to_string();
-            tracing::debug!(
-                request_id = %trace.request_id,
-                key = %key.id,
-                guardrail = %id,
-                "a guardrail blocked the request"
-            );
-            // Unlike the auth, body, route and client-gate faults, which the relay answers before it parses the
-            // request or resolves a key, a block holds the facts a decision record needs, so it records one as the
-            // drift and contract refusals do. The record is try-sent, so a full router queue drops it rather than
-            // delaying the 403.
-            self.router.record_refusal(
-                RefusedRequest {
-                    request_id: trace.request_id.clone(),
-                    attempt: 1,
-                    seq: 1,
-                    at: (self.clock)(),
-                    key_id: key.id.clone(),
-                    key_generation: key.created_at,
-                    agent_id: identity.agent_id.clone(),
-                    parent_agent_id: None,
-                    session_id: identity.session_id.clone(),
-                    request_class: hints.request_class.clone(),
-                    canonical_model: identity.canonical_model.clone(),
-                    lane: LaneFacts::default(),
-                    flags: RequestFlags {
-                        count: trace.kind == Kind::CountTokens,
-                        probe: trace.kind == Kind::Probe,
-                        ..RequestFlags::default()
-                    },
-                    chain: ChainFacts::default(),
-                    attempted: Vec::new(),
-                    holds: Vec::new(),
-                    client: identity.class,
-                    client_version: client_version.clone(),
-                },
-                RefusalFacts {
-                    kind: "guardrail",
-                    code: GUARDRAIL_BLOCKED,
-                    reason: name.clone(),
-                },
-            );
+        let request = Identified {
+            client_version: client_version.as_deref(),
+            headers: &parts.headers,
+            hints: &hints,
+            identity: &identity,
+            key: &key,
+            trace: &trace,
+        };
+        if let Err(failure) = self.judge_block(&request, &snapshot, guardrail_id.as_deref()) {
             return self
                 .refused(
                     &trace,
                     0,
-                    relay_failure(&RelayError::GuardrailBlocked { name }),
+                    failure,
                     Some(&key),
                     Some(&identity),
                     client_version.as_deref(),
@@ -933,19 +874,14 @@ impl Relay {
                 .await;
         }
         let client_class = identity.class;
-        let candidates = match resolve(
-            &snapshot,
-            &key,
-            &identity.canonical_model,
-            &identity.folded_model,
-        ) {
+        let candidates = match contract::candidates(&snapshot, &key, &identity) {
             Ok(candidates) => candidates,
-            Err(ResolveError::ModelNotAllowed) => {
+            Err(failure) => {
                 return self
                     .refused(
                         &trace,
                         0,
-                        MODEL_NOT_ALLOWED,
+                        failure,
                         Some(&key),
                         Some(&identity),
                         client_version.as_deref(),
@@ -953,38 +889,7 @@ impl Relay {
                     .await
             }
         };
-        // The contract: a Claude Code request carries what the router reads of it, or is refused before an account
-        // is chosen. The gate answered any other client before the body was read, so no class is judged here. After
-        // resolve, so a refused model is answered first, and before the drift checks, so a missing line is never a
-        // drift. Every kind is judged for the version and the session header, and an inference request for the
-        // other five items too. Behind the items every kind is judged for the headers that take one value: the hints,
-        // the ids and the client's class above read a header's first line and read a value outside visible ASCII as
-        // absent, so a request that repeats such a header or sends such a value is refused rather than relayed under
-        // facts read apart from what it carries. Standing behind each earlier refusal, the check leaves the code of
-        // each request that one of them refuses.
-        let breach = contract_gap(
-            &parts.headers,
-            &identity,
-            &facts,
-            &hints,
-            client_version.as_deref(),
-            trace.kind,
-        )
-        .map(ContractBreach::Item)
-        .or_else(|| {
-            single_value_fault(&parts.headers)
-                .map(|(header, fault)| ContractBreach::Header(header, fault))
-        });
-        if let Some(breach) = breach {
-            let refusal = self.contract_refusal(
-                breach,
-                &parts.headers,
-                &trace,
-                &key,
-                &identity,
-                hints.request_class.as_deref(),
-                client_version.as_deref(),
-            );
+        if let Err(refusal) = self.judge_contract(&request, &facts) {
             return self
                 .refused(
                     &trace,
@@ -996,22 +901,12 @@ impl Relay {
                 )
                 .await;
         }
-        // The contract refuses a `metadata.user_id` whose text is no object, or an object read to its end with no key
-        // at its top level, and each other departure from the client's form is refused here, before an account is
-        // chosen: the splice edits the search's one match, so a second key would travel as the caller wrote it beside
-        // the account's credential, and a match at another place or a span that is not the whole value would have the
-        // splice write over other bytes.
-        let departure = match identity.user_id {
-            UserIdForm::RepeatedKey => Some(BodyMember::Repeated(RepeatedMember::AccountUuid)),
-            UserIdForm::Departs => Some(BodyMember::UserIdForm),
-            UserIdForm::Stock | UserIdForm::NoKey => None,
-        };
-        if let Some(member) = departure.filter(|_| trace.kind == Kind::Inference) {
+        if let Err(failure) = contract::judge_user_id(&identity, trace.kind) {
             return self
                 .refused(
                     &trace,
                     0,
-                    relay_failure(&RelayError::BodyShape(member)),
+                    failure,
                     Some(&key),
                     Some(&identity),
                     client_version.as_deref(),
@@ -1540,6 +1435,16 @@ impl Relay {
             }
         }
     }
+}
+
+/// What a refusal behind the request's observation reads of the request for its log line and its decision record.
+struct Identified<'a> {
+    client_version: Option<&'a str>,
+    headers: &'a HeaderMap,
+    hints: &'a ClientHints,
+    identity: &'a RequestIdentity,
+    key: &'a ApiKeyRow,
+    trace: &'a Trace,
 }
 
 /// What the same-account leg reads about the request it is part of: fixed at admission and shared by every
