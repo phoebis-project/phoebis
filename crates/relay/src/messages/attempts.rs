@@ -340,7 +340,9 @@ impl Relay {
         }
     }
 
-    /// Waits through a hold and records it. An account that the request passes over after it joins `attempted`.
+    /// Waits through a hold and records it. An account that had its one hold of this request, or whose hold the
+    /// request's bounds leave no room for, is passed over with no wait and no record. Each account passed over joins
+    /// `attempted`.
     async fn wait_through(
         &self,
         admitted: &Admitted<'_>,
