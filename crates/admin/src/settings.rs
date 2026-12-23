@@ -15,7 +15,6 @@ use crate::AdminState;
 #[derive(serde::Serialize, ToSchema)]
 pub(crate) struct Settings {
     pub about: About,
-    pub access: Access,
     /// The price table's envelope as `GET /admin/pricing` answers it.
     pub api_prices: crate::pricing::Envelope<crate::pricing::PriceTableContent>,
     pub features: Option<FeaturesSettings>,
@@ -36,12 +35,6 @@ pub(crate) struct About {
     pub build: String,
     pub profile: String,
     pub version: String,
-}
-
-#[derive(serde::Serialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Access {
-    pub admin_configured: bool,
 }
 
 /// The feature listener and its CA. Null on a router without the listener.
@@ -129,9 +122,6 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Response {
             build: state.build.into(),
             profile: state.profile.name.into(),
             version: env!("CARGO_PKG_VERSION").into(),
-        },
-        access: Access {
-            admin_configured: true,
         },
         api_prices,
         features: s.features.as_ref().map(|f| FeaturesSettings {

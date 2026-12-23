@@ -2664,7 +2664,6 @@ export interface FeatureSettings {
 export interface Settings {
   /** `build` is the commit the router was built from, or `unknown` where it names none. */
   about: { build: string; profile: string; version: string };
-  access: { adminConfigured: boolean };
   /**
    * The price table used to cost the ledger, its rows in the file's order. `effective` is the date as the router sent
    * it, `effectiveDate` the instant it parses to, or null when it is not a date. `revisions` lists every dated entry

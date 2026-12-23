@@ -4,7 +4,7 @@ import { effectiveLabel } from '@/api/decode';
 import type { FeatureSettings } from '@/api/types';
 import { useAppSettings, type PaletteChoice, type ThemeChoice } from '@/app/settings';
 import { IconMonitor, IconMoon, IconSun } from '@/components/ui/icons';
-import { Badge, Card, CopyButton, ErrorState, KeyValue, Segmented, Select, Skeleton, Tabs } from '@/components/ui/primitives';
+import { Card, CopyButton, ErrorState, KeyValue, Segmented, Select, Skeleton, Tabs } from '@/components/ui/primitives';
 import { UnitLegend, WeekSwitch } from '@/components/ui/UnitControls';
 import { revisionAt } from '@/lib/costs';
 import { docsHref } from '@/lib/docs';
@@ -135,10 +135,6 @@ const revisionsNote = (revisions: { effective: string; effectiveDate: string | n
 const sourceOf = (source: string, path: string | null): { mono: boolean; text: string } =>
   path === null ? { mono: false, text: 'shipped table (not configured)' } : source === 'shipped' ? { mono: false, text: `shipped table (no file at ${path})` } : { mono: true, text: path };
 
-function SecretBadge({ configured }: { configured: boolean }) {
-  return <Badge tone={configured ? 'good' : 'warning'}>{configured ? 'configured' : 'not configured'}</Badge>;
-}
-
 export function SettingsPage() {
   const settings = useAsync(() => api.getSettings(), []);
   const { theme, setTheme, palette, setPalette, timeFormat, setTimeFormat, unit, setUnit, week, setWeek } = useAppSettings();
@@ -238,7 +234,6 @@ export function SettingsPage() {
                 { label: 'Session expiry', value: `${fmtDuration(s.sessions.expireAfterSeconds * 1000)} (${s.sessions.expireAfterSeconds} s)`, title: bootstrapNote('sessions.expire_after_seconds') },
                 { label: 'Non-companion timeout', value: `${fmtDuration(s.sessions.nonCompanionIdleSeconds * 1000)} (${s.sessions.nonCompanionIdleSeconds} s)`, title: bootstrapNote('sessions.non_companion_idle_seconds') },
                 { label: 'Reset warning', value: s.usage.limitResetWarningDays === 0 ? 'off' : `${plural(s.usage.limitResetWarningDays, 'day')} before a reset ends`, title: bootstrapNote('usage.limit_reset_warning_days') },
-                { label: 'Admin secret', value: <SecretBadge configured={s.access.adminConfigured} />, title: 'The secret the variable admin.secret_env names. It reaches every route.' },
               ]}
             />
             <p className="muted" style={{ marginTop: 10 }}>

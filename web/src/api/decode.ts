@@ -1201,7 +1201,6 @@ export function decodeSettings(v: unknown): Settings {
   const store = rec(s.storage);
   return {
     about: { build: str(rec(s.about).build, 'unknown'), profile: str(rec(s.about).profile), version: str(rec(s.about).version) },
-    access: { adminConfigured: bool(rec(s.access).admin_configured, true) },
     apiPrices: decodePricing(s.api_prices),
     features: orNull(s.features, (f) => ({ caFingerprint: str(f.ca_fingerprint), caPem: str(f.ca_pem) })),
     listeners: { metrics: str(l.metrics), proxy: str(l.proxy), proxyTls: bool(l.proxy_tls) },

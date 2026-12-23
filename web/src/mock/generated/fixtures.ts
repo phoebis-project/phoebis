@@ -38952,9 +38952,6 @@ export const FIXTURES: Record<string, Fixture> = {
         "profile": "claude-code-2.1.352-linux-x64",
         "version": "0.5.4"
       },
-      "access": {
-        "admin_configured": true
-      },
       "api_prices": {
         "effective": "2026-10-08",
         "source": "shipped",

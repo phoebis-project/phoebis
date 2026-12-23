@@ -2949,7 +2949,6 @@ test('a settings member the answer leaves out decodes to its default', () => {
     return d.decodeSettings(bare)[name];
   };
   assert.deepEqual(without('about'), { build: 'unknown', profile: '', version: '' });
-  assert.deepEqual(without('access'), { adminConfigured: true }, 'no session reaches the console without the admin secret');
   assert.deepEqual(without('listeners'), { metrics: '', proxy: '', proxyTls: false });
   assert.deepEqual(without('retention'), { bodyCaptureMaxHours: 0, retentionDays: 0, rollupRetentionDays: 0 });
   assert.deepEqual(without('sessions'), { expireAfterSeconds: 0, nonCompanionIdleSeconds: 0 });

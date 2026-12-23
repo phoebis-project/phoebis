@@ -3,6 +3,13 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- `GET /admin/settings` answers no member `access`, and neither does the `settings` object of `phoebis status --json`
+  ([API reference](api-reference.md)), where the releases up to 0.5.4 answer `access.admin_configured`, which reads
+  true on every router, since a start without the admin secret is refused. A client whose decoder requires the member
+  drops it. The About card of the Settings page loses its Admin secret line ([Settings](console.md#settings)).
+
 ## 0.5.4
 
 - The log names the sender of a wrong admin secret ([admin](installation.md#admin)). Each login or bearer refused with

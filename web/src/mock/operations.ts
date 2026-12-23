@@ -1721,7 +1721,6 @@ const settingsFixture = FIXTURES.settings.body as Record<string, Record<string, 
 export const SETTINGS_WIRE = {
   ...settingsFixture,
   about: { profile: SETTINGS_SAMPLE.about.profile, version: SETTINGS_SAMPLE.about.version },
-  access: { admin_configured: true },
   api_prices: API_PRICES_WIRE,
   listeners: { metrics: '127.0.0.1:9464', proxy: '127.0.0.1:8080', proxy_tls: false },
   retention: { body_capture_max_hours: 72, retention_days: 365, rollup_retention_days: 365 },

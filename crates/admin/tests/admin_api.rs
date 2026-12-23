@@ -6966,8 +6966,7 @@ async fn a_confirm_whose_create_the_store_refuses_answers_500_and_leaves_no_row(
 }
 
 #[tokio::test]
-async fn the_session_route_answers_the_session_id_and_settings_say_the_admin_secret_is_configured()
-{
+async fn the_session_route_answers_the_session_id_and_settings_hold_no_secret() {
     use common::{cookie_of, delete, get, json, post};
     let (app, _up) = common::admin_app().await;
     let anonymous = get(&app, "/admin/session", None).await;
@@ -6987,10 +6986,6 @@ async fn the_session_route_answers_the_session_id_and_settings_say_the_admin_sec
         "the cookie value stays in the store"
     );
     let settings = json(get(&app, "/admin/settings", Some(&cookie)).await).await;
-    assert_eq!(
-        settings["access"],
-        serde_json::json!({ "admin_configured": true })
-    );
     assert_eq!(
         settings["about"]["profile"].as_str(),
         Some("claude-code-2.1.352-linux-x64")

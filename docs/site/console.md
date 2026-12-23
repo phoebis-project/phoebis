@@ -1828,11 +1828,11 @@ where its key is 0), "Body capture" (as `at most {n} hours`, the longest a pool 
 "Session expiry" (as `1d (86400 s)`, how long a companion session stays listed after the later of its last request and
 its mod's last report), "Non-companion timeout" (as `1h (3600 s)`, how long a session no mod reports stays listed after
 the latest of its last use, its last request and its end, or the session expiry where that is the lesser of the two,
-which also bounds the lines its pins draw), "Reset warning" (as `5 days before a reset ends`, or "off" at 0, how long
-before an unused limit reset ends the Dashboard raises its item and the Quota card's Resets chip takes the tone of a
-plan about to end), and Admin secret as "configured" or "not configured", each path's, each retention line's, each
-session line's and the reset warning's hover naming the bootstrap key that sets it, and closes on "The values the
-configuration file sets are on the installation page, and `phoebis check-config` prints this router's."
+which also bounds the lines its pins draw), and "Reset warning" (as `5 days before a reset ends`, or "off" at 0, how
+long before an unused limit reset ends the Dashboard raises its item and the Quota card's Resets chip takes the tone of
+a plan about to end), each path's, each retention line's, each session line's and the reset warning's hover naming the
+bootstrap key that sets it, and closes on "The values the configuration file sets are on the installation page, and
+`phoebis check-config` prints this router's."
 
 "Downstream client configuration" opens on its Setup switch, which shows one block at a time: "Base URL", the default,
 "Base URL and proxy" and "Base URL and DNS redirect". On "Base URL" the subtitle reads "Put it in the env block of the
