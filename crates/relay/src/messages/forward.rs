@@ -116,14 +116,15 @@ impl Relay {
             renewal,
             trace,
         } = forward;
-        let (builder, coding) = match forward_head(head, rate_limit_event) {
-            Ok(parts) => parts,
+        let coding = match encoding(head) {
+            Ok(coding) => coding,
             Err(error) => {
                 return self
                     .unforwardable(trace, &mut guards, &error, outcome, "forwarded")
                     .await;
             }
         };
+        let builder = forward_head(head, rate_limit_event);
         let decoder = (!matches!(coding, Encoding::Identity)).then(|| decoder(coding));
         let event_stream = is_event_stream(head);
         // A held stream was decoded and parsed up to its commit by the hold, so the bus copy goes on from there
@@ -234,15 +235,6 @@ impl Relay {
         renewal: Option<Renewal>,
         mut guards: Guards,
     ) -> Response {
-        // A buffered answer is never an event stream, so its status alone says whether it is a rate limit.
-        let builder = match forward_head(head, false) {
-            Ok((builder, _)) => builder,
-            Err(error) => {
-                return self
-                    .unforwardable(trace, &mut guards, &error, outcome, "forwarded")
-                    .await;
-            }
-        };
         let payload = match decoded {
             Ok(payload) => payload,
             Err(error) => {
@@ -251,6 +243,8 @@ impl Relay {
                     .await;
             }
         };
+        // A buffered answer is never an event stream, so its status alone says whether it is a rate limit.
+        let builder = forward_head(head, false);
         // The chunk is the decoded body the caller receives, since a consumer of a chunk was promised text.
         trace.publish_chunk(ResponseChunk {
             request_id: trace.request_id.clone(),
@@ -336,22 +330,17 @@ pub(super) fn is_event_stream(head: &ResponseHead) -> bool {
 /// Every coded body is decoded for the forward and `content-encoding` dropped, whatever the caller accepts, so the
 /// relay's parser reads every answer and the client always receives identity. `rate_limit_event` marks a 200 whose
 /// first event is a `rate_limit_error`, which keeps the rate-limit families as a 429 does.
-fn forward_head(
-    head: &ResponseHead,
-    rate_limit_event: bool,
-) -> Result<(Builder, Encoding), TransportError> {
-    let upstream = encoding(head)?;
+fn forward_head(head: &ResponseHead, rate_limit_event: bool) -> Builder {
     // The relay's own read of the families (`ratelimit.rs`) already ran on the upstream head; hiding them
     // from the caller changes nothing it saw.
     let hide_rate_limits = head.status != 429 && !rate_limit_event;
-    let builder = copied_head(head, |name| {
+    copied_head(head, |name| {
         name.eq_ignore_ascii_case("content-encoding")
             || (hide_rate_limits
                 && RATE_LIMIT_FAMILY_PREFIXES
                     .iter()
                     .any(|p| starts_with_ignoring_case(name, p)))
-    });
-    Ok((builder, upstream))
+    })
 }
 
 /// The head a caller gets: the upstream's status and each of its lines whose name neither `NOT_FORWARDED` nor `skip`

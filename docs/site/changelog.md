@@ -11,6 +11,11 @@ the first release, 0.1.0.
   up to 0.5.5 lose the release with the caller and keep the pin until the session is idle past the pool's affinity TTL.
   A rejection renews a pin that served before in that state too, where those releases lose the renewal and leave the
   pin's last use at the selection of the rejected request.
+- The `warn` line for an upstream rejection in a content coding that the router cannot decode reads
+  `the upstream response cannot be decoded` where the router had read the whole rejection before it answered
+  ([The edits toward the client](relay.md#the-edits-toward-the-client)). The releases up to 0.5.5 write
+  `the upstream response cannot be forwarded` for it. The line's field `error` names the coding and the client gets the
+  `502` `upstream_undecodable`, both as before. A log filter or an alert that matches the old text takes the new one.
 
 ## 0.5.5
 
