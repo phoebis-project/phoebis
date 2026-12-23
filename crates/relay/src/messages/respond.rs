@@ -144,7 +144,6 @@ impl Relay {
                 },
             )
             .await;
-        let generations = ctx.generations();
 
         let (cooldown, mark, moves_pin) = match verdict {
             // A rejected replay is conclusive: the refreshed token was refused too. The cache refuses that token's
@@ -187,7 +186,7 @@ impl Relay {
             ),
             Verdict::Commit => {
                 ctx.answers();
-                self.commit_reports(&ctx, &head, first_event.is_some(), generations, arrived)
+                self.commit_reports(&ctx, &head, first_event.is_some(), arrived)
                     .await;
                 // Built once and moved into whichever branch below commits: a JSON answer and a streamed one
                 // both reach the caller through `stream()`, so both parse for a message id the same way.
@@ -198,7 +197,7 @@ impl Relay {
                 let (prefix, held, on_error) = match held {
                     None => (Bytes::new(), None, None),
                     Some(Held { bytes, inspect, .. }) => {
-                        let on_error = self.error_hook(&ctx, &head, reading, generations);
+                        let on_error = self.error_hook(&ctx, &head, reading);
                         (bytes, Some(inspect), Some(on_error))
                     }
                 };
@@ -245,16 +244,13 @@ impl Relay {
                 return Next::Respond(responded);
             }
         };
-        if mark.map(|(state, _)| state) == Some(AccountState::ReauthRequired) {
-            ctx.auth_marked = true;
-        }
+        let auth_marked = mark.map(|(state, _)| state) == Some(AccountState::ReauthRequired);
         let retry_in_place = self
             .report_failover(
                 &ctx,
                 FailOver {
                     arrived,
                     cooldown,
-                    generations,
                     head: &head,
                     mark,
                     moves_pin,
@@ -273,9 +269,7 @@ impl Relay {
         if let Some(held) = held {
             if ctx.admitted.portability.is_portable() {
                 drop(reader);
-                return Next::FailOver {
-                    auth_marked: ctx.auth_marked,
-                };
+                return Next::FailOver { auth_marked };
             }
             ctx.answers();
             let guards = ctx.guards();
@@ -302,9 +296,7 @@ impl Relay {
             );
         }
         if ctx.admitted.portability.is_portable() {
-            return Next::FailOver {
-                auth_marked: ctx.auth_marked,
-            };
+            return Next::FailOver { auth_marked };
         }
         // A request bound to its account takes every head from here as its answer.
         ctx.answers();
@@ -314,7 +306,7 @@ impl Relay {
                 .then(|| self.release_on(&ctx, head.status))
                 .flatten();
             return Next::Respond(
-                self.authentication_exhausted(&mut ctx, outcome, release)
+                self.authentication_exhausted(&mut ctx, outcome, release, auth_marked)
                     .await,
             );
         }
@@ -657,7 +649,6 @@ impl Relay {
         ctx: &Responding<'_>,
         head: &ResponseHead,
         errored: bool,
-        generations: Generations,
         arrived: i64,
     ) {
         // A message request's success on a `funding_required` account is the retry that clears its mark. A
@@ -672,7 +663,7 @@ impl Relay {
                 .report(Report::AccountState {
                     account_id: ctx.account.id.clone(),
                     state: AccountState::Ready,
-                    generations,
+                    generations: ctx.generations(),
                     cause: StateCause::FundingRetry,
                     detail: None,
                     dispatched_ordinal: ctx.funding_ordinal,
@@ -722,12 +713,12 @@ impl Relay {
         ctx: &Responding<'_>,
         head: &Arc<ResponseHead>,
         reading: HeadReading,
-        generations: Generations,
     ) -> OnError {
         let fallback_ms = ctx.admitted.fallback_ms;
         let model_rejection_ms = phoebis_routing::saturating_ms(self.limits.model_rejection);
         let fast = ctx.admitted.fast;
         let shared_windows = ctx.selection.shared_windows;
+        let generations = ctx.generations();
         // Two spellings captured for two purposes that diverge once a resolution lands: the
         // canonical id is the cooldown's scope and the failover reports' model, the folded
         // spelling is the wire model `classify`'s rejection arm matches the upstream's own
@@ -802,7 +793,6 @@ impl Relay {
         let FailOver {
             arrived,
             cooldown,
-            generations,
             head,
             mark,
             moves_pin,
@@ -840,7 +830,7 @@ impl Relay {
             mark.map(marked),
             hands_pin.then(|| ctx.selection.pin.clone()).flatten(),
             &ctx.admitted.trace.request_id,
-            generations,
+            ctx.generations(),
             arrived,
         ) {
             self.router.report(report).await;
@@ -852,12 +842,13 @@ impl Relay {
     /// untimed exhaustion body, so the client sees no account and no reason. `release` is the fresh pin this
     /// request created, sent before the answer as the forwarded error would have sent it while the router's
     /// mailbox has room. On a full one it waits on a tracked task, which holds the request's guards and which a
-    /// client that leaves does not end.
+    /// client that leaves does not end. `auth_marked` is whether this pass marked the account `reauth_required`.
     async fn authentication_exhausted(
         &self,
         ctx: &mut Responding<'_>,
         mut outcome: RelayOutcome,
         release: Option<Renewal>,
+        auth_marked: bool,
     ) -> Response {
         let mut waiting = Waiting::default();
         if let Some(release) = release {
@@ -868,7 +859,7 @@ impl Relay {
         let mut failure = exhaustion_failure(&Exhaustion::Untimed, (self.clock)());
         // A probe bound to its account never reaches the selector's exhaustion, so its own answer names the mark,
         // which refuses the probe alone.
-        if ctx.admitted.trace.kind == Kind::Probe && ctx.auth_marked {
+        if ctx.admitted.trace.kind == Kind::Probe && auth_marked {
             outcome.obstacle = Some(ProbeObstacle::ReauthRequired);
             failure.class = FailureClass::Rejected;
         }
@@ -887,7 +878,8 @@ impl Relay {
                 .cache_ttl_ms
                 .or(ctx.admitted.markers_ttl_ms)
                 .unwrap_or(DEFAULT_CACHE_TTL_MS),
-            fresh: ctx.fresh_pin,
+            // True where the selection created the pin rather than renewing one that already served.
+            fresh: !ctx.selection.trace.renewed,
             class: ctx.admitted.class,
             generations: ctx.generations(),
         })
@@ -1026,9 +1018,6 @@ pub(super) struct Responding<'a> {
     /// The body as this pass sends it upstream, after the TTL rewrite, whose markers a committed answer's affinity
     /// report reads.
     pub(super) body: &'a [u8],
-    /// Whether this pass marked the account `reauth_required`, carried back to the attempt loop through
-    /// `Next::FailOver` and read by a probe's own answer.
-    pub(super) auth_marked: bool,
     /// The TTL this pass's body was coupled to, for the outcome the response half builds; `None` off the policy.
     pub(super) cache_ttl_ms: Option<i64>,
     /// Whether this leg has not retried in place yet: one retry per leg.
@@ -1042,8 +1031,6 @@ pub(super) struct Responding<'a> {
     pub(super) diagnostics_named: bool,
     /// The request's end report, which a committed stream takes into its body with the ticket.
     pub(super) end_guard: &'a mut Option<EndGuard>,
-    /// Whether this selection created its pin rather than renewing one that already served.
-    pub(super) fresh_pin: bool,
     /// The funding ordinal the selection's claim answered, `None` off a `funding_required` account. Every pass of the
     /// leg reports a retry's success under it, since each one went out under the mark the claim found.
     pub(super) funding_ordinal: Option<u64>,
@@ -1051,10 +1038,9 @@ pub(super) struct Responding<'a> {
     pub(super) head: &'a mut Option<HeadGuard>,
     /// The attempt's own additions, body and head, that a 400 might name.
     pub(super) injected: &'a [Injected],
-    pub(super) pin_epoch: Option<u64>,
     pub(super) replayed: bool,
-    /// The selection that chose this leg's account, whose pin, judged value and shared windows the response half
-    /// reads.
+    /// The selection that chose this leg's account, whose pin, judged value, shared windows and trace the response
+    /// half reads.
     pub(super) selection: &'a Selection,
     /// The decision that selected this leg's account, its `seq` among the request's selections. Every pass of the
     /// leg answers under it.
@@ -1098,7 +1084,7 @@ impl Responding<'_> {
             status,
             self.attempt,
             true,
-            self.pin_epoch,
+            self.selection.pin.as_ref().map(|pin| pin.epoch),
             self.cache_ttl_ms,
         );
         outcome.diagnostics = self.diagnostics;
@@ -1145,7 +1131,6 @@ pub(super) enum Next {
 struct FailOver<'a> {
     arrived: i64,
     cooldown: Option<Cooldown>,
-    generations: Generations,
     head: &'a ResponseHead,
     mark: Option<(AccountState, StateCause)>,
     moves_pin: bool,
