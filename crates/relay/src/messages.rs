@@ -654,7 +654,6 @@ struct Observed<'a> {
     keeps_body: bool,
     key: Option<&'a ApiKeyRow>,
     presented_retired: bool,
-    rotation_at: Option<i64>,
     shape: RequestShape,
     stream: bool,
 }
@@ -787,7 +786,6 @@ impl Trace {
             keeps_body,
             key,
             presented_retired,
-            rotation_at,
             shape,
             stream,
         } = facts;
@@ -833,7 +831,7 @@ impl Trace {
                 })
                 .unwrap_or_default(),
             presented_retired,
-            rotation_at,
+            rotation_at: key.and_then(|k| k.rotated_at),
             guardrail_id,
             guardrails,
             received_at: self.received_at,
@@ -1805,7 +1803,6 @@ impl Relay {
                         keeps_body,
                         key: Some(&key),
                         presented_retired: retired,
-                        rotation_at: key.rotated_at,
                         shape: facts.shape.clone(),
                         stream,
                     })
@@ -1908,7 +1905,6 @@ impl Relay {
                 keeps_body,
                 key: Some(&key),
                 presented_retired: retired,
-                rotation_at: key.rotated_at,
                 shape: facts.shape.clone(),
                 stream,
             })
@@ -3059,7 +3055,6 @@ impl Relay {
                 auth_marked: false,
                 cache_ttl_ms: cache_ttl_ms(built.ttl),
                 can_retry_in_place: !retried_in_place,
-                can_strip: stripped.is_empty(),
                 cancel,
                 credential_generation: credential.generation,
                 diagnostics,
@@ -3374,7 +3369,7 @@ impl Relay {
                 rate_limit_event,
                 body_prefix: text,
                 injected: ctx.injected,
-                can_strip: ctx.can_strip,
+                can_strip: ctx.stripped.is_empty(),
                 wire_model: &ctx.admitted.identity.folded_model,
                 model_rejection_ms: self.limits.model_rejection.as_millis() as i64,
                 fast: ctx.admitted.fast,
@@ -4171,7 +4166,6 @@ impl Relay {
                 keeps_body: capture_hours > 0,
                 key,
                 presented_retired,
-                rotation_at: key.and_then(|k| k.rotated_at),
                 shape: RequestShape::default(),
                 stream: false,
             })
@@ -4899,9 +4893,6 @@ struct Responding<'a> {
     cache_ttl_ms: Option<i64>,
     /// Whether this leg has not retried in place yet: one retry per leg.
     can_retry_in_place: bool,
-    /// Whether this leg has not stripped yet. A strip retry is the router correcting its own edit on the same
-    /// account, never a failover; the one-round rule is the only gate.
-    can_strip: bool,
     cancel: &'a CancellationToken,
     credential_generation: u64,
     /// The source of the member on this pass's body, read for the completion event, the session memory's hook and
@@ -4929,7 +4920,8 @@ struct Responding<'a> {
     /// leg answers under it.
     seq: u32,
     /// The items that this leg's strip took off, empty ahead of it. The head of this pass says whether the strip cleared
-    /// the refusal.
+    /// the refusal. A strip retry is the router correcting its own edit on the same account, never a failover, and a
+    /// leg strips only while this list is empty: the one-round rule is the only gate.
     stripped: &'a [Injected],
     /// The source of the thinking-binding beta on this pass's head, read for the completion event.
     thinking_diagnostics: Option<DiagnosticsSource>,
@@ -5636,9 +5628,10 @@ pub(crate) fn built(builder: Builder, body: Body) -> Response {
         .expect("a forwarded response head is always well formed")
 }
 
-/// The caller's own `User-Agent`, the only handle an operator has on which client drifted. A log line writes it with
-/// `?`, since a caller can send ` key=other` in it and an unquoted value would read as a field of the line.
-fn user_agent(headers: &HeaderMap) -> &str {
+/// The caller's own `User-Agent`, the only handle an operator has on which client drifted. The answer is `Debug`
+/// alone, so a log line can write it only with `?`: a caller can send ` key=other` in it, and an unquoted value would
+/// read as a field of the line.
+fn user_agent(headers: &HeaderMap) -> impl std::fmt::Debug + '_ {
     crate::identity::user_agent_of(headers).map_or("", phoebis_bus::user_agent_cut)
 }
 

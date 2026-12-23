@@ -954,7 +954,9 @@ pub(crate) fn ceiling(
                 None => Verdict::ParkedLimit,
             }
         }
-        AgentState::Busy if !main && now - last_request < ceilings.parked_ms => Verdict::Probe,
+        AgentState::Busy if busy_ends_at(agent, last_request, ceilings, now).is_some() => {
+            Verdict::Probe
+        }
         // A subagent is busy, parked or released: past its ceiling, or in any other state, no rule says probe for it.
         _ if !main => Verdict::ParkedLimit,
         _ => Verdict::IdleLimit,
@@ -997,6 +999,14 @@ pub(crate) fn idle_ends_at(
         return None;
     };
     (now - since < ceilings.idle_ms).then(|| since.saturating_add(ceilings.idle_ms))
+}
+
+/// The instant at which the parked limit ends the probes of `agent`, where it is a busy subagent and that end is still
+/// ahead of `now`. The rule holds in an attended session alone, which each caller tests.
+fn busy_ends_at(agent: &Agent, last_request: i64, ceilings: &Ceilings, now: i64) -> Option<i64> {
+    (agent.id != MAIN_AGENT && agent.state == AgentState::Busy)
+        .then(|| last_request + ceilings.parked_ms)
+        .filter(|end| now < *end)
 }
 
 /// `ceiling` at `now` with the idle end that it read, which the tick hands `probes_until` too.
@@ -1049,9 +1059,7 @@ pub(crate) fn probes_until(
     let wake = held
         .and_then(|held| held.park.wake_at())
         .filter(|wake| wake - now <= ceilings.horizon_ms);
-    let busy = (attended && agent.id != MAIN_AGENT && agent.state == AgentState::Busy)
-        .then(|| last_request + ceilings.parked_ms)
-        .filter(|end| now < *end);
+    let busy = busy_ends_at(agent, last_request, ceilings, now).filter(|_| attended);
     [idle_end, background, wake, busy]
         .into_iter()
         .flatten()

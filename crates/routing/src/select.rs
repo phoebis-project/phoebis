@@ -1033,14 +1033,11 @@ impl Obstacle {
 /// budget for, or whose bounds do not hold `now`, is no obstacle, and neither is a member with no budget configured.
 pub(crate) fn budget_exhausted(
     state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    pool_id: &str,
-    account_id: &str,
+    member: &PoolMember,
     now: i64,
 ) -> Option<(BudgetPeriod, i64)> {
-    let member = budgeted_member(snapshot, pool_id, account_id)?;
     let spends = state
-        .member_spends_of(pool_id, account_id)
+        .member_spends_of(&member.pool_id, &member.account_id)
         .collect::<Vec<_>>();
     budget_reached(member, &spends, now)
 }
@@ -1086,7 +1083,8 @@ pub(crate) fn budget_facts(
         .unwrap_or_default()
 }
 
-/// What the budget's rule reads of a request. `obstacle` takes `None` where it judges an account for no model.
+/// What the budget's rule reads of a request, whose draw also names its lane. `obstacle` takes `None` where it judges
+/// an account for no model.
 #[derive(Clone, Copy)]
 pub(crate) struct Priced<'a> {
     draw: Draw,
@@ -1104,7 +1102,7 @@ impl Priced<'_> {
     }
 }
 
-/// Whether the member carries a budget that the ledger cannot hold. While the ledger is degraded, its spend rows may
+/// Whether the ledger cannot hold the budget that the member carries. While the ledger is degraded, its spend rows may
 /// lack a batch the writer still holds, so what they say about the budget is not trusted either way. A request that
 /// the budget counts on a model without a price would land at zero dollars, so the budget would never trip on it. The
 /// price is read at the request's receipt, the instant the ledger prices it by.
@@ -1112,18 +1110,23 @@ fn budget_unknown(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     pool: &PoolRow,
-    account_id: &str,
+    member: &PoolMember,
     priced: Option<Priced<'_>>,
     now: i64,
     fallback_ms: i64,
 ) -> bool {
-    if budgeted_member(snapshot, &pool.id, account_id).is_none() {
-        return false;
-    }
     state.accounting_degraded()
         || priced.is_some_and(|priced| {
             !state.share().listed(priced.model, priced.received_at)
-                && budget_counts(state, snapshot, pool, account_id, priced, now, fallback_ms)
+                && budget_counts(
+                    state,
+                    snapshot,
+                    pool,
+                    &member.account_id,
+                    priced,
+                    now,
+                    fallback_ms,
+                )
         })
 }
 
@@ -2409,21 +2412,24 @@ fn release_reasons(
     {
         reasons.push(FAST_CREDITS_REASON);
     }
-    if pool.is_some_and(|pool| {
+    let budgeted = pool.and_then(|pool| {
+        budgeted_member(snapshot, &pool.id, &pin.account_id).map(|member| (pool, member))
+    });
+    if budgeted.is_some_and(|(pool, member)| {
         budget_unknown(
             state,
             snapshot,
             pool,
-            &pin.account_id,
+            member,
             Some(Priced::of(request)),
             request.now,
             request.fallback_ms,
         )
     }) {
         reasons.push("budget_unknown");
-    } else if pool.is_some_and(|p| {
-        budget_exhausted(state, snapshot, &p.id, &pin.account_id, request.now).is_some()
-    }) {
+    } else if budgeted
+        .is_some_and(|(_, member)| budget_exhausted(state, member, request.now).is_some())
+    {
         reasons.push("budget");
     }
     if !request.fast
@@ -2916,7 +2922,6 @@ fn run(
             Some(Priced::of(request)),
             request.now,
             request.fallback_ms,
-            request.fast,
         );
         let (facts, limit) = candidate_facts(
             state,
@@ -6228,7 +6233,6 @@ fn move_of<'a>(
                         Some(Priced::of(request)),
                         now,
                         request.fallback_ms,
-                        request.fast,
                     )
                     .is_none_or(|obstacle| obstacle.until().is_some_and(|end| end <= *until))
                 })
@@ -7860,7 +7864,6 @@ pub(crate) fn standing_eligible(
                 &[],
                 now,
                 fallback_ms,
-                fast,
             )
             .is_none()
         })
@@ -8594,8 +8597,8 @@ pub(crate) fn obstacle(
     priced: Option<Priced<'_>>,
     now: i64,
     fallback_ms: i64,
-    fast: bool,
 ) -> Option<Obstacle> {
+    let fast = priced.is_some_and(|priced| priced.draw == Draw::Credits);
     let tried = attempted.iter().any(|a| a == account_id);
     // A candidate the registry no longer holds was deleted after admission. It is nobody's to select, and a cooldown
     // row it left behind must not date an exhaustion no wait can clear.
@@ -8634,15 +8637,17 @@ pub(crate) fn obstacle(
             });
         }
     }
-    if budget_unknown(state, snapshot, pool, account_id, priced, now, fallback_ms) {
-        return Some(Obstacle::BudgetUnknown);
-    }
-    if let Some((period, until)) = budget_exhausted(state, snapshot, &pool.id, account_id, now) {
-        // A period that ends inside the fast window would answer a retry the fast lane still refuses.
-        return Some(Obstacle::Budget {
-            until: fast_limited.map_or(until, |row| until.max(row.until)),
-            period,
-        });
+    if let Some(member) = budgeted_member(snapshot, &pool.id, account_id) {
+        if budget_unknown(state, snapshot, pool, member, priced, now, fallback_ms) {
+            return Some(Obstacle::BudgetUnknown);
+        }
+        if let Some((period, until)) = budget_exhausted(state, member, now) {
+            // A period that ends inside the fast window would answer a retry the fast lane still refuses.
+            return Some(Obstacle::Budget {
+                until: fast_limited.map_or(until, |row| until.max(row.until)),
+                period,
+            });
+        }
     }
     if let Some(row) = fast_limited {
         return Some(cooldown(row));
@@ -8684,9 +8689,9 @@ pub(crate) fn obstacle_on(
     attempted: &[String],
     now: i64,
     fallback_ms: i64,
-    fast: bool,
 ) -> Option<Obstacle> {
     let model = priced.map_or("", |priced| priced.model);
+    let fast = priced.is_some_and(|priced| priced.draw == Draw::Credits);
     obstacle(
         state,
         snapshot,
@@ -8697,7 +8702,6 @@ pub(crate) fn obstacle_on(
         priced,
         now,
         fallback_ms,
-        fast,
     )
 }
 
@@ -8719,7 +8723,6 @@ fn own_obstacle(
         &[],
         request.now,
         request.fallback_ms,
-        request.fast,
     )
 }
 

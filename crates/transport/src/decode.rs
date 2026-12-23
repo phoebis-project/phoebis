@@ -207,10 +207,7 @@ impl Decoder for Streaming {
     fn feed_bounded(&mut self, input: &[u8], budget: usize) -> Result<Vec<u8>, TransportError> {
         let d = self.0.as_mut().ok_or_else(already_finished)?;
         d.sink().prepare(budget);
-        // A write-side decoder keeps what it just decoded until the next write, so without the flush a caller
-        // reading the stream as it arrives would see one chunk's bytes only after the following chunk.
-        let w = d.writer();
-        let wrote = w.write_all(input).and_then(|()| w.flush());
+        let wrote = d.push(input);
         d.sink().collect(budget, wrote)
     }
 
@@ -258,14 +255,9 @@ pub fn decoder_into<S: Write + Send + 'static>(e: Encoding, sink: S) -> SinkDeco
 }
 
 impl<S: Write + Send + 'static> SinkDecoder<S> {
-    /// Decodes `input` into the sink. The flush behind the write makes a library hand over what it would keep until
-    /// the next one, so the output of `input` is in the sink when the call returns.
+    /// Decodes `input` into the sink, which holds the whole output of `input` when the call returns.
     pub fn feed(&mut self, input: &[u8]) -> Result<(), TransportError> {
-        let writer = self.writer();
-        writer
-            .write_all(input)
-            .and_then(|()| writer.flush())
-            .map_err(undecodable)
+        self.push(input).map_err(undecodable)
     }
 
     /// The sink, for a caller that reads its state between two feeds.
@@ -302,6 +294,15 @@ impl<S: Write + Send + 'static> SinkDecoder<S> {
             Sinking::Identity(sink) => sink,
             Sinking::Zstd(writer) => writer,
         }
+    }
+
+    /// Writes `input` to the library and flushes it. A write-side decoder keeps what it just decoded until the next
+    /// write, so without the flush a caller reading the stream as it arrives would see one chunk's bytes only after
+    /// the following chunk.
+    fn push(&mut self, input: &[u8]) -> io::Result<()> {
+        let writer = self.writer();
+        writer.write_all(input)?;
+        writer.flush()
     }
 
     /// Writes the library's last block into the sink and leaves the sink in place, so a caller can still read what

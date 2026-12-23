@@ -3419,7 +3419,6 @@ fn projections(
                     &[],
                     now,
                     fallback_ms,
-                    false,
                 ),
                 base_fit,
                 regime_fits,
