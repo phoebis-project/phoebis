@@ -58,6 +58,12 @@ the first release, 0.1.0.
   open ([What the router forwards](claude-ai-features.md#what-the-router-forwards)). The releases up to 0.5.3 could
   answer such an upload `401` once, because they stored a token from a grant in gzip, deflate or zstd only at the next
   piece of the grant's body or at its end.
+- The relay's `warn` lines write a client's user agent in quotes and cut to 256 bytes
+  ([Client drift](relay.md#client-drift)), as in `user_agent="curl/8.5.0"`, with a quote or a backslash inside it
+  escaped. The lines are the refusals of a client outside Claude Code, of a billing line that the router cannot
+  reproduce, of a request without an item that the router requires and of a header in a form that it refuses. The
+  releases up to 0.5.3 write the text bare and at its full length, so a user agent that holds ` key=other` reads as a
+  field of the line. A parser of the journal that reads the bare text takes the quotes.
 
 ## 0.5.3
 

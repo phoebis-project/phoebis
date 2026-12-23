@@ -1549,7 +1549,7 @@ impl Relay {
         let client = client_of(&parts.headers);
         if client.class != ClientClass::ClaudeCode {
             tracing::warn!(
-                user_agent = %user_agent(&parts.headers),
+                user_agent = ?user_agent(&parts.headers),
                 key = %key.id,
                 "a client outside Claude Code sent a request the router admits from Claude Code alone",
             );
@@ -4241,7 +4241,7 @@ impl Relay {
         let advice = drift_words(kind, resumed).1;
         tracing::warn!(
             drift = %kind.as_str(),
-            user_agent = %user_agent(headers),
+            user_agent = ?user_agent(headers),
             profile = %self.profile_name,
             resume = resumed,
             "a caller stamped a billing line this build cannot reproduce. {advice}",
@@ -4300,7 +4300,7 @@ impl Relay {
             ContractBreach::Item(item) => {
                 tracing::warn!(
                     item = %item,
-                    user_agent = %user_agent(headers),
+                    user_agent = ?user_agent(headers),
                     key = %key.id,
                     "a Claude Code client sent a request without the {item} the router requires. \
                      Read the client page for the environment block",
@@ -4314,7 +4314,7 @@ impl Relay {
                 tracing::warn!(
                     header = %header,
                     fault = %fault.reason(),
-                    user_agent = %user_agent(headers),
+                    user_agent = ?user_agent(headers),
                     key = %key.id,
                     "a Claude Code client sent a request with a header that takes one value in a form the router \
                      refuses",
@@ -5614,9 +5614,10 @@ pub(crate) fn built(builder: Builder, body: Body) -> Response {
         .expect("a forwarded response head is always well formed")
 }
 
-/// The caller's own `User-Agent`, the only handle an operator has on which client drifted.
+/// The caller's own `User-Agent`, the only handle an operator has on which client drifted. A log line writes it with
+/// `?`, since a caller can send ` key=other` in it and an unquoted value would read as a field of the line.
 fn user_agent(headers: &HeaderMap) -> &str {
-    crate::identity::user_agent_of(headers).unwrap_or("")
+    crate::identity::user_agent_of(headers).map_or("", phoebis_bus::user_agent_cut)
 }
 
 /// Bytes fed to a decoder at a time, so the bound below is checked as the copy grows rather than after a
