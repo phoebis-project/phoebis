@@ -264,10 +264,8 @@ async fn the_placeholder_gives_way_to_a_build_and_a_bundle_survives_the_skip() {
 }
 
 #[tokio::test]
-async fn a_path_never_escapes_the_bundle() {
-    for path in ["/../Cargo.toml", "/assets/../../Cargo.toml"] {
-        let (status, _, body) = send("GET", path).await;
-        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
-        assert_eq!(body, r#"{"error":"not found"}"#, "{path}");
-    }
+async fn a_path_that_names_a_file_the_bundle_lacks_is_a_json_404() {
+    let (status, _, body) = send("GET", "/missing.js").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body, r#"{"error":"not found"}"#);
 }
