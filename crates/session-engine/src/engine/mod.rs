@@ -48,8 +48,8 @@ use crate::warming::observation::{
 };
 use crate::warming::plan::Plan;
 use crate::warming::probe::{
-    horizon_lifted_at, last_request_at, probes_until, run_job, verdict_with_idle_end, Exchange,
-    ProbeGuard, ProbeJob, ProbeRecord,
+    horizon_lifted_at, last_request_at, run_job, verdict_with_probe_end, Exchange, ProbeGuard,
+    ProbeJob, ProbeRecord,
 };
 use crate::warming::recipe::make_recipe;
 use crate::warming::requests::reported_prompt;
@@ -1067,7 +1067,7 @@ impl Engine {
                     let ceilings = ceilings_for(warming, policy, &view, &rows);
                     let attended = session.attended_at(now);
                     let last_request = last_request_at(agent, warming);
-                    let (verdict, idle_end) = verdict_with_idle_end(
+                    let (verdict, until) = verdict_with_probe_end(
                         agent,
                         last_request,
                         attended,
@@ -1075,8 +1075,6 @@ impl Engine {
                         &ceilings,
                         now,
                     );
-                    let until =
-                        probes_until(agent, last_request, attended, idle_end, &ceilings, now);
                     (verdict, until, ceilings)
                 };
                 // Kept so the session route's plan reads the lengths this tick acted on and asks the router nothing.

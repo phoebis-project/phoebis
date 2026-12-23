@@ -914,51 +914,22 @@ impl WarmingState {
     }
 }
 
-/// The ceilings over one agent at `now`, active while any of them says probe. The idle window says probe in every state
-/// while `idle_open` holds, the flag the caller reads through `idle_ends_at`, and in an attended session only main has
-/// one. A park on a background command or a subagent is probed for `parked_ms` from its start, and one on a scheduled
-/// wakeup while the wake is at most `horizon_ms` away, held under `horizon` beyond it. A busy subagent is probed until
-/// `last_request`, which `last_request_at` reads, is `parked_ms` old. A silent session reads the window alone, for
-/// every agent: nothing reports its parks any more.
-pub(crate) fn ceiling(
-    agent: &Agent,
-    last_request: i64,
-    attended: bool,
-    idle_open: bool,
-    ceilings: &Ceilings,
-    now: i64,
-) -> Verdict {
-    if idle_open {
-        return Verdict::Probe;
-    }
+/// The word of a stop for an agent that no rule of `probes_until` probes.
+fn ceiling(agent: &Agent, attended: bool) -> Verdict {
     if !attended {
         return Verdict::IdleLimit;
     }
-    let main = agent.id == MAIN_AGENT;
     match agent.state {
-        AgentState::Parked => {
-            // A park that passed leaves a worker parked with no park until the mod restates it, and a restored
-            // row with no kind lands here too: no rule says probe for a park that ended.
-            let Some(held) = agent.park else {
-                return Verdict::ParkedLimit;
-            };
-            let park = held.park;
-            if park.kind().background() && now - held.began < ceilings.parked_ms {
-                return Verdict::Probe;
-            }
-            match park.wake_at() {
-                Some(wake) if wake - now <= ceilings.horizon_ms => Verdict::Probe,
-                // The wake is a certain return the hold keeps the prompt for, so it outranks a command's part
-                // whose ceiling ran out.
-                Some(_) => Verdict::Horizon,
-                None => Verdict::ParkedLimit,
-            }
-        }
-        AgentState::Busy if busy_ends_at(agent, last_request, ceilings, now).is_some() => {
-            Verdict::Probe
-        }
+        AgentState::Parked => match agent.park.and_then(|held| held.park.wake_at()) {
+            // The wake is a certain return the hold keeps the prompt for, so it outranks a command's part whose
+            // ceiling ran out.
+            Some(_) => Verdict::Horizon,
+            // A park that passed leaves a worker parked with no park until the mod restates it, and a restored row
+            // with no kind lands here too: no rule says probe for a park that ended.
+            None => Verdict::ParkedLimit,
+        },
         // A subagent is busy, parked or released: past its ceiling, or in any other state, no rule says probe for it.
-        _ if !main => Verdict::ParkedLimit,
+        _ if agent.id != MAIN_AGENT => Verdict::ParkedLimit,
         _ => Verdict::IdleLimit,
     }
 }
@@ -982,8 +953,7 @@ pub(crate) fn last_request_at(agent: &Agent, warming: &AgentWarming) -> i64 {
 /// The instant at which the idle limit ends the recipe of `agent`, where its idle window is open at `now`: each agent
 /// of a silent session from the session's last real request, and main of an attended one from `idle_window_start`.
 /// `None` where no idle limit ends the recipe: a subagent of an attended session has no idle window, and main past its
-/// window probes only while a park says so. `Engine::step` reads the idle end once, for `ceiling` and for
-/// `probes_until`, so the verdict and the gate's hold count from one instant.
+/// window probes only while a park says so.
 pub(crate) fn idle_ends_at(
     agent: &Agent,
     attended: bool,
@@ -1002,15 +972,17 @@ pub(crate) fn idle_ends_at(
 }
 
 /// The instant at which the parked limit ends the probes of `agent`, where it is a busy subagent and that end is still
-/// ahead of `now`. The rule holds in an attended session alone, which each caller tests.
+/// ahead of `now`. The rule holds in an attended session alone, which the caller tests.
 fn busy_ends_at(agent: &Agent, last_request: i64, ceilings: &Ceilings, now: i64) -> Option<i64> {
     (agent.id != MAIN_AGENT && agent.state == AgentState::Busy)
         .then(|| last_request + ceilings.parked_ms)
         .filter(|end| now < *end)
 }
 
-/// `ceiling` at `now` with the idle end that it read, which the tick hands `probes_until` too.
-pub(crate) fn verdict_with_idle_end(
+/// The verdict of the ceilings on `agent` at `now` with the instant of `probes_until`: `Verdict::Probe` where the
+/// instant stands, else the word of `ceiling`. The tick hands the instant to the gate, so the verdict and the gate's
+/// hold count from one read of the rules.
+pub(crate) fn verdict_with_probe_end(
     agent: &Agent,
     last_request: i64,
     attended: bool,
@@ -1019,23 +991,21 @@ pub(crate) fn verdict_with_idle_end(
     now: i64,
 ) -> (Verdict, Option<i64>) {
     let idle_end = idle_ends_at(agent, attended, session_last_real_at, ceilings, now);
-    (
-        ceiling(
-            agent,
-            last_request,
-            attended,
-            idle_end.is_some(),
-            ceilings,
-            now,
-        ),
-        idle_end,
-    )
+    let probe_end = probes_until(agent, last_request, attended, idle_end, ceilings, now);
+    let verdict = match probe_end {
+        Some(_) => Verdict::Probe,
+        None => ceiling(agent, attended),
+    };
+    (verdict, probe_end)
 }
 
-/// The last instant up to which `ceiling` says probe for `agent` as it stands at `now`: the latest of `idle_end`, the
-/// earlier of the deadline and the end of the parked limit on a background park, the wake of a scheduled park inside
-/// the horizon, and the end of the parked limit from `last_request` on for a busy subagent of an attended session.
-/// `None` where none of the four stands.
+/// The last instant up to which the ceilings say probe for `agent` as it stands at `now`: the latest end among the
+/// four rules that say probe, `None` where none of them does. The idle window says probe in every state up to
+/// `idle_end`, which the caller reads through `idle_ends_at`, and in an attended session only main has one. A park on a
+/// background command or a subagent is probed for `parked_ms` from its start, or up to its deadline where that comes
+/// first. A park on a scheduled wakeup is probed up to the wake while the wake is at most `horizon_ms` away. A busy
+/// subagent is probed until `last_request`, which `last_request_at` reads, is `parked_ms` old. A silent session reads
+/// the window alone, for every agent: nothing reports its parks any more.
 pub(crate) fn probes_until(
     agent: &Agent,
     last_request: i64,

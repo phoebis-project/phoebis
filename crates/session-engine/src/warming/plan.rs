@@ -7,7 +7,7 @@ use crate::warming::breakeven::Ceilings;
 use crate::warming::causes::Reason;
 use crate::warming::gate::Verdict;
 use crate::warming::probe::{
-    horizon_lifted_at, idle_ends_at, last_request_at, verdict_with_idle_end,
+    horizon_lifted_at, idle_ends_at, last_request_at, verdict_with_probe_end,
 };
 use crate::warming::state::WarmingState;
 use crate::warming::view::{retries, RecipeState};
@@ -136,7 +136,7 @@ fn walk(
     let attended = session.attended_at(now);
     let last_request = last_request_at(agent, warming);
     let verdict_at = |copy: &Agent, at: i64| {
-        verdict_with_idle_end(
+        verdict_with_probe_end(
             copy,
             last_request,
             attended,
