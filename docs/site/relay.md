@@ -654,9 +654,10 @@ collapses into it: the queue keeps one activity per agent (a prompt over a prese
 it, and no heartbeat goes out before a registration has been acknowledged. What each answer makes the mod do:
 
 - A `2xx`: the report is done and the backoff starts over.
-- A transport failure, a `403`, a `5xx`, a `session_limit`, or an `agent_limit` on a `session_start`: the report goes
-  back to the head of the queue and the whole queue is retried after 1, 2, 4, 8 and 16 seconds, then every 30 seconds. A
-  facts report that fails this way waits along the same steps under a backoff of its own and holds no other report.
+- A transport failure, a `403`, a `429` with no code of the table above, a `5xx`, a `session_limit`, or an `agent_limit`
+  on a `session_start`: the report goes back to the head of the queue and the whole queue is retried after 1, 2, 4, 8
+  and 16 seconds, then every 30 seconds. A facts report that fails this way waits along the same steps under a backoff
+  of its own and holds no other report.
 - An `agent_limit` on an `agent_start`: the start goes back and that agent's reports wait behind it, retried along the
   same backoff under the agent's own retry time, while the heartbeats and the other agents' reports go on.
 - A `401`: the mod empties its queue and reports nothing more until a later start's check no longer refuses the key
