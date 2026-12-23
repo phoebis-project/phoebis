@@ -64,7 +64,7 @@ fn cond(
 }
 
 fn compiled(conditions: &[Condition], mode: GuardrailMode) -> CompiledGuardrail {
-    CompiledGuardrail::compile("g", "G", mode, GuardrailAction::Block, conditions)
+    CompiledGuardrail::compile("g", mode, GuardrailAction::Block, conditions)
         .expect("the guardrail compiles")
 }
 
@@ -728,7 +728,7 @@ fn evaluate_all_records_every_match_in_set_order_and_blocks_at_the_first_enforci
             None,
             None,
         );
-        CompiledGuardrail::compile(id, id, mode, GuardrailAction::Block, &[kind])
+        CompiledGuardrail::compile(id, mode, GuardrailAction::Block, &[kind])
             .expect("the guardrail compiles")
     };
     let set = [

@@ -23,13 +23,7 @@ impl CompiledGuardrails {
             if !row.enabled {
                 continue;
             }
-            match CompiledGuardrail::compile(
-                &row.id,
-                &row.name,
-                row.mode,
-                row.action,
-                &row.conditions,
-            ) {
+            match CompiledGuardrail::compile(&row.id, row.mode, row.action, &row.conditions) {
                 Ok(guardrail) => {
                     compiled.insert(&row.id, Arc::new(guardrail));
                 }

@@ -481,7 +481,6 @@ pub(crate) fn validate_conditions(views: &[ConditionView]) -> Result<Vec<Conditi
     let conditions = parse_conditions(views)?;
     CompiledGuardrail::compile(
         "",
-        "",
         GuardrailMode::Observe,
         GuardrailAction::Block,
         &conditions,
@@ -831,7 +830,6 @@ pub(crate) async fn test(
             // A saved row written under rules this build tightened can fail to compile, and its sentence names the
             // condition to edit.
             let compiled = CompiledGuardrail::compile(
-                &id,
                 &id,
                 GuardrailMode::Observe,
                 GuardrailAction::Block,

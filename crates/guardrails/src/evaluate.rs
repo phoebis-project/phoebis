@@ -8,7 +8,6 @@ use crate::path::BodyPath;
 pub enum Lookup<'a> {
     Value(&'a str),
     Absent,
-    Unknown,
 }
 
 pub trait HeaderLookup {
@@ -149,7 +148,7 @@ pub fn texts(message: &Value) -> Box<dyn Iterator<Item = &str> + '_> {
 /// `None` where the condition reads a header the lookup cannot answer.
 fn decides(condition: &CompiledCondition, facts: &RequestFacts<'_>) -> Option<bool> {
     match &condition.probe {
-        Probe::Fact(subject, test) => holds(test, fact(*subject, facts)),
+        Probe::Fact(subject, test) => Some(holds(test, fact(*subject, facts))),
         Probe::Header(name, test) => {
             let values = facts.headers.values(name)?;
             Some(match test {
@@ -157,7 +156,7 @@ fn decides(condition: &CompiledCondition, facts: &RequestFacts<'_>) -> Option<bo
                 FactTest::Present => !values.is_empty(),
                 FactTest::Equals(_) | FactTest::Matches(_) => values
                     .into_iter()
-                    .any(|value| holds(test, Lookup::Value(value)) == Some(true)),
+                    .any(|value| holds(test, Lookup::Value(value))),
             })
         }
         Probe::Body(path, test) => Some(body_holds(path, test, facts.body)),
@@ -177,18 +176,17 @@ fn fact<'f>(subject: FactSubject, facts: &'f RequestFacts<'_>) -> Lookup<'f> {
     }
 }
 
-fn holds(test: &FactTest<regex::Regex>, lookup: Lookup<'_>) -> Option<bool> {
+fn holds(test: &FactTest<regex::Regex>, lookup: Lookup<'_>) -> bool {
     let value = match lookup {
         Lookup::Value(value) => Some(value),
         Lookup::Absent => None,
-        Lookup::Unknown => return None,
     };
-    Some(match test {
+    match test {
         FactTest::Absent => value.is_none(),
         FactTest::Present => value.is_some(),
         FactTest::Equals(expected) => value == Some(expected.as_str()),
         FactTest::Matches(pattern) => value.is_some_and(|value| pattern.is_match(value)),
-    })
+    }
 }
 
 fn body_holds(path: &BodyPath, test: &BodyTest<regex::Regex>, body: Option<&Value>) -> bool {

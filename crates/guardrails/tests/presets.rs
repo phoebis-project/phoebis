@@ -36,7 +36,6 @@ fn auxiliary(body: &Value) -> RequestFacts<'_> {
 fn compiled(preset: &Preset) -> CompiledGuardrail {
     CompiledGuardrail::compile(
         preset.id,
-        preset.name,
         preset.suggested_mode,
         GuardrailAction::Block,
         &preset.conditions,

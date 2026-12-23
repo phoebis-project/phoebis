@@ -37,7 +37,6 @@ pub struct CompiledCondition {
 #[derive(Clone, Debug)]
 pub struct CompiledGuardrail {
     pub id: String,
-    pub name: String,
     pub mode: GuardrailMode,
     pub action: GuardrailAction,
     /// Sorted by `Subject::rank`, stable, so conditions of one subject keep their written order.
@@ -47,7 +46,6 @@ pub struct CompiledGuardrail {
 impl CompiledGuardrail {
     pub fn compile(
         id: &str,
-        name: &str,
         mode: GuardrailMode,
         action: GuardrailAction,
         conditions: &[Condition],
@@ -73,16 +71,15 @@ impl CompiledGuardrail {
         compiled.sort_by_key(|condition| condition.probe.subject().rank());
         Ok(CompiledGuardrail {
             id: id.to_string(),
-            name: name.to_string(),
             mode,
             action,
             conditions: compiled,
         })
     }
 
-    /// `Enforce` and `Block`.
+    /// Reads the mode alone, since `Block` is the one action.
     pub fn enforcing(&self) -> bool {
-        self.mode == GuardrailMode::Enforce && self.action == GuardrailAction::Block
+        self.mode == GuardrailMode::Enforce
     }
 }
 
@@ -109,7 +106,6 @@ mod tests {
     fn compile(conditions: &[Condition]) -> Result<CompiledGuardrail, CompileError> {
         CompiledGuardrail::compile(
             "g",
-            "G",
             GuardrailMode::Enforce,
             GuardrailAction::Block,
             conditions,
@@ -214,7 +210,7 @@ mod tests {
                 (Subject::Message, 0),
             ]
         );
-        assert_eq!((guardrail.id.as_str(), guardrail.name.as_str()), ("g", "G"));
+        assert_eq!(guardrail.id, "g");
         assert!(guardrail.enforcing());
     }
 
