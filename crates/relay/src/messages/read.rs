@@ -1,14 +1,17 @@
 //! The read of a request's body, for the paragraphs "The content coding" and "The body is read under its bounds" of the
 //! section "Admission" of `docs/site/relay.md`.
 
+use axum::body::Body;
 use axum::http::{header, header::CONTENT_ENCODING, HeaderMap};
 use bytes::Bytes;
+use phoebis_bus::Kind;
+use phoebis_store::ApiKeyRow;
 use phoebis_transport::decode::{decoder, request_encoding, Encoding};
 use phoebis_transport::TransportError;
 
 use super::Relay;
-use crate::budget::Reservation;
-use crate::errors::{body_budget_exhausted, relay_failure, Failure};
+use crate::budget::{ReadPermit, Reservation};
+use crate::errors::{body_budget_exhausted, key_body_reads, relay_failure, Failure};
 use crate::RelayError;
 
 /// The declared body length, when the caller sent one the relay can read; a chunked body has none.
@@ -35,6 +38,89 @@ impl Relay {
         self.body_budget
             .try_reserve(declared.unwrap_or(bound) as u64)
             .ok_or_else(body_budget_exhausted)
+    }
+
+    /// The coding, the key's read slot and the body's reservation, ahead of the read. Answers whether the body is gzip.
+    pub(super) fn reserve_read(
+        &self,
+        headers: &HeaderMap,
+        key: &ApiKeyRow,
+        kind: Kind,
+        read_permit: &mut Option<ReadPermit>,
+        reservation: &mut Option<Reservation>,
+    ) -> Result<bool, Failure> {
+        let Some(coding) = request_coding(headers) else {
+            return Err(relay_failure(&RelayError::UnsupportedEncoding));
+        };
+        let client_gzip = coding == Encoding::Gzip;
+        // The bodies arriving on a key and the bytes of them the process holds are bounded before the read, so
+        // a flood of slow or large bodies is refused rather than buffered. A probe's body is the router's own
+        // and already in memory, so it takes neither and has no deadline to keep.
+        match kind {
+            Kind::Probe => {}
+            Kind::CountTokens | Kind::Inference => {
+                let Some(permit) = self
+                    .body_reads
+                    .try_acquire(&key.id, self.limits.key_body_reads)
+                else {
+                    return Err(key_body_reads());
+                };
+                *read_permit = Some(permit);
+                *reservation = Some(self.reserve_body(headers)?);
+            }
+        }
+        Ok(client_gzip)
+    }
+
+    /// The body off the wire and, for a gzip one, inflated.
+    pub(super) async fn read_body(
+        &self,
+        body: Body,
+        client_gzip: bool,
+        kind: Kind,
+        read_permit: &mut Option<ReadPermit>,
+        reservation: &mut Option<Reservation>,
+    ) -> Result<Bytes, Failure> {
+        // A caller that stops sending holds a task and a buffer for nothing, so the read has its own deadline,
+        // under the stream's idle bound.
+        let read = axum::body::to_bytes(body, self.limits.max_request_bytes);
+        let read = match kind {
+            Kind::Probe => Ok(read.await),
+            Kind::CountTokens | Kind::Inference => {
+                tokio::time::timeout(self.limits.body_read_timeout, read).await
+            }
+        };
+        drop(read_permit.take());
+        let raw = read_outcome(read).map_err(|error| relay_failure(&error))?;
+        if let Some(reservation) = reservation {
+            // The declared length frames the body and the per-body bound caps a chunked one, so the read never
+            // holds more than was reserved: this only shrinks, and a shrink never fails.
+            let shrunk = reservation.resize(raw.len() as u64);
+            debug_assert!(shrunk.is_ok(), "the read outgrew its reservation");
+        }
+        if !client_gzip {
+            return Ok(raw);
+        }
+        // Every later read of the request, the edits and the stamp included, sees the plaintext with the client's
+        // tail after the JSON in place, as an identity body is seen.
+        let bound = self.limits.max_request_bytes;
+        if let Some(reservation) = reservation {
+            // The inflated worst case is reserved before a byte is inflated: a budget that cannot grant it
+            // refuses here, never after the decoder has already allocated it.
+            if reservation.resize(bound as u64).is_err() {
+                return Err(body_budget_exhausted());
+            }
+        }
+        let plain = inflate_request(&raw, bound).map_err(|error| relay_failure(&error))?;
+        // Once the shrink below counts the inflated bytes alone, the compressed copy kept to the end of the
+        // request would hold up to the per-body bound the budget no longer sees.
+        drop(raw);
+        if let Some(reservation) = reservation {
+            // The inflated bytes are what the bound and the budget measure from here, and a shrink never fails.
+            let shrunk = reservation.resize(plain.len() as u64);
+            debug_assert!(shrunk.is_ok(), "the inflated body outgrew its reservation");
+        }
+        Ok(Bytes::from(plain))
     }
 }
 
@@ -64,7 +150,7 @@ pub(crate) fn read_outcome(
 
 /// The coding of the caller's body, `None` for one the relay refuses: a token other than `gzip` or `identity`, a
 /// value that is not visible ASCII, or more than one line, which leaves the coding ambiguous.
-pub(super) fn request_coding(headers: &HeaderMap) -> Option<Encoding> {
+fn request_coding(headers: &HeaderMap) -> Option<Encoding> {
     let mut lines = headers.get_all(CONTENT_ENCODING).iter();
     match (lines.next(), lines.next()) {
         (None, _) => Some(Encoding::Identity),
@@ -75,7 +161,7 @@ pub(super) fn request_coding(headers: &HeaderMap) -> Option<Encoding> {
 
 /// A gzip request body inflated within `bound`, the per-body bound the read held the compressed bytes to: past
 /// it is the 413 an oversize body is, and anything else the decoder refuses is a body that is not gzip.
-pub(super) fn inflate_request(raw: &[u8], bound: usize) -> Result<Vec<u8>, RelayError> {
+fn inflate_request(raw: &[u8], bound: usize) -> Result<Vec<u8>, RelayError> {
     let refused = |error: TransportError| match error {
         TransportError::TooLarge(_) => RelayError::BodyTooLarge,
         _ => RelayError::BodyNotGzip,

@@ -4,6 +4,7 @@
 mod attempts;
 mod contract;
 mod guardrails;
+mod key;
 mod parse;
 mod read;
 mod stamp;
@@ -36,11 +37,11 @@ use phoebis_cch::Stamp;
 use phoebis_guardrails::{evaluate_all, Evaluation, RequestFacts};
 use phoebis_oauth::{AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
-    resolve, AccountTicket, AffinityReport, ChainFacts, ClientClass, CohortHold,
-    ConversationLookup, CreditAccount, Exhaustion, Generations, HoldFacts, HoldReason, Holder,
-    JudgedCharge, LaneFacts, PinnedObstacle, Portability, PredecessorQuery, Presented, Refusal,
-    RefusalFacts, RefusedRequest, Report, RequestFlags, ResolveError, RouterHandle, SelectRequest,
-    SelectResult, Selection, MAIN_AGENT,
+    resolve, AccountTicket, AffinityReport, ChainFacts, CohortHold, ConversationLookup,
+    CreditAccount, Exhaustion, Generations, HoldFacts, HoldReason, Holder, JudgedCharge, LaneFacts,
+    PinnedObstacle, Portability, PredecessorQuery, Presented, Refusal, RefusalFacts,
+    RefusedRequest, Report, RequestFlags, ResolveError, RouterHandle, SelectRequest, SelectResult,
+    Selection, MAIN_AGENT,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, MemoryStore, StateCause, Store,
@@ -54,7 +55,6 @@ use serde_json::json;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::auth::resolve_key;
 use crate::billing::Restore;
 use crate::body::{
     marker_ttls, AccountUuidEdit, RepeatedMember, UserIdForm, VersionCheck, EXTENDED_TTL_BETA,
@@ -69,10 +69,9 @@ use crate::classify::{
 use crate::credit::CreditStore;
 use crate::dispatch::{self, until_canceled, AttemptFailure, Sent};
 use crate::errors::{
-    body_budget_exhausted, body_over_budget, key_body_reads, no_store_answer, relay_failure,
-    FailureClass, ACCOUNT_CANCELED, CLIENT_GONE_CODE, GUARDRAIL_BLOCKED, KEY_REFUSED,
-    METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED, NOT_FOUND, ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE,
-    UPSTREAM_UNREACHABLE,
+    body_budget_exhausted, body_over_budget, no_store_answer, relay_failure, FailureClass,
+    ACCOUNT_CANCELED, CLIENT_GONE_CODE, GUARDRAIL_BLOCKED, KEY_REFUSED, METHOD_NOT_ALLOWED,
+    MODEL_NOT_ALLOWED, NOT_FOUND, ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE, UPSTREAM_UNREACHABLE,
 };
 use crate::exhaustion::{exhaustion_failure, pool_moved_failure};
 use crate::facts::{
@@ -82,8 +81,8 @@ use crate::facts::{
 use crate::headers::outbound_headers;
 use crate::hold::{hold, Commit, Held, Inspect};
 use crate::identity::{
-    client_of, climb, contract_gap, identify, restores_prev_req, single_value_fault,
-    PendingReports, RequestIdentity, PENDING_REPORT_WAIT,
+    climb, contract_gap, identify, restores_prev_req, single_value_fault, PendingReports,
+    RequestIdentity, PENDING_REPORT_WAIT,
 };
 use crate::memory::{
     uuid_v4, Injected, MemoryKey, Previous, SessionMemory, MEMORY_CAP, MEMORY_IDLE_MS,
@@ -111,7 +110,6 @@ use guards::{ending, head_of, EndGuard, HeadEntry, HeadGuard, Heads, EXHAUSTED};
 pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
 use parse::repeated_member;
 pub(crate) use read::read_outcome;
-use read::{inflate_request, request_coding};
 use reports::{cooldown_set, failover_reports};
 use stamp::{
     from_build, PrevReqSource, RestoreContext, FIRST_PARTY_REQUEST_CLASS_FROM, TOOL_PROVENANCE_FROM,
@@ -768,21 +766,7 @@ impl Relay {
         // The snapshot is pinned for the whole request: the key, the pool, and the candidates all come from one
         // registry, and a write that lands mid-request is seen by the next request.
         let snapshot = self.router.snapshot();
-        let admitted = match &probe {
-            // Before the body, as for a caller: an unauthenticated probe never holds the request limit either. A
-            // recipe retained under an earlier key of this id is that key's, so its probe never runs in the
-            // replacement's pool.
-            Some(probe) => snapshot
-                .authenticate_id(&probe.key_id, probe.key_generation, received_at)
-                // A probe authenticates by key id, never by secret, so it never presents a retired one.
-                .map(|key| (key.clone(), Presented::Live))
-                .map_err(|refusal| {
-                    tracing::debug!(%refusal, key = %probe.key_id, "a probe's key was refused");
-                    KEY_REFUSED
-                }),
-            None => resolve_key(&snapshot, &parts.headers, received_at)
-                .map(|(key, presented)| (key.clone(), presented)),
-        };
+        let admitted = key::authenticated(&snapshot, probe.as_ref(), &parts.headers, received_at);
         let (key, presented) = match admitted {
             Ok(admitted) => admitted,
             Err(failure) => {
@@ -791,38 +775,28 @@ impl Relay {
                     .await;
             }
         };
-        // A probe is the router's own traffic; "used" in the key list means a client presented the key.
-        if probe.is_none() {
-            self.router
-                .touch_key(&key.id, presented, key.rotated_at)
-                .await;
-        }
+        self.note_key_use(&key, presented, probe.is_some()).await;
         let capture_hours = snapshot
             .body_capture_hours(&key)
             .min(self.limits.body_capture_max_hours);
         let client_version = crate::drift::client_version(&parts.headers);
         let retired = presented == Presented::Retired;
-        // The class is read off the user agent alone, with no body read yet to justify: the router admits Claude
-        // Code and refuses any other client before the bytes it would never use are even taken off the wire.
-        let client = client_of(&parts.headers);
-        if client.class != ClientClass::ClaudeCode {
-            tracing::warn!(
-                user_agent = ?user_agent(&parts.headers),
-                key = %key.id,
-                "a client outside Claude Code sent a request the router admits from Claude Code alone",
-            );
-            return self
-                .refused_before_body(
-                    &trace,
-                    Some(&key),
-                    &parts.headers,
-                    capture_hours,
-                    retired,
-                    relay_failure(&RelayError::ClientRefused),
-                    client_version.as_deref(),
-                )
-                .await;
-        }
+        let client = match key::admitted_client(&parts.headers, &key) {
+            Ok(client) => client,
+            Err(failure) => {
+                return self
+                    .refused_before_body(
+                        &trace,
+                        Some(&key),
+                        &parts.headers,
+                        capture_hours,
+                        retired,
+                        failure,
+                        client_version.as_deref(),
+                    )
+                    .await;
+            }
+        };
         let pool = snapshot.pool(&key.pool_id);
         let failover = pool.map(|p| p.failover).unwrap_or_default();
         // The body goes with the event only where the assembler or the engine can keep it. The policy is read with no
@@ -842,76 +816,25 @@ impl Relay {
         // read leaves them: the permit once the read ends, the reservation with the request.
         let mut read_permit = None;
         let mut reservation = None;
-        let body_read = 'read: {
-            let Some(coding) = request_coding(&parts.headers) else {
-                break 'read Err(relay_failure(&RelayError::UnsupportedEncoding));
-            };
-            let client_gzip = coding == Encoding::Gzip;
-            // The bodies arriving on a key and the bytes of them the process holds are bounded before the read, so
-            // a flood of slow or large bodies is refused rather than buffered. A probe's body is the router's own
-            // and already in memory, so it takes neither and has no deadline to keep.
-            match trace.kind {
-                Kind::Probe => {}
-                Kind::CountTokens | Kind::Inference => {
-                    let Some(permit) = self
-                        .body_reads
-                        .try_acquire(&key.id, self.limits.key_body_reads)
-                    else {
-                        break 'read Err(key_body_reads());
-                    };
-                    read_permit = Some(permit);
-                    match self.reserve_body(&parts.headers) {
-                        Ok(reserved) => reservation = Some(reserved),
-                        Err(failure) => break 'read Err(failure),
-                    }
-                }
-            }
-            // A caller that stops sending holds a task and a buffer for nothing, so the read has its own deadline,
-            // under the stream's idle bound.
-            let read = axum::body::to_bytes(body, self.limits.max_request_bytes);
-            let read = match trace.kind {
-                Kind::Probe => Ok(read.await),
-                Kind::CountTokens | Kind::Inference => {
-                    tokio::time::timeout(self.limits.body_read_timeout, read).await
-                }
-            };
-            drop(read_permit.take());
-            let raw = match read_outcome(read) {
-                Ok(raw) => raw,
-                Err(error) => break 'read Err(relay_failure(&error)),
-            };
-            if let Some(reservation) = &mut reservation {
-                // The declared length frames the body and the per-body bound caps a chunked one, so the read never
-                // holds more than was reserved: this only shrinks, and a shrink never fails.
-                let shrunk = reservation.resize(raw.len() as u64);
-                debug_assert!(shrunk.is_ok(), "the read outgrew its reservation");
-            }
-            if !client_gzip {
-                break 'read Ok((raw, client_gzip));
-            }
-            // Every read below, the edits and the stamp included, sees the plaintext with the client's tail after
-            // the JSON in place, as an identity body is seen.
-            let bound = self.limits.max_request_bytes;
-            if let Some(reservation) = &mut reservation {
-                // The inflated worst case is reserved before a byte is inflated: a budget that cannot grant it
-                // refuses here, never after the decoder has already allocated it.
-                if reservation.resize(bound as u64).is_err() {
-                    break 'read Err(body_budget_exhausted());
-                }
-            }
-            let plain = match inflate_request(&raw, bound) {
-                Ok(plain) => plain,
-                Err(error) => break 'read Err(relay_failure(&error)),
-            };
-            // Once the shrink below counts the inflated bytes alone, the compressed copy kept to the end of the
-            // request would hold up to the per-body bound the budget no longer sees.
-            drop(raw);
-            if let Some(reservation) = &mut reservation {
-                // The inflated bytes are what the bound and the budget measure from here, and a shrink never fails.
-                let shrunk = reservation.resize(plain.len() as u64);
-                debug_assert!(shrunk.is_ok(), "the inflated body outgrew its reservation");
-            }
-            Ok((Bytes::from(plain), client_gzip))
+        let reserved = self.reserve_read(
+            &parts.headers,
+            &key,
+            trace.kind,
+            &mut read_permit,
+            &mut reservation,
+        );
+        let body_read = match reserved {
+            Ok(client_gzip) => self
+                .read_body(
+                    body,
+                    client_gzip,
+                    trace.kind,
+                    &mut read_permit,
+                    &mut reservation,
+                )
+                .await
+                .map(|raw| (raw, client_gzip)),
+            Err(failure) => Err(failure),
         };
         let body_read = body_read.and_then(|(raw, client_gzip)| {
             // A body of many tiny elements builds a tree far larger than itself, so the count is read off the bytes
