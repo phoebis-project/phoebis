@@ -287,8 +287,9 @@ const panelTabFault = (panel) => {
 };
 /**
  * The attention line's items as an operator reaches them, in rank order: the badges its row shows, then, where the row
- * folds some behind "+N more", the rest from the list that badge opens, which Escape closes again. A line no layout
- * measured folds nothing, so there the row holds them all. Each item reads its text, tone, title and target.
+ * folds some behind "+N more", the rest from the list that badge opens, which Escape closes again. Each badge
+ * measures 0 px in the harness's line, so the row holds them all until a check gives them widths. Each item reads its
+ * text, tone, title and target.
  */
 async function attentionItems(m) {
   const line = m.container.querySelector('.attention-line');
@@ -964,7 +965,7 @@ await forView('/', async () => {
   ];
   const ages = listed.map((b) => b.title.split('\n').find((l) => l.startsWith('started ')));
   results.push({
-    name: "/ the attention line names what needs attention above the tiles, worst first, each badge in its tone opening where it is fixed, an exhausted pool's and a routing condition's without a usable reset the routing log, a reset item's and a wall's that a reset can clear the account's Quota card, and titled with its detail and age, its sentence first where no pool card draws it, read from the row and the list behind its \"+N more\" together, nightly's reset item among them, while no layout folds it",
+    name: "/ the attention line names what needs attention above the tiles, worst first, each badge in its tone opening where it is fixed, an exhausted pool's and a routing condition's without a usable reset the routing log, a reset item's and a wall's that a reset can clear the account's Quota card, and titled with its detail and age, its sentence first where no pool card draws it, read from the row and the list behind its \"+N more\" together, nightly's reset item among them, while each badge measures 0 px",
     ok:
       unpriced !== undefined &&
       drift !== undefined &&
