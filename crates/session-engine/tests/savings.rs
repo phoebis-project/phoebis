@@ -2407,6 +2407,47 @@ async fn a_turn_streaming_across_a_pending_probes_entry_end_keeps_it_off_the_lap
     );
 }
 
+/// A turn of a busy subagent that still streams at the parked ceiling keeps its recipe until its completion has decided
+/// the probe it answers, and the next tick ends the recipe with nothing left to write off.
+#[tokio::test]
+async fn a_busy_subagents_turn_open_at_the_parked_ceiling_credits_its_probe() {
+    let mut r = rig(RigSpec {
+        accounts: vec![api_key("a", A, 0)],
+        policy: KeepalivePolicy {
+            max_parked_seconds: Some(400),
+            ..RigSpec::default().policy
+        },
+        ..RigSpec::default()
+    })
+    .await;
+    r.event(json!({"event": "agent_start", "agent_id": "worker"}))
+        .await
+        .unwrap();
+    open_observed(&r, "first", r.observed("first", "worker", BODY), 0, 2_000).await;
+    r.engine.observe(completed(&r, "first", 0));
+    r.advance_attended(270_000).await;
+    r.step().await;
+    assert_eq!(r.view("worker").probes_today, 1, "one covering probe");
+    // At 350 s, past the first turn's own entry and inside the probe's, which ends at 570 s.
+    r.advance_attended(80_000).await;
+    open_observed(&r, "second", r.observed("second", "worker", BODY), 2_000, 0).await;
+    r.advance_attended(400_000).await;
+    r.step().await;
+    r.engine.observe(completed(&r, "second", 2_000));
+    r.step().await;
+    assert_eq!(r.view("worker").cause, Reason::ParkedLimit);
+    r.engine.flush_persisted().await;
+    let rows = final_rollups(&r).await;
+    assert_eq!(
+        (
+            inference_rows(&rows).kept_warm_requests,
+            probe_rows(&rows).wasted_probe_reasons
+        ),
+        (1, BTreeMap::new()),
+        "the completion credits the probe and the ceiling writes none off"
+    );
+}
+
 /// A session whose only recipe the idle limit ended holds its pending probe alone, with nothing retained: the first
 /// tick at the entry's end still settles it under `idle_limit`, and the settlement reaches the ledger with the save
 /// after it.

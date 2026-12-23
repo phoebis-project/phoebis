@@ -904,28 +904,40 @@ async fn a_subagents_park_follows_the_park_rules_and_no_idle_window_applies_to_i
         (r.view("worker").cause, retained(&r, "worker")),
         (Reason::ParkedLimit, false)
     );
-    // A busy subagent has no ceiling of its own.
-    let mut r = rig(dollars(policy(|_| {}))).await;
+}
+
+/// The ceiling counts from the subagent's last real request, so the presence report halfway through moves no end.
+#[tokio::test]
+async fn a_busy_subagent_is_probed_to_the_parked_ceiling() {
+    let mut r = rig(plan(policy(|p| p.max_parked_seconds = Some(5_400)))).await;
     r.event(json!({"event": "agent_start", "agent_id": "worker"}))
         .await
         .unwrap();
-    r.observe_with("worker", &hour_body()).await;
+    r.observe("worker").await;
     let start = r.now();
-    tick_to(&mut r, start + 24 * HOUR).await;
-    let view = r.view("worker");
+    tick_to(&mut r, start + 45 * MINUTE).await;
+    report(
+        &mut r,
+        "worker",
+        json!({"event": "activity", "kind": "presence"}),
+    )
+    .await;
     assert_eq!(
         (
-            view.agent_state,
-            view.cause,
-            view.ttl_seconds,
-            retained(&r, "worker")
+            r.view("worker").agent_state,
+            r.saved("worker").await["last_activity"].clone()
         ),
-        (Lifecycle::Busy, Reason::Scheduled, 3_600, true),
-        "{view:?}"
+        (Lifecycle::Busy, json!(start + 45 * MINUTE)),
+        "the presence moves the activity clock of a subagent that stays busy"
     );
-    // The probes the stub received: the day ran past a UTC midnight, where the view's day count starts again.
-    let probes = probes_sent(&r);
-    assert!(probes >= 26, "{view:?}");
+    ends_at(
+        &mut r,
+        "worker",
+        start + 90 * MINUTE,
+        Reason::ParkedLimit,
+        "parked_limit",
+    )
+    .await;
 }
 
 #[tokio::test]

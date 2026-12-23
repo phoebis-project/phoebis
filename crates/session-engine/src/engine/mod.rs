@@ -48,8 +48,8 @@ use crate::warming::observation::{
 };
 use crate::warming::plan::Plan;
 use crate::warming::probe::{
-    horizon_lifted_at, probes_until, run_job, verdict_with_idle_end, Exchange, ProbeGuard,
-    ProbeJob, ProbeRecord,
+    horizon_lifted_at, last_request_at, probes_until, run_job, verdict_with_idle_end, Exchange,
+    ProbeGuard, ProbeJob, ProbeRecord,
 };
 use crate::warming::recipe::make_recipe;
 use crate::warming::requests::reported_prompt;
@@ -1066,14 +1066,17 @@ impl Engine {
                     let warming = inner.warming.held(&key, &agent_id);
                     let ceilings = ceilings_for(warming, policy, &view, &rows);
                     let attended = session.attended_at(now);
+                    let last_request = last_request_at(agent, warming);
                     let (verdict, idle_end) = verdict_with_idle_end(
                         agent,
+                        last_request,
                         attended,
                         session.last_real_at,
                         &ceilings,
                         now,
                     );
-                    let until = probes_until(agent, attended, idle_end, &ceilings, now);
+                    let until =
+                        probes_until(agent, last_request, attended, idle_end, &ceilings, now);
                     (verdict, until, ceilings)
                 };
                 // Kept so the session route's plan reads the lengths this tick acted on and asks the router nothing.
@@ -1110,6 +1113,11 @@ impl Engine {
                         continue;
                     }
                     Verdict::ParkedLimit => {
+                        // The open turn's completion decides the probes it answers, and a discard under it would write
+                        // them off. The tick behind the completion ends the recipe.
+                        if inner.warming.request_open_on(&key, &agent_id) {
+                            continue;
+                        }
                         if armed.is_some() {
                             stops.push(stop(true));
                         }

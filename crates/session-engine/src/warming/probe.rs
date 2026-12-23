@@ -18,7 +18,7 @@ use crate::engine::{Engine, Inner};
 use crate::sessions::state::{
     agent_ref, Agent, AgentState, SessionKey, SessionsState, AGENT_HELD, MAIN_AGENT,
 };
-use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref};
+use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref, AgentWarming};
 use crate::warming::breakeven::Ceilings;
 use crate::warming::causes::{Reason, SettlementOutcome, Wasted};
 use crate::warming::gate::Verdict;
@@ -916,10 +916,12 @@ impl WarmingState {
 /// The ceilings over one agent at `now`, active while any of them says probe. The idle window says probe in every state
 /// while `idle_open` holds, the flag the caller reads through `idle_ends_at`, and in an attended session only main has
 /// one. A park on a background command or a subagent is probed for `parked_ms` from its start, and one on a scheduled
-/// wakeup while the wake is at most `horizon_ms` away, held under `horizon` beyond it. A busy subagent has no ceiling
-/// of its own. A silent session reads the window alone, for every agent: nothing reports its parks any more.
+/// wakeup while the wake is at most `horizon_ms` away, held under `horizon` beyond it. A busy subagent is probed until
+/// `last_request`, which `last_request_at` reads, is `parked_ms` old. A silent session reads the window alone, for every
+/// agent: nothing reports its parks any more.
 pub(crate) fn ceiling(
     agent: &Agent,
+    last_request: i64,
     attended: bool,
     idle_open: bool,
     ceilings: &Ceilings,
@@ -951,8 +953,8 @@ pub(crate) fn ceiling(
                 None => Verdict::ParkedLimit,
             }
         }
-        AgentState::Busy if !main => Verdict::Probe,
-        // A subagent is busy, parked or released: in any other state no rule says probe for it.
+        AgentState::Busy if !main && now - last_request < ceilings.parked_ms => Verdict::Probe,
+        // A subagent is busy, parked or released: past its ceiling, or in any other state, no rule says probe for it.
         _ if !main => Verdict::ParkedLimit,
         _ => Verdict::IdleLimit,
     }
@@ -965,6 +967,13 @@ pub(crate) fn horizon_lifted_at(agent: &Agent, ceilings: &Ceilings) -> i64 {
         .and_then(|held| held.park.wake_at())
         .expect("a horizon verdict reads the wake of the agent's park")
         - ceilings.horizon_ms
+}
+
+/// The arrival of the agent's last real request, which bounds a busy subagent's probes. `Agent::last_activity` moves at
+/// a presence report too, so a mod that reports a subagent waiting on an approval would hold the ceiling open. That
+/// clock stands in only where the record holds no arrival.
+pub(crate) fn last_request_at(agent: &Agent, warming: &AgentWarming) -> i64 {
+    warming.last_real_at.unwrap_or(agent.last_activity)
 }
 
 /// The instant at which the idle limit ends the recipe of `agent`, where its idle window is open at `now`: each agent
@@ -992,6 +1001,7 @@ pub(crate) fn idle_ends_at(
 /// `ceiling` at `now` with the idle end that it read, which the tick hands `probes_until` too.
 pub(crate) fn verdict_with_idle_end(
     agent: &Agent,
+    last_request: i64,
     attended: bool,
     session_last_real_at: Option<i64>,
     ceilings: &Ceilings,
@@ -999,16 +1009,25 @@ pub(crate) fn verdict_with_idle_end(
 ) -> (Verdict, Option<i64>) {
     let idle_end = idle_ends_at(agent, attended, session_last_real_at, ceilings, now);
     (
-        ceiling(agent, attended, idle_end.is_some(), ceilings, now),
+        ceiling(
+            agent,
+            last_request,
+            attended,
+            idle_end.is_some(),
+            ceilings,
+            now,
+        ),
         idle_end,
     )
 }
 
 /// The last instant up to which `ceiling` says probe for `agent` as it stands at `now`: the latest of `idle_end`, the
-/// earlier of the deadline and the end of the parked limit on a background park, and the wake of a scheduled park
-/// inside the horizon. `None` where none of the three stands.
+/// earlier of the deadline and the end of the parked limit on a background park, the wake of a scheduled park inside the
+/// horizon, and the end of the parked limit from `last_request` on for a busy subagent of an attended session. `None`
+/// where none of the four stands.
 pub(crate) fn probes_until(
     agent: &Agent,
+    last_request: i64,
     attended: bool,
     idle_end: Option<i64>,
     ceilings: &Ceilings,
@@ -1029,7 +1048,13 @@ pub(crate) fn probes_until(
     let wake = held
         .and_then(|held| held.park.wake_at())
         .filter(|wake| wake - now <= ceilings.horizon_ms);
-    [idle_end, background, wake].into_iter().flatten().max()
+    let busy = (attended && agent.id != MAIN_AGENT && agent.state == AgentState::Busy)
+        .then(|| last_request + ceilings.parked_ms)
+        .filter(|end| now < *end);
+    [idle_end, background, wake, busy]
+        .into_iter()
+        .flatten()
+        .max()
 }
 
 #[cfg(test)]
@@ -1038,7 +1063,6 @@ mod tests {
 
     use crate::sessions::config::SessionCaps;
     use crate::sessions::state::{agent_mut, Agent, Session};
-    use crate::warming::agent::AgentWarming;
     use crate::warming::config::{KeepaliveLimits, KeepaliveTiming};
     use crate::warming::observation::Observation;
     use phoebis_ledger::PriceRevisions;

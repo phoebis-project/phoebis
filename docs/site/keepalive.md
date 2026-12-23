@@ -57,12 +57,12 @@ alone, and in a pool whose overage policy is `allow`, such a recipe is held only
 session to a sibling, or while the account's [extra usage](routing.md#overage) reads as blocked: where neither holds,
 the account can serve the next turn in overage, so the probe keeps its cache. That instant is the latest of these that
 stand: the idle limit's end, the end of a background park's parked limit or its command's deadline where that comes
-first, and the wakeup of a scheduled park inside the horizon. A busy subagent of an attended session has none of them,
-so only a window that names no reset holds it. In a pool whose `migrate_when_spent` is on, a standard recipe is held as
-`spent` as well while its pinned account stands at a line of the pool that binds the recipe's model ([The ceiling line
-and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)), the ceiling line on a weekly window that the model
-draws or the Fable line for a model with no week of its own, and the line's window resets only after the same instant or
-names no reset. No overage policy lifts a line. At a refusing line, the ceiling line or the Fable line of a pool whose
+first, the wakeup of a scheduled park inside the horizon, and the end of a busy subagent's parked ceiling in an attended
+session. In a pool whose `migrate_when_spent` is on, a standard recipe is held as `spent` as well while its pinned
+account stands at a line of the pool that binds the recipe's model ([The ceiling line and the Fable
+line](routing.md#the-ceiling-line-and-the-fable-line)), the ceiling line on a weekly window that the model draws or the
+Fable line for a model with no week of its own, and the line's window resets only after the same instant or names no
+reset. No overage policy lifts a line. At a refusing line, the ceiling line or the Fable line of a pool whose
 `protect_fable_allowance` is `refuse`, the hold reads the window alone, since the next turn leaves the account or is
 refused. At the Fable line of a pool at `steer` the recipe is held only while the spent rule would move its session to
 an open sibling: where none is open, the session stays and is served on its account, so the probe keeps its cache. A
@@ -194,7 +194,7 @@ The pool's `keepalive` object carries four fields:
 | --- | --- | --- | --- |
 | `enabled` | `false` | | Probing on for the pool's sessions, every member kind. |
 | `max_idle_seconds` | `3600` | 0 to 31536000 | The main conversation's idle window, taken as set, 0 the break-even. |
-| `max_parked_seconds` | `null` | null or 60 to 604800 | Time a park on a background command or a subagent is probed. |
+| `max_parked_seconds` | `null` | null or 60 to 604800 | Time a park on a background command or a subagent is probed, and a busy subagent from its last real request. |
 | `scheduled_horizon_seconds` | `null` | null or 60 to 604800 | The farthest wakeup a scheduled park is probed toward. |
 
 The break-even of a recipe is the pause length at which its chain of probes costs one re-write of its prefix,
@@ -273,8 +273,12 @@ window restarts at that moment, so a park on a cron that never fires ends at the
 A park of kind `both` is probed while either part says so, and a hold or an end applies only once neither does. When
 neither does and the wakeup lies beyond the horizon, the recipe is held rather than ended, since the wakeup's return is
 certain. A subagent's park follows the two park rules on its own, and the idle window never applies to a subagent, which
-is busy, parked or released. A busy agent that stays silent past the lead is probed with no ceiling of its own: a long
-foreground tool call on a five-minute entry stays covered, and the lease and the idle window bound a client that died.
+is busy, parked or released. A busy agent that stays silent past the lead is probed up to a ceiling too. The main
+conversation is bounded by its idle window in each state, and a busy subagent is probed until its last real request is
+as old as `max_parked_seconds`, or as the break-even where the policy names none. A long foreground tool call on a
+five-minute entry stays covered up to that age, and a subagent that waits on an approval that nobody gives is probed no
+longer than that. A request still open at the parked ceiling keeps the recipe until its completion. The lease and the
+idle window bound a client that died.
 
 At a ceiling the recipe ends with the reason `idle_limit` or `parked_limit`, or is held with `horizon`. At the idle
 limit its unanswered probes stay pending until a real request reads them, which credits them inside their entry, or
@@ -477,7 +481,7 @@ request), or when the next request after the probe reads nothing from the entry 
 | `expired` | The last entry of the probe's chain expired before the next request arrived, or the recipe's before its probe was due. |
 | `horizon` | The recipe was held under `horizon` before a real request answered the probe. |
 | `idle_limit` | The idle window ran out and the last entry of the probe's chain lapsed before a real request read it. |
-| `parked_limit` | The parked ceiling ran out before a real request answered the probe. |
+| `parked_limit` | The parked ceiling of a park or of a busy subagent ran out before a real request answered the probe. |
 | `released` | The key's `keepalive` permission taken away, a registration that turns the session's cache warming off, or the mod reporting the agent released. |
 | `replaced` | A replacement registration arrived for the same agent. |
 | `session_ended` | By an explicit `session_end` report or the session's own expiry with no report. |

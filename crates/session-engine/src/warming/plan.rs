@@ -6,7 +6,9 @@ use crate::warming::agent::{warming_if_held_ref, AgentWarming};
 use crate::warming::breakeven::Ceilings;
 use crate::warming::causes::Reason;
 use crate::warming::gate::Verdict;
-use crate::warming::probe::{horizon_lifted_at, idle_ends_at, verdict_with_idle_end};
+use crate::warming::probe::{
+    horizon_lifted_at, idle_ends_at, last_request_at, verdict_with_idle_end,
+};
 use crate::warming::state::WarmingState;
 use crate::warming::view::{retries, RecipeState};
 
@@ -47,8 +49,7 @@ impl Stop {
 
 impl WarmingState {
     /// The plan of the main agent of the session `key` at `now`, `None` where the engine holds no warming record for
-    /// it. The main agent alone, since no ceiling ends the walk for a busy subagent of an attended session, and that
-    /// walk would hold the engine's lock for good.
+    /// it. The main agent alone, since the status line and the companion protocol state the plan for main.
     pub(crate) fn plan(
         &self,
         sessions: &SessionsState,
@@ -133,8 +134,17 @@ fn walk(
     now: i64,
 ) -> Walk {
     let attended = session.attended_at(now);
+    let last_request = last_request_at(agent, warming);
     let verdict_at = |copy: &Agent, at: i64| {
-        verdict_with_idle_end(copy, attended, session.last_real_at, ceilings, at).0
+        verdict_with_idle_end(
+            copy,
+            last_request,
+            attended,
+            session.last_real_at,
+            ceilings,
+            at,
+        )
+        .0
     };
     let mut copy = agent.clone();
     let mut walk = Walk::stopped(warming.reason);

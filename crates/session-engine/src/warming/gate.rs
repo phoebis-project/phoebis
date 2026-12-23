@@ -923,7 +923,14 @@ revisions:
             &view,
             agent,
             &mut holding(Some(holder("o", 1))),
-            probes_until(agent, attended, idle_end, &ceilings, now),
+            probes_until(
+                agent,
+                agent.last_activity,
+                attended,
+                idle_end,
+                &ceilings,
+                now,
+            ),
             now,
         )
     }
@@ -984,6 +991,21 @@ revisions:
             (
                 gate_parked(&sub, parked_end + 1, now),
                 gate_parked(&sub, parked_end - 1, now)
+            ),
+            (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
+        );
+    }
+
+    #[test]
+    fn a_busy_subagent_is_held_by_a_spent_window_that_resets_past_its_parked_ceiling() {
+        let now = ACTIVE + 30 * MINUTE;
+        let ceiling_end = ACTIVE + 2 * HOUR;
+        let mut sub = Agent::new("sub", "k", 1, ACTIVE);
+        sub.state = AgentState::Busy;
+        assert_eq!(
+            (
+                gate_parked(&sub, ceiling_end + 1, now),
+                gate_parked(&sub, ceiling_end - 1, now)
             ),
             (Err(Gate::Hold(Reason::Spent)), Ok(holder("o", 1)))
         );

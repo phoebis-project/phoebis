@@ -46,6 +46,14 @@ the first release, 0.1.0.
   ([The relay's waits](relay.md#the-relays-waits)). The request closes as canceled with the code `client_gone`, and such
   a client reads a cut connection when it wakes. The releases up to 0.5.3 hold both for as long as the client's
   connection stays open. The ledger waits 25 minutes, up from 15, before it files a silent request as a `ledger_gap`.
+- The keepalive of a busy subagent ends once its last real request is as old as the pool's `max_parked_seconds`, or as
+  the recipe's break-even where the pool names none ([The ceilings](keepalive.md#the-ceilings)). The case is a subagent
+  that waits on an approval that nobody gives while the client stays up, which the releases up to 0.5.3 probe until the
+  client exits, at 15 cache reads an hour on a five-minute entry. The recipe ends under `parked_limit`, and the
+  subagent's next request arms it again. In a pool whose `migrate_when_spent` is on, a plan window or a line's window of
+  the pinned account that resets only after the end of that ceiling now holds the subagent's recipe as `spent` and stops
+  its probes, as it does for a parked subagent. The releases up to 0.5.3 hold a busy subagent's recipe only under a
+  window that names no reset.
 
 ## 0.5.3
 
