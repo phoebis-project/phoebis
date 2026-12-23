@@ -1053,7 +1053,7 @@ Rows in alphabetical order of the limit's name. None of these has a bootstrap ke
 | Ledger channel | 4,096 records, `ledger_behind` at 2,048 queued, and an event or sample past it drops as a `ledger_gap`, but for the event of a limit reset's use, which waits for room. |
 | Name resolution | 5 seconds per lookup of an upstream or catalog host. |
 | Parsed tree bytes | 363 bytes per body element, counted against `proxy.body_budget_bytes` from before the parse until the relay drops the tree. |
-| Relay waits | 600 seconds for a response head, 600 seconds between stream events. |
+| Relay waits | 600 seconds for a response head, 600 seconds between stream events, 600 seconds for a client that takes no byte of its answer. |
 | Shutdown budget | 35 seconds for the whole stop, shared by its phases in order, with up to 30 of them for the drain of in-flight requests. A phase still running when it is spent is ended. |
 | Stream hold before commit | 30 seconds or 64 KiB, whichever comes first. |
 | TLS handshake | Bounded by the header read timeout, 30 seconds. |
