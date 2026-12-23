@@ -19,6 +19,7 @@ on:
       - Dockerfile
       - LICENSE
       - crates/*/Cargo.toml
+      - deploy/compose.yaml
       - deploy/config.container.yaml
       - rust-toolchain.toml
       - tests/fake_upstream/Cargo.toml
@@ -330,59 +331,74 @@ jobs:
           [ "$printed" = "phoebis $VERSION" ] \
             || { echo "--version printed '$printed', not 'phoebis $VERSION'"; exit 1; }
           tmp=$(mktemp -d)
-          head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$tmp/storage.key"
-          chmod 0444 "$tmp/storage.key"
-          # check-config and the router refuse a secret shorter than 16 characters.
-          printf 'PHOEBIS_ADMIN_SECRET=smoke-admin-secret-0000\n' > "$tmp/phoebis.env"
-          printf 'RUST_LOG=info\n' >> "$tmp/phoebis.env"
-          docker run --rm --env-file "$tmp/phoebis.env" \
+          # The installation page's own steps make the compose directory, so an edit of a path, a port or the secret's
+          # name in one of deploy/compose.yaml and init --container alone fails here.
+          dir="$tmp/compose"
+          mkdir "$dir"
+          docker run --rm -u "$(id -u)" -v "$dir:/work" "$REF" init --container --config /work/config.yaml
+          cp deploy/compose.yaml "$dir/compose.yaml"
+          sudo chown 65532:65532 "$dir/storage.key"
+          sudo chmod 0400 "$dir/storage.key"
+          docker run --rm --env-file "$dir/phoebis.env" \
             -v "$PWD/deploy/config.container.yaml:/etc/phoebis/config.yaml:ro" \
-            -v "$tmp/storage.key:/run/secrets/router-storage-key:ro" "$REF" check-config
-          docker volume create phoebis-smoke-data
-          docker run -d --name phoebis-smoke --env-file "$tmp/phoebis.env" -p 127.0.0.1:18081:8081 \
-            -v "$PWD/deploy/config.container.yaml:/etc/phoebis/config.yaml:ro" \
-            -v "$tmp/storage.key:/run/secrets/router-storage-key:ro" \
-            -v phoebis-smoke-data:/var/lib/phoebis "$REF"
+            -v "$dir/storage.key:/run/secrets/router-storage-key:ro" "$REF" check-config
+          compose() { (cd "$dir" && docker compose -p phoebis-smoke "$@"); }
+          sed -i "s|^    image: .*|    image: $REF|" "$dir/compose.yaml"
+          # A copy that kept its image would pull latest and smoke the release before.
+          images=$(compose config --images)
+          [ "$images" = "$REF" ] || { echo "the compose file names the image '$images', not '$REF'"; exit 1; }
+          compose up -d
+          id=$(compose ps -q phoebis)
           status=starting
           for _ in $(seq 1 30); do
-            status=$(docker inspect -f '{{.State.Health.Status}}' phoebis-smoke)
+            status=$(docker inspect -f '{{.State.Health.Status}}' "$id")
             [ "$status" = healthy ] && break
             sleep 1
           done
           [ "$status" = healthy ] \
-            || { docker logs phoebis-smoke; echo "the container is '$status' after 30 s"; exit 1; }
-          docker logs phoebis-smoke > "$tmp/start.log" 2>&1
+            || { docker logs "$id"; echo "the container is '$status' after 30 s"; exit 1; }
+          docker logs "$id" > "$tmp/start.log" 2>&1
           ! grep -q '/var/lib/phoebis is ' "$tmp/start.log" \
             || { cat "$tmp/start.log"; echo "the data directory draws the store's warning"; exit 1; }
+          # Any HTTP status is an answer here. A published port that no listener of the container holds gives none.
+          curl -sSo /dev/null http://127.0.0.1:8317/ \
+            || { echo "the published proxy port gave no HTTP answer"; exit 1; }
+          curl -sSo /dev/null http://127.0.0.1:9464/ \
+            || { echo "the published metrics port gave no HTTP answer"; exit 1; }
           # The console's shell is served without a session: the page must be the built bundle, not the placeholder the
           # crate's build script embeds where it runs no npm and finds no bundle, and one of its assets must be served.
-          shell=$(curl -fsS http://127.0.0.1:18081/)
+          shell=$(curl -fsS http://127.0.0.1:8081/)
           case "$shell" in
             *'<!-- phoebis-ui placeholder -->'*) echo "the image serves the placeholder console page"; exit 1;;
           esac
           asset=$(printf '%s' "$shell" | grep -o '/assets/[^"'"'"' ]*' | head -1)
           [ -n "$asset" ] || { echo "the console page references no /assets/ path"; exit 1; }
-          curl -fsSo /dev/null "http://127.0.0.1:18081$asset" || { echo "console asset $asset was not served"; exit 1; }
+          curl -fsSo /dev/null "http://127.0.0.1:8081$asset" || { echo "console asset $asset was not served"; exit 1; }
           # The API reference page and its document are served without a session: the page must be the built
           # bundle's, and the document must hold more than 50 paths.
-          reference=$(curl -fsS http://127.0.0.1:18081/api-reference/)
+          reference=$(curl -fsS http://127.0.0.1:8081/api-reference/)
           case "$reference" in
             *'<div id="app">'*) ;;
             *) echo "the image serves no API reference page"; exit 1;;
           esac
-          curl -fsS http://127.0.0.1:18081/api-reference/openapi.json > "$tmp/openapi.json"
+          curl -fsS http://127.0.0.1:8081/api-reference/openapi.json > "$tmp/openapi.json"
           [ "$(jq -r .openapi "$tmp/openapi.json")" = 3.1.0 ] \
             || { echo "the document is not OpenAPI 3.1.0"; exit 1; }
           [ "$(jq '.paths | length' "$tmp/openapi.json")" -gt 50 ] \
             || { echo "the document holds 50 paths or fewer"; exit 1; }
           # The container's environment carries the secret, so this smokes the bearer
           # path, the five reads and the screen.
-          docker exec phoebis-smoke phoebis status > "$tmp/status.txt" \
+          docker exec "$id" phoebis status > "$tmp/status.txt" \
             || { cat "$tmp/status.txt"; echo "status exited non-zero"; exit 1; }
           head -n 1 "$tmp/status.txt" | grep -q ', ready$' \
             || { cat "$tmp/status.txt"; echo "status's first line does not end in ready"; exit 1; }
           # The two copies and the manifest land on the volume, and backup creates the missing parent.
-          docker exec phoebis-smoke phoebis backup --to /var/lib/phoebis/backups/smoke
+          docker exec "$id" phoebis backup --to /var/lib/phoebis/backups/smoke
+          # status and backup run inside the container and pass with the volume mounted at another path, so the
+          # backup's folder is read from the host.
+          volume=$(docker volume inspect -f '{{.Mountpoint}}' phoebis-smoke_phoebis-data)
+          sudo test -d "$volume/backups/smoke" \
+            || { echo "the volume phoebis-data does not hold the backup"; exit 1; }
           # A second, short container with a certificate pair on the admin listener, generated here: the image must
           # terminate TLS with an operator's pair and serve the console shell to a client that trusts that certificate.
           openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 2 -subj /CN=localhost \
@@ -393,10 +409,10 @@ jobs:
             print "    cert_file: /etc/phoebis/admin.pem"; print "    key_file: /etc/phoebis/admin.key"; done=1}' \
             deploy/config.container.yaml > "$tmp/config.tls.yaml"
           docker volume create phoebis-smoke-tls
-          docker run -d --name phoebis-smoke-tls --env-file "$tmp/phoebis.env" -p 127.0.0.1:18082:8081 \
+          docker run -d --name phoebis-smoke-tls --env-file "$dir/phoebis.env" -p 127.0.0.1:18082:8081 \
             -v "$tmp/config.tls.yaml:/etc/phoebis/config.yaml:ro" \
             -v "$tmp/admin.pem:/etc/phoebis/admin.pem:ro" -v "$tmp/admin.key:/etc/phoebis/admin.key:ro" \
-            -v "$tmp/storage.key:/run/secrets/router-storage-key:ro" \
+            -v "$dir/storage.key:/run/secrets/router-storage-key:ro" \
             -v phoebis-smoke-tls:/var/lib/phoebis "$REF"
           status=starting
           for _ in $(seq 1 30); do
@@ -412,10 +428,10 @@ jobs:
           esac
           docker stop -t 40 phoebis-smoke-tls && docker rm phoebis-smoke-tls && docker volume rm phoebis-smoke-tls
           started=$(date +%s)
-          docker stop -t 40 phoebis-smoke
+          compose stop
           stopped=$(( $(date +%s) - started ))
-          docker logs phoebis-smoke
-          [ "$stopped" -lt 40 ] || { echo "docker stop took ${stopped}s, past the grace period"; exit 1; }
+          docker logs "$id"
+          [ "$stopped" -lt 40 ] || { echo "docker compose stop took ${stopped}s, past the grace period"; exit 1; }
           echo "healthy, and stopped in ${stopped}s"
   publish:
     if: needs.guard.outputs.push == 'true'

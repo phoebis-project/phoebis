@@ -670,9 +670,10 @@ holds the rules in full. The deploy job runs only from `main`.
 A GitHub release publishes the container image and a static binary per Linux architecture. The `Release` workflow runs
 on a published release, on a manual dispatch, and on a pull request that touches the image's or the binary's inputs
 (`.dockerignore`, the workflow, `Cargo.lock`, `Cargo.toml`, `Cross.toml`, the Dockerfile, `LICENSE`, each crate's
-manifest under `crates/`, `deploy/config.container.yaml`, `rust-toolchain.toml`, the manifest of `tests/fake_upstream`,
-and `web/.nvmrc`, `web/package-lock.json` and `web/package.json`). It runs on no push, so a change to another file gets
-its release build with the next dry run or release, and `Tests` covers it until then. To release:
+manifest under `crates/`, `deploy/compose.yaml`, `deploy/config.container.yaml`, `rust-toolchain.toml`, the manifest of
+`tests/fake_upstream`, and `web/.nvmrc`, `web/package-lock.json` and `web/package.json`). It runs on no push, so a
+change to another file gets its release build with the next dry run or release, and `Tests` covers it until then. To
+release:
 
 1. Resolve the Dockerfile's three pinned digests again on the day of the release: the node stage's, the builder stage's
    and the runtime base's, each under the tag its comment names. `docker buildx imagetools inspect <tag>` prints the
@@ -711,13 +712,15 @@ its release build with the next dry run or release, and `Tests` covers it until 
    release that is marked as one (`release tag '{TAG}' has no suffix, and the release is marked as a prerelease`).
    Otherwise it builds `linux/amd64` and `linux/arm64` on native runners and pushes each by digest, and runs each image
    on a runner of its own platform through `--version` (which must print `phoebis {VERSION}`), `check-config` against
-   `deploy/config.container.yaml`, a container in the compose example's shape that must reach `healthy` within 30
-   seconds with no warning of the store on the data directory, serve the built console (the page from the admin listener
-   is not the placeholder and one of its assets is served) and the API reference page with a document of OpenAPI 3.1.0
-   holding the admin listener's paths, answer `phoebis status` inside the container with a first line ending in
-   `, ready`, take a `phoebis backup` onto the volume and stop within the 40-second grace period, and a second container
-   under a certificate pair the smoke generates, whose certificate verifies the console over TLS. Beside the images it
-   builds the console and checks its bundle with `scripts/check-build.mjs`, failing before the static binaries build.
+   `deploy/config.container.yaml`, a container that the smoke starts through the shipped `deploy/compose.yaml` in a
+   compose directory that `init --container` writes from the image, and that must reach `healthy` within 30 seconds with
+   no warning of the store on the data directory, answer on the published proxy and metrics ports, serve the built
+   console (the page from the admin listener is not the placeholder and one of its assets is served) and the API
+   reference page with a document of OpenAPI 3.1.0 holding the admin listener's paths, answer `phoebis status` inside
+   the container with a first line ending in `, ready`, take a `phoebis backup` onto the volume and stop within the
+   40-second grace period, and a second container under a certificate pair the smoke generates, whose certificate
+   verifies the console over TLS. Beside the images it builds the console and checks its bundle with
+   `scripts/check-build.mjs`, failing before the static binaries build.
    Then it builds a static binary for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` inside the `cross`
    tool's images (`cross` 0.2.5, the console embedded as built), runs each on its own platform (`--version`, a static
    link check, an embedded bundle, `init --non-interactive` and `check-config` in a temporary directory) and packs it
