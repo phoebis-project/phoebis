@@ -19,7 +19,7 @@ window.HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new window.Event('close'));
 };
 after(() => window.close());
-const { act, api, ApiError, call, createElement: h, createRoot, currentContext, Dialog, fakeClock, installClock, SessionProvider, setHooks, useAsync, useAttention, useRun, useSession, useToastQueue } = await import('./dist/ui.js');
+const { act, api, ApiError, call, createElement: h, createRoot, currentContext, Dialog, fakeClock, installClock, SessionProvider, setHooks, useAsync, useAttention, useRun, useSession, useState, useToastQueue } = await import('./dist/ui.js');
 
 const ORIGIN = Date.UTC(2026, 8, 16, 14, 30);
 const at = (ms) => new Date(ORIGIN + ms).toISOString();
@@ -754,6 +754,33 @@ test('a first read that the ended session refused runs once more behind the logi
     api.login = async () => ({ persistent: false, sessionId: 'next' });
     await queue.logIn('admin');
     assert.deepEqual([reads, queue.container.querySelector('.options').textContent], [2, 'secrets']);
+  }));
+
+test('a read for changed deps that the ended session refused runs once more behind the login, and its answer is drawn', () =>
+  withToastQueue(async () => {
+    const reads = [];
+    let filter;
+    const answering = (status) => {
+      globalThis.fetch = async (url) => {
+        reads.push(url);
+        return status === 401 ? new Response(NO_SESSION, { status }) : new Response(JSON.stringify({ word: `rows of ${url.slice(-1)}` }), { status });
+      };
+    };
+    const Table = () => {
+      const [model, setModel] = useState('a');
+      filter = setModel;
+      return h('p', { className: 'table' }, useAsync(() => call('GET', `/admin/requests/${model}`), [model]).data?.word ?? 'none');
+    };
+    answering(200);
+    const queue = await toastQueue(h(Table));
+    answering(401);
+    act(() => filter('b'));
+    await settled();
+    assert.deepEqual([reads, queue.container.querySelector('.table').textContent], [['/admin/requests/a', '/admin/requests/b'], 'rows of a']);
+    answering(200);
+    api.login = async () => ({ persistent: false, sessionId: 'next' });
+    await queue.logIn('admin');
+    assert.deepEqual([reads.slice(2), queue.container.querySelector('.table').textContent], [['/admin/requests/b'], 'rows of b']);
   }));
 
 test('the login over a kept view takes no Escape, and a close that the browser forces opens it again', () =>

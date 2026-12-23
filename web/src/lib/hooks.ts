@@ -253,6 +253,8 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   const [held, setHeld] = useState(deps);
   if (!sameDeps(held, deps)) setHeld(deps);
   const fetched = useRef<string | null>(null);
+  // The deps the last answer stands for.
+  const answeredFor = useRef<readonly unknown[] | null>(null);
   // The load effect's run for the current deps: a refresh that lands after the deps changed or the page left is
   // dropped by it, as the load's own answer is.
   const run = useRef<AbortSignal>(NO_RUN);
@@ -270,6 +272,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
     const at = stamp();
     streakLanded(streak.current);
     fetched.current = at;
+    answeredFor.current = answered;
     refused.current = false;
     setData(value);
     setLoadedFor(answered);
@@ -350,17 +353,19 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
     // changes.
   }, [latest, paused, refreshMs, settle]);
 
-  // A page that reads its options once and draws no failed state of theirs would keep them empty behind the login, so a
-  // first read that the ended session refused runs again there, whatever the period and the pause.
+  // A page can draw no failed state for options it reads once, or for a table that still shows the rows of the filter
+  // before, so a read that the ended session refused runs again behind the login, whatever the period and the pause.
+  // Where the hook holds an answer for its deps it does not, since a second one could land under an open form.
   useEffect(
     () =>
       onPollsRest(() => {
-        if (pollsRest() || !refused.current || fetched.current !== null) return;
+        if (pollsRest() || !refused.current) return;
         refused.current = false;
+        if (answeredFor.current !== null && sameDeps(answeredFor.current, latest.current.deps)) return;
         bumps.current += 1;
         setNonce(bumps.current);
       }),
-    [],
+    [latest],
   );
 
   const stale = error !== null || (loadedFor !== null && !sameDeps(loadedFor, deps));
