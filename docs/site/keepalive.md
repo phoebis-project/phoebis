@@ -247,7 +247,8 @@ until a real request.
 Three rules bound how long a retained recipe is probed, one for each way a session comes back, and the recipe is probed
 while any of them says so. Every park has a certain return: a cron fires, a command exits or reaches its deadline, a
 subagent completes. The two park rules are loss bounds. The idle window is the one bet, and it runs in every state of
-the main conversation, because the user can type while a background command, a subagent or a cron is open.
+the main conversation, because the user can type while a background command, a subagent or a cron is open. A busy
+subagent has a bound of its own beside the three: `max_parked_seconds` from its last real request.
 
 **The idle window.** The main conversation is probed until `max_idle_seconds` after the latest of its last real request,
 its last presence report and the end of a park without a request, a deadline or a wakeup that passed. The window runs to
