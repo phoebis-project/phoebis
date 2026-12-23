@@ -5121,7 +5121,7 @@ expect('/accounts/nightly', m.text(), ['in use', 'Overage since 2h 2']);
   const quarantined = [...m.container.querySelectorAll('.detail__badges .badge')].find((b) => b.textContent?.trim() === 'quarantined');
   results.push({
     name: '/accounts/nightly a quarantined credential carries its badge and the way out',
-    ok: quarantined?.classList.contains('badge--critical') === true && quarantined.getAttribute('title') === "the last refresh's outcome is uncertain, so re-pair or wait for the next start to resolve it",
+    ok: quarantined?.classList.contains('badge--critical') === true && quarantined.getAttribute('title') === "the last refresh's outcome is uncertain, so the next refresh retries it, and a re-pair settles it now",
     missing: [quarantined ? `${quarantined.className} ${quarantined.getAttribute('title')}` : 'no quarantined badge'],
   });
   const coolingCard = [...m.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Cooling down');
