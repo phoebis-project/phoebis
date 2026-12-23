@@ -4,14 +4,14 @@ import { type Followed, followPages, merged, type Overrun, type Paging, pagingFo
 import { armPoll, counted, readQuiet, type Streak, streakFailed, streakLanded, useLatest } from '@/lib/hooks';
 
 /**
- * The auto reload poll both logs run: every `intervalMs` while the tab is visible, the page's `paused` is false and the
- * first page shows, read the newest pages up to now over the rows shown under `address` (the followed rows it holds,
- * else the list's), merge them under the fresh tint, keep an overrun's cursor with its poll's end, and toast a failing
- * streak once. When a wait ends a full interval after the last answer, the poll reads at once. A tick or such a read
- * that finds a poll of the hook still out is skipped, and so is one while no rows show under `address` and the list's
- * read has not failed, since the list's own read is then still out. The caller hands in the list's last answer, its
- * error and its paging state, and reads back the rows to draw, the error to show, the pager's next cursor and the
- * pager's Next handler, so nothing the caller passes depends on the hook's own state.
+ * The auto reload poll both logs run: every `intervalMs` while the polls do not rest (`pollsRest`), the page's `paused`
+ * is false and the first page shows, read the newest pages up to now over the rows shown under `address` (the followed
+ * rows it holds, else the list's), merge them under the fresh tint, keep an overrun's cursor with its poll's end, and
+ * toast a failing streak once. When a wait ends a full interval after the last answer, the poll reads at once. A tick
+ * or such a read that finds a poll of the hook still out is skipped, and so is one while no rows show under `address`
+ * and the list's read has not failed, since the list's own read is then still out. The caller hands in the list's last
+ * answer, its error and its paging state, and reads back the rows to draw, the error to show, the pager's next cursor
+ * and the pager's Next handler, so nothing the caller passes depends on the hook's own state.
  *
  * A list that answers `landedThrough` runs the poll under a watermark: every page of a poll reads the rows written
  * after it (`read`'s `landedAfter`), the list's own stamp first and then each poll's first page's, so a request that
@@ -32,14 +32,14 @@ export function useFollow<R>(input: {
   intervalMs: number;
   list: { landedThrough?: number; nextCursor: string | null; rows: R[] } | null;
   next: (cursor: string, to?: number) => void;
-  /** The page's own pause (an open drawer). A cursor page and a hidden tab are the hook's. */
+  /** The page's own pause (an open drawer). A cursor page and the rest of the polls are the hook's. */
   paused: boolean;
   read: (cursor: string | undefined, to: number, landedAfter?: number) => Promise<{ landedThrough?: number; nextCursor: string | null; rows: R[] }>;
   stale: boolean;
 }): { count: string; error: string | null; fresh: Set<string>; goNext: () => void; nextCursor: string | null; overrun: Overrun | null; rows: R[]; setFollowed: Dispatch<SetStateAction<Followed<R> | null>> } {
   const { address, compare, cursor, error, fixedEnd, identity, intervalMs, list, next, paused, read, stale } = input;
   const [followed, setFollowed] = useState<Followed<R> | null>(null);
-  // The tint marks what the last poll brought, or after the tab's return what its read and the tick after it brought,
+  // The tint marks what the last poll brought, or after a rest what the read at its end and the tick after it brought,
   // and with auto reload off no poll follows to take it away.
   const [intervalSeen, setIntervalSeen] = useState(intervalMs);
   if (intervalSeen !== intervalMs) {
@@ -79,8 +79,8 @@ export function useFollow<R>(input: {
     // An answer that lands once the poll has stopped would tint rows no later poll clears.
     const armed = { alive: true };
     const failures = streak.current;
-    // The rows the tab's return read brought. The interval keeps its phase, so its next tick can follow that read
-    // within milliseconds and bring nothing, and that tick's answer keeps their tint beside its own rows.
+    // The rows the read at the end of a rest brought. The interval keeps its phase, so its next tick can follow that
+    // read within milliseconds and bring nothing, and that tick's answer keeps their tint beside its own rows.
     let kept: { for: string; rows: Set<string> } | null = null;
     const poll = (returned = false) => {
       const { address: polled, compare: order, fixedEnd, identity: identify, list, mark: landedAfter, read: reader, shown: start, standIn: standing } = latest.current;
@@ -142,7 +142,7 @@ export function useFollow<R>(input: {
         },
       );
     };
-    // Only the tab's return read keeps its tint through the tick after it.
+    // Only the read at the end of a rest keeps its tint through the tick after it.
     const disarm = armPoll(intervalMs, poll, () => out.current === 0 && (latest.current.shown !== null || latest.current.failed), () => lastAnswered.current);
     return () => {
       armed.alive = false;
