@@ -441,7 +441,12 @@ ledger at schema 13. Both refuse to open a file a newer build wrote: the registr
 registry a pre-release build wrote with phoebis init`, and the ledger with the same words, `ledger` in place of
 `registry`. `phoebis check-config` reads both versions read-only, taking no lock, and refuses first with the same
 sentence under `reading the registry at {path}` or `reading the ledger at {path}`. Returning to an older binary after an
-upgrade therefore means restoring from the backup, not downgrading the binary in place.
+upgrade therefore means restoring from the backup, not downgrading the binary in place. The registry runs its migrations
+before it proves the storage key, so a start that is refused because its key does not open the registry has already
+moved the registry to the new build's schema, and a return to the older binary then takes the backup. A key file that
+the start cannot read is refused before the registry is opened and moves no schema. `phoebis check-config` proves the
+key and migrates nothing, so running it ahead of the restart, as step 2 of the list above does, finds a wrong key while
+the older binary can still open the file.
 
 The first start of a build can walk the ledger's retained requests before it opens the listeners, to count them again
 under a fold rule that the build adds or under prompt-length thresholds that its price list moves. The log names the
