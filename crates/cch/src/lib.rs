@@ -1,4 +1,8 @@
 //! The Claude Code billing-header hash (`cch=xxxxx;`) that must be recomputed after any body edit.
+//!
+//! The crate also holds the scanner that the relay's body edits use. It finds and reads members in the raw bytes of a
+//! JSON body and gives their spans, so an edit changes the bytes that it means and leaves each other byte as the client
+//! sent it.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
