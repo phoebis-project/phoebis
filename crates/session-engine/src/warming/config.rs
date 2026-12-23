@@ -51,7 +51,8 @@ pub struct KeepalivePolicy {
     /// The idle window of the main conversation, taken as set, above the recipe's break-even too. 0 resolves to the
     /// break-even.
     pub max_idle_seconds: u64,
-    /// How long a park on a background command or a subagent is probed. `None` is the recipe's break-even.
+    /// How long a park on a background command or a subagent is probed, and how long a busy subagent is probed from
+    /// its last real request. `None` is the recipe's break-even.
     pub max_parked_seconds: Option<u64>,
     /// A park on a scheduled wakeup is probed while the wake is at most this far away. `None` is the recipe's
     /// break-even.
