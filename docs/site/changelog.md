@@ -9,6 +9,9 @@ the first release, 0.1.0.
   ([API reference](api-reference.md)), where the releases up to 0.5.4 answer `access.admin_configured`, which reads
   true on every router, since a start without the admin secret is refused. A client whose decoder requires the member
   drops it. The About card of the Settings page loses its Admin secret line ([Settings](console.md#settings)).
+- A "Log out" that the router did not carry out keeps the console's view open with a toast that says this browser is
+  still logged in ([The shell](console.md#the-shell)), where the releases up to 0.5.4 show the login screen while the
+  session stays valid.
 
 ## 0.5.4
 

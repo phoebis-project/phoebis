@@ -114,13 +114,15 @@ export const quietly = <T>(fn: () => T): T => within({ ...ambient, quiet: true }
 export const abortable = <T>(signal: AbortSignal | null, fn: () => T): T => within({ ...ambient, signal }, fn);
 
 /**
- * The sessions that ended or started so far: each end and each login raise it. A call notes it as it starts, so its 401
- * ends the session that sent it alone, and the 401 of a call sent between two sessions ends neither.
+ * The sessions that ended or started so far: the router's 204 to a logout, an accepted login and a 401 that ends the
+ * session raise it. A call notes it as it starts, so its 401 ends the session that sent it alone, and the 401 of a call
+ * sent between two sessions ends neither. A failed logout leaves it, so the 401 of a call that the logout overtook
+ * still ends the kept session.
  */
 let sessionsEnded = 0;
 
-/** `HttpApi.logout` calls it once its `DELETE` settles, whether the router answered or not, and `HttpApi.login` once
- *  the router accepts its `POST`, so the calls of the session that the login starts note a count of their own. */
+/** `HttpApi.logout` calls it at the router's 204 alone, and `HttpApi.login` once the router accepts its `POST`, so the
+ *  calls of the session that the login starts note a count of their own. */
 function sessionEnded(): void {
   sessionsEnded += 1;
 }
@@ -169,8 +171,9 @@ async function withinDeadline<T>(read: (signal: AbortSignal) => Promise<T>, call
  * `report` names the failure hooks a call runs, `'all'` by default. `'quiet'` keeps a failure from the shell's toast
  * for a read that draws its own failed state and repeats on a schedule, which would otherwise toast once per tick, and
  * a 401 still returns the console to the login. `'none'` runs none of the failure hooks, the 401's included, for the
- * login screen, which draws every refusal of its own call: the shell that would toast one mounts only after the next
- * login succeeds, where it would report a failure the operator has already read.
+ * callers that report their own refusals: the login screen, which draws every refusal of its own call, since the shell
+ * that would toast one mounts only after the next login succeeds, where it would report a failure the operator has
+ * already read, and the logout, whose refusal the session provider toasts over the kept view.
  */
 export async function call<T = unknown>(method: string, path: string, body?: unknown, { report = 'all' }: { report?: 'all' | 'none' | 'quiet' } = {}): Promise<T> {
   // Read before the first await: the context's window is synchronous, and the report comes after the answer.
@@ -362,7 +365,11 @@ export class HttpApi implements Api {
     if (!me) throw new SessionNotKept();
     return me;
   };
-  logout = () => call<void>('DELETE', '/admin/session').finally(sessionEnded);
+  logout = async (): Promise<void> => {
+    const answered = await call<unknown>('DELETE', '/admin/session', undefined, { report: 'none' });
+    if (answered !== undefined) throw new ApiError(0, 'DELETE /admin/session did not answer 204', null, '/admin/session');
+    sessionEnded();
+  };
   pauseAccount = (accountId: string) => call<void>('POST', `/admin/accounts/${enc(accountId)}/pause`);
   readLimitResets = async (accountId: string) => d.decodeLimitResetsRead(await call('POST', `/admin/accounts/${enc(accountId)}/limit-resets/read`, undefined, DIALOG_WRITE));
   refreshUsage = async (accountId: string) => {

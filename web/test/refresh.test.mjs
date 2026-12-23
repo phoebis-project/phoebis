@@ -537,13 +537,13 @@ test('a reload settles when its read lands and not before', async () => {
 });
 
 /**
- * Under the session provider: the toast queue at each render, beside the session's id, its `notify` and a row's
- * `useRun`.
+ * Under the session provider: the toast queue at each render, beside the session's id, its `logout`, its `notify` and a
+ * row's `useRun`. It draws an element, since the last entry of `seen` outlives an unmount.
  */
 function QueueProbe({ seen }) {
-  const { notify, sessionId } = useSession();
-  seen.push({ notify, queue: useToastQueue(), run: useRun(() => undefined), sessionId });
-  return null;
+  const { logout, notify, sessionId } = useSession();
+  seen.push({ logout, notify, queue: useToastQueue(), run: useRun(() => undefined), sessionId });
+  return h('p', { className: 'probe' });
 }
 
 const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
@@ -551,7 +551,8 @@ const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototy
 /**
  * `QueueProbe` under the session provider, its session read answered: the queue's messages and kinds, the id of the
  * toast on screen, a page's confirmation through `notify`, a row's write through `useRun`, a failed call of a route,
- * which the provider's transport hooks queue, and a login through the login screen, with the session it starts.
+ * which the provider's transport hooks queue, a login through the login screen, with the session it starts, a logout,
+ * and whether the provider still draws its children.
  */
 async function toastQueue() {
   api.getSession = async () => ({ persistent: false, sessionId: 'session' });
@@ -579,7 +580,13 @@ async function toastQueue() {
       act(() => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Log in').click());
       await settled();
     },
+    logOut: async () => {
+      const leaving = seen.at(-1).logout();
+      await settled();
+      await leaving;
+    },
     messages: () => seen.at(-1).queue.map((t) => t.message),
+    mounted: () => container.querySelector('.probe') !== null,
     notify: (message) => act(() => seen.at(-1).notify(message)),
     pairs: () => seen.at(-1).queue.map((t) => [t.kind, t.message]),
     run: async (action, done) => {
@@ -667,6 +674,14 @@ test('a write that useRun sees refused with 401 leaves no toast for the session 
     api.login = async () => ({ persistent: false, sessionId: 'next' });
     await queue.logIn('admin');
     assert.deepEqual([queue.sessionId(), queue.pairs()], ['next', []], 'the session that the login starts shows none of the toasts queued for the one that ended');
+  }));
+
+test('a logout that the router did not answer keeps the view open, with one failure that says so', () =>
+  withToastQueue(async (queue) => {
+    globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
+    await queue.logOut();
+    assert.equal(queue.mounted(), true, 'the session still stands, so its view stays drawn');
+    assert.deepEqual(queue.pairs(), [['failure', 'Log out failed, so this browser is still logged in: fetch failed']]);
   }));
 
 test('the frozen harness clock fires timers only on tick, each at its deadline', async () => {

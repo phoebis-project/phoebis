@@ -8,6 +8,7 @@ import { messageOf } from '@/lib/format';
 export interface SessionState {
   /** Ends the dwell of the toast with this id, so the next one in the queue shows. */
   done: (id: number) => void;
+  /** Never rejects: a logout that the router did not carry out keeps the session and queues a failure. */
   logout: () => Promise<void>;
   /** Puts a page's message on the shell's queue as a confirmation. */
   notify: (message: string) => void;
@@ -98,11 +99,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     try {
       await api.logout();
-    } finally {
-      setNotice(null);
-      setProbe('none');
+    } catch (e) {
+      notifyFailure(`Log out failed, so this browser is still logged in: ${messageOf(e)}`);
+      return;
     }
-  }, []);
+    setNotice(null);
+    setProbe('none');
+  }, [notifyFailure]);
 
   const session = sessionOf(probe);
   const value = useMemo<SessionState | null>(

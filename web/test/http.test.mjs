@@ -50,6 +50,33 @@ test('a 401 that answers a read sent before a logout calls no unauthorized hook'
   assert.equal(unauthorized, 0);
 });
 
+test('a 401 that answers a read sent before a logout that got no 204 calls the unauthorized hook', async () => {
+  let unauthorized = 0;
+  setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
+  let logout = new Response('{"error":"ledger locked"}', { status: 500 });
+  let answer;
+  globalThis.fetch = (url) => (url === '/admin/session' ? Promise.resolve(logout) : new Promise((resolve) => { answer = resolve; }));
+  const refused = call('GET', '/admin/keys');
+  await assert.rejects(new HttpApi().logout(), (e) => e instanceof ApiError && e.status === 500);
+  answer(new Response('{"error":"no session"}', { status: 401 }));
+  await assert.rejects(refused, (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(unauthorized, 1, 'the refused logout kept the session, so the 401 ends it');
+  logout = new Response('{}', { status: 200 });
+  const unproven = call('GET', '/admin/keys');
+  await assert.rejects(new HttpApi().logout(), (e) => e instanceof ApiError && e.status === 0);
+  answer(new Response('{"error":"no session"}', { status: 401 }));
+  await assert.rejects(unproven, (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(unauthorized, 2, 'a 200 is no logout of the router, so the 401 ends the session');
+});
+
+test('a logout refused with 401 rejects and calls no unauthorized hook', async () => {
+  let unauthorized = 0;
+  setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
+  stub(() => answer(401, { error: 'no admin session' }));
+  await assert.rejects(new HttpApi().logout(), (e) => e instanceof ApiError && e.status === 401);
+  assert.equal(unauthorized, 0);
+});
+
 test('a 401 that answers a read sent between a logout and the next login calls no unauthorized hook', async () => {
   let unauthorized = 0;
   setHooks({ onFailure: () => undefined, onForbidden: () => undefined, onRecovered: () => undefined, onUnauthorized: () => { unauthorized += 1; } });
