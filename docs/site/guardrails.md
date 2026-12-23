@@ -142,8 +142,12 @@ named before any other fault of a condition.
 
 `equals` compares bytes, case-sensitive, so a case-insensitive match is `matches` with `(?i)`. `absent` holds where the
 subject reads nothing and `present` where it reads anything. `matches` runs the pattern as an unanchored search, so a
-pattern that means the start of the text anchors itself with `^`. A `header` condition's `name` is stored as written and
-matched without regard to case, and it must be a header token, 1 to 128 bytes of letters, digits and the punctuation
+pattern that means the start of the text anchors itself with `^`. An unanchored pattern that finds no match has scanned
+the whole text its subject reads, on the thread that serves the request, so a pattern over a long conversation adds its
+scan to each request of the keys that the guardrail covers. A `^` at the head of the whole pattern bounds the search to
+the start of the text, and a condition on a subject that runs earlier, such as `request_class`, spares the scan on each
+request that fails it (the order closes this section). A `header` condition's `name` is stored as written and matched
+without regard to case, and it must be a header token, 1 to 128 bytes of letters, digits and the punctuation
 ``!#$%&'*+.^_`|~-``, since a name outside that set can never arrive. A `kind` condition compares against one of its two
 words, which the dialog offers as Inference and Count tokens. The agent type, the request class and the user agent take
 one value: a request that carries one of them on more than one line, or with a value that is not visible ASCII, is
