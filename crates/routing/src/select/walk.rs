@@ -984,15 +984,15 @@ impl<'a> Walk<'a, '_> {
                     return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
                 }
                 // A request bound by web search results or advisor results alone on an account that a line closes to it
-                // goes on to the spent rule with its pin, as one whose account cannot serve goes on below, so it can move
-                // at the price of its results. A request that reads no line renews: a fast one handed on would meet the
-                // drain and shed rules, which skip a count, a probe and a bound follower alone.
+                // goes on to the spent rule with its pin, as one whose account cannot serve goes on below, so it can
+                // move at the price of its results. A request that reads no line renews: a fast one handed on would
+                // meet the drain and shed rules, which skip a count, a probe and a bound follower alone.
                 let closed = request.portability == Portability::Release
                     && pool.shedding.migrate_when_spent
                     && pinned_close.is_some();
                 if !closed {
-                    // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read
-                    // writes the account's entry and can open its slowed span.
+                    // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the
+                    // read writes the account's entry and can open its slowed span.
                     if !(request.count || request.probe.is_some() || pin_step.follows_bound) {
                         rec.slow_down =
                             slow_down_read(state, snapshot, pool, &current.account_id, request.now);
@@ -1022,8 +1022,9 @@ impl<'a> Walk<'a, '_> {
                 rec.step("bound", "passed", vec![account_fact(&current.account_id)]);
             } else {
                 let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
-                // An account that the request's candidates no longer hold serves no request of this key when its cooldown
-                // ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the account itself.
+                // An account that the request's candidates no longer hold serves no request of this key when its
+                // cooldown ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the
+                // account itself.
                 let end = if pin_step.serves {
                     own.as_ref().and_then(Obstacle::until)
                 } else {
@@ -1052,10 +1053,10 @@ impl<'a> Walk<'a, '_> {
         if handed_on {
             own = pin_step.own_key.clone().map_or(Own::None, Own::Stale);
         }
-        // Past the idle expiry or a release at a client error the account that holds the state answers for a bound request
-        // as a live pin's account does above: with its own obstacle outside the eligible set, and with the spent window's
-        // or the line's answer inside it where `spent_fence` refuses the request. The row or the record stays, so the bind
-        // keeps its start at the pin's last use.
+        // Past the idle expiry or a release at a client error the account that holds the state answers for a bound
+        // request as a live pin's account does above: with its own obstacle outside the eligible set, and with the
+        // spent window's or the line's answer inside it where `spent_fence` refuses the request. The row or the record
+        // stays, so the bind keeps its start at the pin's last use.
         if let Some(account_id) = directed.bound {
             let exhaustion = if directed.bound_to.is_none() {
                 let own = own_obstacle(state, snapshot, pool, request, account_id);
