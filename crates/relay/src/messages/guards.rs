@@ -70,14 +70,19 @@ impl Drop for EndGuard {
             at: (self.clock)(),
             cause: self.cause,
         };
-        // A control fact takes a slot behind whatever waits in the mailbox, the request's own selection included, so
-        // a booking lands before the release that follows it.
-        if let Err(report) = self.router.try_report(report) {
-            let router = self.router.clone();
-            self.bodies.spawn(async move {
-                router.report(*report).await;
-            });
-        }
+        report_on(&self.router, &self.bodies, report);
+    }
+}
+
+/// Sends a guard's report from its drop, on a task of `bodies` where the mailbox is full.
+fn report_on(router: &RouterHandle, bodies: &TaskTracker, report: Report) {
+    // A control fact takes a slot behind whatever waits in the mailbox, the request's own selection included, so a
+    // booking lands before the release that follows it.
+    if let Err(report) = router.try_report(report) {
+        let router = router.clone();
+        bodies.spawn(async move {
+            router.report(*report).await;
+        });
     }
 }
 
@@ -147,25 +152,53 @@ impl Drop for HeadEntry {
 /// of the leg. A leg that hands the request to another leg leaves the entry `false`, so a waiter held for the next
 /// landing's mark waits for that leg's head.
 pub(super) struct HeadGuard {
-    pub(super) bodies: TaskTracker,
-    pub(super) clock: Clock,
-    pub(super) heads: Arc<Heads>,
-    pub(super) router: RouterHandle,
-    pub(super) request_id: String,
-    pub(super) attempt: u32,
-    pub(super) sent: bool,
-    pub(super) goes_on: bool,
+    bodies: TaskTracker,
+    clock: Clock,
+    heads: Arc<Heads>,
+    router: RouterHandle,
+    request_id: String,
+    attempt: u32,
+    state: HeadState,
+}
+
+/// Where a leg stands with its head.
+enum HeadState {
+    /// The leg's answer is not final.
+    Waiting,
+    /// The leg's answer is final and its `Head` is reported.
+    Answered,
+    /// The leg handed the request to another leg.
+    HandedOn,
 }
 
 impl HeadGuard {
+    pub(super) fn waiting(
+        router: RouterHandle,
+        bodies: TaskTracker,
+        clock: Clock,
+        heads: Arc<Heads>,
+        request_id: String,
+        attempt: u32,
+    ) -> HeadGuard {
+        HeadGuard {
+            router,
+            bodies,
+            clock,
+            heads,
+            request_id,
+            attempt,
+            state: HeadState::Waiting,
+        }
+    }
+
     /// The leg's answer is final at `at`, and no later head comes on this leg. The waiters wake first and the routing
     /// clears the mark second, so a woken request that selects again finds the mark cleared or carries its hold past a
     /// standing one.
     pub(super) fn arrived(&mut self, at: i64) {
-        if self.sent {
+        if matches!(self.state, HeadState::Answered) {
             return;
         }
-        self.sent = true;
+        self.state = HeadState::Answered;
         self.answered();
         self.report(at);
     }
@@ -173,7 +206,9 @@ impl HeadGuard {
     /// The leg hands the request to another leg: the entry reads `false` until that leg's answer is final, and the
     /// drop reports this leg's end without reading `true`.
     pub(super) fn goes_on(&mut self) {
-        self.goes_on = true;
+        if matches!(self.state, HeadState::Waiting) {
+            self.state = HeadState::HandedOn;
+        }
         if let Some(sender) = self
             .heads
             .lock()
@@ -201,23 +236,16 @@ impl HeadGuard {
             attempt: self.attempt,
             at,
         };
-        // A control fact takes a slot of its own, as the end report does.
-        if let Err(report) = self.router.try_report(report) {
-            let router = self.router.clone();
-            self.bodies.spawn(async move {
-                router.report(*report).await;
-            });
-        }
+        report_on(&self.router, &self.bodies, report);
     }
 }
 
 impl Drop for HeadGuard {
     fn drop(&mut self) {
-        if self.sent {
-            return;
-        }
-        if !self.goes_on {
-            self.answered();
+        match self.state {
+            HeadState::Answered => return,
+            HeadState::HandedOn => {}
+            HeadState::Waiting => self.answered(),
         }
         self.report((self.clock)());
     }

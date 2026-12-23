@@ -6,11 +6,9 @@ use std::sync::Arc;
 use axum::http::HeaderMap;
 use phoebis_bus::Kind;
 use phoebis_guardrails::{evaluate_all, CompiledGuardrail, Evaluation, HeaderLookup, RequestFacts};
-use phoebis_routing::{
-    ChainFacts, LaneFacts, RefusalFacts, RefusedRequest, RegistrySnapshot, RequestFlags,
-};
+use phoebis_routing::{RefusalFacts, RegistrySnapshot};
 
-use super::{Identified, Relay, LOG_TARGET};
+use super::{refused_request, Identified, Relay, LOG_TARGET};
 use crate::casing::OriginalHead;
 use crate::errors::{relay_failure, Failure, GUARDRAIL_BLOCKED};
 use crate::facts::ClientHints;
@@ -21,12 +19,6 @@ use crate::RelayError;
 /// The live request's headers as the guardrail evaluator reads them: each line under a name among the lines that the
 /// outbound head is built from, absent where the request carries none, and never unknown.
 struct HeaderMapLookup<'a>(Vec<(&'a str, &'a str)>);
-
-impl<'a> HeaderMapLookup<'a> {
-    fn new(caller: &'a HeaderMap, original: Option<&'a OriginalHead>) -> Self {
-        HeaderMapLookup(sent_lines(caller, original))
-    }
-}
 
 impl HeaderLookup for HeaderMapLookup<'_> {
     fn values(&self, name: &str) -> Option<Vec<&str>> {
@@ -48,7 +40,7 @@ pub(super) fn evaluation(
     if kind == Kind::Probe || set.is_empty() {
         return Evaluation::default();
     }
-    let lookup = HeaderMapLookup::new(headers, original);
+    let lookup = HeaderMapLookup(sent_lines(headers, original));
     let user_agent = crate::identity::user_agent_of(headers).map(phoebis_bus::user_agent_cut);
     let request = RequestFacts {
         kind: kind.as_str(),
@@ -104,30 +96,14 @@ impl Relay {
         // drift and contract refusals do. The record is try-sent, so a full router queue drops it rather than
         // delaying the 403.
         self.router.record_refusal(
-            RefusedRequest {
-                request_id: trace.request_id.clone(),
-                attempt: 1,
-                seq: 1,
-                at: (self.clock)(),
-                key_id: key.id.clone(),
-                key_generation: key.created_at,
-                agent_id: identity.agent_id.clone(),
-                parent_agent_id: None,
-                session_id: identity.session_id.clone(),
-                request_class: hints.request_class.clone(),
-                canonical_model: identity.canonical_model.clone(),
-                lane: LaneFacts::default(),
-                flags: RequestFlags {
-                    count: trace.kind == Kind::CountTokens,
-                    probe: trace.kind == Kind::Probe,
-                    ..RequestFlags::default()
-                },
-                chain: ChainFacts::default(),
-                attempted: Vec::new(),
-                holds: Vec::new(),
-                client: identity.class,
-                client_version: client_version.map(str::to_string),
-            },
+            refused_request(
+                trace,
+                key,
+                identity,
+                hints.request_class.as_deref(),
+                client_version,
+                (self.clock)(),
+            ),
             RefusalFacts {
                 kind: "guardrail",
                 code: GUARDRAIL_BLOCKED,

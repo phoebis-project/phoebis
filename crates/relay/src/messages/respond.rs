@@ -904,9 +904,7 @@ impl Relay {
         if ctx.admitted.trace.kind == Kind::CountTokens {
             return None;
         }
-        // The contract refuses a request without a session id at admission, before this path, so one that reached it
-        // would send no conversation or usage report rather than panic.
-        let root = ctx.admitted.identity.session_id.clone()?;
+        let root = ctx.admitted.session_id.to_string();
         // An auxiliary request leaves no content entry: the client's quota probe has one message every probe of
         // the key shares, so an entry under it would read the next session's probe as a fork of this one. Its
         // static boundaries still land, a cache of their own the next probe of the same shape reads.

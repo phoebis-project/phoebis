@@ -8,7 +8,7 @@ use phoebis_store::ApiKeyRow;
 use phoebis_transport::TransportError;
 
 use super::trace::{client_facts, Observed, Trace};
-use super::{relay_outcome, with_outcome, Admitted, Relay, RelayOutcome};
+use super::{relay_outcome, with_outcome, Admitted, Identified, Relay, RelayOutcome};
 use crate::chains::Chains;
 use crate::errors::Failure;
 use crate::facts::ClientHints;
@@ -140,7 +140,24 @@ impl Relay {
             refusal,
             Some(admitted.key),
             Some(admitted.identity),
-            admitted.client_version.as_deref(),
+            Some(admitted.client_version),
+        )
+        .await
+    }
+
+    /// A refusal between the request's observation and its first selection, ahead of any wire attempt.
+    pub(super) async fn refused_identified(
+        &self,
+        request: &Identified<'_>,
+        refusal: impl Into<LocalRefusal>,
+    ) -> Response {
+        self.refused(
+            request.trace,
+            0,
+            refusal,
+            Some(request.key),
+            Some(request.identity),
+            request.client_version,
         )
         .await
     }

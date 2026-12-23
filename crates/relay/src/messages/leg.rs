@@ -165,11 +165,7 @@ impl LegBuild<'_> {
         // it forked from. A fork that regenerated its parent's tail holds its answer in the memory alone, as
         // the shared boundary keeps the parent's. The session memory's last id is the fallback, as a first
         // turn after a compaction or a model switch has no boundary to match.
-        let own_root = admitted
-            .identity
-            .session_id
-            .as_deref()
-            .expect("the contract admits no request without a session id");
+        let own_root = admitted.session_id;
         let predecessor_under = |root: &str| {
             relay.router.predecessor(&PredecessorQuery {
                 canonical_model: &admitted.identity.canonical_model,
@@ -565,15 +561,15 @@ impl Relay {
         let mut stripped: Vec<Injected> = Vec::new();
         // Built before the pass loop, so every pass of the leg shares it and a pass that continues drops nothing, with
         // the attempt the selection wrote the landing's mark under. A count carries no mark.
-        let mut leg_head = (admitted.trace.kind != Kind::CountTokens).then(|| HeadGuard {
-            bodies: self.bodies.clone(),
-            clock: self.clock.clone(),
-            heads: self.heads.clone(),
-            router: self.router.clone(),
-            request_id: admitted.trace.request_id.clone(),
-            attempt: u32::from(*attempt) + 1,
-            sent: false,
-            goes_on: false,
+        let mut leg_head = (admitted.trace.kind != Kind::CountTokens).then(|| {
+            HeadGuard::waiting(
+                self.router.clone(),
+                self.bodies.clone(),
+                self.clock.clone(),
+                self.heads.clone(),
+                admitted.trace.request_id.clone(),
+                u32::from(*attempt) + 1,
+            )
         });
 
         loop {

@@ -11,8 +11,7 @@ use crate::headers::CredentialKind;
 /// beside the credential generation, since a deleted and recreated id and a disconnected and reconnected one both
 /// restart the generation at 1, and an entry keyed on the generation alone would serve the old holder's secret.
 pub(super) struct SecretEntry {
-    incarnation: u64,
-    lifecycle_generation: u64,
+    sign_in: (u64, u64),
     generation: u64,
     secret: Secret,
 }
@@ -146,8 +145,7 @@ impl Relay {
             .expect(SECRETS_POISONED)
             .get(&account.id)
             .filter(|entry| {
-                entry.incarnation == account.incarnation
-                    && entry.lifecycle_generation == account.lifecycle_generation
+                entry.sign_in == account.sign_in()
                     && expected.is_none_or(|expected| entry.generation >= expected)
             })
             .map(|entry| (Secret::new(entry.secret.expose()), entry.generation));
@@ -170,16 +168,13 @@ impl Relay {
         };
         // A read that lost a race to a newer one of the same holder would put the older key back.
         let newer = secrets.get(&account.id).is_some_and(|entry| {
-            entry.incarnation == account.incarnation
-                && entry.lifecycle_generation == account.lifecycle_generation
-                && entry.generation > generation
+            entry.sign_in == account.sign_in() && entry.generation > generation
         });
         if !newer {
             secrets.insert(
                 account.id.clone(),
                 SecretEntry {
-                    incarnation: account.incarnation,
-                    lifecycle_generation: account.lifecycle_generation,
+                    sign_in: account.sign_in(),
                     generation,
                     secret: Secret::new(secret.expose()),
                 },

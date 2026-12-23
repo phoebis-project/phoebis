@@ -4,12 +4,13 @@
 use axum::http::HeaderMap;
 use phoebis_bus::Kind;
 use phoebis_cch::{Stamp, TopLevelMembers};
-use phoebis_routing::{ChainFacts, LaneFacts, RefusalFacts, RefusedRequest, RequestFlags};
+use phoebis_routing::{RefusalFacts, RefusedRequest, RequestFlags};
 use phoebis_store::ApiKeyRow;
 
 use super::answer::LocalRefusal;
+use super::contract::Contracted;
 use super::trace::Trace;
-use super::{user_agent, Identified, Probe, Relay, LOG_TARGET};
+use super::{refused_request, user_agent, Identified, Probe, Relay, LOG_TARGET};
 use crate::body::{drift_of, stamp_of, version_drift, VersionCheck};
 use crate::errors::{drift_words, relay_failure};
 use crate::facts::{AttributionLine, BodyFacts};
@@ -18,20 +19,17 @@ use crate::memory::MemoryKey;
 use crate::stream::TurnClass;
 use crate::{DriftKind, RelayError};
 
-/// The restoration facts computed once at admission: the client version the wire already named, the
-/// version-suffix code units, the prompt id the client's header names, and where the previous request id comes from.
-/// An inference's id is not here because it is per-account, looked up in the failover loop against the account each
-/// attempt actually tries. A probe's is the value that its marker carries, and the probe reads no session memory for
-/// it, since the answer of its turn recorded the turn's own request id on the account.
+/// The restoration facts computed once at admission: the prompt id the client's header names and where the previous
+/// request id comes from. An inference's id is not here because it is per-account, looked up in the failover loop
+/// against the account each attempt actually tries. A probe's is the value that its marker carries, and the probe reads
+/// no session memory for it, since the answer of its turn recorded the turn's own request id on the account.
 pub(super) struct RestoreContext {
-    cli_version: String,
     /// Whether this request takes the `x-claude-1p-request-class` line of the pinned build's first-party head, by its
     /// class and its client's version. Each leg writes it where its account has not refused it.
     pub(super) request_class_header: bool,
     /// Whether this request takes the `tool-provenance-2026-10-26` beta of the pinned build's first-party head, by its
     /// class and its client's version. Each OAuth leg writes it where its account has not refused it.
     pub(super) tool_provenance_beta: bool,
-    prompt_units: Vec<[u16; 3]>,
     pub(super) prompt_id: Option<String>,
     /// Where the leg's `cc_prev_req` value comes from, read once at admission: the session memory on an inference of
     /// a class that takes the field (the conversation classes and the conversation-shaped forks), the marker's value on
@@ -72,18 +70,23 @@ impl Relay {
     pub(super) async fn restoration(
         &self,
         request: &Identified<'_>,
+        contracted: Contracted<'_>,
         facts: &BodyFacts,
         probe: Option<&Probe>,
         class: TurnClass,
     ) -> (Option<MemoryKey>, Option<RestoreContext>) {
         let Identified {
-            client_version,
             headers,
             hints,
             identity,
             key,
             trace,
+            ..
         } = *request;
+        let Contracted {
+            client_version: version,
+            session_id,
+        } = contracted;
         // A separate field from `Admitted::restore`: every client inference request of a conversation gets one, because
         // the diagnostics member the option forces names the previous answer in that conversation whoever sent it.
         // Keyed on the client's own session id, which the contract guarantees of an inference request. The key is an
@@ -94,9 +97,12 @@ impl Relay {
         // id per account, and the response half writes the upstream's `request-id` and message id back under it. What
         // lands on the billing line stays gated on `Admitted::restore` being `Some`.
         let memory_key = match trace.kind {
-            Kind::Inference => identity.session_id.as_deref().map(|session| {
-                MemoryKey::for_session(&key.id, key.created_at, session, &identity.agent_id)
-            }),
+            Kind::Inference => Some(MemoryKey::for_session(
+                &key.id,
+                key.created_at,
+                session_id,
+                &identity.agent_id,
+            )),
             _ => None,
         };
         // The one store read of the request path, ahead of the entry's write: a miss after a restart or an
@@ -109,43 +115,38 @@ impl Relay {
         // read by the same rules and leaves with what the upstream saw on the turn. A token count has no line to
         // fill, and a body without the block is relayed as sent and gets no client request id either. The contract
         // admitted the version, so it lands in the line as the client spelled it.
-        let restore = match client_version {
-            Some(version)
-                if matches!(trace.kind, Kind::Inference | Kind::Probe)
-                    && facts.line == AttributionLine::Present =>
-            {
-                // An inference looks the value up per account in the failover loop. A probe takes the value that its
-                // marker carries and reads no session memory, since the answer of its turn recorded the turn's own
-                // request id on the account, and the class rule is not read for it, since the turn's leg applied the
-                // rule before it wrote the value.
-                let prev_req = match probe {
-                    Some(probe) => probe
-                        .prev_req
-                        .clone()
-                        .map_or(PrevReqSource::Off, PrevReqSource::Kept),
-                    None if restores_prev_req(hints.request_class.as_deref(), headers) => {
-                        PrevReqSource::Memory
-                    }
-                    None => PrevReqSource::Off,
-                };
-                if let Some(key) = memory_key.as_ref() {
-                    self.memory
-                        .touch(key, hints.prompt_id.as_deref(), trace.received_at);
+        let restore = if matches!(trace.kind, Kind::Inference | Kind::Probe)
+            && facts.line == AttributionLine::Present
+        {
+            // An inference looks the value up per account in the failover loop. A probe takes the value that its
+            // marker carries and reads no session memory, since the answer of its turn recorded the turn's own
+            // request id on the account, and the class rule is not read for it, since the turn's leg applied the
+            // rule before it wrote the value.
+            let prev_req = match probe {
+                Some(probe) => probe
+                    .prev_req
+                    .clone()
+                    .map_or(PrevReqSource::Off, PrevReqSource::Kept),
+                None if restores_prev_req(hints.request_class.as_deref(), headers) => {
+                    PrevReqSource::Memory
                 }
-                // The recorded first-party heads show both items on a request of the class `main` alone, and the
-                // other classes pair the header with values that the request does not give.
-                let main = class == TurnClass::Main;
-                Some(RestoreContext {
-                    cli_version: version.to_string(),
-                    request_class_header: main
-                        && from_build(version, FIRST_PARTY_REQUEST_CLASS_FROM),
-                    tool_provenance_beta: main && from_build(version, TOOL_PROVENANCE_FROM),
-                    prompt_units: facts.prompt_units.clone(),
-                    prompt_id: hints.prompt_id.clone(),
-                    prev_req,
-                })
+                None => PrevReqSource::Off,
+            };
+            if let Some(key) = memory_key.as_ref() {
+                self.memory
+                    .touch(key, hints.prompt_id.as_deref(), trace.received_at);
             }
-            _ => None,
+            // The recorded first-party heads show both items on a request of the class `main` alone, and the
+            // other classes pair the header with values that the request does not give.
+            let main = class == TurnClass::Main;
+            Some(RestoreContext {
+                request_class_header: main && from_build(version, FIRST_PARTY_REQUEST_CLASS_FROM),
+                tool_provenance_beta: main && from_build(version, TOOL_PROVENANCE_FROM),
+                prompt_id: hints.prompt_id.clone(),
+                prev_req,
+            })
+        } else {
+            None
         };
         (memory_key, restore)
     }
@@ -169,12 +170,12 @@ impl Relay {
         let stamped = !matches!(stamp, Stamp::None);
         let client_hash = stamp.is_client_hash();
         let drifted = drift_of(raw, stamp).map_err(unreadable)?.or_else(|| {
-            let context = restore.filter(|_| stamped)?;
+            restore.filter(|_| stamped)?;
             version_drift(
                 facts.cc_version.as_deref(),
                 VersionCheck {
-                    client_version: &context.cli_version,
-                    prompt_units: &context.prompt_units,
+                    client_version: request.client_version?,
+                    prompt_units: &facts.prompt_units,
                 },
             )
         });
@@ -220,24 +221,9 @@ impl Relay {
         );
         self.router.record_refusal(
             RefusedRequest {
-                request_id: trace.request_id.clone(),
-                attempt: 1,
-                seq: 1,
-                at: (self.clock)(),
-                key_id: key.id.clone(),
-                key_generation: key.created_at,
-                agent_id: identity.agent_id.clone(),
-                parent_agent_id: None,
-                session_id: identity.session_id.clone(),
                 request_class: None,
-                canonical_model: identity.canonical_model.clone(),
-                lane: LaneFacts::default(),
                 flags: RequestFlags::default(),
-                chain: ChainFacts::default(),
-                attempted: Vec::new(),
-                holds: Vec::new(),
-                client: identity.class,
-                client_version: client_version.map(str::to_string),
+                ..refused_request(trace, key, identity, None, client_version, (self.clock)())
             },
             RefusalFacts {
                 kind: "client",

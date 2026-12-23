@@ -12,12 +12,12 @@ use crate::identity::{client_of, Client};
 use crate::RelayError;
 
 /// The key that the request runs under: a probe's by its id, a caller's by its credential header.
-pub(super) fn authenticated(
-    snapshot: &RegistrySnapshot,
+pub(super) fn authenticated<'a>(
+    snapshot: &'a RegistrySnapshot,
     probe: Option<&Probe>,
     headers: &HeaderMap,
     received_at: i64,
-) -> Result<(ApiKeyRow, Presented), Failure> {
+) -> Result<(&'a ApiKeyRow, Presented), Failure> {
     match probe {
         // Before the body, as for a caller: an unauthenticated probe never holds the request limit either. A
         // recipe retained under an earlier key of this id is that key's, so its probe never runs in the
@@ -25,7 +25,7 @@ pub(super) fn authenticated(
         Some(probe) => snapshot
             .authenticate_id(&probe.key_id, probe.key_generation, received_at)
             // A probe authenticates by key id, never by secret, so it never presents a retired one.
-            .map(|key| (key.clone(), Presented::Live))
+            .map(|key| (key, Presented::Live))
             .map_err(|refusal| {
                 tracing::debug!(
                     target: LOG_TARGET,
@@ -35,8 +35,7 @@ pub(super) fn authenticated(
                 );
                 KEY_REFUSED
             }),
-        None => resolve_key(snapshot, headers, received_at)
-            .map(|(key, presented)| (key.clone(), presented)),
+        None => resolve_key(snapshot, headers, received_at),
     }
 }
 

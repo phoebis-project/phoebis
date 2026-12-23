@@ -246,10 +246,7 @@ impl Relay {
                 key_id: key.id.clone(),
                 key_generation: key.created_at,
                 agent_id: identity.agent_id.clone(),
-                session_id: identity
-                    .session_id
-                    .clone()
-                    .expect("the contract admits no request without a session id"),
+                session_id: admitted.session_id.to_string(),
                 canonical_model: identity.canonical_model.clone(),
                 folded_model: identity.folded_model.clone(),
                 candidates: selecting.candidates.clone(),

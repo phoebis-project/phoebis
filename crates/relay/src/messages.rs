@@ -35,7 +35,8 @@ use bytes::Bytes;
 use phoebis_bus::{AutoMode, Bus, DiagnosticsSource, GuardrailMatch, Kind, Outcome};
 use phoebis_oauth::{Clock, CredentialManager};
 use phoebis_routing::{
-    CohortHold, Holder, JudgedCharge, PinnedObstacle, Portability, Presented, RouterHandle,
+    ChainFacts, CohortHold, Holder, JudgedCharge, LaneFacts, PinnedObstacle, Portability,
+    Presented, RefusedRequest, RequestFlags, RouterHandle,
 };
 use phoebis_store::{AccountKind, ApiKeyRow, MemoryStore, Store};
 use phoebis_transport::decode::{decoder, Decoder, Encoding};
@@ -642,19 +643,19 @@ impl Relay {
                     .await;
             }
         };
-        self.note_key_use(&key, presented, probe.is_some()).await;
+        self.note_key_use(key, presented, probe.is_some()).await;
         let capture_hours = snapshot
-            .body_capture_hours(&key)
+            .body_capture_hours(key)
             .min(self.limits.body_capture_max_hours);
         let client_version = crate::drift::client_version(&parts.headers);
         let retired = presented == Presented::Retired;
-        let client = match key::admitted_client(&parts.headers, &key) {
+        let client = match key::admitted_client(&parts.headers, key) {
             Ok(client) => client,
             Err(failure) => {
                 return self
                     .refused_before_body(
                         &trace,
-                        Some(&key),
+                        Some(key),
                         &parts.headers,
                         capture_hours,
                         retired,
@@ -685,7 +686,7 @@ impl Relay {
         let mut reservation = None;
         let reserved = self.reserve_read(
             &parts.headers,
-            &key,
+            key,
             trace.kind,
             &mut read_permit,
             &mut reservation,
@@ -713,7 +714,7 @@ impl Relay {
                 return self
                     .refused_before_body(
                         &trace,
-                        Some(&key),
+                        Some(key),
                         &parts.headers,
                         capture_hours,
                         retired,
@@ -757,44 +758,45 @@ impl Relay {
         let marker = facts.markers_ttl_ms.is_some()
             || (cache_ttl_policy.enabled && markerless == Markerless::TakesTheMember);
         let identified = standing.and_then(|()| identify(&parts.headers, &members, client));
+        let observation = |identity, chains, guardrail_id, guardrails| Observed {
+            auto_mode,
+            body: raw.clone(),
+            body_capture_hours: capture_hours,
+            cache_marker: marker,
+            chains,
+            client: client_facts(&parts.headers, &hints, identity, Some(&facts)),
+            fallback_digest: facts.credit_digest,
+            guardrail_id,
+            guardrails,
+            headers: &parts.headers,
+            identity,
+            inflated: true,
+            keeps_body,
+            key: Some(key),
+            presented_retired: retired,
+            shape: facts.shape.clone(),
+            stream,
+        };
         let mut identity = match identified {
             Ok(identity) => identity,
             Err(error) => {
                 drop(tree);
                 trace
-                    .observed(Observed {
-                        auto_mode,
-                        body: raw.clone(),
-                        body_capture_hours: capture_hours,
-                        cache_marker: marker,
-                        chains: &Chains::default(),
-                        client: client_facts(&parts.headers, &hints, None, Some(&facts)),
-                        fallback_digest: facts.credit_digest,
-                        guardrail_id: None,
-                        guardrails: Vec::new(),
-                        headers: &parts.headers,
-                        identity: None,
-                        inflated: true,
-                        keeps_body,
-                        key: Some(&key),
-                        presented_retired: retired,
-                        shape: facts.shape.clone(),
-                        stream,
-                    })
+                    .observed(observation(None, &Chains::default(), None, Vec::new()))
                     .await;
                 return self
                     .refused(
                         &trace,
                         0,
                         relay_failure(&error),
-                        Some(&key),
+                        Some(key),
                         None,
                         client_version.as_deref(),
                     )
                     .await;
             }
         };
-        self.place_identity(&mut identity, &key, &facts, &hints)
+        self.place_identity(&mut identity, key, &facts, &hints)
             .await;
         let class = TurnClass::of(hints.request_class.as_deref());
         crate::facts::note_entrypoint_disagreement(
@@ -805,7 +807,7 @@ impl Relay {
         // Before the facts are published and before any account is read: a block is a refusal the operator asked
         // for, so no selection, pin or window sees the request.
         let evaluation = guardrails::evaluation(
-            snapshot.guardrails_for(&key),
+            snapshot.guardrails_for(key),
             trace.kind,
             &parts.headers,
             original,
@@ -824,105 +826,48 @@ impl Relay {
             })
             .collect();
         let guardrail_id = evaluation.blocked.map(|i| guardrails[i].id.clone());
-        let client = client_facts(&parts.headers, &hints, Some(&identity), Some(&facts));
-        let classifier = client.classifier.is_some();
-        trace
-            .observed(Observed {
-                auto_mode,
-                body: raw.clone(),
-                body_capture_hours: capture_hours,
-                cache_marker: marker,
-                chains: &facts.chains,
-                client,
-                fallback_digest: facts.credit_digest,
-                guardrail_id: guardrail_id.clone(),
-                guardrails,
-                headers: &parts.headers,
-                identity: Some(&identity),
-                inflated: true,
-                keeps_body,
-                key: Some(&key),
-                presented_retired: retired,
-                shape: facts.shape.clone(),
-                stream,
-            })
-            .await;
+        let observed = observation(
+            Some(&identity),
+            &facts.chains,
+            guardrail_id.clone(),
+            guardrails,
+        );
+        let classifier = observed.client.classifier.is_some();
+        trace.observed(observed).await;
         let request = Identified {
             client_version: client_version.as_deref(),
             headers: &parts.headers,
             hints: &hints,
             identity: &identity,
-            key: &key,
+            key,
             trace: &trace,
         };
         if let Err(failure) = self.judge_block(&request, &snapshot, guardrail_id.as_deref()) {
-            return self
-                .refused(
-                    &trace,
-                    0,
-                    failure,
-                    Some(&key),
-                    Some(&identity),
-                    client_version.as_deref(),
-                )
-                .await;
+            return self.refused_identified(&request, failure).await;
         }
-        let candidates = match contract::candidates(&snapshot, &key, &identity) {
+        let candidates = match contract::candidates(&snapshot, key, &identity) {
             Ok(candidates) => candidates,
             Err(failure) => {
-                return self
-                    .refused(
-                        &trace,
-                        0,
-                        failure,
-                        Some(&key),
-                        Some(&identity),
-                        client_version.as_deref(),
-                    )
-                    .await
+                return self.refused_identified(&request, failure).await;
             }
         };
-        if let Err(refusal) = self.judge_contract(&request, &facts) {
-            return self
-                .refused(
-                    &trace,
-                    0,
-                    refusal,
-                    Some(&key),
-                    Some(&identity),
-                    client_version.as_deref(),
-                )
-                .await;
-        }
+        let contracted = match self.judge_contract(&request, &facts) {
+            Ok(contracted) => contracted,
+            Err(refusal) => {
+                return self.refused_identified(&request, refusal).await;
+            }
+        };
         if let Err(failure) = contract::judge_user_id(&identity, trace.kind) {
-            return self
-                .refused(
-                    &trace,
-                    0,
-                    failure,
-                    Some(&key),
-                    Some(&identity),
-                    client_version.as_deref(),
-                )
-                .await;
+            return self.refused_identified(&request, failure).await;
         }
         let (memory_key, restore) = self
-            .restoration(&request, &facts, probe.as_ref(), class)
+            .restoration(&request, contracted, &facts, probe.as_ref(), class)
             .await;
         let judged = self.judge_drift(&request, &members, &raw, &facts, restore.as_ref());
         let client_hash = match judged {
             Ok(client_hash) => client_hash,
             Err(refusal) => {
-                return self
-                    .refused(
-                        &trace,
-                        0,
-                        refusal,
-                        Some(&key),
-                        Some(&identity),
-                        client_version.as_deref(),
-                    )
-                    .await;
+                return self.refused_identified(&request, refusal).await;
             }
         };
         // The pool's switch alone; a request with no pool reads off. A `count_tokens` request never gets it, since
@@ -973,7 +918,7 @@ impl Relay {
             client_diagnostics,
             client_gzip,
             client_hash,
-            client_version,
+            client_version: contracted.client_version,
             credit_token_member,
             deadline,
             diagnostics,
@@ -981,7 +926,7 @@ impl Relay {
             fast: facts.shape.speed.as_deref() == Some("fast"),
             floor_held: AtomicBool::new(false),
             identity: &identity,
-            key: &key,
+            key,
             lane,
             marker,
             markerless,
@@ -994,6 +939,7 @@ impl Relay {
             raw: &raw,
             restore,
             retry_in_place: Duration::from_secs(failover.retry_in_place_seconds),
+            session_id: contracted.session_id,
             target: &target,
             thinking_diagnostics,
             trace: &trace,
@@ -1049,7 +995,7 @@ struct Admitted<'a> {
     client_gzip: bool,
     /// The client stamped a hash the drift check verified, which every leg re-signs (`NativeEdit::client_hash`).
     client_hash: bool,
-    client_version: Option<String>,
+    client_version: &'a str,
     /// The client's body carries a top-level `fallback_credit_token`. The leg's cut walks the body only then, so a body
     /// without the member skips the cut's walks and the snapshot it reads.
     credit_token_member: bool,
@@ -1103,6 +1049,8 @@ struct Admitted<'a> {
     /// The pool's `retry_in_place_seconds`: the longest throttle waited out on the same account, and the
     /// longest a held selection waits for a slot.
     retry_in_place: Duration,
+    /// The client's own session id, which the contract admits no request without.
+    session_id: &'a str,
     target: &'a str,
     /// Whether a leg asks for the thinking-binding beta, resolved at admission: the pool's `thinking_diagnostics`
     /// switch is on, the request is not a `count_tokens` request, and the body's `thinking.type` is a string other
@@ -1134,7 +1082,7 @@ impl Admitted<'_> {
             upstream_status,
             attempt,
             written,
-            self.client_version.clone(),
+            Some(self.client_version.to_string()),
             pin_epoch,
             cache_ttl_ms,
         )
@@ -1184,6 +1132,41 @@ fn relay_outcome(
         obstacle: None,
         held: trace.held(),
         judged: None,
+    }
+}
+
+/// The record of a request that admission refuses ahead of any selection.
+fn refused_request(
+    trace: &Trace,
+    key: &ApiKeyRow,
+    identity: &RequestIdentity,
+    request_class: Option<&str>,
+    client_version: Option<&str>,
+    at: i64,
+) -> RefusedRequest {
+    RefusedRequest {
+        request_id: trace.request_id.clone(),
+        attempt: 1,
+        seq: 1,
+        at,
+        key_id: key.id.clone(),
+        key_generation: key.created_at,
+        agent_id: identity.agent_id.clone(),
+        parent_agent_id: None,
+        session_id: identity.session_id.clone(),
+        request_class: request_class.map(str::to_string),
+        canonical_model: identity.canonical_model.clone(),
+        lane: LaneFacts::default(),
+        flags: RequestFlags {
+            count: trace.kind == Kind::CountTokens,
+            probe: trace.kind == Kind::Probe,
+            ..RequestFlags::default()
+        },
+        chain: ChainFacts::default(),
+        attempted: Vec::new(),
+        holds: Vec::new(),
+        client: identity.class,
+        client_version: client_version.map(str::to_string),
     }
 }
 

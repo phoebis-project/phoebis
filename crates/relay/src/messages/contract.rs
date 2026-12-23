@@ -3,15 +3,12 @@
 
 use axum::http::HeaderMap;
 use phoebis_bus::Kind;
-use phoebis_routing::{
-    resolve, Candidate, ChainFacts, LaneFacts, RefusalFacts, RefusedRequest, RegistrySnapshot,
-    RequestFlags, ResolveError,
-};
+use phoebis_routing::{resolve, Candidate, RefusalFacts, RegistrySnapshot, ResolveError};
 use phoebis_store::ApiKeyRow;
 
 use super::answer::LocalRefusal;
 use super::trace::Trace;
-use super::{user_agent, Identified, Relay, LOG_TARGET};
+use super::{refused_request, user_agent, Identified, Relay, LOG_TARGET};
 use crate::body::{RepeatedMember, UserIdForm};
 use crate::errors::{relay_failure, Failure, MODEL_NOT_ALLOWED};
 use crate::facts::BodyFacts;
@@ -23,6 +20,13 @@ use crate::{BodyMember, ContractItem, HeaderFault, RelayError};
 enum ContractBreach {
     Item(ContractItem),
     Header(&'static str, HeaderFault),
+}
+
+/// What the contract guarantees of a request that it admits.
+#[derive(Clone, Copy)]
+pub(super) struct Contracted<'a> {
+    pub(super) client_version: &'a str,
+    pub(super) session_id: &'a str,
 }
 
 /// The members of the key's pool, refused where the model rules do not allow the request's model.
@@ -59,12 +63,13 @@ pub(super) fn judge_user_id(identity: &RequestIdentity, kind: Kind) -> Result<()
 }
 
 impl Relay {
-    /// Refuses a request that lacks an item of the contract or carries a header that takes one value in a refused form.
-    pub(super) fn judge_contract(
+    /// What the contract guarantees of the request, or the refusal of one that lacks an item of the contract or carries
+    /// a header that takes one value in a refused form.
+    pub(super) fn judge_contract<'a>(
         &self,
-        request: &Identified<'_>,
+        request: &Identified<'a>,
         facts: &BodyFacts,
-    ) -> Result<(), LocalRefusal> {
+    ) -> Result<Contracted<'a>, LocalRefusal> {
         let Identified {
             client_version,
             headers,
@@ -98,7 +103,14 @@ impl Relay {
                 hints.request_class.as_deref(),
                 client_version,
             )),
-            None => Ok(()),
+            None => Ok(Contracted {
+                client_version: client_version
+                    .expect("the contract admits no request without a client version"),
+                session_id: identity
+                    .session_id
+                    .as_deref()
+                    .expect("the contract admits no request without a session id"),
+            }),
         }
     }
 
@@ -150,30 +162,14 @@ impl Relay {
             }
         };
         self.router.record_refusal(
-            RefusedRequest {
-                request_id: trace.request_id.clone(),
-                attempt: 1,
-                seq: 1,
-                at: (self.clock)(),
-                key_id: key.id.clone(),
-                key_generation: key.created_at,
-                agent_id: identity.agent_id.clone(),
-                parent_agent_id: None,
-                session_id: identity.session_id.clone(),
-                request_class: request_class.map(str::to_string),
-                canonical_model: identity.canonical_model.clone(),
-                lane: LaneFacts::default(),
-                flags: RequestFlags {
-                    count: trace.kind == Kind::CountTokens,
-                    probe: trace.kind == Kind::Probe,
-                    ..RequestFlags::default()
-                },
-                chain: ChainFacts::default(),
-                attempted: Vec::new(),
-                holds: Vec::new(),
-                client: identity.class,
-                client_version: client_version.map(str::to_string),
-            },
+            refused_request(
+                trace,
+                key,
+                identity,
+                request_class,
+                client_version,
+                (self.clock)(),
+            ),
             RefusalFacts {
                 kind: "client",
                 code: "contract",
