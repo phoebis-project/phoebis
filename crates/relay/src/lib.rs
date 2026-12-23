@@ -59,7 +59,7 @@ pub use messages::{
 pub use observe::RELAY_MISS_REASONS;
 pub use ratelimit::{retry_after, UnifiedHeaders, FAST_INPUT, FAST_OUTPUT};
 pub use serve::{
-    accept_loop, http1_builder, serve, serve_features, Accepted, Limits as ListenLimits,
+    accept_loop, http1_builder, peer_of, serve, serve_features, Accepted, Limits as ListenLimits,
     LiveAcceptor,
 };
 pub use sse::SseEvent;

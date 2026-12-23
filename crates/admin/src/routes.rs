@@ -2,11 +2,12 @@
 //! handlers.
 
 use std::collections::BTreeMap;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Bytes;
-use axum::extract::{FromRequestParts, MatchedPath, Path, Query, Request, State};
+use axum::extract::{ConnectInfo, FromRequestParts, MatchedPath, Path, Query, Request, State};
 use axum::http::header::{
     AUTHORIZATION, CONTENT_LENGTH, COOKIE, HOST, ORIGIN, SET_COOKIE, TRANSFER_ENCODING,
     X_CONTENT_TYPE_OPTIONS,
@@ -350,7 +351,11 @@ fn admit(
     }
 
     if let Some(bearer) = bearer {
-        return match state.sessions.bearer(&bearer, (state.clock)()) {
+        let peer = request
+            .extensions()
+            .get::<ConnectInfo<SocketAddr>>()
+            .map(|peer| peer.0);
+        return match state.sessions.bearer(&bearer, (state.clock)(), peer) {
             Ok(()) => {
                 request.extensions_mut().insert(Caller {
                     session_id: BEARER_SESSION_ID.to_string(),
@@ -526,21 +531,27 @@ pub(crate) struct SessionView {
     ),
     security(),
 )]
-async fn login(State(state): State<Arc<AdminState>>, headers: HeaderMap, body: Bytes) -> Response {
+async fn login(
+    State(state): State<Arc<AdminState>>,
+    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
     let Ok(input) = serde_json::from_slice::<LoginInput>(&body) else {
         return failure(StatusCode::BAD_REQUEST, "body must carry a secret");
     };
     let now = (state.clock)();
+    let peer = peer.map(|Extension(peer)| peer.0);
     let secure = browser_tls(&state, &headers);
     let login = if input.stay_logged_in {
         state
             .sessions
-            .login_persistent(&input.secret, now)
+            .login_persistent(&input.secret, now, peer)
             .map(|token| kept_cookie(&token, secure))
     } else {
         state
             .sessions
-            .login(&input.secret, now)
+            .login(&input.secret, now, peer)
             .map(|cookie| session_cookie(&cookie, None, secure))
     };
     match login {

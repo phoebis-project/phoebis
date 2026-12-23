@@ -298,3 +298,43 @@ async fn a_bearer_mutation_names_the_bearer_credential_and_no_secret() {
         "the log holds the bearer: {text}"
     );
 }
+
+/// Five failures fill the throttle's window, so the log names each of them and the throttle's start once, and the two
+/// attempts that the throttle refuses add no line.
+#[tokio::test]
+async fn seven_wrong_secrets_leave_five_refusals_and_one_throttle_line() {
+    let captured = Captured::default();
+    let _guard = fake_upstream::install(&captured);
+    let (app, _up) = admin_app().await;
+
+    let mut statuses = Vec::new();
+    for _ in 0..7 {
+        let refused = post(
+            &app,
+            "/admin/session",
+            r#"{"secret":"wrong-sentinel"}"#,
+            None,
+        )
+        .await;
+        statuses.push(status(&refused));
+    }
+    assert_eq!(statuses, [401, 401, 401, 401, 401, 429, 429]);
+
+    let text = captured.text();
+    let warnings: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split_once(" WARN phoebis_admin::session: "))
+        .map(|(_, warning)| warning)
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "admin secret refused credential=login",
+            "admin secret refused credential=login",
+            "admin secret refused credential=login",
+            "admin secret refused credential=login",
+            "admin secret refused credential=login",
+            "admin logins throttled seconds=60",
+        ]
+    );
+}

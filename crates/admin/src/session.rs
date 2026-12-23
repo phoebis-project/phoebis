@@ -2,6 +2,7 @@
 //! stay, and a throttle that makes the secret expensive to guess.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -49,6 +50,21 @@ impl LoginError {
         match self {
             LoginError::Invalid => StatusCode::UNAUTHORIZED,
             LoginError::Throttled => StatusCode::TOO_MANY_REQUESTS,
+        }
+    }
+}
+
+/// Which credential a refused secret came as. The log names it.
+pub(crate) enum SecretKind {
+    Bearer,
+    Login,
+}
+
+impl SecretKind {
+    fn as_str(&self) -> &'static str {
+        match self {
+            SecretKind::Bearer => "bearer",
+            SecretKind::Login => "login",
         }
     }
 }
@@ -130,9 +146,14 @@ impl Sessions {
     }
 
     /// Returns the cookie value to hand the browser.
-    pub fn login(&self, presented: &str, now: i64) -> Result<String, LoginError> {
+    pub fn login(
+        &self,
+        presented: &str,
+        now: i64,
+        peer: Option<SocketAddr>,
+    ) -> Result<String, LoginError> {
         let mut state = self.state.lock().expect(LOCK_POISONED);
-        self.check(&mut state, presented, now)?;
+        self.check(&mut state, presented, now, SecretKind::Login, peer)?;
         let cookie = phoebis_oauth::generate_state();
         state.sessions.insert(
             cookie.clone(),
@@ -148,9 +169,14 @@ impl Sessions {
     /// A token session keyed by the admin secret and the store's session epoch, surviving a restart and ending at a
     /// rotation or at a persistent logout. The same compare and throttle as `login` run first, and the session id
     /// drawn here is kept by every renewal.
-    pub fn login_persistent(&self, presented: &str, now: i64) -> Result<String, LoginError> {
+    pub fn login_persistent(
+        &self,
+        presented: &str,
+        now: i64,
+        peer: Option<SocketAddr>,
+    ) -> Result<String, LoginError> {
         let mut state = self.state.lock().expect(LOCK_POISONED);
-        self.check(&mut state, presented, now)?;
+        self.check(&mut state, presented, now, SecretKind::Login, peer)?;
         let mut session_id = [0u8; SESSION_ID_LEN];
         phoebis_oauth::random::fill(&mut session_id);
         Ok(sign(&state.token_key, &session_id, now))
@@ -158,14 +184,27 @@ impl Sessions {
 
     /// A scripted caller's one-shot check: the same keyed, constant-time compare as `login`, the same failure
     /// vector and the same throttle, so a bearer costs a guesser what a login costs. Opens no session.
-    pub fn bearer(&self, presented: &str, now: i64) -> Result<(), LoginError> {
+    pub fn bearer(
+        &self,
+        presented: &str,
+        now: i64,
+        peer: Option<SocketAddr>,
+    ) -> Result<(), LoginError> {
         let mut state = self.state.lock().expect(LOCK_POISONED);
-        self.check(&mut state, presented, now)
+        self.check(&mut state, presented, now, SecretKind::Bearer, peer)
     }
 
     /// The throttle and the compare `login`, `login_persistent` and `bearer` share, under the caller's lock so a
-    /// failure lands in the window the next check reads.
-    fn check(&self, state: &mut State, presented: &str, now: i64) -> Result<(), LoginError> {
+    /// failure lands in the window the next check reads. A throttled call writes no line, so the throttle bounds what a
+    /// guesser can add to the log.
+    fn check(
+        &self,
+        state: &mut State,
+        presented: &str,
+        now: i64,
+        kind: SecretKind,
+        peer: Option<SocketAddr>,
+    ) -> Result<(), LoginError> {
         state.failures.retain(|at| now - *at < THROTTLE_WINDOW_MS);
         if state.failures.len() >= MAX_FAILURES {
             return Err(LoginError::Throttled);
@@ -174,6 +213,17 @@ impl Sessions {
         let offered = digest_with(&self.compare_key, presented.as_bytes());
         if !bool::from(self.expected.ct_eq(&offered)) {
             state.failures.push(now);
+            tracing::warn!(
+                peer = peer.map(tracing::field::display),
+                credential = %kind.as_str(),
+                "admin secret refused"
+            );
+            if state.failures.len() == MAX_FAILURES {
+                tracing::warn!(
+                    seconds = THROTTLE_WINDOW_MS / 1_000,
+                    "admin logins throttled"
+                );
+            }
             return Err(LoginError::Invalid);
         }
         Ok(())
@@ -328,7 +378,9 @@ mod tests {
     #[test]
     fn a_kept_tokens_renewal_verifies_and_keeps_the_session_id() {
         let sessions = sessions();
-        let token = sessions.login_persistent("admin-secret", 1_000).unwrap();
+        let token = sessions
+            .login_persistent("admin-secret", 1_000, None)
+            .unwrap();
         let (id, renewed) = kept(&sessions, &token, 5_000).expect("the token verifies");
         let (again, _) = kept(&sessions, &renewed, 6_000).expect("the renewal verifies");
         assert_eq!(again, id, "the renewal keeps the session id");
@@ -339,25 +391,27 @@ mod tests {
         let sessions = sessions();
         for at in 0..5 {
             assert!(matches!(
-                sessions.login_persistent("nope", at),
+                sessions.login_persistent("nope", at, None),
                 Err(LoginError::Invalid)
             ));
         }
         assert!(matches!(
-            sessions.login_persistent("admin-secret", 5),
+            sessions.login_persistent("admin-secret", 5, None),
             Err(LoginError::Throttled)
         ));
         assert!(matches!(
-            sessions.login("admin-secret", 5),
+            sessions.login("admin-secret", 5, None),
             Err(LoginError::Throttled)
         ));
-        assert!(sessions.login_persistent("admin-secret", 60_001).is_ok());
+        assert!(sessions
+            .login_persistent("admin-secret", 60_001, None)
+            .is_ok());
     }
 
     #[test]
     fn a_kept_token_verifies_by_its_tag_and_a_changed_byte_anywhere_fails() {
         let sessions = sessions();
-        let token = sessions.login_persistent("admin-secret", 0).unwrap();
+        let token = sessions.login_persistent("admin-secret", 0, None).unwrap();
         assert!(kept(&sessions, &token, 1).is_some());
         let bytes = decoded(&token);
         for (at, part) in [
@@ -386,7 +440,7 @@ mod tests {
     #[test]
     fn a_kept_token_ends_thirty_days_after_its_issue() {
         let sessions = sessions();
-        let token = sessions.login_persistent("admin-secret", 0).unwrap();
+        let token = sessions.login_persistent("admin-secret", 0, None).unwrap();
         assert!(kept(&sessions, &token, 30 * DAY_MS - 1).is_some());
         assert!(sessions.authenticate(&token, 30 * DAY_MS).is_none());
         let (_, renewed) = kept(&sessions, &token, 29 * DAY_MS).unwrap();
@@ -400,14 +454,14 @@ mod tests {
     fn a_key_derived_under_a_moved_epoch_refuses_an_earlier_token() {
         let store = store();
         let sessions = sessions_on(&store, "admin-secret");
-        let earlier = sessions.login_persistent("admin-secret", 0).unwrap();
+        let earlier = sessions.login_persistent("admin-secret", 0, None).unwrap();
         assert!(kept(&sessions_on(&store, "admin-secret"), &earlier, 1).is_some());
         sessions.logout_persistent().unwrap();
         assert_eq!(store.admin_session_epoch().unwrap(), 1);
         assert!(sessions.authenticate(&earlier, 1).is_none());
         let restarted = sessions_on(&store, "admin-secret");
         assert!(restarted.authenticate(&earlier, 1).is_none());
-        let later = sessions.login_persistent("admin-secret", 2).unwrap();
+        let later = sessions.login_persistent("admin-secret", 2, None).unwrap();
         assert!(kept(&restarted, &later, 3).is_some());
     }
 
@@ -415,7 +469,7 @@ mod tests {
     fn a_kept_token_fails_under_another_admin_secret() {
         let store = store();
         let first = sessions_on(&store, "admin-secret");
-        let token = first.login_persistent("admin-secret", 0).unwrap();
+        let token = first.login_persistent("admin-secret", 0, None).unwrap();
         let rotated = sessions_on(&store, "another-admin-secret");
         assert!(rotated.authenticate(&token, 1).is_none());
         assert!(kept(&sessions_on(&store, "admin-secret"), &token, 1).is_some());
@@ -426,27 +480,27 @@ mod tests {
         let sessions = sessions();
         for at in 0..5 {
             assert!(matches!(
-                sessions.login("nope", at),
+                sessions.login("nope", at, None),
                 Err(LoginError::Invalid)
             ));
         }
         assert!(matches!(
-            sessions.login("admin-secret", 5),
+            sessions.login("admin-secret", 5, None),
             Err(LoginError::Throttled)
         ));
-        assert!(sessions.login("admin-secret", 60_001).is_ok());
+        assert!(sessions.login("admin-secret", 60_001, None).is_ok());
     }
 
     #[test]
     fn a_bearer_matches_as_a_login_does_and_opens_no_session() {
         let sessions = sessions();
-        assert!(sessions.bearer("admin-secret", 0).is_ok());
+        assert!(sessions.bearer("admin-secret", 0, None).is_ok());
         assert!(matches!(
-            sessions.bearer("admin-secre", 0),
+            sessions.bearer("admin-secre", 0, None),
             Err(LoginError::Invalid)
         ));
         assert!(matches!(
-            sessions.bearer("admin-secret-and-more", 0),
+            sessions.bearer("admin-secret-and-more", 0, None),
             Err(LoginError::Invalid)
         ));
         assert_eq!(
@@ -461,25 +515,25 @@ mod tests {
         let sessions = sessions();
         for at in 0..5 {
             assert!(matches!(
-                sessions.bearer("nope", at),
+                sessions.bearer("nope", at, None),
                 Err(LoginError::Invalid)
             ));
         }
         assert!(matches!(
-            sessions.login("admin-secret", 5),
+            sessions.login("admin-secret", 5, None),
             Err(LoginError::Throttled)
         ));
         assert!(matches!(
-            sessions.bearer("admin-secret", 5),
+            sessions.bearer("admin-secret", 5, None),
             Err(LoginError::Throttled)
         ));
-        assert!(sessions.bearer("admin-secret", 60_001).is_ok());
+        assert!(sessions.bearer("admin-secret", 60_001, None).is_ok());
     }
 
     #[test]
     fn a_session_expires_on_the_idle_and_the_absolute_deadline() {
         let sessions = sessions();
-        let cookie = sessions.login("admin-secret", 0).unwrap();
+        let cookie = sessions.login("admin-secret", 0, None).unwrap();
         let Some(Authenticated::Map { id }) = sessions.authenticate(&cookie, 900_000) else {
             panic!("a login without the flag resolves to a map session");
         };
@@ -502,10 +556,10 @@ mod tests {
             "the absolute deadline is not renewable"
         );
 
-        let cookie = sessions.login("admin-secret", 0).unwrap();
+        let cookie = sessions.login("admin-secret", 0, None).unwrap();
         assert!(sessions.authenticate(&cookie, 900_001).is_none());
 
-        let cookie = sessions.login("admin-secret", 0).unwrap();
+        let cookie = sessions.login("admin-secret", 0, None).unwrap();
         sessions.logout(&cookie);
         assert!(sessions.authenticate(&cookie, 1).is_none());
     }
@@ -513,8 +567,8 @@ mod tests {
     #[test]
     fn an_expired_admin_session_is_swept_rather_than_kept_until_presented() {
         let sessions = sessions();
-        let _idle = sessions.login("admin-secret", 0).unwrap();
-        let busy = sessions.login("admin-secret", 0).unwrap();
+        let _idle = sessions.login("admin-secret", 0, None).unwrap();
+        let busy = sessions.login("admin-secret", 0, None).unwrap();
         sessions.authenticate(&busy, 600_000).unwrap();
         assert_eq!(
             sessions.sweep(900_000),

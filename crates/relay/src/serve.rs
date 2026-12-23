@@ -214,7 +214,7 @@ fn recorded(
 
 /// The peer of an accepted connection. A socket the system can no longer name a peer for, as one already reset, has
 /// none, and its requests carry no `ConnectInfo`.
-fn peer_of(stream: &Accepted) -> Option<ConnectInfo<SocketAddr>> {
+pub fn peer_of(stream: &Accepted) -> Option<ConnectInfo<SocketAddr>> {
     match stream {
         Either::Left(plain) => plain.peer_addr(),
         Either::Right(tls) => tls.get_ref().peer_addr(),

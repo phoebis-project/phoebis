@@ -1,5 +1,6 @@
 //! The admin and metrics listeners share the accept loop the proxy listener uses: the same header read
-//! timeout and connection cap, over a plain tower service.
+//! timeout and connection cap, over a plain tower service whose requests carry their connection's peer.
+mod common;
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -7,6 +8,15 @@ use std::time::Duration;
 use axum::routing::get;
 use phoebis_relay::LiveAcceptor;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+/// A port from a hundred-port slice below the kernel's ephemeral range (32768 upward on Linux), spread by pid as
+/// `end_to_end.rs` spreads its own, so no outbound connection takes it between the probe and the router's bind.
+fn free_port() -> u16 {
+    let base = 20_000 + (std::process::id() % 100) as u16 * 100;
+    (base..base + 100)
+        .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
+        .expect("a port of the slice is free")
+}
 
 fn app() -> axum::Router {
     axum::Router::new().route("/ping", get(|| async { "pong" }))
@@ -236,5 +246,83 @@ async fn a_stop_ends_an_idle_keep_alive_connection_well_before_the_drain_deadlin
     assert!(
         matches!(returned, Ok(Ok(Ok(())))),
         "the listener returned once its idle connection closed: {returned:?}"
+    );
+}
+
+/// A read never reaches the mutation log, so the refusal's own line is the one that names the sender of a wrong
+/// bearer.
+#[tokio::test]
+async fn a_wrong_bearer_is_logged_with_the_peer_of_its_connection() {
+    let captured = fake_upstream::Captured::default();
+    let _guard = fake_upstream::install(&captured);
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("storage.key"),
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    )
+    .unwrap();
+    let admin_port = free_port();
+    let path = dir.path().join("config.yaml");
+    std::fs::write(
+        &path,
+        format!(
+            r#"admin:
+  listen: 127.0.0.1:{admin_port}
+  secret_env: LISTEN_TEST_ADMIN_SECRET
+proxy:
+  listen: 127.0.0.1:0
+stats:
+  ledger_path: {dir}/ledger.sqlite
+  metrics_listen: 127.0.0.1:0
+storage:
+  encryption_key_file: {dir}/storage.key
+  path: {dir}/phoebis.sqlite
+"#,
+            dir = dir.path().display()
+        ),
+    )
+    .unwrap();
+    std::env::set_var("LISTEN_TEST_ADMIN_SECRET", "admin-secret-listen-001");
+    let config = phoebis_router::config::load_unresolved(&path).unwrap();
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let server = tokio::spawn(common::run(config, async {
+        let _ = stopped.await;
+    }));
+
+    let mut client = fake_upstream::wait_for_async(Duration::from_secs(30), || async {
+        tokio::net::TcpStream::connect(("127.0.0.1", admin_port))
+            .await
+            .ok()
+    })
+    .await;
+    let peer = client.local_addr().unwrap();
+    client
+        .write_all(
+            b"GET /admin/session HTTP/1.1\r\nhost: localhost\r\n\
+              authorization: Bearer wrong-sentinel\r\nconnection: close\r\n\r\n",
+        )
+        .await
+        .unwrap();
+    let mut answer = String::new();
+    client.read_to_string(&mut answer).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 401"), "{answer}");
+    let _ = stop.send(());
+    server.await.unwrap().unwrap();
+
+    let text = captured.text();
+    let refusals: Vec<&str> = text
+        .lines()
+        .filter_map(|line| line.split_once(" WARN phoebis_admin::session: "))
+        .map(|(_, refusal)| refusal)
+        .collect();
+    assert_eq!(
+        refusals,
+        [format!(
+            "admin secret refused peer={peer} credential=bearer"
+        )]
+    );
+    assert!(
+        !text.contains("wrong-sentinel"),
+        "the log holds the presented secret: {text}"
     );
 }

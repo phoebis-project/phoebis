@@ -551,6 +551,13 @@ with `429 too many failed logins, try again in a minute` until the minute passes
 or 12 hours after it was opened, whichever comes first. A login with "Stay logged in" keeps its session for 30 days from
 its last read, across a restart, until a secret rotation or a logout of a kept login, which ends every kept login.
 
+The log names the sender of a wrong secret. Each refusal with `401 secret does not match`, on a login or on a request
+with a bearer, writes one `warn` line, `admin secret refused`, with the sender's address and port as `peer` and `login`
+or `bearer` as `credential`, and with no part of the secret. Behind a front, `peer` is the front's own address. The
+fifth failure within a minute writes a second `warn` line, `admin logins throttled`, with `seconds=60`: every login and
+every bearer is refused until the oldest of the five failures is a minute old. A request that the running throttle
+refuses writes neither line.
+
 Refused with:
 
 - `listen`: a YAML error, and `{key} and {key} name one address, {address}` where another listener binds it too,

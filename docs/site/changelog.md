@@ -3,6 +3,14 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- The log names the sender of a wrong admin secret ([admin](installation.md#admin)). Each login or bearer refused with
+  `401 secret does not match` writes the `warn` line `admin secret refused` with the sender's address as `peer` and the
+  kind of credential, and the failure that starts the login throttle writes the `warn` line `admin logins throttled`
+  behind it, which holds the throttle's 60 seconds and no address of its own. The releases up to 0.5.3 write no line for
+  a refused read or for the throttle, and a refused mutation's `admin mutation` line names no sender.
+
 ## 0.5.3
 
 - The shipped price table and the shipped subscription cost model price, weigh and tier Claude Opus 5.6 and Claude
