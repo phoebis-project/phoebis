@@ -1015,7 +1015,7 @@ impl Relay {
     }
 }
 
-/// What a refusal behind the request's observation reads of the request for its log line and its decision record.
+/// What the steps behind the request's observation read of the request.
 struct Identified<'a> {
     client_version: Option<&'a str>,
     headers: &'a HeaderMap,
