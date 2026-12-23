@@ -251,19 +251,19 @@ fn steps(
     turn: Option<&JudgedTurn>,
     rng: &mut impl Rng,
 ) -> ControlFlow<SelectResult, SelectResult> {
-    let PinStep {
-        mut expired,
-        follows_bound,
-        lapsed,
-        lapsed_holder,
-        mut outlived,
-        own_key,
-        mut pin,
-        previous_account,
-        row_size,
-        serves,
-        warmth,
-    } = walk.read_pin();
+    let (
+        PinStep {
+            follows_bound,
+            lapsed,
+            lapsed_holder,
+            own_key,
+            pinned_account,
+            previous_account,
+            row_size,
+            serves,
+        },
+        mut own,
+    ) = walk.read_pin();
     let Walk {
         snapshot,
         pool,
@@ -278,9 +278,6 @@ fn steps(
     let state = &mut *walk.state;
     let rec = &mut *walk.rec;
     let writes = &mut *walk.writes;
-    // The fast answer names the pinned account's credits reason first, whatever becomes of the pin below.
-    let pinned_account = pin.as_ref().map(|(p, _)| p.account_id.clone());
-    let verdict = warmth.map_or(Warmth::Untouched, |(verdict, _)| verdict);
 
     // Step 2: the eligible set and the obstacle of everything outside it, each kept with its account id for
     // the release event and the trace.
@@ -290,7 +287,7 @@ fn steps(
     // Where step 1 left no live pin under the request's own key (no row, or one idle past the TTL or left behind by
     // its pool), the record's Pace figures are a placement's and leave the row out as `choose` does. A live pin's
     // renewal reads the row as every read other than a placement's own does.
-    let placing_own = own_key.as_ref().filter(|_| pin.is_none());
+    let placing_own = own_key.as_ref().filter(|_| own.live().is_none());
     // A request that reads the lines writes their closes, here ahead of each reader of `closed_at` below, so each
     // reader of this selection reads one hold. A standing read, the projection and the probe holds write none and
     // read the closes as the last such selection left them. Nothing below writes what `closed_at` reads ahead of the
@@ -389,7 +386,7 @@ fn steps(
         request,
         credit_unread,
         &eligible,
-        pin.as_ref().map(|(current, _)| current.account_id.as_str()),
+        own.live().map(|live| live.row.account_id.as_str()),
         state,
         pool,
     );
@@ -418,7 +415,7 @@ fn steps(
             rec.step("probe", "answered", facts);
             SelectResult::Exhausted(exhaustion)
         };
-        let Some((current, _)) = pin.as_ref() else {
+        let Some(LivePin { row: current, .. }) = own.live() else {
             let obstacle = PinnedObstacle::NoPin;
             return ControlFlow::Break(answered(
                 rec,
@@ -491,8 +488,14 @@ fn steps(
     // still stands, else it goes on as a portable request with that pin does. The client's classifier call holds no
     // pin, so it goes where the direction read above or the placement sends it.
     let mut handed_on = false;
-    if let (false, Some(((current, current_key), warmth))) =
-        (request.portability.is_portable(), pin.as_ref().zip(warmth))
+    if let (
+        false,
+        Some(LivePin {
+            row: current,
+            key: current_key,
+            warmth,
+        }),
+    ) = (request.portability.is_portable(), own.live())
     {
         if let Some(candidate) = candidate_in(&eligible, &current.account_id) {
             let pinned_close = closed_of(state, &current.account_id);
@@ -540,7 +543,7 @@ fn steps(
                     current_key,
                     candidate,
                     request,
-                    warmth,
+                    *warmth,
                     previous_account.as_deref(),
                     writes,
                     rec,
@@ -577,8 +580,7 @@ fn steps(
     // that its pool left behind: no move rule runs for an account outside the pool, and the placement replaces the
     // row. The record keeps `live` on its pin step, since the pin was live when step 1 read it.
     if handed_on {
-        pin = None;
-        expired = own_key.clone();
+        own = own_key.clone().map_or(Own::None, Own::Stale);
     }
     // Past the idle expiry or a release at a client error the account that holds the state answers for a bound request
     // as a live pin's account does above: with its own obstacle outside the eligible set, and with the spent window's
@@ -615,7 +617,12 @@ fn steps(
     // `no_fit` partition, which keeps the reads of the candidates that fit. `choose` reads them for a move or a
     // failed-over request, never for a fresh session.
     let mut reads: Vec<(String, FitRead)> = Vec::new();
-    if let Some((mut current, current_key)) = pin.take() {
+    if let Own::Live(LivePin {
+        row: mut current,
+        key: current_key,
+        warmth,
+    }) = own
+    {
         // The move rules, the booking and the row a move takes off read the session's thinking sums as this selection
         // writes them, so a compacted request prices no drop of blocks its prompt no longer holds.
         let as_written = |mut row: PinRow| {
@@ -661,10 +668,10 @@ fn steps(
             // The account's pace, read and written once ahead of the rules, so the shed rule and the hold read one
             // figure.
             let slowed = slow_down_read(state, snapshot, pool, &current.account_id, request.now);
-            let cold = !warm_on(&current, verdict, request.now);
+            let cold = !warm_on(&current, warmth.0, request.now);
             // The lane the pin carries once this request renews it: a request that leaves the pin alone stamps
             // none.
-            let fast = if verdict == Warmth::Untouched {
+            let fast = if warmth.0 == Warmth::Untouched {
                 lane_is_fast(&current.lane)
             } else {
                 request.fast
@@ -770,9 +777,15 @@ fn steps(
                 }
             }
         }
-        if !moved_off {
-            pin = Some((current, current_key));
-        }
+        own = if moved_off {
+            Own::None
+        } else {
+            Own::Live(LivePin {
+                row: current,
+                key: current_key,
+                warmth,
+            })
+        };
     }
 
     // Step 5: a live pin whose account is eligible is renewed; stickiness wins over priority.
@@ -782,7 +795,12 @@ fn steps(
     // that the spent rule's gate left out or found at its cap still takes it, and with none open step 6 answers the
     // line. A request that a fallback credit directs to the pin's account passes the line, so its pin renews in place
     // as at the wall.
-    if let Some(((current, current_key), warmth)) = pin.as_ref().zip(warmth) {
+    if let Some(LivePin {
+        row: current,
+        key: current_key,
+        warmth,
+    }) = own.live()
+    {
         // Step 1 read the pace before step 4's read could drop its deadline at a passed reset, so the record names the
         // deadline the pace holds once step 4 has read the account.
         rec.restamp_slow_down(state, current_key, request.now);
@@ -803,7 +821,7 @@ fn steps(
                 current_key,
                 candidate,
                 request,
-                warmth,
+                *warmth,
                 previous_account.as_deref(),
                 writes,
                 rec,
@@ -1005,16 +1023,16 @@ fn steps(
     // A placement that writes the session's pin over a row that was released off its account or left behind by its
     // pool moves the session as a failover's landing does. The first of the two is the live pin of an account that the
     // pool still lists, whose burn is the session's own, and a row whose account left the pool was handed on to
-    // `expired` above. A row idle past the TTL expired, so its placement reads the agent's record in the arm ahead, or
-    // a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and a request that creates no pin
+    // `Own::Stale` above. A row idle past the TTL expired, so its placement reads the agent's record in the arm ahead,
+    // or a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and a request that creates no pin
     // replaces no row and keeps a fresh session's figures.
-    let replaces_row = creates && (pin.is_some() || expired.is_some());
+    let replaces_row = creates && matches!(own, Own::Live(_) | Own::Stale(_));
     // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a pin.
     // A move and a failover's landing price their own row, and so does a placement over a live pin on an account that
     // the pool still lists, so only a returning agent, a fresh session and a placement over a row that its pool left
     // behind read it.
     let prior = match (&moving, &request.failed_over, &lapsed) {
-        (None, None, None) if replaces_row && pin.is_some() => Vec::new(),
+        (None, None, None) if replaces_row && own.live().is_some() => Vec::new(),
         (None, None, _) => fresh_prior(state, snapshot, pool, request.now),
         _ => Vec::new(),
     };
@@ -1024,8 +1042,8 @@ fn steps(
         (Some(row), ..) => Figures::Pin(row),
         (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
         (None, None, Some((kept, _))) => Figures::Lapsed(kept, &prior),
-        (None, None, None) if replaces_row => match &pin {
-            Some((row, _)) => Figures::Replaced(row),
+        (None, None, None) if replaces_row => match own.live() {
+            Some(live) => Figures::Replaced(&live.row),
             None => Figures::LeftBehind(&prior),
         },
         (None, None, None) => Figures::Fresh(&prior),
@@ -1342,7 +1360,7 @@ fn steps(
         .filter(|account| account != &chosen.account_id);
     // Step 7: a fresh pin with a fresh epoch, for a request that creates one.
     let handed = session.filter(|_| creates).map(|session| {
-        let live = pin.as_ref().map(|(row, _)| row);
+        let live = own.live().map(|live| &live.row);
         let epoch = state.fresh_epoch();
         // A failover's landing carries the row its source lost and remembers the source as a shed move does, and a
         // deleted account's landing carries the row alone.
@@ -1351,9 +1369,10 @@ fn steps(
         // A live row released off its account, one idle past the TTL whose last use lies inside `LAPSED_AGENT_MS`, or
         // one left behind by its pool, is the session's too, so the thinking and the compaction mark it carries follow
         // the session onto the new row, the mark under a request that does not read it.
-        let replaced = moving
-            .or(live)
-            .or(expired.as_ref().and_then(|key| state.pin(key)));
+        let replaced = moving.or(live).or(match &own {
+            Own::Stale(key) => state.pin(key),
+            _ => None,
+        });
         if request.agent_id == MAIN_AGENT {
             let ctx = ReadContext::new(state, snapshot, affinity);
             let write = rewrite_write(
@@ -1441,7 +1460,11 @@ fn steps(
             refresh_stamped: true,
             hashes_stamped: true,
         });
-        replace_expired(state, expired.take().or(outlived.take()), writes);
+        let expired = match &own {
+            Own::Stale(key) | Own::Outlived(key) => Some(key.clone()),
+            Own::None | Own::Live(_) => None,
+        };
+        replace_expired(state, expired, writes);
         state.put_pin(row.clone());
         // The landing writes the destination's cache, so the pin's next requests wait for this request's head.
         if left.is_some() {
@@ -1512,19 +1535,52 @@ fn steps(
     }))
 }
 
-/// What step 1 of a selection read of the session's pin.
+/// A live pin with what the request says about its cache, judged once on the row step 1 read: every rule of steps 3, 4
+/// and 5 that reads warmth reads this, so a compacted or restarted request is cold on the request that carries the
+/// fact.
+struct LivePin {
+    row: PinRow,
+    /// The key as the row spells it, which the pace and the head mark read.
+    key: PinKey,
+    warmth: (Warmth, WarmthCause),
+}
+
+/// The row under the request's own key, as one step hands it to the next.
+// One value stands per walk, and a box would add an allocation to each selection with a live pin.
+#[allow(clippy::large_enum_variant)]
+enum Own {
+    /// No row stands: none stood, the request takes no pin, or step 4 took the row off its account.
+    None,
+    Live(LivePin),
+    /// The key of a row that stands until the placement replaces it: idle past the TTL inside `LAPSED_AGENT_MS`, left
+    /// behind by its pool, or handed on by step 3.
+    Stale(PinKey),
+    /// The key of a row idle past `LAPSED_AGENT_MS`, which the placement takes off the state as it takes a stale row's,
+    /// and whose sums, mark and figures it reads none of, as after a purge that took the row and wrote no record.
+    Outlived(PinKey),
+}
+
+impl Own {
+    fn live(&self) -> Option<&LivePin> {
+        match self {
+            Own::Live(live) => Some(live),
+            Own::None | Own::Stale(_) | Own::Outlived(_) => None,
+        }
+    }
+}
+
+/// What step 1 read of the session, which no later step changes.
 struct PinStep {
-    expired: Option<PinKey>,
     follows_bound: bool,
     lapsed: Option<(LapsedAgentRow, bool)>,
     lapsed_holder: Option<Holder>,
-    outlived: Option<PinKey>,
     own_key: Option<PinKey>,
-    pin: Option<(PinRow, PinKey)>,
+    /// The account of the live pin as step 1 read it, whatever a later step makes of the pin: the fast answer names
+    /// that account's credits reason first.
+    pinned_account: Option<String>,
     previous_account: Option<String>,
     row_size: Option<(String, PreviousRow)>,
     serves: bool,
-    warmth: Option<(Warmth, WarmthCause)>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -1532,7 +1588,7 @@ impl<'a> Walk<'a, '_> {
     /// non-portable request keeps a pin whose account left the pool, because no other account holds the state the
     /// request refers to: step 3 answers with that account's own obstacle for the hold class, and hands the row on for
     /// a request bound by web search results or advisor results alone.
-    fn read_pin(&mut self) -> PinStep {
+    fn read_pin(&mut self) -> (PinStep, Own) {
         let Walk {
             snapshot,
             pool,
@@ -1545,19 +1601,13 @@ impl<'a> Walk<'a, '_> {
         let state = &mut *self.state;
         let rec = &mut *self.rec;
         let writes = &mut *self.writes;
-        let mut pin = None;
+        let mut own = Own::None;
         let mut previous_account: Option<String> = None;
-        let mut expired: Option<PinKey> = None;
-        // The key of a row idle past `LAPSED_AGENT_MS`, which the placement takes off the state as it takes an expired
-        // row's, and whose sums, mark and figures it reads none of, as after a purge that took the row and wrote no
-        // record.
-        let mut outlived: Option<PinKey> = None;
         // The key step 1 reads under, whose row the placement's own fit and Pace score leave out of the account's burn.
         let mut own_key: Option<PinKey> = None;
         // The account of the row step 1 read, with what it hands on, whatever its `found`: a turn after an idle expiry
         // that lands back on the account reads its cache against that size.
         let mut row_size: Option<(String, PreviousRow)> = None;
-        let mut row_warmth: Option<(Warmth, WarmthCause)> = None;
         // The session of the row, or of the lapsed agent's record where no row stands, holds account state and this
         // request carries no conversation, so the request follows the pin as a token count does: it reads no credit, no
         // move rule runs for it, and where the pin's account cannot serve it, it is placed for itself and writes no
@@ -1670,7 +1720,6 @@ impl<'a> Walk<'a, '_> {
                 // Judged for every row, though only a live pin's verdict reaches the record below and the rules of
                 // steps 3, 4 and 5: a row that idled out or left its pool never gets one.
                 let judged = warmth_of(&current, request, affinity);
-                row_warmth = Some(judged);
                 row_size = handed_row(&current, request, judged.1)
                     .map(|handed| (current.account_id.clone(), handed));
                 // The row's own key, never `key`: the pace and the head mark read a key as the row spells it.
@@ -1716,13 +1765,17 @@ impl<'a> Walk<'a, '_> {
                     }
                 }
                 if found == "live" {
-                    pin = Some((current, current_key));
+                    own = Own::Live(LivePin {
+                        row: current,
+                        key: current_key,
+                        warmth: judged,
+                    });
                 } else if found == "expired_idle" && !keeps_record {
-                    outlived = Some(key.clone());
+                    own = Own::Outlived(key.clone());
                 } else {
                     // The row stands until the placement replaces it: that placement may be held for a slot first, and
                     // the selection after the wait reads the account the session left from this row.
-                    expired = Some(key.clone());
+                    own = Own::Stale(key.clone());
                 }
             } else {
                 rec.pin = Some(pin_facts(
@@ -1752,18 +1805,15 @@ impl<'a> Walk<'a, '_> {
             own_key = Some(key);
         }
 
-        // What the request says about the pin's cache, judged once on the row step 1 read: every rule of steps 3, 4 and
-        // 5 that reads warmth reads this, so a compacted or restarted request is cold on the request that carries the
-        // fact. Kept for a live pin alone, so the arms of steps 3, 4 and 5 that hold the pin hold its warmth too.
-        let warmth = pin.as_ref().and(row_warmth);
+        let live = own.live();
         match rec.pin.as_mut() {
             Some(facts) => {
-                if let Some((verdict, cause)) = warmth {
+                if let Some((verdict, cause)) = live.map(|live| live.warmth) {
                     facts.warmth = Some(verdict.as_str());
                     facts.warmth_cause = Some(cause.as_str());
                 }
                 let line = pin_line(facts);
-                rec.step("pin", if pin.is_some() { "match" } else { "none" }, line);
+                rec.step("pin", if live.is_some() { "match" } else { "none" }, line);
             }
             None => {
                 // Only a request filtered off pinning reaches here, so the reason was set above.
@@ -1771,19 +1821,17 @@ impl<'a> Walk<'a, '_> {
                 rec.step("pin", "none", vec![Fact::text("reason", reason)]);
             }
         }
-        PinStep {
-            expired,
+        let step = PinStep {
             follows_bound,
             lapsed,
             lapsed_holder,
-            outlived,
             own_key,
-            pin,
+            pinned_account: live.map(|live| live.row.account_id.clone()),
             previous_account,
             row_size,
             serves,
-            warmth,
-        }
+        };
+        (step, own)
     }
 }
 
