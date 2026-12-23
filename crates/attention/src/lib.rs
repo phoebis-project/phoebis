@@ -1,6 +1,6 @@
-//! The operator conditions as gauges: a stateless reader over the state the router already holds, fed the request
-//! outcomes off the bus. One threshold is configured, the days before an unused limit reset ends. Nothing here is
-//! delivered or recorded.
+//! The operator conditions as gauges: a reader over the state the router already holds, fed the request outcomes off
+//! the bus. From read to read it keeps its `ReaderState` in memory, such as the instant since which a condition holds.
+//! One threshold is configured, the days before an unused limit reset ends. Nothing here is delivered or recorded.
 
 mod reader;
 
