@@ -6,7 +6,8 @@ use axum::response::Response;
 use bytes::Bytes;
 use phoebis_bus::{DiagnosticsSource, Kind};
 use phoebis_routing::{
-    AccountTicket, ConversationLookup, CreditAccount, PredecessorQuery, Selection, MAIN_AGENT,
+    AccountTicket, BurnUnit, ConversationLookup, CreditAccount, PredecessorQuery, Selection,
+    MAIN_AGENT,
 };
 use phoebis_store::{AccountKind, AccountRow};
 use phoebis_transport::pool::PoolKey;
@@ -81,12 +82,6 @@ fn cache_ttl_ms(ttl: Option<CacheTtl>) -> Option<i64> {
     ttl.map(CacheTtl::ms)
 }
 
-/// Whether the account pays for a cache write, which selects the cache TTL policy's metered set: an api_key account,
-/// a usage-based seat and an account in overage do.
-fn pays_for_writes(kind: AccountKind, usage_based: bool, in_overage: bool) -> bool {
-    in_overage || usage_based || kind == AccountKind::ApiKey
-}
-
 /// What each build of one leg's body reads, the same for the first build and for the one of a strip retry.
 struct LegBuild<'a> {
     account: &'a AccountRow,
@@ -117,7 +112,8 @@ impl LegBuild<'_> {
         let folded_model = &admitted.identity.folded_model;
         let mut edited = admitted.raw.to_vec();
         let mut inject_betas: Vec<Injected> = Vec::new();
-        let writes_cost_money = pays_for_writes(account.kind, usage_based, selection.in_overage);
+        let writes_cost_money =
+            BurnUnit::of(account.kind, usage_based, selection.in_overage) == BurnUnit::Usd;
         // Priced per attempt: a migrated attempt reads its destination's overage, and a same-account
         // retry reuses this body rather than pricing again.
         // A probe replays another turn's markers under that turn's agent, so the branch follows the agent for
@@ -792,26 +788,4 @@ pub(super) enum Leg {
         auth_marked: bool,
     },
     Respond(Response),
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_usage_based_seat_pays_for_every_cache_write_as_an_api_key_account_does() {
-        assert!(
-            pays_for_writes(AccountKind::Oauth, true, false),
-            "a usage-based seat bills every write in dollars, so the metered set applies"
-        );
-        assert!(pays_for_writes(AccountKind::ApiKey, false, false));
-        assert!(
-            pays_for_writes(AccountKind::Oauth, false, true),
-            "a plan seat in overage pays for its writes"
-        );
-        assert!(
-            !pays_for_writes(AccountKind::Oauth, false, false),
-            "a plan seat on its plan quota keeps the plan set"
-        );
-    }
 }
