@@ -1,5 +1,5 @@
-//! The canonical model and the place of a request in its conversation, for the paragraph "The model and the identity" of
-//! the section "Admission" of `docs/site/relay.md`.
+//! The canonical model and the place of a request in its conversation, for the paragraph "The model and the identity"
+//! of the section "Admission" of `docs/site/relay.md`.
 
 use phoebis_store::ApiKeyRow;
 
