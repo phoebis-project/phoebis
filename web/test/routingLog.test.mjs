@@ -758,7 +758,7 @@ test('the candidate cells word every verdict and its chip', () => {
   // A spent member names the reset it waits for, on its chip and on its hover.
   assert.deepEqual(verdict({ obstacle: { name: 'spent', reason: null, scope: null, until: until(15, 42), window: 'five_hour' }, verdict: 'out' }), ['out', '5h spent until 15:42', 'its 5h window spent until 15:42']);
   assert.deepEqual(verdict({ obstacle: { name: 'credits', reason: 'org_spend_cap_reached', until: null, window: null }, verdict: 'out' }), ['out', 'credits spend cap reached', 'its usage credits unavailable for fast mode']);
-  assert.deepEqual(verdict({ obstacle: { name: 'budget_unknown', reason: null, until: null, window: null }, verdict: 'out' }), ['out', 'budget unknown', 'its spend unknown while the ledger is degraded']);
+  assert.deepEqual(verdict({ obstacle: { name: 'budget_unknown', reason: null, until: null, window: null }, verdict: 'out' }), ['out', 'budget unknown', 'its spend unknown while the ledger is degraded, or its budget closed to a model that the price list lacks']);
   assert.deepEqual(verdict({ inFlight: 16, partition: 'at_cap', verdict: 'out' }), ['at cap', 'at its cap', 'at its in-flight cap']);
   assert.deepEqual(verdict({ inFlight: 16, verdict: 'held_on' }), ['held on', 'at its cap', null]);
   assert.deepEqual(verdict({ fit: 'rewrite_only', inFlight: 16, verdict: 'held_on' }), ['held on', 'at its cap', null], 'the cap explains a hold whatever the member fit');

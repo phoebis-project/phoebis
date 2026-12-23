@@ -874,7 +874,7 @@ const OBSTACLE_HINT: Record<string, string> = {
   at_cap: 'at its in-flight cap',
   attempted: 'already tried by this request',
   budget: 'at its spend budget for the period',
-  budget_unknown: 'its spend unknown while the ledger is degraded',
+  budget_unknown: 'its spend unknown while the ledger is degraded, or its budget closed to a model that the price list lacks',
   cooldown: 'in a cooldown',
   credits: 'its usage credits unavailable for fast mode',
   floor: 'at the Pace floor',
