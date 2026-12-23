@@ -27,7 +27,12 @@ The other scripts:
 - `npm run e2e` runs the browser pass against a running router ([e2e/README.md](e2e/README.md)).
 - `npm run e2e:mock` runs `build:mock`, then the browser pass against that bundle on a loopback port. Its shots go to
   `PHOEBIS_SCREENSHOT_DIR`, or to `phoebis-screenshots` under the system's temporary directory when that is unset.
+- `npm run e2e:reference` runs the browser smoke of the API reference page against `dist/`, so it needs a build first.
+- `npm run e2e:styles` runs `build:mock`, then `e2e/styles.mjs`, which compares the computed style of every element each
+  state draws, in both themes and under both palettes, against a baseline the same script writes. Pass the file as
+  `npm run e2e:styles -- --baseline <path>`, with `--write` to write it.
 - `npm run lint` runs ESLint over the sources, the tests, the smoke checks, the browser pass and the scripts.
+- `npm run preview` serves `dist/` through Vite.
 - `npm run smoke` mounts every view in jsdom against the mock and checks what it draws, or only the views listed in
   `SMOKE_ONLY`, a comma-separated list of view paths such as `/keys,/sessions`, and a path that no block names fails the
   run. A run that holds several views starts one runner per view side by side and prints each view's lines together.
@@ -36,8 +41,9 @@ The other scripts:
 - `npm test` type checks the TypeScript files under `smoke/` and `test/`, builds the test bundle and runs the unit tests
   under `test/`.
 
-Node 26 or later, and npm 9 or newer (`.nvmrc` and the `engines` field say so). The dependency list is React 18,
-react-router-dom 7, and Recharts. The styling is plain CSS with custom properties.
+The console needs Node 26 or later (`.nvmrc` and the `engines` field say so). The dependency list is
+`@scalar/api-reference` (the API reference page), React 18, react-router-dom 7 and Recharts. The styling is plain CSS
+with custom properties.
 
 ## Where the mock's data comes from
 
@@ -74,40 +80,45 @@ the fixture that lacks one), and back it in `MockApi` from a story row that spre
 - Light, dark, and system themes, switchable from the top bar and stored in `localStorage`.
 - Body capture is a pool setting in hours, which every key in the pool inherits unless it sets an override of its own
   or turns capture off for itself; the keys table shows the effective value and marks the inherited ones.
-- Views for the dashboard, quota, accounts, pools, keys, request logs, analytics, sessions, and settings. What the
-  router holds is an account everywhere: the code, the API, the fixtures, the copy and the `/accounts` route;
-  "upstream" names the provider's host and the party that answered a request.
-- The sessions view is one table of every session the router has seen within the session expiry, whether or not a
-  cache-keepalive companion registered for it. Each row carries its companion state (reporting, silent since a time,
-  or none), its ledgered request count and last request, and when it drops off the list. The Model and Account cells
-  show the main agent's pin plus a "+N" badge for the agents pinned elsewhere, since subagents on another model may
-  sit on another account. A re-created pin reads as a small "epoch N" line under the session id, and the expiry
-  reads as a muted line under the last-used time. A row expands into when the session was created and the
-  cache-warming recipe each agent carries: its model, account, TTL, next probe, last request, and the reason a held
-  probe is not scheduled. An agent still waiting on the first stream event of its own request is armed with no time
-  yet, and its next probe reads "on first stream event". A session whose companion went silent keeps its recipes and
-  is probed under the pool's idle limits; once those run out the recipe is held for the idle limit and the row reads
-  "no recipe". Sessions whose pool keeps no caches warm, whose key opts out, or whose idle limit ran out read "no
-  recipe" and say which of the three it was.
-- Each session row carries an overflow menu that jumps to analytics pre-filtered to that session, through a `session`
-  query parameter the page reads and shows as a removable chip, and releases the session's pin. Sessions with no
-  ledgered requests offer the jump disabled.
-- A "Cost reference" link on the sessions page and in the pool dialog's cache-warming section opens the shipped price
-  table, including how many cache reads one cache write costs on each model. Its footnote also says when a 5-minute
-  entry kept warm by probes beats a 1-hour entry, and which client-side TTL that implies.
-- Every attempt carries a cache diagnostics reading: why the prompt-cache prefix did not hit, and for a divergence,
-  how much input fell after it. The request detail shows it per attempt, the analytics Cache section breaks the
-  reasons down for the selected range and group-by, and both that section and the sessions tiles count the requests
-  that diagnosed no divergence yet read nothing, which is a prefix that expired between turns. Beside the reasons the
-  same section counts wasted probes, the ones no real request ever followed, split by why the recipe stopped.
-- The attempts column in the request log is a count of the attempts with the trail of badges on hover, one badge per
-  attempt reading "account status" in the order the router tried them.
-- Long forms open as a sectioned dialog: a rail of groups beside one group's body, one group shown at a time. The pool
-  and key dialogs use it; small dialogs keep the plain `Dialog`.
+- Views for the dashboard, quota, accounts, pools, keys, guardrails, request logs, analytics, sessions, settings, the
+  routing log and the meter. The sidebar lists the last two under Diagnostics, while the expert view is on or one of
+  them is open. What the router holds is an account everywhere: the code, the API, the fixtures, the copy and the
+  `/accounts` route. "Upstream" names the provider's host and the party that answered a request.
+- The sessions view is one table of the sessions the router lists, whether or not a cache-keepalive companion registered
+  for them. Each row carries its ledgered request count and last request, and the Companion column, which the Columns
+  control shows, reads reporting, silent with the time since, or none. A row with no companion also says when it drops
+  off the list, in a muted line under the last-used time. The Model and Account cells show the main agent's pin plus a
+  "+N" badge for the agents pinned elsewhere, since subagents on another model may sit on another account.
+- A session row expands into the session's facts (when it was created among them), its routing, a table of its agents
+  and a "Cache warming" part that opens on a click. That part lists each agent's TTL, last request, last probe, next
+  probe and recipe state, with the reason a held probe is not scheduled. An agent still waiting on the first stream
+  event of its own request is armed with no time yet, and its next probe reads "on first stream event". A session whose
+  companion went silent keeps its recipes and is probed under the pool's idle window. Once that runs out the router
+  discards the prompts and the row reads "no recipe". A session also reads "no recipe" where its pool keeps no caches
+  warm, its key permits no warming, its companion switched the warming off, or no agent left a prompt to replay, and the
+  expanded row says which cause holds.
+- Each session row carries an overflow menu that opens analytics and the request log filtered to that session, and the
+  routing log on that session around its last activity. Analytics reads the session from a `session` query parameter
+  and shows it as a removable chip. A session with no ledgered request offers the analytics and request log items
+  disabled.
+- A "Cost reference" link stands on the Sessions page, on the Dashboard's "7d remaining" card, on cards of the Analytics
+  page's Burn tab, and in the pool dialog at "Warm sessions" and at the cache TTL's "Write cost". Its dialog has three
+  tabs: the windows by subscription tier with the peak band, the share of a window that a token count spends on each
+  model, and the API list prices.
+- The serving attempt of a request carries a cache diagnostics reading: why the prompt-cache prefix did not hit, and for
+  a divergence, the part of the prompt it broke at. The request detail shows it, and the analytics Cache tab breaks the
+  reasons down for the selected range and group-by. That tab and the Dashboard's Sessions card count the requests whose
+  prefix expired between turns: the cache entry was past its lifetime, the request read under half of the previous
+  prompt's size from the cache, and no divergence was diagnosed. The Cache warming tab counts wasted probes, the ones no
+  real request came back for, split by why they were wasted.
+- The attempts column in the request log counts the attempts of a request that took two or more, with the trail of
+  badges on hover, one badge per attempt reading "account status" in the order the router tried them.
+- Long forms open as a sectioned dialog: a rail of groups beside one group's body, one group shown at a time. The
+  guardrail, key and pool dialogs use it, and small dialogs keep the plain `Dialog`.
 - A key always belongs to a pool: the key dialog preselects one and locks it when opened from a pool, and the pool
   dialog's key rows offer "Move to…" and "Revoke" rather than a plain remove.
-- Analytics percentiles are read from per-hour latency histograms (64 log-spaced buckets, `src/lib/histogram.ts`)
-  merged over the selected range, so every percentile label carries a "±1 bucket" hint.
+- Analytics percentiles are read from per-hour latency histograms (84 log-spaced buckets, `src/lib/histogram.ts`)
+  merged over the selected range, so the percentile labels carry a "±1 bucket" hint on hover.
 - The analytics view carries a sticky filter bar and, under it, a sticky tab strip that shows one section at a time.
   The URL hash names the chosen section (`/analytics#cache-warming`), and an address with no hash, or one naming no
   section, opens on Traffic. The filter bar's height is measured, so the strip docks against it.
