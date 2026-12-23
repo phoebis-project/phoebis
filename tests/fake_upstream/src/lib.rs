@@ -121,6 +121,13 @@ pub enum Respond {
         headers: Vec<(String, String)>,
         pieces: Vec<Vec<u8>>,
     },
+    /// `Pieces` held behind its first piece until `release()`, for a body that `SseGated` cannot hold open, such as a
+    /// coded one.
+    PiecesGated {
+        status: u16,
+        headers: Vec<(String, String)>,
+        pieces: Vec<Vec<u8>>,
+    },
     Sse {
         status: u16,
         headers: Vec<(String, String)>,
@@ -902,6 +909,19 @@ async fn serve_requests<S: AsyncRead + AsyncWrite + Unpin>(
                 }
                 shared.mark_written(index);
             }
+            Respond::PiecesGated {
+                status,
+                headers,
+                pieces,
+            } => {
+                if write_pieces_gated(shared, &mut stream, status, headers, pieces)
+                    .await
+                    .is_err()
+                {
+                    return;
+                }
+                shared.mark_written(index);
+            }
             Respond::Sse {
                 status,
                 headers,
@@ -1265,6 +1285,25 @@ async fn write_pieces<S: AsyncWrite + Unpin>(
 ) -> std::io::Result<()> {
     write_sse_head(stream, status, headers).await?;
     for piece in &pieces {
+        write_chunk(stream, piece).await?;
+    }
+    write_chunk_terminator(stream).await
+}
+
+async fn write_pieces_gated<S: AsyncWrite + Unpin>(
+    shared: &Shared,
+    stream: &mut S,
+    status: u16,
+    headers: Vec<(String, String)>,
+    pieces: Vec<Vec<u8>>,
+) -> std::io::Result<()> {
+    write_sse_head(stream, status, headers).await?;
+    let mut remaining = pieces.iter();
+    if let Some(first) = remaining.next() {
+        write_chunk(stream, first).await?;
+    }
+    shared.wait_for_release().await;
+    for piece in remaining {
         write_chunk(stream, piece).await?;
     }
     write_chunk_terminator(stream).await

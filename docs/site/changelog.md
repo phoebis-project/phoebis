@@ -54,6 +54,10 @@ the first release, 0.1.0.
   the pinned account that resets only after the end of that ceiling now holds the subagent's recipe as `spent` and stops
   its probes, as it does for a parked subagent. The releases up to 0.5.3 hold a busy subagent's recipe only under a
   window that names no reset.
+- A client's upload to Artifacts is admitted by its token while the grant that named the token is compressed and still
+  open ([What the router forwards](claude-ai-features.md#what-the-router-forwards)). The releases up to 0.5.3 could
+  answer such an upload `401` once, because they stored a token from a grant in gzip, deflate or zstd only at the next
+  piece of the grant's body or at its end.
 
 ## 0.5.3
 

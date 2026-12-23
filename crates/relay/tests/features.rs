@@ -4292,6 +4292,52 @@ async fn an_upload_token_admits_while_its_grant_still_streams() {
 }
 
 #[tokio::test]
+async fn an_upload_token_admits_while_its_gzip_grant_still_streams() {
+    use std::io::Write as _;
+
+    let token = upload_token('a');
+    let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder
+        .write_all(&grant_body(&[(FIRST_UPLOAD, &token, GRANT_END)]))
+        .unwrap();
+    // A sync flush, which a server that streams gzip writes behind each part of its answer.
+    encoder.flush().unwrap();
+    let first = std::mem::take(encoder.get_mut());
+    let last = encoder.finish().unwrap();
+    let grant = Respond::PiecesGated {
+        status: 200,
+        headers: vec![
+            ("Content-Type".into(), "application/json".into()),
+            ("Content-Encoding".into(), "gzip".into()),
+        ],
+        pieces: vec![first.clone(), last],
+    };
+    let up = upload_fake(grant, json_200()).await;
+    let h = features_harness(&up, both_features_at_a()).await;
+    let listener = feature_listener(&h).await;
+    let (status, headers, mut grant_read) =
+        listener.open(API, &tool_call("authorize_upload")).await;
+    assert_eq!(status, 200, "{headers:?}");
+    let mut read = Vec::new();
+    while !read
+        .windows(first.len())
+        .any(|window| window == first.as_slice())
+    {
+        let piece = grant_read
+            .next()
+            .await
+            .expect("the grant ended before its first piece");
+        read.extend_from_slice(&piece);
+    }
+    let (status, headers, _) = listener
+        .send(API, &upload_put(FIRST_UPLOAD, &token, "", FILE))
+        .await;
+    assert_eq!(status, 200, "{headers:?}");
+    up.release_one().await;
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn an_upload_leaves_with_its_body_and_its_token_and_no_credential_line() {
     let token = upload_token('a');
     let up = upload_fake(

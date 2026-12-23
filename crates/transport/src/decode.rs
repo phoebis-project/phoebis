@@ -258,9 +258,14 @@ pub fn decoder_into<S: Write + Send + 'static>(e: Encoding, sink: S) -> SinkDeco
 }
 
 impl<S: Write + Send + 'static> SinkDecoder<S> {
-    /// Decodes `input` into the sink. Nothing is flushed, so a library can keep its last block until `finish`.
+    /// Decodes `input` into the sink. The flush behind the write makes a library hand over what it would keep until
+    /// the next one, so the output of `input` is in the sink when the call returns.
     pub fn feed(&mut self, input: &[u8]) -> Result<(), TransportError> {
-        self.writer().write_all(input).map_err(undecodable)
+        let writer = self.writer();
+        writer
+            .write_all(input)
+            .and_then(|()| writer.flush())
+            .map_err(undecodable)
     }
 
     /// The sink, for a caller that reads its state between two feeds.
