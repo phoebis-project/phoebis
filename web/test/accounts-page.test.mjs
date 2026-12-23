@@ -10,8 +10,7 @@ for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 
 }
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// The settings provider follows the color scheme through matchMedia, which jsdom lacks, so the shim answers as the
-// smoke run's does.
+// The settings provider follows the color scheme through matchMedia, so the shim answers as the smoke run's does.
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 // Node 26 carries a `localStorage` global of its own, which the bundle would read in place of the window's, so the
 // getter hands it the window's storage.

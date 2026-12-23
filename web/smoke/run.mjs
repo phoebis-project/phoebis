@@ -105,6 +105,9 @@ const requestHintOf = (r, accounts) => {
   return plan === null ? null : shareHint(plan, r.costShares, r.tier, inBand(SERVED_COSTS, Date.parse(r.at) + (r.durationMs ?? 0)));
 };
 
+/** A percentage as an inline style reads it back: jsdom serializes a CSS number to six significant digits. */
+const cssPercent = (value) => Number(value.toPrecision(6));
+
 const results = [];
 /**
  * Mounts `path` on the frozen clock and counts `method`'s calls across two ticks of the page's period: one read per
@@ -2528,7 +2531,7 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
       const marks = [...(meter?.querySelectorAll('.meter__mark') ?? [])];
       const live = w !== null && !(w.resetsAt !== null && Date.parse(w.resetsAt) < at);
       const share = live ? remainingTimeShare(w) : null;
-      rows.push({ account: a.label, left: marks[0]?.style.left ?? null, marks: marks.length, name, title: meter?.getAttribute('title') ?? '', want: share === null ? null : `${share * 100}%` });
+      rows.push({ account: a.label, left: marks[0]?.style.left ?? null, marks: marks.length, name, title: meter?.getAttribute('title') ?? '', want: share === null ? null : `${cssPercent(share * 100)}%` });
     }
   }
   const marked = rows.filter((r) => r.want !== null);
@@ -3092,7 +3095,8 @@ expect('/quota#quota-windows', m.text(), ['Quota windows', 'Account', '5-hour li
   const ends = [...(laneOf('secondary')?.querySelectorAll('.lane__end') ?? [])];
   const at = parseFloat(ends[0]?.style.left ?? 'NaN');
   const bars = [...(laneOf('secondary')?.querySelectorAll('.lane__bar') ?? [])].map((b) => [parseFloat(b.style.left), parseFloat(b.style.left) + parseFloat(b.style.width)]);
-  const past = bars.filter(([left, right]) => left > at || right > at + 1e-9);
+  // The marker, the left and the width each read back to four decimals here, so their rounding adds up to 1.5e-4.
+  const past = bars.filter(([left, right]) => left > at || right > at + 1.6e-4);
   const day = new Date(endsAt).toLocaleDateString('en-US', { day: '2-digit', month: 'short', year: 'numeric' });
   results.push({
     name: "/quota on the weekly zoom a canceled account's lane marks its saved end with no window past it, and a lane not canceled marks none",
@@ -3822,7 +3826,7 @@ expect('/accounts (lands on the first)', m.text(), ['operator@example.com', 'Ide
     const next = lane?.querySelector('.lane__bar--next');
     const DAY = 86_400_000;
     const start = new Date(CLOCK_ORIGIN).setUTCHours(0, 0, 0, 0) - 3 * DAY + 14 * DAY;
-    const at = ((Date.parse(reset) - start) / (14 * DAY)) * 100;
+    const at = cssPercent(((Date.parse(reset) - start) / (14 * DAY)) * 100);
     const liveEnd = live ? parseFloat(live.style.left) + parseFloat(live.style.width) : NaN;
     const nextLeft = next ? parseFloat(next.style.left) : NaN;
     results.push({
@@ -8390,6 +8394,9 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       'This long before a canceled subscription ends, its account takes new sessions only as the last resort and cold sessions move off once another account can serve. Inside it the account is no destination for a move. The end is set on the Accounts page',
     ]);
     {
+      // A field in a hidden group takes no focus, so the rail shows the group before the dwell is focused.
+      rail(dlg, 'overage')?.click();
+      await m.settle(120);
       // The return dwell is the one Always reads, so the other two modes draw it disabled.
       const radio = card('Overage and plan end')?.querySelector('[role="radiogroup"][aria-label="Return to plan"]');
       const items = () => [...(radio?.querySelectorAll('.radio-list__item') ?? [])];
@@ -9445,6 +9452,9 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   [...m.container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Edit pool all')?.click();
   await m.settle(600);
   const dlg = [...m.container.querySelectorAll('dialog[open]')].pop();
+  // A field in a hidden group takes no focus, so the rail shows the group before a rule is added.
+  rail(dlg, 'models')?.click();
+  await m.settle(120);
   const models = group(dlg, 'Models');
   const editor = models?.querySelector('.pattern-editor');
   const patterns = () => [...(editor?.querySelectorAll('input[aria-label^="Rule "]') ?? [])];

@@ -6,7 +6,7 @@ import { JSDOM, VirtualConsole } from 'jsdom';
 // to reload.
 const navigations = [];
 const virtualConsole = new VirtualConsole();
-virtualConsole.sendTo(console, { omitJSDOMErrors: true });
+virtualConsole.forwardTo(console, { jsdomErrors: 'none' });
 virtualConsole.on('jsdomError', (error) => navigations.push(error.message));
 // React reads whether a DOM exists when its module loads, so the window stands before the bundle is imported.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true, url: 'http://127.0.0.1/pools', virtualConsole });

@@ -10,8 +10,7 @@ for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 
 }
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// The settings provider follows the color scheme through matchMedia, which jsdom lacks, so the shim answers as the
-// smoke run's does.
+// The settings provider follows the color scheme through matchMedia, so the shim answers as the smoke run's does.
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 // A pool card with traffic draws a Recharts container, which constructs a ResizeObserver, and neither Node nor jsdom
 // has the class, so the smoke run's no-op stands in.
@@ -474,7 +473,9 @@ test("a ticked member's emptied Priority stands last among the members and above
   const pool = pools.find((p) => p.id === 'all');
   assert.ok(pool, 'the mock holds the pool all');
   const container = await mountPage();
-  await openDialog(container, pool);
+  const dialog = await openDialog(container, pool);
+  // A field in a hidden group takes no focus, so the rail shows the members first.
+  act(() => dialog.querySelector('.dialog-rail__group[data-group="members"]')?.click());
   const priority = container.querySelector('dialog[open] input[aria-label="Priority for primary"]');
   act(() => priority?.focus());
   type(priority, '');

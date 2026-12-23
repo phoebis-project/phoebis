@@ -11,7 +11,7 @@ for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'E
 }
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// The settings provider follows the color scheme through matchMedia, which jsdom lacks.
+// The settings provider follows the color scheme through matchMedia, so the shim answers no match.
 window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 Object.defineProperty(globalThis, 'localStorage', { configurable: true, get: () => window.localStorage });
 after(() => window.close());
