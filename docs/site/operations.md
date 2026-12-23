@@ -473,12 +473,12 @@ the start cannot read is refused before the registry is opened and moves no sche
 key and migrates nothing, so running it ahead of the restart, as step 2 of the list above does, finds a wrong key while
 the older binary can still open the file.
 
-The first start of a build can walk the ledger's retained requests before it opens the listeners, to count them again
-under a fold rule that the build adds or under prompt-length thresholds that its price list moves. The log names the
-walk when it starts, in the `info` line `re-folding the retained requests that were folded before a fold rule of this
-build` or `re-folding the retained requests whose prompt-length band can move`. Where a request moved, a second line
-gives the count of the moved requests as `requests` when the walk ends. `phoebis status` gets no answer until the
-listeners are open.
+A start can walk the ledger's retained requests before it opens the listeners, to count them again. The first start of a
+build does so under a fold rule that the build adds, and any start does so where its price list, the shipped one or an
+edited file at `stats.api_prices_path`, moves a prompt-length threshold. The log names the walk when it starts, in the
+`info` line `re-folding the retained requests that were folded before a fold rule of this build` or `re-folding the
+retained requests whose prompt-length band can move`. Where a request moved, a second line gives the count of the moved
+requests as `requests` when the walk ends. `phoebis status` gets no answer until the listeners are open.
 
 Every configuration block denies unknown keys, so a key the new build does not recognize refuses startup, and running
 `check-config` first catches that before the restart does.
