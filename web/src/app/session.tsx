@@ -118,8 +118,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setProbe(s);
   }, []);
 
-  // A passive effect, so where a logout takes the ended view down, its polls have unsubscribed before the rest ends. One
-  // still subscribed would read then, and its 401 would put the notice of an ended session on the login screen.
+  // A passive effect, so where a logout takes the ended view down, its polls have unsubscribed before the rest ends.
+  // One still subscribed would read then, and its 401 would put the notice of an ended session on the login screen.
   useEffect(() => {
     if (!ended) return;
     restForLogin(true);

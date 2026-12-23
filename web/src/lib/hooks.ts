@@ -43,11 +43,12 @@ export function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
 
 export interface AsyncOptions {
   /**
-   * Re-run `load` every `refreshMs` while the polls do not rest (`pollsRest`) and `paused` is false. A refresh keeps `data` drawn,
-   * never turns `loading` on, replaces `data` on success and keeps it on failure with `error` set, and one still in
-   * flight when `paused` turns true is dropped. When the pause ends, the period is set, the tab comes back or a
-   * login follows an ended session, a refresh runs at once if the last answer is a full period old. A read that settles after a newer one has landed is dropped.
-   * A tick, or such a read at once, that finds a read of the hook still out, a load or a refresh, is skipped.
+   * Re-run `load` every `refreshMs` while the polls do not rest (`pollsRest`) and `paused` is false. A refresh keeps
+   * `data` drawn, never turns `loading` on, replaces `data` on success and keeps it on failure with `error` set, and
+   * one still in flight when `paused` turns true is dropped. When the pause ends, the period is set, the tab comes back
+   * or a login follows an ended session, a refresh runs at once if the last answer is a full period old. A read that
+   * settles after a newer one has landed is dropped. A tick, or such a read at once, that finds a read of the hook
+   * still out, a load or a refresh, is skipped.
    */
   refreshMs?: number;
   paused?: boolean;
