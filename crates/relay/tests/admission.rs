@@ -1,10 +1,10 @@
 //! What the relay refuses before any dial: the ledger behind its writer at admission, a body holding more elements
 //! than the relay reads, refused `400` `body_shape` before its parse, a body in which an object holds serde_json's
-//! private `RawValue` key first, refused `400` `body_reserved_key` before its parse, and a key moved to another pool
-//! between its admission and its selection, which answers the exhaustion `503` with `Retry-After: 1` under the
-//! outcome's obstacle `pool_moved` and files the request `rejected` with `accounts_unavailable`, as an account whose
-//! stored uuid the body cannot carry does. A call that presents a rotated key's retired secret stamps that secret's
-//! last use, which the store reads back.
+//! private `RawValue` key first, refused `400` `body_reserved_key` before its parse, a request behind a stopped router,
+//! refused `503` `router_unavailable` at its selection, and a key moved to another pool between its admission and its
+//! selection, which answers the exhaustion `503` with `Retry-After: 1` under the outcome's obstacle `pool_moved` and
+//! files the request `rejected` with `accounts_unavailable`, as an account whose stored uuid the body cannot carry
+//! does. A call that presents a rotated key's retired secret stamps that secret's last use, which the store reads back.
 
 mod common;
 
@@ -462,6 +462,28 @@ async fn an_oauth_account_whose_stored_uuid_is_malformed_answers_503_and_files_r
     assert_eq!(
         (complete.outcome, complete.error_code.as_deref()),
         (Outcome::Rejected, Some("accounts_unavailable"))
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_request_after_the_routers_shutdown_answers_503_router_unavailable() {
+    let up = FakeUpstream::start(vec![ok_rule()]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
+    h.router.shutdown().await.unwrap();
+    let response = tokio::time::timeout(
+        Duration::from_secs(5),
+        h.app.clone().oneshot(request_to("/v1/messages")),
+    )
+    .await
+    .expect("the request went on selecting behind the stopped router")
+    .unwrap();
+    assert_eq!(
+        (
+            response.status().as_u16(),
+            response.headers()["x-phoebis-error-code"].to_str().unwrap()
+        ),
+        (503, "router_unavailable")
     );
     up.shutdown().await;
 }
