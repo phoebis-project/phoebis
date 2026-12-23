@@ -26,8 +26,10 @@ use crate::record::{
 };
 
 /// A completion is published on every path, the handler's drop guard included, so an entry silent this long belongs
-/// to a stream the relay itself ended at its idle timeout. The router asserts this exceeds that timeout.
-pub const IN_FLIGHT_TTL_MS: i64 = 15 * 60 * 1_000;
+/// to a stream the relay itself ended at its idle timeout. A wait on the client to take a piece and a wait on the
+/// upstream for the next one can follow each other, each up to that timeout, and the router asserts this exceeds the
+/// two in a row.
+pub const IN_FLIGHT_TTL_MS: i64 = 25 * 60 * 1_000;
 
 /// Four times the proxy's own connection cap, so the cap is reached only by a flood the listener never admits
 /// and an eviction stays the last resort rather than a policy. An entry without bodies is small, so this

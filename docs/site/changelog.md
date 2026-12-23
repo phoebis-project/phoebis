@@ -41,6 +41,11 @@ the first release, 0.1.0.
   `GET /admin/analytics/accounts` read each part in its hour. The releases up to 0.5.3 book the whole episode to the
   hour in which it ended, so a range that holds the end can show more time in overage than it spans, and a range inside
   the episode shows none. An hour that such a release booked keeps its sum.
+- A client that takes no byte of its answer for 600 seconds, because its process is suspended or its machine sleeps
+  while the answer streams, no longer holds the upstream connection and the account's in-flight place
+  ([The relay's waits](relay.md#the-relays-waits)). The request closes as canceled with the code `client_gone`, and such
+  a client reads a cut connection when it wakes. The releases up to 0.5.3 hold both for as long as the client's
+  connection stays open. The ledger waits 25 minutes, up from 15, before it files a silent request as a `ledger_gap`.
 
 ## 0.5.3
 

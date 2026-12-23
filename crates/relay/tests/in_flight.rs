@@ -12,7 +12,7 @@ use bytes::Bytes;
 use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
-use phoebis_bus::{Bus, Delivery, Event};
+use phoebis_bus::{Bus, Delivery, Event, Outcome};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_routing::{
     DecisionRecord, FactValue, Generations, HoldOutcome, HoldReason, Report, RouterConfig,
@@ -975,6 +975,56 @@ async fn a_client_disconnect_mid_stream_releases_its_ticket() {
         (in_flight(&h, "a") == 0).then_some(())
     })
     .await;
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_stream_that_nobody_polls_ends_at_the_idle_time() {
+    let mut events = vec![message_start()];
+    events.resize(200, ev("ping", r#"{"type":"ping"}"#));
+    let up = FakeUpstream::start(messages(Respond::Sse {
+        status: 200,
+        headers: vec![],
+        events,
+        delay_between: Duration::ZERO,
+    }))
+    .await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let h = harness_with_bus(&up, &[oauth("a", A, 0)], PoolSpec::default(), bus).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, MODEL, "s1"))
+        .await
+        .unwrap();
+    let id = observed_id(&mut sub).await;
+    // The channel holds 64 pieces and each is published ahead of its send, so the 65th chunk is the piece that waits.
+    // The clock pauses only then, since it would else run on while the pieces are still on the fake's socket.
+    let mut chunks = 0;
+    wait_for(Duration::from_secs(5), || {
+        while let Ok(event) = sub.events.try_recv() {
+            chunks += usize::from(matches!(event, Event::ResponseChunk(_)));
+        }
+        (chunks == 65).then_some(())
+    })
+    .await;
+    assert_eq!(in_flight(&h, "a"), 1);
+    tokio::time::pause();
+    tokio::time::sleep(Duration::from_secs(601)).await;
+    let complete = completion_of(&mut sub, &id).await;
+    assert_eq!(complete.outcome, Outcome::Canceled);
+    wait_for(Duration::from_secs(5), || {
+        (in_flight(&h, "a") == 0).then_some(())
+    })
+    .await;
+    let items: Vec<_> = futures::StreamExt::collect(resp.into_body().into_data_stream()).await;
+    let (last, pieces) = items.split_last().unwrap();
+    assert!(
+        last.is_err(),
+        "a clean end would pass the cut answer off as whole"
+    );
+    assert_eq!(pieces.iter().filter(|piece| piece.is_ok()).count(), 64);
     up.shutdown().await;
 }
 

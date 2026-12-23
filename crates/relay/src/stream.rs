@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::future::Future;
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::body::Body;
@@ -804,6 +804,10 @@ pub(crate) struct Relayed {
 /// shutdown can wait for a task a cut connection left running.
 pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
     let (tx, rx) = mpsc::channel::<Result<Bytes, TransportError>>(CHANNEL_DEPTH);
+    // The head carries no length, so a clean end behind a piece the client never took would pass a cut answer off as
+    // a whole one. A full channel has no room for the error, so it goes out through this slot.
+    let untaken = Arc::new(Mutex::new(None));
+    let left = untaken.clone();
     tracker.spawn(async move {
         let Relayed {
             cancel,
@@ -820,12 +824,14 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
             if !prefix.is_empty() {
                 let piece = match decode_piece(decoder.as_mut(), prefix) {
                     Ok(piece) => piece,
-                    Err(error) => break 'body failed(&tx, &cancel, error).await,
+                    Err(error) => {
+                        break 'body failed(&tx, &cancel, idle_timeout, &untaken, error).await
+                    }
                 };
                 if let Some(publish) = publish.as_mut() {
                     publish.prefix(&piece, &mut waiting).await;
                 }
-                if let Some(end) = send(&tx, &cancel, Ok(piece)).await {
+                if let Some(end) = send(&tx, &cancel, idle_timeout, &untaken, Ok(piece)).await {
                     break 'body end;
                 }
             }
@@ -841,10 +847,18 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                 };
                 let next = match read {
                     Err(_) => {
-                        break 'body failed(&tx, &cancel, TransportError::Stalled(idle_timeout))
-                            .await
+                        break 'body failed(
+                            &tx,
+                            &cancel,
+                            idle_timeout,
+                            &untaken,
+                            TransportError::Stalled(idle_timeout),
+                        )
+                        .await
                     }
-                    Ok(Err(error)) => break 'body failed(&tx, &cancel, error).await,
+                    Ok(Err(error)) => {
+                        break 'body failed(&tx, &cancel, idle_timeout, &untaken, error).await
+                    }
                     Ok(Ok(next)) => next,
                 };
                 let Some(chunk) = next else {
@@ -853,7 +867,7 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                 let piece = match decode_piece(decoder.as_mut(), chunk) {
                     Ok(piece) => piece,
                     Err(error) => {
-                        break 'body failed(&tx, &cancel, error).await;
+                        break 'body failed(&tx, &cancel, idle_timeout, &untaken, error).await;
                     }
                 };
                 // Published before the piece goes out, so a late rate-limit error is acted on no later than the
@@ -863,7 +877,7 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                 if piece.is_empty() {
                     continue;
                 }
-                if let Some(end) = send(&tx, &cancel, Ok(piece)).await {
+                if let Some(end) = send(&tx, &cancel, idle_timeout, &untaken, Ok(piece)).await {
                     break 'body end;
                 }
             }
@@ -874,12 +888,14 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                         // The tail is the rest of the decoded body, so the chunks a consumer joins are the
                         // whole of what the caller received.
                         publish_piece(&mut publish, &tail, &mut waiting).await;
-                        if let Some(end) = send(&tx, &cancel, Ok(tail)).await {
+                        if let Some(end) =
+                            send(&tx, &cancel, idle_timeout, &untaken, Ok(tail)).await
+                        {
                             break 'body end;
                         }
                     }
                     Err(error) => {
-                        break 'body failed(&tx, &cancel, error).await;
+                        break 'body failed(&tx, &cancel, idle_timeout, &untaken, error).await;
                     }
                     Ok(_) => {}
                 }
@@ -933,15 +949,22 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
             drop(guards);
         }
     });
-    Body::from_stream(futures::stream::unfold(rx, |mut rx| async move {
-        rx.recv().await.map(|item| (item, rx))
-    }))
+    Body::from_stream(futures::stream::unfold(
+        (rx, left),
+        |(mut rx, left)| async move {
+            let item = match rx.recv().await {
+                Some(item) => item,
+                None => Err(left.lock().expect("no holder panics").take()?),
+            };
+            Some((item, (rx, left)))
+        },
+    ))
 }
 
 /// How the relayed body stopped, which decides what happens to the upstream connection.
 enum BodyEnd {
     Canceled,
-    /// The caller is no longer listening.
+    /// The caller is no longer listening, or took no piece for the idle time.
     ClientGone,
     Complete,
     /// The body ended in an error the caller has already been sent. `cut` is the cause the completion names and
@@ -991,16 +1014,24 @@ impl Cut {
 /// One piece downstream, raced against cancellation, answering how the body ends when the piece did not go out.
 /// Without the race a caller that stops reading with the channel full would pin this task inside `send` and, with
 /// it, the upstream connection: cancellation could not be observed until the caller resumed or hung up. A receiver
-/// that is gone resolves the send on its own.
+/// that is gone resolves the send on its own. A caller that stays connected and takes nothing, a suspended process for
+/// one, is given `idle_timeout` for each piece and then counts as gone. `untaken` then holds the error that the body
+/// yields behind the pieces still in the channel, filled ahead of the sender's drop.
 async fn send(
     tx: &mpsc::Sender<Result<Bytes, TransportError>>,
     cancel: &CancellationToken,
+    idle_timeout: Duration,
+    untaken: &Mutex<Option<TransportError>>,
     item: Result<Bytes, TransportError>,
 ) -> Option<BodyEnd> {
-    match until_canceled(tx.send(item), cancel).await {
-        None => Some(BodyEnd::Canceled),
-        Some(Ok(())) => None,
-        Some(Err(_)) => Some(BodyEnd::ClientGone),
+    match tokio::time::timeout(idle_timeout, until_canceled(tx.send(item), cancel)).await {
+        Ok(None) => Some(BodyEnd::Canceled),
+        Ok(Some(Ok(()))) => None,
+        Ok(Some(Err(_))) => Some(BodyEnd::ClientGone),
+        Err(_) => {
+            *untaken.lock().expect("no holder panics") = Some(not_taken());
+            Some(BodyEnd::ClientGone)
+        }
     }
 }
 
@@ -1008,11 +1039,13 @@ async fn send(
 async fn failed(
     tx: &mpsc::Sender<Result<Bytes, TransportError>>,
     cancel: &CancellationToken,
+    idle_timeout: Duration,
+    untaken: &Mutex<Option<TransportError>>,
     error: TransportError,
 ) -> BodyEnd {
     let cut = Cut::of(&error);
     let text = error.to_string();
-    let _ = send(tx, cancel, Err(error)).await;
+    let _ = send(tx, cancel, idle_timeout, untaken, Err(error)).await;
     BodyEnd::Failed { cut, text }
 }
 
@@ -1065,6 +1098,13 @@ fn decode_piece(
             .feed_bounded(&raw, STREAM_DECODED_CHUNK_MAX)
             .map(Bytes::from),
     }
+}
+
+fn not_taken() -> TransportError {
+    TransportError::Io(io::Error::new(
+        io::ErrorKind::TimedOut,
+        "the client took no byte within the idle timeout",
+    ))
 }
 
 fn canceled() -> TransportError {
