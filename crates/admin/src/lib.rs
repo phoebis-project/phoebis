@@ -12,6 +12,7 @@ mod analytics;
 mod attention;
 mod dashboard;
 mod feature_calls;
+mod gate;
 mod guardrails;
 mod keepalive;
 mod keys;
