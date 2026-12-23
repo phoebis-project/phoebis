@@ -104,7 +104,8 @@ which goes back to the client.
 
 "Base URL and proxy" fits where other programs of the machine need the two hosts themselves, since a proxy variable is
 set per process, or where the machine's name resolution is not yours to change. The proxy also keeps the client's
-traffic to other hosts off the router: it tunnels each host apart from the two to that host itself.
+traffic to other hosts off the router: it tunnels a call for another host to that host itself, apart from the local
+targets that [Base URL and proxy](#base-url-and-proxy) names.
 
 "Base URL and DNS redirect" fits a machine, a container or a virtual machine whose programs reach the two hosts through
 the router alone. The redirect holds for each program of the machine, or on Linux under `PRIVATE_HOSTS=yes` for the
@@ -118,9 +119,10 @@ pages on this site hold the [install](../proxy/install.md) from a release archiv
 `ghcr.io/phoebis-project/phoebis-proxy`, the [settings](../proxy/settings.md) and the [log lines](../proxy/logs.md). It
 serves one kind of request, `CONNECT`, over plain HTTP, by default on `127.0.0.1:8318`. A `CONNECT` for
 `api.anthropic.com` or `mcp-proxy.anthropic.com` on port 443 ends at the proxy's upstream, which is the router's feature
-listener, and a `CONNECT` for each other target ends at that target. The proxy holds no router key, no account and no
-CA. It ends no TLS and reads no byte of a tunnel, so the client's TLS session ends at the router and the router key
-stays inside it.
+listener, and a `CONNECT` for another target ends at that target. A proxy that listens beyond loopback makes one
+exception: it answers `403` for a target that resolves to loopback, link-local or unspecified addresses alone, and from
+a name that also has other addresses it drops those. The proxy holds no router key, no account and no CA. It ends no TLS
+and reads no byte of a tunnel, so the client's TLS session ends at the router and the router key stays inside it.
 
 The upstream is the host and the port of the feature listener as the proxy's machine reaches them, such as
 `router.example.com:8443`, set through `--upstream` or `PHOEBIS_PROXY_UPSTREAM`. It names the listener's own port, so
@@ -128,10 +130,10 @@ nothing in this setup needs port 443.
 
 On the client's machine the proxy listens on loopback and serves that machine's users, which is its default and the
 default of the launch script's `PROXY_URL`. On another machine or in a container it listens beyond loopback, and there
-it starts only with an allow list of source networks (`--allow` or `PHOEBIS_PROXY_ALLOW`), since a proxy that tunnels
-each host is an open forward proxy for whoever reaches its port. Beside the router in one compose project its upstream
-is the router's service name with the listener's port, and [phoebis-proxy](installation.md#phoebis-proxy) on the
-installation page names the service the compose file carries for it.
+it starts only with an allow list of source networks (`--allow` or `PHOEBIS_PROXY_ALLOW`), since without one it would be
+an open forward proxy for whoever reaches its port. Beside the router in one compose project its upstream is the
+router's service name with the listener's port, and [phoebis-proxy](installation.md#phoebis-proxy) on the installation
+page names the service the compose file carries for it.
 
 Between a client and a proxy on another machine the `CONNECT` lines cross the network in the clear: the host name and
 the port of each HTTPS call the client sends through the proxy. A feature call's router key crosses inside the client's
@@ -797,8 +799,10 @@ place here:
 Under `SETUP=proxy` the client's `NO_PROXY` takes no entry of the shell. An inherited entry that covers a feature host
 would send the client's call for that host past the proxy, straight to the upstream and with the router key in it. The
 script filters no inherited list, since a filter would have to match each form the client honors, and one missed form
-has that cost. A host the shell kept off its own proxy therefore travels through `phoebis-proxy`, which tunnels it to
-itself and resolves its name on the proxy's machine. The shell's value returns to Bash commands through the env file.
+has that cost. A call for a host that the shell kept off its own proxy therefore travels through `phoebis-proxy`, which
+resolves the name on the proxy's machine and tunnels the call to that host. A proxy that listens beyond loopback answers
+`403` where the name resolves to local addresses alone ([Base URL and proxy](#base-url-and-proxy)). The shell's value
+returns to Bash commands through the env file.
 
 The client reads the lowercase proxy names first, so under `SETUP=proxy` the script unsets `https_proxy` and `no_proxy`
 for the client, where a value of the shell would win over the script's two lines. Under `SETUP=redirect` it unsets each

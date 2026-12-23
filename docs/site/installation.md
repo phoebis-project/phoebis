@@ -993,6 +993,12 @@ inside the compose network, so the router's configuration holds the `features` b
 port of that listener. [Base URL and proxy](claude-ai-features.md#base-url-and-proxy) says where else the proxy runs and
 what a client sets for it.
 
+The proxy also opens the router's other listeners to its clients. It tunnels to each private address that a client
+names, and inside the compose network the service name `phoebis` resolves to one. Each client that the allow list admits
+therefore reaches the admin listener at `phoebis:8081` and the metrics listener at `phoebis:9464`, although the compose
+file publishes both on the host's loopback alone. The admin listener still asks for the admin secret, and the metrics
+listener asks for nothing.
+
 ## Storage
 
 `storage.path` names the database file itself rather than a directory, and `phoebis` uses the name as given. It creates

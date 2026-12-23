@@ -5,6 +5,8 @@
 # A host firewall such as ufw does not close the published proxy port, since Docker's own rules accept its traffic ahead
 # of the firewall's. To offer the port on one network alone, put the host's address there in front of it in the ports
 # line, as in "192.0.2.10:8317:8317".
+# The loopback addresses in the ports lines bind on the host alone. Inside the compose network 8081 and 9464 are open,
+# so with phoebis-proxy, the commented service below, each client that its allow list admits reaches both.
 secrets:
   router-storage-key:
     # Compose bind-mounts a file secret with the host file's owner and mode: own it by uid 65532, mode 0400.
@@ -31,8 +33,11 @@ services:
       # - ./tls:/etc/phoebis/tls:ro
   # phoebis-proxy, the tunnel a client of the claude.ai features sets as its HTTPS_PROXY. It reaches the feature
   # listener by the router's service name, so config.yaml holds features.listen on 0.0.0.0:8443 and the proxy needs
-  # no port of the router published. It tunnels each host for whoever reaches its own port, so the allow list names
-  # the network its clients' connections arrive from.
+  # no port of the router published. The allow list names the network its clients' connections arrive from, since the
+  # proxy tunnels to each host that an admitted client names. It answers 403 for a target that resolves to loopback,
+  # link-local or unspecified addresses alone, and drops such addresses from a mixed answer. The router's address in the
+  # compose network is none of these, so an admitted client also reaches phoebis:8081, where the admin listener asks for
+  # its secret, and phoebis:9464, where the metrics listener asks for nothing.
   # The stack example with both services is at https://github.com/phoebis-project/phoebis-proxy
   # phoebis-proxy:
   #   environment:
