@@ -1437,8 +1437,10 @@ fn prepare(conn: &mut Connection, steps: &[(u32, &str)]) -> Result<(), StoreErro
     // version is even known.
     conn.pragma_update(None, "foreign_keys", "ON")?;
     let current = check_schema(conn)?;
-    // WAL lets the router task's reads run beside an admin write. Unlike `foreign_keys` this rewrites the database
-    // header, so it waits behind the version check too.
+    // `Store` holds one connection behind one mutex, so its own reads and writes never overlap. WAL serves the
+    // readers on other connections beside a write of the running router: the backup, `read_canary` and the schema
+    // version read of `check_readable`. Unlike `foreign_keys` this rewrites the database header, so it waits behind
+    // the version check too.
     conn.pragma_update(None, "journal_mode", "WAL")?;
     // Every change to the registry's own rows (accounts, credentials, keys, members, pools, refresh attempts, rules,
     // secrets) is on disk before its commit returns. `routing_commit` alone relaxes, for routing state whose last
