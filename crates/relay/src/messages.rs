@@ -1,14 +1,21 @@
 //! The Messages routes: admission against the registry, the account the router selects, the failover loop
 //! across accounts, and the response the caller gets.
 
-mod attempts;
-mod contract;
-mod guardrails;
 mod key;
-mod model;
-mod parse;
+
 mod read;
+
+mod parse;
+
+mod model;
+
+mod guardrails;
+
+mod contract;
+
 mod stamp;
+
+mod attempts;
 
 mod answer;
 mod credential;
@@ -863,7 +870,14 @@ impl Relay {
         let (memory_key, restore) = self
             .restoration(&request, contracted, &facts, probe.as_ref(), class)
             .await;
-        let judged = self.judge_drift(&request, &members, &raw, &facts, restore.as_ref());
+        let judged = self.judge_drift(
+            &request,
+            contracted,
+            &members,
+            &raw,
+            &facts,
+            restore.as_ref(),
+        );
         let client_hash = match judged {
             Ok(client_hash) => client_hash,
             Err(refusal) => {

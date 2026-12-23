@@ -431,7 +431,7 @@ impl Relay {
         // `wait_bound` is refused and the account passed over, and the selection that follows tries a
         // sibling as the retry-in-place path does: where the head timeout is the bound the wait could not
         // end inside the head guard, and under the shipped 600 s guard `wait_bound` is the request's
-        // `deadline`, at which the loop head answers the pool exhausted.
+        // `deadline`, at which the attempt loop answers the pool exhausted.
         if reset {
             if hold.until.is_some_and(|until| until >= admitted.wait_bound) {
                 passes.held_out = true;

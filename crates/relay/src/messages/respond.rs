@@ -45,7 +45,7 @@ use crate::CacheTtl;
 /// The TTL a renewal names when neither a rewrite nor a marker of the client's own says one.
 const DEFAULT_CACHE_TTL_MS: i64 = CacheTtl::FiveMinutes.ms();
 
-/// Bytes fed to a decoder at a time, so the bound below is checked as the copy grows rather than after a
+/// Bytes fed to a decoder at a time, so `MAX_BUFFERED_BODY` is checked as the copy grows rather than after a
 /// small compressed body has already expanded into memory.
 const DECODE_PIECE: usize = 4096;
 

@@ -155,6 +155,7 @@ impl Relay {
     pub(super) fn judge_drift(
         &self,
         request: &Identified<'_>,
+        contracted: Contracted<'_>,
         members: &TopLevelMembers<'_>,
         raw: &[u8],
         facts: &BodyFacts,
@@ -174,7 +175,7 @@ impl Relay {
             version_drift(
                 facts.cc_version.as_deref(),
                 VersionCheck {
-                    client_version: request.client_version?,
+                    client_version: contracted.client_version,
                     prompt_units: &facts.prompt_units,
                 },
             )
@@ -221,7 +222,6 @@ impl Relay {
         );
         self.router.record_refusal(
             RefusedRequest {
-                request_class: None,
                 flags: RequestFlags::default(),
                 ..refused_request(trace, key, identity, None, client_version, (self.clock)())
             },
