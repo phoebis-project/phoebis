@@ -259,271 +259,10 @@ fn steps(
     let moves = walk.move_pin(&pin_step, own, &eligible, &directed)?;
     walk.renew_live(&pin_step, &moves, &eligible, &directed)?;
     let narrowed = walk.narrow_set(&pin_step, &moves, &eligible);
-    let Picked {
-        chosen,
-        tier,
-        placement,
-        skipped,
-    } = walk.pick(&pin_step, &moves, &eligible, &directed, &narrowed, rng)?;
-    let directed = directed.to;
-    let Walk {
-        snapshot,
-        pool,
-        request,
-        affinity,
-        session,
-        ..
-    } = *walk;
-    let state = &mut *walk.state;
-    let rec = &mut *walk.rec;
-    let writes = &mut *walk.writes;
-    let PinStep {
-        lapsed,
-        previous_account,
-        ..
-    } = &pin_step;
-    let own = moves.own();
-    let moving = moves.moved().map(|moved| &moved.row);
-    let rule = moves.moved().and_then(|moved| moved.rule.as_ref());
-    let migrated = rule.map(|(reason, ..)| *reason);
-    let figures = figures_of(
-        request,
-        &pin_step,
-        &moves,
-        &narrowed.prior,
-        narrowed.replaces_row,
-    );
-    let cohort_hold = cohort_hold(&request.holds);
-
-    // A move or a fresh placement releases the request's previous booking first, so a failover's booking replaces it
-    // on a priced destination and the source's leaves even where the destination books nothing, else the source
-    // would carry the rewrite and burn of a stream it no longer serves until the usage, the end or the expiry. A
-    // retry in place renews and never reaches here, so its booking stands. A probe never reaches here either, since it
-    // stays on its live pin or answers exhausted. Then the selection books its rewrite and burn on the destination
-    // until the usage replaces it or the request ends. A count writes no cache, a fast request draws usage credits and
-    // no plan window, and the client's classifier call takes no share of a plan window on its judged turn's account
-    // and charges at its usage alone elsewhere, so none of them books. A destination without a tier prices nothing,
-    // and nothing priced is nothing to book, so an unpriced destination leaves no entry to expire or release.
-    state.release_reservation(&request.request_id);
-    if !(request.count || request.fast || request.classifier) {
-        if let Some(tier) = snapshot.priced_tier(&chosen.account_id) {
-            let ctx = ReadContext::new(state, snapshot, affinity);
-            let (rewrite, burn, regime) = pin_figures(
-                ctx,
-                pool,
-                &chosen.account_id,
-                request.fit(),
-                figures,
-                tier,
-                request.now,
-            );
-            if !(rewrite.is_empty() && burn.is_empty()) {
-                let reservation = Reservation {
-                    account_id: chosen.account_id.clone(),
-                    attempt: request.attempt,
-                    pin: session.map(|_| request.pin_key()),
-                    model: request.canonical_model.clone(),
-                    entrypoint: regime.map(String::from),
-                    booked_at: request.now,
-                    rewrite,
-                    burn,
-                    expires_at: request.now + IN_FLIGHT_RECLAIM_MS,
-                };
-                let (step, facts) = reserve_step(&reservation);
-                rec.step(step.step, step.verdict, step.facts);
-                rec.reservation = Some(facts);
-                state.book_reservation(&request.request_id, reservation);
-            }
-        }
-    }
-
-    let left = previous_account
-        .clone()
-        .or_else(|| {
-            request
-                .failed_over
-                .as_ref()
-                .map(|f| f.from_account_id.clone())
-        })
-        .filter(|account| account != &chosen.account_id);
-    // Step 7: a fresh pin with a fresh epoch, for a request that creates one.
-    let handed = session.filter(|_| narrowed.creates).map(|session| {
-        let live = own.and_then(Own::live).map(|live| &live.row);
-        let epoch = state.fresh_epoch();
-        // A failover's landing carries the row its source lost and remembers the source as a shed move does, and a
-        // deleted account's landing carries the row alone.
-        let failed_over = request.failed_over.as_ref();
-        let moving = moving.or(failed_over.map(|f| &f.row));
-        // A live row released off its account, one idle past the TTL whose last use lies inside `LAPSED_AGENT_MS`, or
-        // one left behind by its pool, is the session's too, so the thinking and the compaction mark it carries follow
-        // the session onto the new row, the mark under a request that does not read it.
-        let replaced = moving.or(live).or(match own {
-            Some(Own::Stale(key)) => state.pin(key),
-            _ => None,
-        });
-        if request.agent_id == MAIN_AGENT {
-            let ctx = ReadContext::new(state, snapshot, affinity);
-            let write = rewrite_write(
-                ctx,
-                request.fit(),
-                figures,
-                Some(&chosen.account_id),
-                request.now,
-            );
-            let dropped =
-                |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
-                    dropped_thinking(
-                        state,
-                        snapshot,
-                        model,
-                        account,
-                        sums,
-                        zeroed,
-                        &chosen.account_id,
-                    )
-                };
-            let dropped_thinking_tokens = match (lapsed, moving) {
-                (Some((kept, _)), None) => dropped(
-                    &kept.model,
-                    &kept.account_id,
-                    &kept.thinking_sums,
-                    zeroes_lapsed_sums(kept, request),
-                ),
-                _ => replaced.and_then(|row| {
-                    dropped(
-                        &row.model,
-                        &row.account_id,
-                        &row.thinking_sums,
-                        zeroes_sums(Some(row), request),
-                    )
-                }),
-            };
-            rec.landing = Some(LandingFigures {
-                rewrite_tokens: write.write_5m + write.write_1h,
-                dropped_thinking_tokens,
-            });
-        }
-        // A placement no rule made still moves the session where it lands a failover on the row its source lost, under
-        // the failover's word, or where it replaces a live pin on another account, under the first word of
-        // `MOVE_CAUSE_ORDER` the pin's list holds. A pin idle past the TTL expired, and so did one replaced on its own
-        // account.
-        rec.moved = match failed_over {
-            Some(failed) => Some((failed.reason, failed.from_account_id.clone())),
-            None => replaced
-                .filter(|row| {
-                    migrated.is_none()
-                        && row.account_id != chosen.account_id
-                        && !rec.released.contains(&"expired")
-                })
-                .map(|row| (move_word(&rec.released), row.account_id.clone())),
-        };
-        let row = fresh_pin(
-            request,
-            snapshot,
-            session,
-            epoch,
-            chosen,
-            moves
-                .moved()
-                .filter(|_| migrated == Some(MigrateReason::Shed))
-                .map(|moved| (moved.row.account_id.clone(), SHED_ROUND.to_string()))
-                .or_else(|| {
-                    failed_over
-                        // The account the stamp would name is gone.
-                        .filter(|f| f.reason != "deleted")
-                        .map(|f| (f.from_account_id.clone(), f.reason.to_string()))
-                }),
-            moving,
-            replaced,
-            live,
-            lapsed.as_ref().map(|(kept, _)| kept),
-        );
-        rec.pin_written = Some(PinWritten {
-            action: if migrated.is_some() {
-                "moved"
-            } else {
-                "created"
-            },
-            epoch,
-            lane: row.lane.clone(),
-            refresh_stamped: true,
-            hashes_stamped: true,
-        });
-        let expired = match own {
-            Some(Own::Stale(key) | Own::Outlived(key)) => Some(key.clone()),
-            Some(Own::None | Own::Live(_)) | None => None,
-        };
-        replace_expired(state, expired, writes);
-        state.put_pin(row.clone());
-        // The landing writes the destination's cache, so the pin's next requests wait for this request's head.
-        if left.is_some() {
-            state.mark_head(
-                &row.key(),
-                &request.request_id,
-                request.attempt,
-                request.now,
-            );
-        }
-        let handed = pin_ref(&row, Some(state.raise_stamp(&row.key())));
-        // The record leaves with the pin it fed, a failover's landing among them. Where the placement read none, a
-        // record under the key stands beside the new pin until the next purge tick.
-        let taken = lapsed
-            .as_ref()
-            .is_some_and(|(_, stored)| *stored)
-            .then(|| state.take_lapsed_agent(&row.key()))
-            .flatten();
-        writes.push(StateWrite::UpsertPin(row));
-        if let Some(record) = taken {
-            writes.push(StateWrite::DeleteLapsedAgent(record.key()));
-        }
-        handed
-    });
-    let mut trace_skipped: Vec<Skipped> = eligible
-        .obstacles
-        .iter()
-        .map(|(account_id, o)| Skipped {
-            account_id: account_id.clone(),
-            obstacle: o.name(),
-        })
-        .collect();
-    trace_skipped.extend(skipped);
-    if placement.is_some() || directed.is_some() {
-        // Rung 3 and `with_main` choose from `allowed` and a directed placement from the eligible set, each ahead of
-        // step 6's own partitions, so the account they land on can already carry a partition's label here. The
-        // placement itself is proof enough that it serves.
-        trace_skipped.retain(|s| s.account_id != chosen.account_id);
-    }
-    let row_handed = pin_step
-        .row_size
-        .filter(|(account, _)| *account == chosen.account_id)
-        .map(|(_, handed)| handed);
-    ControlFlow::Continue(SelectResult::Selected(Selection {
-        account: selected_row(snapshot, &chosen.account_id),
-        upstream_model: chosen.upstream_model.clone(),
-        pin: handed,
-        migrated,
-        in_overage: state.in_overage(&chosen.account_id, request.now, request.fallback_ms),
-        shared_windows: shared_windows(state, &chosen.account_id),
-        trace: SelectionTrace {
-            strategy: pool.strategy.as_str(),
-            tier,
-            renewed: false,
-            // The spent rule's move off an account at a line reads the line's word.
-            moved: migrated
-                .map(|reason| match (reason, rec.spent_line) {
-                    (MigrateReason::Spent, Some(line)) => line.as_str(),
-                    _ => reason.as_str(),
-                })
-                .or(rec.moved.as_ref().map(|(word, _)| *word)),
-            skipped: trace_skipped,
-            placement,
-            cohort_hold,
-        },
-        pool_id: pool.id.clone(),
-        left,
-        judged: None,
-        previous_row: row_handed,
-    }))
+    let picked = walk.pick(&pin_step, &moves, &eligible, &directed, &narrowed, rng)?;
+    walk.book(&pin_step, &moves, &narrowed, &picked);
+    let written = walk.write_pin(&pin_step, &moves, &narrowed, &picked);
+    ControlFlow::Continue(walk.selected(&pin_step, &eligible, &directed, &moves, picked, written))
 }
 
 /// A live pin with what the request says about its cache, judged once on the row step 1 read: every rule of steps 3, 4
@@ -687,6 +426,14 @@ struct Picked<'a> {
     placement: Option<Placement>,
     /// `Narrowed::skipped` with each candidate that the strategy ranked behind its choice.
     skipped: Vec<Skipped>,
+}
+
+/// What step 7 leaves for the answer.
+struct Written {
+    /// The pin that the selection hands out, `None` for a request that creates none.
+    pin: Option<PinRef>,
+    /// The account that the session left.
+    left: Option<String>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -2148,6 +1895,331 @@ impl<'a> Walk<'a, '_> {
             tier,
             placement,
             skipped,
+        })
+    }
+
+    /// The booking of the selection on the account that it lands on, in place of the request's previous one.
+    fn book(
+        &mut self,
+        pin_step: &PinStep,
+        moves: &Moves<'a>,
+        narrowed: &Narrowed<'a>,
+        picked: &Picked<'a>,
+    ) {
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            affinity,
+            session,
+            ..
+        } = *self;
+        let state = &mut *self.state;
+        let rec = &mut *self.rec;
+        let chosen = picked.chosen;
+        let figures = figures_of(
+            request,
+            pin_step,
+            moves,
+            &narrowed.prior,
+            narrowed.replaces_row,
+        );
+
+        // A move or a fresh placement releases the request's previous booking first, so a failover's booking replaces
+        // it on a priced destination and the source's leaves even where the destination books nothing, else the source
+        // would carry the rewrite and burn of a stream it no longer serves until the usage, the end or the expiry. A
+        // retry in place renews and never reaches here, so its booking stands. A probe never reaches here either, since
+        // it stays on its live pin or answers exhausted. Then the selection books its rewrite and burn on the
+        // destination until the usage replaces it or the request ends. A count writes no cache, a fast request draws
+        // usage credits and no plan window, and the client's classifier call takes no share of a plan window on its
+        // judged turn's account and charges at its usage alone elsewhere, so none of them books. A destination without
+        // a tier prices nothing, and nothing priced is nothing to book, so an unpriced destination leaves no entry to
+        // expire or release.
+        state.release_reservation(&request.request_id);
+        if !(request.count || request.fast || request.classifier) {
+            if let Some(tier) = snapshot.priced_tier(&chosen.account_id) {
+                let ctx = ReadContext::new(state, snapshot, affinity);
+                let (rewrite, burn, regime) = pin_figures(
+                    ctx,
+                    pool,
+                    &chosen.account_id,
+                    request.fit(),
+                    figures,
+                    tier,
+                    request.now,
+                );
+                if !(rewrite.is_empty() && burn.is_empty()) {
+                    let reservation = Reservation {
+                        account_id: chosen.account_id.clone(),
+                        attempt: request.attempt,
+                        pin: session.map(|_| request.pin_key()),
+                        model: request.canonical_model.clone(),
+                        entrypoint: regime.map(String::from),
+                        booked_at: request.now,
+                        rewrite,
+                        burn,
+                        expires_at: request.now + IN_FLIGHT_RECLAIM_MS,
+                    };
+                    let (step, facts) = reserve_step(&reservation);
+                    rec.step(step.step, step.verdict, step.facts);
+                    rec.reservation = Some(facts);
+                    state.book_reservation(&request.request_id, reservation);
+                }
+            }
+        }
+    }
+
+    /// Step 7: a fresh pin with a fresh epoch, for a request that creates one, and the account that the session left.
+    fn write_pin(
+        &mut self,
+        pin_step: &PinStep,
+        moves: &Moves<'a>,
+        narrowed: &Narrowed<'a>,
+        picked: &Picked<'a>,
+    ) -> Written {
+        let Walk {
+            snapshot,
+            request,
+            affinity,
+            session,
+            ..
+        } = *self;
+        let state = &mut *self.state;
+        let rec = &mut *self.rec;
+        let writes = &mut *self.writes;
+        let PinStep {
+            lapsed,
+            previous_account,
+            ..
+        } = pin_step;
+        let chosen = picked.chosen;
+        let own = moves.own();
+        let moving = moves.moved().map(|moved| &moved.row);
+        let migrated = moves
+            .moved()
+            .and_then(|moved| moved.rule.as_ref())
+            .map(|(reason, ..)| *reason);
+        let figures = figures_of(
+            request,
+            pin_step,
+            moves,
+            &narrowed.prior,
+            narrowed.replaces_row,
+        );
+
+        let left = previous_account
+            .clone()
+            .or_else(|| {
+                request
+                    .failed_over
+                    .as_ref()
+                    .map(|f| f.from_account_id.clone())
+            })
+            .filter(|account| account != &chosen.account_id);
+        let pin = session.filter(|_| narrowed.creates).map(|session| {
+            let live = own.and_then(Own::live).map(|live| &live.row);
+            let epoch = state.fresh_epoch();
+            // A failover's landing carries the row its source lost and remembers the source as a shed move does, and a
+            // deleted account's landing carries the row alone.
+            let failed_over = request.failed_over.as_ref();
+            let moving = moving.or(failed_over.map(|f| &f.row));
+            // A live row released off its account, one idle past the TTL whose last use lies inside `LAPSED_AGENT_MS`,
+            // or one left behind by its pool, is the session's too, so the thinking and the compaction mark it carries
+            // follow the session onto the new row, the mark under a request that does not read it.
+            let replaced = moving.or(live).or(match own {
+                Some(Own::Stale(key)) => state.pin(key),
+                _ => None,
+            });
+            if request.agent_id == MAIN_AGENT {
+                let ctx = ReadContext::new(state, snapshot, affinity);
+                let write = rewrite_write(
+                    ctx,
+                    request.fit(),
+                    figures,
+                    Some(&chosen.account_id),
+                    request.now,
+                );
+                let dropped =
+                    |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
+                        dropped_thinking(
+                            state,
+                            snapshot,
+                            model,
+                            account,
+                            sums,
+                            zeroed,
+                            &chosen.account_id,
+                        )
+                    };
+                let dropped_thinking_tokens = match (lapsed, moving) {
+                    (Some((kept, _)), None) => dropped(
+                        &kept.model,
+                        &kept.account_id,
+                        &kept.thinking_sums,
+                        zeroes_lapsed_sums(kept, request),
+                    ),
+                    _ => replaced.and_then(|row| {
+                        dropped(
+                            &row.model,
+                            &row.account_id,
+                            &row.thinking_sums,
+                            zeroes_sums(Some(row), request),
+                        )
+                    }),
+                };
+                rec.landing = Some(LandingFigures {
+                    rewrite_tokens: write.write_5m + write.write_1h,
+                    dropped_thinking_tokens,
+                });
+            }
+            // A placement no rule made still moves the session where it lands a failover on the row its source lost,
+            // under the failover's word, or where it replaces a live pin on another account, under the first word of
+            // `MOVE_CAUSE_ORDER` the pin's list holds. A pin idle past the TTL expired, and so did one replaced on its
+            // own account.
+            rec.moved = match failed_over {
+                Some(failed) => Some((failed.reason, failed.from_account_id.clone())),
+                None => replaced
+                    .filter(|row| {
+                        migrated.is_none()
+                            && row.account_id != chosen.account_id
+                            && !rec.released.contains(&"expired")
+                    })
+                    .map(|row| (move_word(&rec.released), row.account_id.clone())),
+            };
+            let row = fresh_pin(
+                request,
+                snapshot,
+                session,
+                epoch,
+                chosen,
+                moves
+                    .moved()
+                    .filter(|_| migrated == Some(MigrateReason::Shed))
+                    .map(|moved| (moved.row.account_id.clone(), SHED_ROUND.to_string()))
+                    .or_else(|| {
+                        failed_over
+                            // The account the stamp would name is gone.
+                            .filter(|f| f.reason != "deleted")
+                            .map(|f| (f.from_account_id.clone(), f.reason.to_string()))
+                    }),
+                moving,
+                replaced,
+                live,
+                lapsed.as_ref().map(|(kept, _)| kept),
+            );
+            rec.pin_written = Some(PinWritten {
+                action: if migrated.is_some() {
+                    "moved"
+                } else {
+                    "created"
+                },
+                epoch,
+                lane: row.lane.clone(),
+                refresh_stamped: true,
+                hashes_stamped: true,
+            });
+            let expired = match own {
+                Some(Own::Stale(key) | Own::Outlived(key)) => Some(key.clone()),
+                Some(Own::None | Own::Live(_)) | None => None,
+            };
+            replace_expired(state, expired, writes);
+            state.put_pin(row.clone());
+            // The landing writes the destination's cache, so the pin's next requests wait for this request's head.
+            if left.is_some() {
+                state.mark_head(
+                    &row.key(),
+                    &request.request_id,
+                    request.attempt,
+                    request.now,
+                );
+            }
+            let handed = pin_ref(&row, Some(state.raise_stamp(&row.key())));
+            // The record leaves with the pin it fed, a failover's landing among them. Where the placement read none, a
+            // record under the key stands beside the new pin until the next purge tick.
+            let taken = lapsed
+                .as_ref()
+                .is_some_and(|(_, stored)| *stored)
+                .then(|| state.take_lapsed_agent(&row.key()))
+                .flatten();
+            writes.push(StateWrite::UpsertPin(row));
+            if let Some(record) = taken {
+                writes.push(StateWrite::DeleteLapsedAgent(record.key()));
+            }
+            handed
+        });
+        Written { pin, left }
+    }
+
+    /// The answer of a selection that lands on an account, with its trace.
+    fn selected(
+        &mut self,
+        pin_step: &PinStep,
+        eligible: &Eligible<'a>,
+        directed: &Directed<'a, '_>,
+        moves: &Moves<'a>,
+        picked: Picked<'a>,
+        written: Written,
+    ) -> SelectResult {
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            ..
+        } = *self;
+        let state = &*self.state;
+        let rec = &*self.rec;
+        let chosen = picked.chosen;
+        let migrated = moves
+            .moved()
+            .and_then(|moved| moved.rule.as_ref())
+            .map(|(reason, ..)| *reason);
+
+        let mut trace_skipped: Vec<Skipped> = eligible
+            .obstacles
+            .iter()
+            .map(|(account_id, o)| Skipped {
+                account_id: account_id.clone(),
+                obstacle: o.name(),
+            })
+            .collect();
+        trace_skipped.extend(picked.skipped);
+        if picked.placement.is_some() || directed.to.is_some() {
+            // Rung 3 and `with_main` choose from `allowed` and a directed placement from the eligible set, each ahead
+            // of step 6's own partitions, so the account they land on can already carry a partition's label here. The
+            // placement itself is proof enough that it serves.
+            trace_skipped.retain(|s| s.account_id != chosen.account_id);
+        }
+        let row_handed = pin_step
+            .row_size
+            .as_ref()
+            .filter(|(account, _)| *account == chosen.account_id)
+            .map(|(_, handed)| *handed);
+        SelectResult::Selected(Selection {
+            account: selected_row(snapshot, &chosen.account_id),
+            upstream_model: chosen.upstream_model.clone(),
+            pin: written.pin,
+            migrated,
+            in_overage: state.in_overage(&chosen.account_id, request.now, request.fallback_ms),
+            shared_windows: shared_windows(state, &chosen.account_id),
+            trace: SelectionTrace {
+                strategy: pool.strategy.as_str(),
+                tier: picked.tier,
+                renewed: false,
+                // The spent rule's move off an account at a line reads the line's word.
+                moved: migrated
+                    .map(|reason| match (reason, rec.spent_line) {
+                        (MigrateReason::Spent, Some(line)) => line.as_str(),
+                        _ => reason.as_str(),
+                    })
+                    .or(rec.moved.as_ref().map(|(word, _)| *word)),
+                skipped: trace_skipped,
+                placement: picked.placement,
+                cohort_hold: cohort_hold(&request.holds),
+            },
+            pool_id: pool.id.clone(),
+            left: written.left,
+            judged: None,
+            previous_row: row_handed,
         })
     }
 }

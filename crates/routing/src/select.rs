@@ -2566,8 +2566,8 @@ struct Recorder {
     pin: Option<PinFacts>,
     pin_reason: Option<&'static str>,
     /// What stood against the account of the pin the request found, as `release_reasons` read it before the run moved
-    /// anything, for the pin block and for `run`, which reads `expired` and a move's word off it. Empty where the
-    /// request found no pin.
+    /// anything, for the pin block and for `write_pin`, which reads `expired` and a move's word off it. Empty where
+    /// the request found no pin.
     released: Vec<&'static str>,
     rule: Option<MigrateReason>,
     /// The line the spent rule fired for, on an account that holds allowance, whose word the trace's `moved` reads in
