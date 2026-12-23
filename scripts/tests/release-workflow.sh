@@ -361,6 +361,9 @@ dir=$(new_publish_case)
 run_tag_step "$dir"
 expect_status "a publish with no version tag in the registry" 0
 expect_tags_written "a publish with no version tag in the registry" "$dir"
+# A registry names a list by the sha256 of its bytes.
+held=$(sha256sum < "$dir/registry/tags/0.1.0")
+expect_output "a publish with no version tag in the registry" "digest=sha256:${held%% *}"
 dir=$(new_publish_case)
 FAKE_REGISTRY="$dir/registry" "$fake" buildx imagetools create -t "$image:0.1.0" \
   "$image@sha256:$amd64_member" "$image@sha256:$arm64_member"

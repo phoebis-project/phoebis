@@ -84,6 +84,10 @@ the first release, 0.1.0.
   default ([Commands](installation.md#commands)). The first read that runs into the deadline ends the calls, and each
   read behind it prints the same line. The releases up to 0.5.3 wait the deadline for each of the six reads, a minute
   by default.
+- The release's image carries a provenance attestation, as the archives do
+  ([Run the container](installation.md#run-the-container)). The command
+  `gh attestation verify oci://ghcr.io/phoebis-project/phoebis:<version> -R phoebis-project/phoebis` verifies it. The
+  images of the releases up to 0.5.3 carry none.
 
 ## 0.5.3
 

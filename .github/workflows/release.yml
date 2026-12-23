@@ -439,7 +439,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     # The one job that writes the repository's contents: it uploads the release's archives. The two attestation scopes
-    # let it sign the archives' provenance under the run's own identity, and no pull request reaches the job.
+    # let it sign the provenance of the archives and the image under the run's own identity, and no pull request
+    # reaches the job.
     permissions:
       attestations: write
       contents: write
@@ -496,7 +497,8 @@ jobs:
             type=semver,pattern={{major}},value=${{ env.VERSION }},enable=${{ !startsWith(env.VERSION, '0.') }}
             type=raw,value=latest,enable=${{ !contains(env.VERSION, '-') }}
             type=sha,prefix=sha-
-      - env:
+      - id: tags
+        env:
           EVENT_PRERELEASE: ${{ github.event.release.prerelease }}
           EVENT_TAG: ${{ github.event.release.tag_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -542,7 +544,16 @@ jobs:
           tagged=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$EVENT_TAG" 2> /dev/null) || tagged='{}'
           [ "$(jq -r '.sha // empty' <<< "$tagged")" = "$GITHUB_SHA" ] \
             || { echo "the read of the tag '$EVENT_TAG' failed, or the tag no longer names the commit of this run"; exit 1; }
-          docker buildx imagetools create "${args[@]}" "${refs[@]}"
+          docker buildx imagetools create --metadata-file "$RUNNER_TEMP/list.json" "${args[@]}" "${refs[@]}"
+          digest=$(jq -er '."containerimage.descriptor".digest' "$RUNNER_TEMP/list.json")
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      # The subject is the manifest list, since a verification resolves a tag to the list's digest. That digest is on
+      # record only once the list is pushed, so a failed attestation leaves the tags with no statement and the release
+      # with no archive. A second attempt of the job writes the same list to the same tags and attests it.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-digest: ${{ steps.tags.outputs.digest }}
+          subject-name: ${{ needs.guard.outputs.registry_image }}
       - env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         working-directory: ${{ runner.temp }}/assets

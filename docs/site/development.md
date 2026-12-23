@@ -627,7 +627,8 @@ published advisories on a weekly schedule and on a change of either file, and it
 four are separate workflows, so a failed test never blocks the site's build.
 
 The release workflow's jobs run with a read-only token except `build`, which writes packages, `publish`, which writes
-packages, the release's archives and their attestations under the run's own identity, and `smoke`, which reads packages.
+packages, the release's archives and the attestations of the archives and the image under the run's own identity, and
+`smoke`, which reads packages.
 The `Audit` and `Tests` jobs read alone, and so do the jobs of `Documentation`. Its last job starts the deploy with a
 GitHub App's token that is scoped to the Actions of the documentation repository, and the job that writes to Pages runs
 in that repository.
@@ -734,12 +735,13 @@ release:
    that built the images again leaves a released version as it is. Directly ahead of the tags it reads the release
    again, and it writes no tag where the release is gone or a draft, where its tag or its mark differs from the
    published one's, or where the tag is gone or names another commit than the run's. Behind the check of the archives
-   and ahead of each other check, it attests the provenance of both archives, so a failed attestation leaves no tag and
-   no archive on the release. It then publishes the run's list at `ghcr.io/phoebis-project/phoebis` under `X.Y.Z`,
-   `X.Y`, `X` (from major 1), `latest` and `sha-<short sha>`, with none of `X.Y`, `X` and `latest` for a prerelease, and
-   uploads the two archives with `SHA256SUMS` to the release. The Dockerfile pins the image's node stage, its builder
-   stage and its runtime base by digest, each with its tag and the day it was resolved in the comment above its `FROM`
-   line.
+   and ahead of each other check, it attests the provenance of both archives, so a failed attestation of them leaves no
+   tag and no archive on the release. It then publishes the run's list at `ghcr.io/phoebis-project/phoebis` under
+   `X.Y.Z`, `X.Y`, `X` (from major 1), `latest` and `sha-<short sha>`, with none of `X.Y`, `X` and `latest` for a
+   prerelease. Behind the tags it attests the provenance of the image's manifest list, and a failed attestation of it
+   leaves the tags with no statement and no archive on the release. Last, it uploads the two archives with `SHA256SUMS`
+   to the release. The Dockerfile pins the image's node stage, its builder stage and its runtime base by digest, each
+   with its tag and the day it was resolved in the comment above its `FROM` line.
 
 A failed smoke, of the image or of a binary, or a failed bundle check leaves untagged digests in the registry, no tag
 and no archive on the release. A failed guard builds nothing and pushes nothing, and on a release the published release

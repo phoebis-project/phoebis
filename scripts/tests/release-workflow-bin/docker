@@ -22,11 +22,13 @@ case ${1-} in
   create)
     shift
     dry=no
+    metadata=
     tags=()
     refs=()
     while [ $# -gt 0 ]; do
       case $1 in
         --dry-run) dry=yes ;;
+        --metadata-file) metadata=$2; shift ;;
         -t) tags+=("${2##*:}"); shift ;;
         -*) echo "the stand-in knows no flag $1 of docker buildx imagetools create" >&2; exit 2 ;;
         *) refs+=("$1") ;;
@@ -38,6 +40,12 @@ case ${1-} in
       printf '%s\n' "$list"
     else
       for tag in "${tags[@]}"; do printf '%s\n' "$list" > "$registry/tags/$tag"; done
+      if [ -n "$metadata" ]; then
+        digest=$(printf '%s\n' "$list" | sha256sum | cut -d ' ' -f 1)
+        jq -n --arg digest "sha256:$digest" --arg name "${refs[0]%@*}" \
+          '{"containerimage.descriptor": {mediaType: "application/vnd.oci.image.index.v1+json", digest: $digest},
+            "image.name": $name}' > "$metadata"
+      fi
     fi
     ;;
   inspect)

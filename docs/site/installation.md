@@ -171,6 +171,13 @@ price table (the shipped one is compiled in). It runs as uid 65532, reads `/etc/
 is set in the image, so `phoebis` needs no flag), keeps both databases under `/var/lib/phoebis`, and probes its own
 proxy listener with `phoebis health` every 30 seconds, which Docker reports as the container's health.
 
+The images of each release after 0.5.3 carry a provenance attestation: a signed statement that the `Release` workflow of
+this repository built the image from the release's commit. The GitHub CLI verifies the image of a version against it:
+
+```sh
+gh attestation verify oci://ghcr.io/phoebis-project/phoebis:<version> -R phoebis-project/phoebis
+```
+
 `deploy/compose.yaml` and `deploy/config.container.yaml` are the example: the three listeners bind every interface
 inside the container, the proxy port is published on every host interface, and the admin and metrics ports on the
 host's loopback only. In an empty directory:
