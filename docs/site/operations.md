@@ -384,7 +384,9 @@ service user as the owner of the file and of the `-wal` and `-shm` files beside 
 of [up to twice the file's size](https://www.sqlite.org/lang_vacuum.html). One part of it is a temporary file, at most
 as large as the ledger, in the directory that `SQLITE_TMPDIR` or `TMPDIR` names, or else in `/var/tmp`
 ([SQLite's search order](https://www.sqlite.org/tempfiles.html)). The other part is the `-wal` file beside the ledger,
-through which the copy goes back.
+through which the copy goes back. `sudo` drops a variable that is set ahead of it, so the variable goes behind it, as
+in `sudo -u phoebis env SQLITE_TMPDIR=<directory> sqlite3 ...`, and the service user needs write access to that
+directory.
 
 Under the container the image ships no `sqlite3`, so the statement runs as uid 65532 between `docker compose stop` and
 `docker compose up -d`, either from the host against `ledger.sqlite` on the `phoebis-data` volume or from a one-off
