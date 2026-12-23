@@ -10,7 +10,6 @@ use fake_upstream::{install, Captured, FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, DiagnosticsSource, Event, RequestComplete, Subscriber};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_relay::{CACHE_DIAGNOSIS_BETA, EXTENDED_TTL_BETA};
 use phoebis_routing::{
     AffinityRow, ConversationLookup, DecisionRecord, PredecessorQuery, Report, RouterConfig,
     RouterEvent, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
@@ -23,6 +22,7 @@ const A: &str = "sk-ant-oat01-AAAA";
 const B: &str = "sk-ant-oat01-BBBB";
 const ACCT_SECRET: &str = "sk-ant-api03-ACCT0001";
 const RESET: i64 = 4_600; // one hour past NOW (1_000 s), in Unix seconds
+const CACHE_DIAGNOSIS_BETA: &str = "cache-diagnosis-2026-04-07";
 
 const REFUSED_BETA: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unexpected value(s) `cache-diagnosis-2026-04-07` for the `anthropic-beta` header."}}"#;
 const REFUSED_REQUEST_ID: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unrecognized request header `x-client-request-id`."}}"#;
@@ -1580,7 +1580,7 @@ const REFUSED_TTL_BETA: &str = r#"{"type":"error","error":{"type":"invalid_reque
 #[tokio::test]
 async fn a_probes_400_on_an_injected_beta_is_retried_without_it_and_latches_nothing() {
     let carries_ttl_beta = |r: &fake_upstream::RecordedRequest| {
-        beta_header(r).is_some_and(|b| b.split(',').any(|t| t == EXTENDED_TTL_BETA))
+        beta_header(r).is_some_and(|b| b.split(',').any(|t| t == "extended-cache-ttl-2025-04-11"))
     };
     // The API-key head names no TTL beta of the client's own, so each beta the upstream sees is the router's.
     let api_key_turn = || {

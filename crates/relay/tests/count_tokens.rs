@@ -9,13 +9,13 @@ use std::sync::atomic::Ordering;
 use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_relay::EXTENDED_TTL_BETA;
 use phoebis_routing::{warm, RefusalFacts, RouterEvent};
 use tokio::sync::broadcast;
 use tower::ServiceExt;
 
 const A: &str = "sk-ant-api03-AAAA0001";
 const OA: &str = "sk-ant-oat01-AAAA0001";
+const EXTENDED_TTL_BETA: &str = "extended-cache-ttl-2025-04-11";
 
 const COUNT_OK: &[u8] = br#"{"input_tokens":7}"#;
 

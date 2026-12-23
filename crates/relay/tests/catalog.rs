@@ -9,7 +9,7 @@ use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event};
-use phoebis_relay::{DiscoveryError, ERROR_HOLD, MAX_BODY};
+use phoebis_relay::{DiscoveryError, MAX_BODY};
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, CompanionPermissions, CooldownScope,
     KeyFeatureAccounts, NewBundle, RekeyWrite, ResolutionRow, RulesMode, Secret, StorageKey, Store,
@@ -18,6 +18,7 @@ use tower::ServiceExt;
 
 const A: &str = "sk-ant-oat01-AAAA";
 const B: &str = "sk-ant-oat01-BBBB";
+const ERROR_HOLD: Duration = Duration::from_secs(60);
 
 fn model_row(id: &str) -> serde_json::Value {
     serde_json::json!({

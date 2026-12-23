@@ -5,7 +5,6 @@ use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_relay::EXTENDED_TTL_BETA;
 use phoebis_routing::RouterEvent;
 use phoebis_store::{AffinityMode, OveragePolicy};
 use tower::ServiceExt;
@@ -14,6 +13,7 @@ const A: &str = "sk-ant-api03-AAAA0001";
 const B: &str = "sk-ant-api03-BBBB0001";
 const OA: &str = "sk-ant-oat01-AAAA0001";
 const OB: &str = "sk-ant-oat01-BBBB0001";
+const EXTENDED_TTL_BETA: &str = "extended-cache-ttl-2025-04-11";
 
 const REFUSED_TTL_BETA: &str = r#"{"type":"error","error":{"type":"invalid_request_error","message":"Unexpected value(s) `extended-cache-ttl-2025-04-11` for the `anthropic-beta` header."}}"#;
 

@@ -3974,8 +3974,8 @@ async fn the_proxy_listener_serves_after_the_startup_fetch_or_its_bound_whicheve
         up.shutdown().await;
     }
 
-    // The catalog fetch fails and its retry sleeps `ERROR_HOLD`, sixty seconds: the proxy still serves at the
-    // bound, and the retry does not outlive `run_until` holding the store and its process lock.
+    // The catalog fetch fails and its retry sleeps 60 seconds: the proxy still serves at the bound, and
+    // the retry does not outlive `run_until` holding the store and its process lock.
     {
         let up = FakeUpstream::start(vec![
             Rule {

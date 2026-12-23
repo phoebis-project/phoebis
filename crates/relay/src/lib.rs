@@ -33,21 +33,19 @@ mod stream;
 
 pub use auth::{authenticated_key, is_json, refused_key};
 pub use billing::is_entrypoint_token;
-pub use body::{schema_cache_controls, CACHE_DIAGNOSIS_BETA, CLASSIFIER_BETA, EXTENDED_TTL_BETA};
+pub use body::schema_cache_controls;
 pub use cache_ttl::{CacheTtl, CacheTtlPolicy, ModelTtl, TtlBranch};
 pub use casing::OriginalHead;
 pub use catalog::{
-    Catalog, CatalogChange, CatalogService, DiscoveryError, EFFORT_LEVELS, ERROR_HOLD, MAX_BODY,
-    REFRESH_TICK,
+    Catalog, CatalogChange, CatalogService, DiscoveryError, EFFORT_LEVELS, MAX_BODY, REFRESH_TICK,
 };
 pub use chains::Chains;
-pub use classify::{Cooldown, Verdict, SPEND_CAP_REASON};
+pub use classify::{Cooldown, Verdict};
 pub use drift::DriftKind;
 pub use errors::{
     anthropic_error, no_store, ACCOUNTS_EXHAUSTED, ACCOUNTS_PROTECTED, ACCOUNTS_UNAVAILABLE,
     BODY_OVER_BUDGET, BODY_RESERVED_KEY, CLIENT_GONE_CODE, ERROR_CODE_HEADER, LEDGER_BEHIND,
 };
-pub use hold::INSPECT_BUFFER;
 pub use identity::{
     identifier_byte, is_filed_word, is_valid_agent_id, is_valid_id, MAX_FILED_WORD_LEN,
 };

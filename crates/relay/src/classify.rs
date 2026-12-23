@@ -25,7 +25,7 @@ const FAST_CREDITS_FALLBACK_MS: i64 = HOUR_MS;
 pub const MODEL_REJECTION_WINDOW: &str = "model_rejection";
 
 /// The reason row an api_key account's monthly spend cap cools under.
-pub const SPEND_CAP_REASON: &str = "spend_cap";
+const SPEND_CAP_REASON: &str = "spend_cap";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {

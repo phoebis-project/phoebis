@@ -39,7 +39,7 @@ pub const SERVED_REFRESH_INTERVAL_MS: i64 = 60_000;
 const ONE_HOUR: Duration = Duration::from_secs(3_600);
 /// How long a slot that holds a failed read answers before the account is read again on demand; also the
 /// retry's first sleep. A listing is held until the scheduled refresh or an eviction replaces it.
-pub const ERROR_HOLD: Duration = Duration::from_secs(60);
+const ERROR_HOLD: Duration = Duration::from_secs(60);
 
 /// Every spelling `listing` implies with its newest dated id: one entry per undated base the listing carries a
 /// dated id for, keyed by `phoebis_routing::listing::undated`.

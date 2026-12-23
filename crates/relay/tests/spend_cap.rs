@@ -70,7 +70,7 @@ async fn a_spend_cap_answer_excludes_the_account_and_the_exhaustion_claims_overa
             cooldowns[0].reason.as_str(),
             cooldowns[0].window.as_str()
         ),
-        ("a", "account", phoebis_relay::SPEND_CAP_REASON, "overage")
+        ("a", "account", "spend_cap", "overage")
     );
     up.shutdown().await;
 }

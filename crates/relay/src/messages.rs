@@ -53,7 +53,9 @@ use tokio_util::task::TaskTracker;
 
 use crate::auth::resolve_key;
 use crate::billing::Restore;
-use crate::body::{marker_ttls, AccountUuidEdit, RepeatedMember, UserIdForm, VersionCheck};
+use crate::body::{
+    marker_ttls, AccountUuidEdit, RepeatedMember, UserIdForm, VersionCheck, EXTENDED_TTL_BETA,
+};
 use crate::budget::{BodyBudget, BodyReads, Reservation};
 use crate::casing::OriginalHead;
 use crate::catalog::CatalogService;
@@ -95,7 +97,7 @@ use crate::stream::{
 };
 use crate::{
     edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, ContractItem, DriftKind,
-    HeaderFault, Markerless, NativeEdit, RelayError, TtlBranch, UpstreamGzip, EXTENDED_TTL_BETA,
+    HeaderFault, Markerless, NativeEdit, RelayError, TtlBranch, UpstreamGzip,
 };
 
 /// How often the session memory's changes reach the store; a crash loses at most this much of it, and the

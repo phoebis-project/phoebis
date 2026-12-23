@@ -15,7 +15,7 @@ use phoebis_bus::{
     Bus, Classifier, Delivery, Event, Outcome, RequestComplete, RequestObserved, Subscriber,
 };
 use phoebis_profile::fixtures::{inference_head, FixtureKind};
-use phoebis_relay::{OriginalHead, Probe, CLASSIFIER_BETA};
+use phoebis_relay::{OriginalHead, Probe};
 use phoebis_routing::{
     RefusalFacts, Report, RouterConfig, RouterEvent, SharePricer, UtilizationSample, WindowReading,
     WindowSource, FIVE_HOUR,
@@ -26,6 +26,7 @@ use tower::ServiceExt;
 
 const A: &str = "sk-ant-oat01-AAAA";
 const K: &str = "sk-ant-api03-KKKK";
+const CLASSIFIER_BETA: &str = "auto-mode-classifier-2026-07-16";
 
 /// The classifier's own shape: the unstamped line, the monitor's prompt, the two user turns, the stop sequence and
 /// the short answer. The marker is header-only, so the body is here for the shape alone.

@@ -79,14 +79,11 @@ pub(crate) struct VersionCheck<'a> {
     pub prompt_units: &'a [[u16; 3]],
 }
 
-/// The beta the relay claims for itself under the pool's `cache_diagnostics` switch; a client-sent one is never
-/// reported as injected, since its 400 is the client's to handle.
-pub const CACHE_DIAGNOSIS_BETA: &str = Injected::CacheDiagnosisBeta.wire_name();
 /// The beta a one-hour cache TTL pairs with; dropped from the caller's list for a five-minute body.
-pub const EXTENDED_TTL_BETA: &str = Injected::ExtendedTtlBeta.wire_name();
+pub(crate) const EXTENDED_TTL_BETA: &str = Injected::ExtendedTtlBeta.wire_name();
 /// The beta the client's auto-mode classifier sends, on both of its stages. With the class header `auxiliary` it
 /// marks the call.
-pub const CLASSIFIER_BETA: &str = "auto-mode-classifier-2026-07-16";
+pub(crate) const CLASSIFIER_BETA: &str = "auto-mode-classifier-2026-07-16";
 
 /// A member an edit needs to find. A body toward the measured host that lacks such a member is refused rather than
 /// sent on: the account it would be billed against, or the model it would be served by, is not the one the router

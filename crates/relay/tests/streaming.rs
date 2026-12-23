@@ -1808,7 +1808,7 @@ async fn a_stream_whose_oversized_event_is_skipped_keeps_its_later_events() {
     // far past the bound is skipped there, and the delta and the stop after it still reach the completion.
     let events = vec![
         message_start_event(),
-        text_delta_event(&"x".repeat(4 * phoebis_relay::INSPECT_BUFFER)),
+        text_delta_event(&"x".repeat(4 * 512 * 1024)),
         SseEvent {
             event: "message_delta".into(),
             data: r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":7}}"#
@@ -2440,7 +2440,7 @@ async fn a_held_stream_whose_hold_copy_overflowed_reaches_the_bus_whole_from_the
     let events = [
         SseEvent {
             event: "weird_future_event".into(),
-            // Past `INSPECT_BUFFER`, and under the 1 MiB a decoder hands back for one wire chunk.
+            // Past the 512 KiB one event may hold, and under the 1 MiB a decoder hands back for one wire chunk.
             data: "y".repeat(600 * 1024),
         },
         message_start,

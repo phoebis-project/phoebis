@@ -9,7 +9,6 @@ use fake_upstream::{parse_head, FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
-use phoebis_relay::CLASSIFIER_BETA;
 use phoebis_routing::RefusalFacts;
 use phoebis_store::{
     AccountKind, ApiKeyRow, BindCause, BindCauseKind, BindClass, CompanionPermissions,
@@ -1718,9 +1717,10 @@ async fn a_classifier_call_gets_cch_alone_though_the_memory_holds_a_previous_id_
         .await
         .unwrap();
     let mut classifier = class_request("s-1", "auxiliary");
-    classifier
-        .headers_mut()
-        .append("anthropic-beta", HeaderValue::from_static(CLASSIFIER_BETA));
+    classifier.headers_mut().append(
+        "anthropic-beta",
+        HeaderValue::from_static("auto-mode-classifier-2026-07-16"),
+    );
     let resp = app.clone().oneshot(classifier).await.unwrap();
     assert_eq!(resp.status(), 200);
     assert_eq!(
