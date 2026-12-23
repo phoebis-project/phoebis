@@ -494,7 +494,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
               {STATUS_LABEL[account.status]}
             </Badge>
             {account.credential.quarantined && (
-              <Badge tone="critical" title="the last refresh's outcome is uncertain, so the next refresh retries it, and a re-pair settles it now">
+              <Badge tone="critical" title={account.status === 'reauth_required' ? "the last refresh's outcome is uncertain, so a re-pair settles it" : "the last refresh's outcome is uncertain, so the next refresh retries it, and a re-pair settles it now"}>
                 quarantined
               </Badge>
             )}
