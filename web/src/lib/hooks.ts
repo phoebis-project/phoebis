@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '@/api';
 import { iso } from '@/api/decode';
-import { ApiError, abortable, quietly, reportRecovery } from '@/api/http';
+import { ApiError, abortable, isUnauthorized, quietly, reportRecovery } from '@/api/http';
 import type { Settings } from '@/api/types';
 import type { Codec, RangeValue } from './address';
 import type { WeekReading } from './analytics';
@@ -278,7 +278,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   }, []);
   const failed = (err: unknown) => {
     streakFailed(streak.current, err);
-    refused.current = err instanceof ApiError && err.status === 401;
+    refused.current = isUnauthorized(err);
     setError(messageOf(err));
   };
   /** Lands `read`, the read for the deps `answered`, or its failure, while `alive()` holds. */

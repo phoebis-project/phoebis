@@ -1,6 +1,6 @@
 import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useLatest } from '@/lib/hooks';
+import { useLatest, useResizeObserver } from '@/lib/hooks';
 import { useHold, useOutsidePress } from './overlay';
 
 export { type HoldCause, type HoldHost, PopoverHost, useHold, useHoldHost } from './overlay';
@@ -145,15 +145,13 @@ export function Popover({ anchor, children, className, id, label, labelledBy, on
     };
     window.addEventListener('resize', place);
     window.addEventListener('scroll', scrolled, true);
-    // Content that loads or filters after the box opens changes its size, and a flipped box would keep its old top.
-    const observer = new ResizeObserver(place);
-    observer.observe(el);
     return () => {
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', scrolled, true);
-      observer.disconnect();
     };
   }, [place, shown]);
+  // Content that loads or filters after the box opens changes its size, and a flipped box would keep its old top.
+  useResizeObserver(ref, place, shown);
   // After the placement, since a box still hidden takes no focus. A step that focused its own field as it mounted
   // keeps it.
   useEffect(() => {

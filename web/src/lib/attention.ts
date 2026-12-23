@@ -405,8 +405,7 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
 } {
   let state: AttentionRead = { error: null, items: null, loadedAt: null };
   const listeners = new Set<() => void>();
-  let timer: ReturnType<typeof setInterval> | null = null;
-  let offRest = () => {};
+  let stop = () => {};
   let started = 0;
   let out = 0;
   const publish = (next: AttentionRead) => {
@@ -437,16 +436,18 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
       listeners.add(listener);
       if (listeners.size === 1) {
         void refresh();
-        timer = setInterval(tick, ATTENTION_REFRESH_MS);
+        const timer = setInterval(tick, ATTENTION_REFRESH_MS);
         window.addEventListener('focus', tick);
-        offRest = onPollsRest(tick);
+        const offRest = onPollsRest(tick);
+        stop = () => {
+          clearInterval(timer);
+          window.removeEventListener('focus', tick);
+          offRest();
+        };
       }
       return () => {
         if (!listeners.delete(listener) || listeners.size > 0) return;
-        if (timer !== null) clearInterval(timer);
-        timer = null;
-        window.removeEventListener('focus', tick);
-        offRest();
+        stop();
       };
     },
   };

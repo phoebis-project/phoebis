@@ -18,6 +18,9 @@ export class ApiError extends Error {
   }
 }
 
+/** A call refused because the session has ended. The 401 of `login` itself means a secret that does not match. */
+export const isUnauthorized = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 401;
+
 /** A write refused because the row moved since the dialog read it, which the dialog answers with Reload. */
 export const isStaleEdit = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409 && e.code === 'stale_edit';
 

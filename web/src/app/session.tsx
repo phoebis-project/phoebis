@@ -61,7 +61,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [probe, setProbe] = useState<Probe>('pending');
   // A 401 ended the session in `probe`, which stays there for the children kept under the login.
   const [ended, setEnded] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [queue, setQueue] = useState<ToastItem[]>([]);
   const lastId = useRef(0);
 
@@ -91,10 +90,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // The server's own wording: the origin check is what answers this status, and its message names the cause.
       onForbidden: notifyFailure,
       onRecovered: dismiss,
-      onUnauthorized: () => {
-        setNotice('Your session ended, so log in again.');
-        setEnded(true);
-      },
+      onUnauthorized: () => setEnded(true),
     });
     probeSession();
   }, [dismiss, notifyFailure, probeSession, push]);
@@ -106,14 +102,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       notifyFailure(`Log out failed, so this browser is still logged in: ${messageOf(e)}`);
       return;
     }
-    setNotice(null);
     setEnded(false);
     setProbe('none');
   }, [notifyFailure]);
   const onLoggedIn = useCallback((s: SessionInfo) => {
     // The queue belongs to the session that ended, so the next login starts with none of its toasts.
     setQueue([]);
-    setNotice(null);
     setEnded(false);
     setProbe(s);
   }, []);
@@ -127,6 +121,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [ended]);
 
   const session = sessionOf(probe);
+  const notice = ended ? 'Your session ended, so log in again.' : null;
   const value = useMemo<SessionState | null>(
     () => (session ? { done, logout, notify, notifyFailure, sessionId: session.sessionId } : null),
     [done, logout, notify, notifyFailure, session],
