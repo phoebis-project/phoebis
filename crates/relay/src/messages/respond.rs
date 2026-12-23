@@ -264,144 +264,18 @@ impl Relay {
             ),
             Verdict::Commit => {
                 ctx.answers();
-                // A message request's success on a `funding_required` account is the retry that clears its mark. A
-                // token count is admitted under the same rule, but a counting answer says nothing about the
-                // balance, and neither does an error event the held stream committed on.
-                if ctx.account.state == AccountState::FundingRequired
-                    && ctx.admitted.trace.kind != Kind::CountTokens
-                    && (200..300).contains(&head.status)
-                    && first_event.is_none()
-                {
-                    self.router
-                        .report(Report::AccountState {
-                            account_id: ctx.account.id.clone(),
-                            state: AccountState::Ready,
-                            generations,
-                            cause: StateCause::FundingRetry,
-                            detail: None,
-                            dispatched_ordinal: ctx.funding_ordinal,
-                        })
-                        .await;
-                }
-                if let (Some(key), Some(id)) =
-                    (ctx.admitted.memory_key.as_ref(), head.get("request-id"))
-                {
-                    self.memory
-                        .record_request_id(key, &ctx.account.id, id, arrived)
-                        .await;
-                }
+                self.commit_reports(&ctx, &head, first_event.is_some(), generations, arrived)
+                    .await;
                 // Built once and moved into whichever branch below commits: a JSON answer and a streamed one
-                // both reach the caller through `stream()`, so both parse for a message id the same way. An
-                // answer is remembered only for a request that carried or received the member, so a helper the
-                // gate refused never becomes the next turn's named predecessor.
-                let on_message_id: Option<OnMessageId> = ctx
-                    .admitted
-                    .memory_key
-                    .as_ref()
-                    .filter(|_| ctx.diagnostics.is_some())
-                    .map(|key| {
-                        let memory = self.memory.clone();
-                        let key = key.clone();
-                        let account_id = ctx.account.id.clone();
-                        // The same wire-spelling key `previous` reads above, not the resolved identity: see its
-                        // comment.
-                        let model = ctx.admitted.identity.folded_model.clone();
-                        let clock = self.clock.clone();
-                        Box::new(move |id: String| {
-                            // Awaited on the body task before the next piece goes out, so the caller's next
-                            // request finds the id in memory and a shutdown flush carries it; the restore is
-                            // a store read only on a miss. Stamped at fire time, so a slow body never moves
-                            // `last_seen` back to the head's clock.
-                            Box::pin(async move {
-                                let now = (clock)();
-                                memory
-                                    .record_message_id(&key, &account_id, &model, &id, now)
-                                    .await;
-                            }) as BoxFuture<'static, ()>
-                        }) as OnMessageId
-                    });
+                // both reach the caller through `stream()`, so both parse for a message id the same way.
+                let on_message_id = self.message_id_hook(&ctx);
                 // Sent where the answer ends, the only place its usage is known.
                 let renewal = self.renewal(&ctx);
                 let affinity = self.affinity(&ctx);
                 let (prefix, held, on_error) = match held {
                     None => (Bytes::new(), None, None),
                     Some(Held { bytes, inspect, .. }) => {
-                        let fallback_ms = ctx.admitted.fallback_ms;
-                        let model_rejection_ms = self.limits.model_rejection.as_millis() as i64;
-                        let fast = ctx.admitted.fast;
-                        let shared_windows = ctx.selection.shared_windows;
-                        // Two spellings captured for two purposes that diverge once a resolution lands: the
-                        // canonical id is the cooldown's scope and the failover reports' model, the folded
-                        // spelling is the wire model `classify`'s rejection arm matches the upstream's own
-                        // words against.
-                        let (
-                            router,
-                            clock,
-                            account_id,
-                            kind,
-                            canonical_model,
-                            wire_model,
-                            pin,
-                            request_id,
-                        ) = (
-                            self.router.clone(),
-                            self.clock.clone(),
-                            ctx.account.id.clone(),
-                            ctx.account.kind,
-                            ctx.admitted.identity.canonical_model.clone(),
-                            ctx.admitted.identity.folded_model.clone(),
-                            ctx.admitted
-                                .moves_pins
-                                .then(|| ctx.selection.pin.clone())
-                                .flatten(),
-                            ctx.admitted.trace.request_id.clone(),
-                        );
-                        let head = Arc::clone(&head);
-                        let on_error = Box::new(move |data: Bytes, waiting: &mut Waiting| {
-                            // After commit nothing fails over. A rate-limit error records the cooldown
-                            // and, on a portable request, invalidates the pin so the next request
-                            // migrates. A non-portable request keeps its pin. The deadline is measured
-                            // from the error's arrival, not from the selection.
-                            let now = clock();
-                            let verdict = classify(
-                                &head,
-                                &HeadContext {
-                                    kind,
-                                    canonical_model: &canonical_model,
-                                    now,
-                                    fallback_ms,
-                                    rate_limit_event: is_rate_limit_event(&data),
-                                    body_prefix: None,
-                                    // Nothing is stripped after a commit: this observer only records a
-                                    // rate-limit cooldown, and a 400 (which alone can name an injected item)
-                                    // never reaches it.
-                                    injected: &[],
-                                    can_strip: false,
-                                    wire_model: &wire_model,
-                                    model_rejection_ms,
-                                    fast,
-                                    reading: &reading,
-                                    shared_windows,
-                                },
-                            );
-                            if let Verdict::FailOver { cooldown, mark } = verdict {
-                                for report in failover_reports(
-                                    &account_id,
-                                    &canonical_model,
-                                    cooldown,
-                                    // The head of a committed stream is its 200 head, from before the refusal, so it
-                                    // names no share of the refusal.
-                                    None,
-                                    mark.map(|(state, cause)| (state, cause, None)),
-                                    pin,
-                                    &request_id,
-                                    generations,
-                                    now,
-                                ) {
-                                    waiting.send(&router, report);
-                                }
-                            }
-                        }) as OnError;
+                        let on_error = self.error_hook(&ctx, &head, reading, generations);
                         (bytes, Some(inspect), Some(on_error))
                     }
                 };
@@ -772,6 +646,149 @@ impl Relay {
                 ctx.ending(TRANSPORT_ERROR);
                 ctx.answers();
                 self.unreadable(ctx.admitted.trace, &error, outcome).await
+            }
+        })
+    }
+
+    /// The funding retry's report and the session memory's request id. `errored` is whether the held stream committed
+    /// on an error event.
+    async fn commit_reports(
+        &self,
+        ctx: &Responding<'_>,
+        head: &ResponseHead,
+        errored: bool,
+        generations: Generations,
+        arrived: i64,
+    ) {
+        // A message request's success on a `funding_required` account is the retry that clears its mark. A
+        // token count is admitted under the same rule, but a counting answer says nothing about the
+        // balance, and neither does an error event the held stream committed on.
+        if ctx.account.state == AccountState::FundingRequired
+            && ctx.admitted.trace.kind != Kind::CountTokens
+            && (200..300).contains(&head.status)
+            && !errored
+        {
+            self.router
+                .report(Report::AccountState {
+                    account_id: ctx.account.id.clone(),
+                    state: AccountState::Ready,
+                    generations,
+                    cause: StateCause::FundingRetry,
+                    detail: None,
+                    dispatched_ordinal: ctx.funding_ordinal,
+                })
+                .await;
+        }
+        if let (Some(key), Some(id)) = (ctx.admitted.memory_key.as_ref(), head.get("request-id")) {
+            self.memory
+                .record_request_id(key, &ctx.account.id, id, arrived)
+                .await;
+        }
+    }
+
+    /// The hook that remembers the answer's message id, for a request that carried or received the member.
+    fn message_id_hook(&self, ctx: &Responding<'_>) -> Option<OnMessageId> {
+        // An answer is remembered only for a request that carried or received the member, so a helper the gate
+        // refused never becomes the next turn's named predecessor.
+        ctx.admitted
+            .memory_key
+            .as_ref()
+            .filter(|_| ctx.diagnostics.is_some())
+            .map(|key| {
+                let memory = self.memory.clone();
+                let key = key.clone();
+                let account_id = ctx.account.id.clone();
+                // The same wire-spelling key that `LegBuild::build` reads `previous` under, not the resolved identity.
+                let model = ctx.admitted.identity.folded_model.clone();
+                let clock = self.clock.clone();
+                Box::new(move |id: String| {
+                    // Awaited on the body task before the next piece goes out, so the caller's next
+                    // request finds the id in memory and a shutdown flush carries it; the restore is
+                    // a store read only on a miss. Stamped at fire time, so a slow body never moves
+                    // `last_seen` back to the head's clock.
+                    Box::pin(async move {
+                        let now = (clock)();
+                        memory
+                            .record_message_id(&key, &account_id, &model, &id, now)
+                            .await;
+                    }) as BoxFuture<'static, ()>
+                }) as OnMessageId
+            })
+    }
+
+    /// The hook that records a rate-limit error behind the commit.
+    fn error_hook(
+        &self,
+        ctx: &Responding<'_>,
+        head: &Arc<ResponseHead>,
+        reading: HeadReading,
+        generations: Generations,
+    ) -> OnError {
+        let fallback_ms = ctx.admitted.fallback_ms;
+        let model_rejection_ms = self.limits.model_rejection.as_millis() as i64;
+        let fast = ctx.admitted.fast;
+        let shared_windows = ctx.selection.shared_windows;
+        // Two spellings captured for two purposes that diverge once a resolution lands: the
+        // canonical id is the cooldown's scope and the failover reports' model, the folded
+        // spelling is the wire model `classify`'s rejection arm matches the upstream's own
+        // words against.
+        let (router, clock, account_id, kind, canonical_model, wire_model, pin, request_id) = (
+            self.router.clone(),
+            self.clock.clone(),
+            ctx.account.id.clone(),
+            ctx.account.kind,
+            ctx.admitted.identity.canonical_model.clone(),
+            ctx.admitted.identity.folded_model.clone(),
+            ctx.admitted
+                .moves_pins
+                .then(|| ctx.selection.pin.clone())
+                .flatten(),
+            ctx.admitted.trace.request_id.clone(),
+        );
+        let head = Arc::clone(head);
+        Box::new(move |data: Bytes, waiting: &mut Waiting| {
+            // After commit nothing fails over. A rate-limit error records the cooldown
+            // and, on a portable request, invalidates the pin so the next request
+            // migrates. A non-portable request keeps its pin. The deadline is measured
+            // from the error's arrival, not from the selection.
+            let now = clock();
+            let verdict = classify(
+                &head,
+                &HeadContext {
+                    kind,
+                    canonical_model: &canonical_model,
+                    now,
+                    fallback_ms,
+                    rate_limit_event: is_rate_limit_event(&data),
+                    body_prefix: None,
+                    // Nothing is stripped after a commit: this observer only records a
+                    // rate-limit cooldown, and a 400 (which alone can name an injected item)
+                    // never reaches it.
+                    injected: &[],
+                    can_strip: false,
+                    wire_model: &wire_model,
+                    model_rejection_ms,
+                    fast,
+                    reading: &reading,
+                    shared_windows,
+                },
+            );
+            if let Verdict::FailOver { cooldown, mark } = verdict {
+                for report in failover_reports(
+                    &account_id,
+                    &canonical_model,
+                    cooldown,
+                    // The head of a committed stream is its 200 head, from before the refusal, so it
+                    // names no share of the refusal.
+                    None,
+                    mark.map(|(state, cause)| (state, cause, None)),
+                    pin,
+                    &request_id,
+                    generations,
+                    now,
+                ) {
+                    waiting.send(&router, report);
+                }
             }
         })
     }
