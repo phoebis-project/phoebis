@@ -662,16 +662,23 @@ Refused with:
   `the configuration is not valid YAML`
 
 `max_request_bytes` is the per-body bound, the Messages API's own request limit, so the router never refuses what the
-upstream accepts, and a value above it is refused as pointless. `body_budget_bytes` is the bytes of bodies the whole
-process holds at once, with each body's parsed tree while the relay holds it, sized for a household whose keys carry
-agent tools that fan out (about 500 one-MiB bodies, or fifteen at the per-body bound, since each body needs room for its
-tree while the relay parses it), and a request that would pass it beside the bodies in flight is refused with the
-router's own `503 body_budget_exhausted`. A body whose bytes and parsed tree are above the whole budget can never fit,
-so it is refused for good with `413 body_over_budget`. A body at the per-body bound with 1,000,000 elements needs
-396,554,432 bytes, a little over 378 MiB, so a budget set lower refuses such a body for good. `key_body_reads` bounds
-the bodies one key has arriving at once, and a request past it is refused `429 key_body_reads` with `Retry-After: 1`.
-`body_read_seconds` is how long a body may take to arrive after authentication, under the stream's idle bound of 600
-seconds, and a body that takes longer is answered `408 request_timeout`.
+upstream accepts, and a value above it is refused as pointless. `body_budget_bytes` bounds the request bodies in flight
+across the whole process. It counts one copy of each body as the relay reads it, which is the inflated text of a gzip
+body, and the body's parsed tree at 363 bytes for each element while the relay holds the tree. The default is sized for
+a household whose keys carry agent tools that fan out (about 500 one-MiB bodies, or fifteen at the per-body bound, since
+each body needs room for its tree while the relay parses it), and a request that would pass the budget beside the bodies
+in flight is refused with the router's own `503 body_budget_exhausted`. A body whose bytes and parsed tree are above the
+whole budget can never fit, so it is refused for good with `413 body_over_budget`. A body at the per-body bound with
+1,000,000 elements needs 396,554,432 bytes, a little over 378 MiB, so a budget set lower refuses such a body for good.
+
+The budget leaves out the edited copy of a body that the relay sends upstream, and the gzip of that copy where
+`upstream_gzip` has it sent as gzip. A router at its budget can therefore hold up to about three times the figure in
+bodies, and a container's memory limit needs room for that. A request whose edited body is rebuilt without a field or
+beta that the upstream refused also holds the copies of both tries for the moment of the rebuild.
+
+`key_body_reads` bounds the bodies one key has arriving at once, and a request past it is refused `429 key_body_reads`
+with `Retry-After: 1`. `body_read_seconds` is how long a body may take to arrive after authentication, under the
+stream's idle bound of 600 seconds, and a body that takes longer is answered `408 request_timeout`.
 
 `sign_cch_placeholder` signs a restored `cch=00000` with this build's formula instead of sending the placeholder, off
 until a server rejection of the placeholder proves it necessary.
