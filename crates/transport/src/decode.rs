@@ -484,7 +484,7 @@ mod tests {
     }
 
     #[test]
-    fn a_zstd_stream_fed_whole_into_a_sink_reaches_it_at_finish() {
+    fn a_zstd_stream_fed_whole_into_a_sink_decodes_whole() {
         let sample = sample_bytes();
         let compressed = zstd::stream::encode_all(&sample[..], 0).unwrap();
         let mut decoder = decoder_into(Encoding::Zstd, Vec::new());
