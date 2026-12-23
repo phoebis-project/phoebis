@@ -16,7 +16,7 @@ use phoebis_store::{
     OveragePolicy, PinRow, PoolMember, PoolRow, ProtectFableAllowance, ReturnToPlan,
     SessionPlacement, StoreError, Strategy, SubagentPlacement, WarmSessions,
 };
-use serde_json::{json, Value};
+use serde_json::Value;
 use utoipa::ToSchema;
 
 use crate::accounts::{check_slug, within, within_text_bound, ACTOR};
@@ -336,7 +336,7 @@ fn overlay(stored: &impl serde::Serialize, incoming: &Value, nested: &[&str]) ->
     let Value::Object(patch) = incoming else {
         return incoming.clone();
     };
-    let mut merged = serde_json::to_value(stored).unwrap_or_else(|_| json!({}));
+    let mut merged = serde_json::to_value(stored).expect("a policy serializes");
     if let Value::Object(base) = &mut merged {
         for (key, value) in patch {
             if let (true, Value::Object(set_patch)) = (nested.contains(&key.as_str()), value) {
@@ -419,7 +419,7 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
         // The stored text stays where it reads as the same policy, so a save naming the values a pool holds writes no
         // change row whatever spelling the text was stored in.
         if policy != stored {
-            row.keepalive_json = serde_json::to_string(&policy).unwrap_or_else(|_| "{}".into());
+            row.keepalive_json = serde_json::to_string(&policy).expect("a policy serializes");
         }
     }
     if let Some(cache_ttl) = &input.cache_ttl {
@@ -447,7 +447,7 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
         }
         let policy = CacheTtlPolicy::parse(&merged)
             .map_err(|error| failure(StatusCode::BAD_REQUEST, &error.to_string()))?;
-        row.cache_ttl_json = serde_json::to_string(&policy).unwrap_or_else(|_| "{}".into());
+        row.cache_ttl_json = serde_json::to_string(&policy).expect("a policy serializes");
     }
     if let Some(value) = input.cache_diagnostics {
         row.cache_diagnostics = switch(value, "cache_diagnostics must be true or false")?;
@@ -666,7 +666,7 @@ pub(crate) async fn create(
         let mut row = PoolRow {
             // Stored whole, so the create's change row names each member of the policy the pool starts with.
             keepalive_json: serde_json::to_string(&KeepalivePolicy::default())
-                .unwrap_or_else(|_| "{}".into()),
+                .expect("a policy serializes"),
             ..PoolRow::new(&id)
         };
         apply(state, &mut row, &input)?;
