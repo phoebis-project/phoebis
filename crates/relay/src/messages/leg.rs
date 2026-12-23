@@ -24,7 +24,7 @@ use crate::body::{AccountUuidEdit, EXTENDED_TTL_BETA};
 use crate::dispatch::{self, until_canceled, AttemptFailure};
 use crate::errors::{relay_failure, ACCOUNT_CANCELED, UPSTREAM_UNREACHABLE};
 use crate::exhaustion::pool_moved_failure;
-use crate::headers::outbound_headers;
+use crate::headers::{outbound_headers, CredentialKind};
 use crate::memory::{uuid_v4, Injected, Previous};
 use crate::stream::Checkin;
 use crate::{edit_body, BodyEdits, CacheTtl, NativeEdit, RelayError, TtlBranch, UpstreamGzip};
@@ -273,7 +273,189 @@ impl LegBuild<'_> {
     }
 }
 
+/// The edit of the body's account uuid for this leg, where `account_uuid` is the one the account's credential names.
+fn uuid_edit<'a>(
+    kind: Kind,
+    account: &AccountRow,
+    account_uuid: Option<&'a str>,
+) -> AccountUuidEdit<'a> {
+    match kind {
+        // The public `count_tokens` schema carries no `metadata` member and the upstream refuses unknown
+        // top-level ones, so there is no slot the account identity could go in. It is not billed either, so
+        // nothing is lost by leaving the body without it.
+        Kind::CountTokens => AccountUuidEdit::Keep,
+        // An API-key leg carries the empty uuid the native client writes on an API key. An OAuth leg carries
+        // the account's own, and one whose credential names none leaves the member as sent.
+        Kind::Inference | Kind::Probe if account.kind == AccountKind::ApiKey => {
+            AccountUuidEdit::Blank
+        }
+        Kind::Inference | Kind::Probe => {
+            account_uuid.map_or(AccountUuidEdit::Keep, AccountUuidEdit::Splice)
+        }
+    }
+}
+
+/// One pass's outbound head and what the pass reports about it and its body.
+struct PassHead {
+    /// The source of the `diagnostics` member on the pass's body.
+    diagnostics: Option<DiagnosticsSource>,
+    /// Whether that member names a previous message.
+    diagnostics_named: bool,
+    headers: Vec<(String, String)>,
+    /// The additions of the body and of the head.
+    injected: Vec<Injected>,
+    /// The source of the thinking-binding beta on the pass's head.
+    thinking_diagnostics: Option<DiagnosticsSource>,
+}
+
+/// The head of one pass over `built`. `content_length` is the length of the body as it goes on the wire, compressed
+/// where `gzip_out` is set.
+fn pass_head(
+    admitted: &Admitted<'_>,
+    credential: &CredentialKind,
+    built: &LegBody,
+    skip: &BTreeSet<Injected>,
+    gzip_out: bool,
+    content_length: usize,
+) -> PassHead {
+    // `built.betas` is what this leg asks for; what the caller already sent is the head builder's to
+    // find, and only the builder's own report joins `built.restored` in what a 400 may be matched against.
+    // A five-minute body carries no extended beta, whichever leg wrote it: the caller's own
+    // (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) or one an earlier attempt injected.
+    let drop_betas: &[&str] = if built.ttl == Some(CacheTtl::FiveMinutes) {
+        &[EXTENDED_TTL_BETA]
+    } else {
+        &[]
+    };
+    // A latched or freshly stripped `ClientRequestId` means this leg generates none: the id is the
+    // relay's own addition, and the account has already refused it once.
+    let client_request_id = admitted
+        .restore
+        .as_ref()
+        .filter(|_| !skip.contains(&Injected::ClientRequestId))
+        .map(|_| uuid_v4());
+    // The header goes to both account kinds, as the request id does, and a latched or freshly stripped one
+    // stays off this leg as the id does.
+    let restore_request_class = admitted
+        .restore
+        .as_ref()
+        .is_some_and(|restore| restore.request_class_header)
+        && !skip.contains(&Injected::FirstPartyRequestClass);
+    let head = outbound_headers(
+        admitted.caller,
+        admitted.original,
+        credential,
+        dispatch::UPSTREAM_AUTHORITY,
+        content_length,
+        gzip_out.then_some("gzip"),
+        client_request_id.as_deref(),
+        restore_request_class,
+        &built.betas,
+        drop_betas,
+    );
+    let injected: Vec<Injected> = built
+        .restored
+        .iter()
+        .chain(&head.injected)
+        .copied()
+        .collect();
+    // The source of the member on this pass's body: a strip retry rebuilt the body without it, so its pass
+    // reads none and remembers nothing.
+    let diagnostics = source_of(
+        admitted.client_diagnostics,
+        built.restored.contains(&Injected::Diagnostics),
+    );
+    // Read off the body this pass sends, so the client's own member and the router's insertion are judged
+    // alike.
+    let diagnostics_named = diagnostics.is_some()
+        && phoebis_cch::string_member_span(&built.body, &["diagnostics", "previous_message_id"])
+            .is_some();
+    // The builder keeps each token the caller sent apart from the betas it drops and the OAuth claim, so a
+    // token it did not add is the caller's.
+    // The head builder appends the beta only where the caller's list lacks it, so the two sources never meet,
+    // and a pass rebuilt after a strip of the beta asks for it no more and reads none.
+    let thinking_diagnostics = source_of(
+        lists(&head.headers, "anthropic-beta", |token| {
+            token == Injected::ThinkingBindingBeta.wire_name()
+        }),
+        head.injected.contains(&Injected::ThinkingBindingBeta),
+    );
+    PassHead {
+        diagnostics,
+        diagnostics_named,
+        headers: head.headers,
+        injected,
+        thinking_diagnostics,
+    }
+}
+
 impl Relay {
+    /// The refusal of a request whose key moved to another pool between its admission and its selection.
+    async fn pool_moved(
+        &self,
+        admitted: &Admitted<'_>,
+        selection: &Selection,
+        attempt: u8,
+        end_guard: &mut Option<EndGuard>,
+    ) -> Option<Response> {
+        // The admission pinned this pool's policy and the row's attribution; a selection on a newer revision
+        // resolved the key's current pool, so a key moved between the two would dispatch under one pool's policy
+        // on another's member. Refused with the router's own 503 and a one-second retry: the next request admits
+        // under the new pool.
+        if admitted.pool_id.as_deref() != Some(selection.pool_id.as_str()) {
+            tracing::warn!(
+                target: LOG_TARGET,
+                key = %admitted.key.id,
+                admitted_pool = ?admitted.pool_id,
+                selected_pool = %selection.pool_id,
+                obstacle = "pool_moved",
+                "the key moved between pools after admission, so the request is refused"
+            );
+            let mut outcome = admitted.outcome("", 0, attempt, false, None, None);
+            outcome.obstacle = Some(ProbeObstacle::PoolMoved);
+            ending(end_guard, REFUSED);
+            return Some(
+                self.answer_failure(admitted.trace, pool_moved_failure(), outcome)
+                    .await,
+            );
+        }
+        None
+    }
+
+    /// Whether the leg cuts the body's fallback credit token.
+    fn cuts_credit_token(
+        &self,
+        admitted: &Admitted<'_>,
+        account: &AccountRow,
+        credit: Option<&CreditAccount>,
+    ) -> bool {
+        // A credit token is good on the organization that issued it alone. It stays on a request to the account that
+        // issued it, under the incarnation that issued it, whatever the router holds for that account. On each other
+        // request it stays only where both organizations are known and equal. Where an issuer was replaced under its
+        // id, the id names another account now. A served account that the registry replaced since its credential was
+        // read names no organization. The four reads take one snapshot, so a reload between them cannot pair two
+        // registries.
+        admitted.credit_token_member && {
+            let snapshot = self.router.snapshot();
+            let issuer = credit.filter(|issuer| {
+                snapshot
+                    .holder(&issuer.account_id, issuer.incarnation)
+                    .is_some()
+            });
+            let served = snapshot
+                .holder(&account.id, account.incarnation)
+                .and_then(|_| snapshot.organization(&account.id));
+            let own = issuer.is_some_and(|issuer| {
+                issuer.account_id == account.id && issuer.incarnation == account.incarnation
+            });
+            let same_organization = issuer
+                .and_then(|issuer| snapshot.organization(&issuer.account_id))
+                .zip(served)
+                .is_some_and(|(issuer, served)| issuer == served);
+            !(own || same_organization)
+        }
+    }
+
     /// One account's leg of the request. `attempt` is the wire-submission index every bus event and attempt row
     /// carries. `seq` is the selecting decision's, which every pass of the leg reports its cache map under.
     /// `end_guard` is the request's own end report, which a committed stream takes into its body and every pass of
@@ -300,26 +482,11 @@ impl Relay {
         attempt: &mut u8,
         end_guard: &mut Option<EndGuard>,
     ) -> Leg {
-        // The admission pinned this pool's policy and the row's attribution; a selection on a newer revision
-        // resolved the key's current pool, so a key moved between the two would dispatch under one pool's policy
-        // on another's member. Refused with the router's own 503 and a one-second retry: the next request admits
-        // under the new pool.
-        if admitted.pool_id.as_deref() != Some(selection.pool_id.as_str()) {
-            tracing::warn!(
-                target: LOG_TARGET,
-                key = %admitted.key.id,
-                admitted_pool = ?admitted.pool_id,
-                selected_pool = %selection.pool_id,
-                obstacle = "pool_moved",
-                "the key moved between pools after admission, so the request is refused"
-            );
-            let mut outcome = admitted.outcome("", 0, *attempt, false, None, None);
-            outcome.obstacle = Some(ProbeObstacle::PoolMoved);
-            ending(end_guard, REFUSED);
-            return Leg::Respond(
-                self.answer_failure(admitted.trace, pool_moved_failure(), outcome)
-                    .await,
-            );
+        if let Some(response) = self
+            .pool_moved(admitted, selection, *attempt, end_guard)
+            .await
+        {
+            return Leg::Respond(response);
         }
         // The row the router selected, not one looked up again in the admission snapshot: the endpoint a
         // request goes out to and the credential it carries have to be the pair one snapshot held.
@@ -341,51 +508,14 @@ impl Relay {
             Kind::CountTokens => None,
             Kind::Inference | Kind::Probe => credential.account_uuid.clone(),
         };
-        let uuid_edit = match admitted.trace.kind {
-            // The public `count_tokens` schema carries no `metadata` member and the upstream refuses unknown
-            // top-level ones, so there is no slot the account identity could go in. It is not billed either, so
-            // nothing is lost by leaving the body without it.
-            Kind::CountTokens => AccountUuidEdit::Keep,
-            // An API-key leg carries the empty uuid the native client writes on an API key. An OAuth leg carries
-            // the account's own, and one whose credential names none leaves the member as sent.
-            Kind::Inference | Kind::Probe if account.kind == AccountKind::ApiKey => {
-                AccountUuidEdit::Blank
-            }
-            Kind::Inference | Kind::Probe => account_uuid
-                .as_deref()
-                .map_or(AccountUuidEdit::Keep, AccountUuidEdit::Splice),
-        };
+        let uuid_edit = uuid_edit(admitted.trace.kind, account, account_uuid.as_deref());
         let memory_key = admitted.memory_key.as_ref();
         // A failover leg may follow a long first one; the key may have been evicted and saved meanwhile, and
         // `build` reads the map alone.
         if let Some(key) = memory_key {
             self.memory.restore(key, (self.clock)()).await;
         }
-        // A credit token is good on the organization that issued it alone. It stays on a request to the account that
-        // issued it, under the incarnation that issued it, whatever the router holds for that account. On each other
-        // request it stays only where both organizations are known and equal. Where an issuer was replaced under its
-        // id, the id names another account now. A served account that the registry replaced since its credential was
-        // read names no organization. The four reads take one snapshot, so a reload between them cannot pair two
-        // registries.
-        let cut_credit_token = admitted.credit_token_member && {
-            let snapshot = self.router.snapshot();
-            let issuer = credit.filter(|issuer| {
-                snapshot
-                    .holder(&issuer.account_id, issuer.incarnation)
-                    .is_some()
-            });
-            let served = snapshot
-                .holder(&account.id, account.incarnation)
-                .and_then(|_| snapshot.organization(&account.id));
-            let own = issuer.is_some_and(|issuer| {
-                issuer.account_id == account.id && issuer.incarnation == account.incarnation
-            });
-            let same_organization = issuer
-                .and_then(|issuer| snapshot.organization(&issuer.account_id))
-                .zip(served)
-                .is_some_and(|(issuer, served)| issuer == served);
-            !(own || same_organization)
-        };
+        let cut_credit_token = self.cuts_credit_token(admitted, account, credit);
         let leg_build = LegBuild {
             account,
             admitted,
@@ -479,70 +609,13 @@ impl Relay {
                     built.prev_req.clone(),
                 )
                 .await;
-            // `built.betas` is what this leg asks for; what the caller already sent is the head builder's to
-            // find, and only the builder's own report joins `built.restored` in what a 400 may be matched against.
-            // A five-minute body carries no extended beta, whichever leg wrote it: the caller's own
-            // (`CLAUDE_CODE_PROMPT_CACHE_TTL=1h`) or one an earlier attempt injected.
-            let drop_betas: &[&str] = if built.ttl == Some(CacheTtl::FiveMinutes) {
-                &[EXTENDED_TTL_BETA]
-            } else {
-                &[]
-            };
-            // A latched or freshly stripped `ClientRequestId` means this leg generates none: the id is the
-            // relay's own addition, and the account has already refused it once.
-            let client_request_id = admitted
-                .restore
-                .as_ref()
-                .filter(|_| !skip.contains(&Injected::ClientRequestId))
-                .map(|_| uuid_v4());
-            // The header goes to both account kinds, as the request id does, and a latched or freshly stripped one
-            // stays off this leg as the id does.
-            let restore_request_class = admitted
-                .restore
-                .as_ref()
-                .is_some_and(|restore| restore.request_class_header)
-                && !skip.contains(&Injected::FirstPartyRequestClass);
-            let head = outbound_headers(
-                admitted.caller,
-                admitted.original,
+            let head = pass_head(
+                admitted,
                 &credential.kind,
-                authority,
+                &built,
+                &skip,
+                gzip_out,
                 wire_body.len(),
-                gzip_out.then_some("gzip"),
-                client_request_id.as_deref(),
-                restore_request_class,
-                &built.betas,
-                drop_betas,
-            );
-            let injected: Vec<Injected> = built
-                .restored
-                .iter()
-                .chain(&head.injected)
-                .copied()
-                .collect();
-            // The source of the member on this pass's body: a strip retry rebuilt the body without it, so its pass
-            // reads none and remembers nothing.
-            let diagnostics = source_of(
-                admitted.client_diagnostics,
-                built.restored.contains(&Injected::Diagnostics),
-            );
-            // Read off the body this pass sends, so the client's own member and the router's insertion are judged
-            // alike.
-            let diagnostics_named = diagnostics.is_some()
-                && phoebis_cch::string_member_span(
-                    &built.body,
-                    &["diagnostics", "previous_message_id"],
-                )
-                .is_some();
-            // The builder keeps each token the caller sent apart from the betas it drops and the OAuth claim, so a
-            // token it did not add is the caller's.
-            // The head builder appends the beta only where the caller's list lacks it, so the two sources never meet,
-            // and a pass rebuilt after a strip of the beta asks for it no more and reads none.
-            let thinking_diagnostics = source_of(
-                lists(&head.headers, "anthropic-beta", |token| {
-                    token == Injected::ThinkingBindingBeta.wire_name()
-                }),
-                head.injected.contains(&Injected::ThinkingBindingBeta),
             );
             let responding = Responding {
                 account,
@@ -554,19 +627,19 @@ impl Relay {
                 can_retry_in_place: !retried_in_place,
                 cancel,
                 credential_generation: credential.generation,
-                diagnostics,
-                diagnostics_named,
+                diagnostics: head.diagnostics,
+                diagnostics_named: head.diagnostics_named,
                 end_guard: &mut *end_guard,
                 fresh_pin: selection.pin.is_some() && !selection.trace.renewed,
                 funding_ordinal,
                 head: &mut leg_head,
-                injected: &injected,
+                injected: &head.injected,
                 pin_epoch,
                 replayed,
                 selection,
                 seq,
                 stripped: &stripped,
-                thinking_diagnostics,
+                thinking_diagnostics: head.thinking_diagnostics,
                 ticket,
             };
             let request = RawRequest {
