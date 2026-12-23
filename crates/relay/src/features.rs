@@ -206,7 +206,7 @@ async fn feature_call(State(listener): State<Listener>, request: Request) -> Res
 }
 
 /// The answer of a keyed call or an upload that the forward handed no upstream answer for: the refusal it names, or
-/// the `502` behind the DEBUG line of the failure's case. `key` is the key's label.
+/// the `502` behind the WARN line of the failure's case. `key` is the key's label.
 async fn unforwarded(relay: &Relay, call: Call, unanswered: Unanswered, key: &str) -> Response {
     match unanswered {
         Unanswered::Refused(failure) => refusal(relay, call, &failure, key).await,

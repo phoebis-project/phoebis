@@ -64,6 +64,11 @@ the first release, 0.1.0.
   reproduce, of a request without an item that the router requires and of a header in a form that it refuses. The
   releases up to 0.5.3 write the text bare and at its full length, so a user agent that holds ` key=other` reads as a
   field of the line. A parser of the journal that reads the bare text takes the quotes.
+- A claude.ai feature call under a key that the router answers with its own `502` `upstream_unreachable` leaves a line
+  in the default log ([The records](claude-ai-features.md#the-records)). The `warn` line
+  `a feature call failed ahead of the upstream's answer` holds the cause as `case`, the method, the path without its
+  query and the key's label. The releases up to 0.5.3 write it at `debug`. The `502` of a domain check, which needs no
+  key, keeps its own line at `debug`.
 
 ## 0.5.3
 

@@ -48,7 +48,7 @@ pub(crate) enum Unanswered {
     /// longer stands in the sign-in the call was admitted under.
     Refused(Failure),
     /// A failure ahead of the upstream's answer head, or at a pooled head whose length lines frame no body, by the word
-    /// the DEBUG line names its case with, and the text a pooled connection's loss or such a head carries, since the
+    /// the WARN line names its case with, and the text a pooled connection's loss or such a head carries, since the
     /// word of a loss takes in a cut, a late head and an unreadable one.
     Failed(&'static str, Option<String>),
 }

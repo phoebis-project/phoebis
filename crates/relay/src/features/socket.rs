@@ -280,14 +280,15 @@ pub(crate) async fn open(
     }
 }
 
-/// The `502` of a feature call that failed ahead of the upstream's answer, behind its DEBUG line.
+/// The `502` of a feature call that failed ahead of the upstream's answer, behind its line at WARN, which the default
+/// log takes: each such call has a key's label, so no caller without a key or a key's token can write it.
 pub(super) fn unreachable(
     call: &Call,
     key: &str,
     case: &'static str,
     detail: Option<&str>,
 ) -> Response {
-    tracing::debug!(
+    tracing::warn!(
         outcome = "failed",
         method = %call.method,
         path = call.path.as_str(),

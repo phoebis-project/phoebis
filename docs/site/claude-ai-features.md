@@ -1234,14 +1234,18 @@ path without its query and the key's label: at `info` where its key resolved, so
 design. Those calls are the hourly policy read, the two settings reads, the write of the account settings and the
 referral read that [`CLAUDE_CODE_SUBSCRIPTION_TYPE`](client.md#claude_code_subscription_type) names, the profile read
 and the bootstrap read of a start, the event report `POST /api/frame/track` and the DesignSync tool's call
-`POST /v1/design/mcp`. A domain check writes one at `debug` with its outcome in place of the code. A socket's tunnel
-writes one at its end, with the cause (`check_failed`, `client_ended`, `client_failed`, `idle`, `stopped`,
-`upstream_ended` or `upstream_failed`), under `check` the failed check (`account`, `key`, `selection` or `sign_in`)
-where the cause is `check_failed`, the method, the path, the key's label and the socket's life in milliseconds. The
-router writes one where a page read or a grant under one key returns a token that another key read, with the path and
-the two keys' labels, and one where it cannot scan a page read's or a grant's answer, with the cause and the path. None
-of these lines holds a token or a byte of a body. Under `RUST_LOG=info,phoebis_relay::features=debug` the router writes
-the feature module's `debug` lines, these among them, and keeps each other module at `info` ([Environment
+`POST /v1/design/mcp`. A feature call under a key that the router answers with its own `502` `upstream_unreachable`
+writes the `warn` line `a feature call failed ahead of the upstream's answer`, and so does a socket request or an upload
+that a key's token admitted. The line holds the method, the path without its query, the key's label, the cause under
+`case` (`cut`, `refresh_failed`, `stalled`, `undecodable` or `unreachable`) and, for some causes, the error's text under
+`detail`. A domain check writes a line at `debug` with its outcome in place of the code. A socket's tunnel writes one at
+its end, with the cause (`check_failed`, `client_ended`, `client_failed`, `idle`, `stopped`, `upstream_ended` or
+`upstream_failed`), under `check` the failed check (`account`, `key`, `selection` or `sign_in`) where the cause is
+`check_failed`, the method, the path, the key's label and the socket's life in milliseconds. The router writes one where
+a page read or a grant under one key returns a token that another key read, with the path and the two keys' labels, and
+one where it cannot scan a page read's or a grant's answer, with the cause and the path. None of these lines holds a
+token or a byte of a body. Under `RUST_LOG=info,phoebis_relay::features=debug` the router writes the feature module's
+`debug` lines, these among them, and keeps each other module at `info` ([Environment
 variables](installation.md#environment-variables)).
 
 ## The CA over time
