@@ -81,10 +81,11 @@ const SOCKET_CHECK_INTERVAL: Duration = Duration::from_secs(30);
 const SOCKET_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
 // A completion is published on every path, the handler's drop guard included, so an in-flight entry silent this
-// long belongs to a stream the relay itself ended at its idle timeout. A wait on the client to take a piece and a
-// wait on the upstream for the next one can follow each other, each up to that timeout, so the assembler's TTL must
-// outwait the two in a row, or a still-open stream would be aged out from under a request that has not finished.
-const _: () = assert!(phoebis_ledger::IN_FLIGHT_TTL_MS as u128 > 2 * IDLE_TIMEOUT.as_millis());
+// long belongs to a stream the relay itself ended at its idle timeout. Three waits can follow each other, each up to
+// that timeout: on the client to take a piece, on the upstream for the next one, and on the client again to take the
+// error that ends a failed answer. The assembler's TTL must outwait the three in a row, or a still-open stream would be
+// aged out from under a request that has not finished.
+const _: () = assert!(phoebis_ledger::IN_FLIGHT_TTL_MS as u128 > 3 * IDLE_TIMEOUT.as_millis());
 
 /// A stream that has not reached its first committing event by then is forwarded as it stands, because the
 /// caller is waiting and a longer hold buys no better verdict.
