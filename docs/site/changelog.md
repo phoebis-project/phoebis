@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.5.4
 
 - The log names the sender of a wrong admin secret ([admin](installation.md#admin)). Each login or bearer refused with
   `401 secret does not match` writes the `warn` line `admin secret refused` with the sender's address as `peer` and the
