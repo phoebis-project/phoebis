@@ -1553,8 +1553,8 @@ impl<'a> Walk<'a, '_> {
         // pool moves the session as a failover's landing does. The first of the two is the live pin of an account that
         // the pool still lists, whose burn is the session's own, and a row whose account left the pool was handed on to
         // `Own::Stale` by step 3. A row idle past the TTL expired, so its placement reads the agent's record in an
-        // earlier arm of `figures_of`, or a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and a
-        // request that creates no pin replaces no row and keeps a fresh session's figures.
+        // earlier arm of `figures_of`, or a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and
+        // a request that creates no pin replaces no row and keeps a fresh session's figures.
         let replaces_row = creates && matches!(own, Some(Own::Live(_) | Own::Stale(_)));
         // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a
         // pin. A move and a failover's landing price their own row, and so does a placement over a live pin on an
