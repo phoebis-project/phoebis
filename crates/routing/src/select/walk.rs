@@ -258,6 +258,7 @@ fn steps(
     let own = walk.bound_request(&pin_step, own, &eligible, &directed)?;
     let moves = walk.move_pin(&pin_step, own, &eligible, &directed)?;
     walk.renew_live(&pin_step, &moves, &eligible, &directed)?;
+    let narrowed = walk.narrow_set(&pin_step, &moves, &eligible);
     let directed = directed.to;
     let Walk {
         snapshot,
@@ -267,379 +268,31 @@ fn steps(
         session,
         ttl_ms,
         window,
-        draw,
         ..
     } = *walk;
     let state = &mut *walk.state;
     let rec = &mut *walk.rec;
     let writes = &mut *walk.writes;
     let PinStep {
-        follows_bound,
         lapsed,
         own_key,
         pinned_account,
         previous_account,
-        row_size,
         ..
-    } = pin_step;
+    } = &pin_step;
     let own = moves.own();
     let moving = moves.moved().map(|moved| &moved.row);
     let rule = moves.moved().and_then(|moved| moved.rule.as_ref());
     let migrated = rule.map(|(reason, ..)| *reason);
-    let mut selection_set: Vec<&Candidate> = rule.map_or(&eligible.set, |(_, set, _)| set).clone();
-    // The fit reads that the `no_fit` partition keeps of the candidates that fit, empty for a move. `choose` reads them
-    // for a failed-over request, never for a fresh session.
-    let mut reads: Vec<(String, FitRead)> = Vec::new();
-
-    // Step 6: a standard request for a model with its own window needs allowance left in it and in both shared windows.
-    // A request sent fast draws usage credits and no plan window, so the spent partition passes it whole and hands the
-    // tier no spent account. The cap bounds a fresh placement, `no_fit` prefers the accounts the request fits to every
-    // horizon, and the wind-down prefers accounts that can take a fresh session. Each preference falls through to the
-    // wider set it narrowed when it would otherwise empty the selection, and every candidate a partition drops joins
-    // the trace under that partition's name.
-    let mut skipped: Vec<Skipped> = Vec::new();
-    // A dated deadline for the accounts the model-window partition and a refusing line's partition pass over, kept
-    // apart from `skipped`: it answers `exhaustion_of` when nothing is left to choose from, but every dropped candidate
-    // joins the trace under its partition's word whether or not its reading names a reset, so the deadline never
-    // doubles as its own trace label.
-    let mut spent_deadlines: Vec<(String, Obstacle)> = Vec::new();
-    // Under `allow`, the spent candidates kept on extra usage: `choose` orders them behind every plan-funded one.
-    let mut spent_model: Vec<String> = Vec::new();
-    // The candidates placement may choose among, before any of step 6's own partitions: judged on the account
-    // itself, never on whether a preference below narrowed the wider set around it.
-    let allowed: Vec<&Candidate> = selection_set.clone();
-    // The allowance and fit reads, each by account, which the placement's rungs start from rather than reading the same
-    // state again. The spent partition reads every allowance of a standard request off `seven_day`, so the build runs
-    // there alone. The fit's ladder orders its last rungs by the allowance and reads one the build left out on demand.
-    let reads_allowance = window != SEVEN_DAY && !request.fast;
-    let allowances: Vec<(&str, bool)> = if reads_allowance {
-        selection_set
-            .iter()
-            .copied()
-            .map(|c| {
-                let holds = holds_allowance(state, snapshot, &c.account_id, window, request.now);
-                (c.account_id.as_str(), holds)
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
-    let mut verdicts: Vec<(&str, FitWord)> = Vec::new();
-    let mut partitions = Vec::with_capacity(6);
-    if reads_allowance {
-        let mut left: Vec<&Candidate> = Vec::new();
-        for (c, &(_, holds)) in selection_set.iter().copied().zip(&allowances) {
-            if holds {
-                left.push(c);
-                continue;
-            }
-            // An account that a refusing line closes too is dropped here alone, since `overage_funds` keeps it out,
-            // with its one obstacle in place of the spent one.
-            let refused = eligible
-                .closed_of(state, snapshot, pool, request, &c.account_id)
-                .filter(|closed| refuses(closed.line, pool, request));
-            let held = closed_obstacle(
-                state,
-                snapshot,
-                &c.account_id,
-                window,
-                refused.as_ref(),
-                request.now,
-            );
-            if let Some(held) = held {
-                spent_deadlines.push((c.account_id.clone(), held));
-            }
-            if overage_funds(
-                state,
-                snapshot,
-                pool,
-                &c.account_id,
-                window,
-                draw,
-                request.now,
-            ) {
-                spent_model.push(c.account_id.clone());
-                left.push(c);
-            }
-        }
-        partitions.push(keep_only(
-            &mut selection_set,
-            &mut skipped,
-            left,
-            "spent",
-            rec,
-        ));
-        // The tier `choose` orders a member by reads the partition's extra-usage list, which step 2 could not
-        // know yet.
-        for c in &selection_set {
-            let tier = tier_of(
-                state,
-                snapshot,
-                pool,
-                c,
-                &spent_model,
-                request.now,
-                request.fallback_ms,
-            );
-            if let Some(member) = rec.candidate_mut(&c.account_id) {
-                member.tier = tier;
-            }
-        }
-    } else {
-        partitions.push(Fact::text("spent", "off"));
-    }
-    // Each line passes each account it closes to the request over, under `spent` where the account holds no
-    // allowance and under the line's word otherwise. A steering line falls through where it would empty the selection,
-    // so the strategy then picks among the closed accounts, and a refusing line drops its accounts as a bound, each
-    // with its one obstacle, so where it leaves no account the selection answers the line. A member it passes over
-    // keeps that word as its fit, with no runway, and one it let through stands on the fit ladder's last rung alone.
-    // `closed_at` names one line per account, so an account at both lines meets the ceiling line's partition alone.
-    let mut closed_words: Vec<(&str, FitWord)> = Vec::new();
-    for (line, binds) in [
-        (Line::Ceiling, ceiling_line(pool)),
-        (Line::Fable, fable_line(pool, window)),
-    ] {
-        if draw != Draw::Lines || !binds {
-            partitions.push(Fact::text(line.as_str(), "off"));
-            continue;
-        }
-        let refusing = refuses(line, pool, request);
-        let mut open: Vec<&Candidate> = Vec::new();
-        for c in selection_set.iter().copied() {
-            let Some(closed) = eligible
-                .closed_of(state, snapshot, pool, request, &c.account_id)
-                .filter(|closed| closed.line == line)
-            else {
-                open.push(c);
-                continue;
-            };
-            let holds = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                holds_allowance(state, snapshot, &c.account_id, window, request.now)
-            });
-            closed_words.push((c.account_id.as_str(), closed_word(line, holds)));
-            if refusing {
-                let held = closed_obstacle(
-                    state,
-                    snapshot,
-                    &c.account_id,
-                    window,
-                    Some(&closed),
-                    request.now,
-                );
-                if let Some(held) = held {
-                    spent_deadlines.push((c.account_id.clone(), held));
-                }
-            }
-        }
-        let from = skipped.len();
-        partitions.push(if refusing {
-            keep_only(&mut selection_set, &mut skipped, open, line.as_str(), rec)
-        } else {
-            narrow(&mut selection_set, &mut skipped, open, line.as_str(), rec)
-        });
-        for entry in &mut skipped[from..] {
-            let word = read_of(&closed_words, &entry.account_id)
-                .expect("the partition passes over a closed account alone")
-                .as_str();
-            entry.obstacle = word;
-            if let Some(member) = rec.candidate_mut(&entry.account_id) {
-                member.partition = Some(word);
-                member.fit = Some(word);
-                member.runway_ms = None;
-                member.binding = None;
-            }
-        }
-    }
-    // An account at its cap takes no fresh placement: a bound rather than a preference, so it runs ahead of the
-    // preferences below and a free account the fit would pass over still takes the request. With every
-    // account that could serve at its cap the request is held for a slot; the set is left whole so the answer
-    // names the account the strategy would have chosen. A pinned request never gets here: step 5 renewed it.
-    // A token count is bound to no cap: it occupies no slot (the task charges none for it), so the cap it would
-    // be held for is one it never fills. It keeps the whole set and lands where its pin or the strategy says.
-    let free: Vec<&Candidate> = selection_set
-        .iter()
-        .copied()
-        .filter(|c| request.count || under_cap(state, pool, &c.account_id))
-        .collect();
-    let held = free.is_empty();
-    let at_cap = if held && !selection_set.is_empty() {
-        Fact::text("at_cap", "held")
-    } else {
-        narrow(&mut selection_set, &mut skipped, free, "at_cap", rec)
-    };
-    partitions.push(at_cap);
-    // The fit is a preference, not a refusal: with no account fitting the request goes where the strategy picks
-    // rather than answering exhausted while capacity remains. A move's destinations are the set its rule's gate
-    // ordered, read with the moving pin already, so they stay as the gate left them with the gate's reads. Every other
-    // landing reads each candidate with the fresh figures, where one inside the wind-down never fits, and walks one
-    // ladder whose rung is the `ladder` fact: the fitting candidates, else the `rewrite_only` ones with the longest
-    // runway to the ceiling, else the `least_bad` ones holding allowance with the longest runway to 1.0, else the ones
-    // inside their wind-down holding allowance, else the whole set. `longest` reads across priorities, so a lower
-    // priority with the longer runway takes the landing. A `least_bad` or winding-down member with no allowance left
-    // stands on the last rung alone, where the whole set stands rather than an exhaustion on the router's own estimate.
-    // The partition keeps the read of each candidate that fits, which breaks the strategy's tie for a failed-over
-    // request.
-    let mut ladder = None;
-    // A token count touches no cache, so it creates no pin: a pin it left on an account at its cap would carry the
-    // agent's next message past the cap, since a renewal never reads it. A request that follows a bound row, live or
-    // idle past the TTL, or a bound record creates none either, so the row or the record stays for the session's next
-    // turn that references the state.
-    let creates = !request.count && !follows_bound;
-    // A placement that writes the session's pin over a row that was released off its account or left behind by its
-    // pool moves the session as a failover's landing does. The first of the two is the live pin of an account that the
-    // pool still lists, whose burn is the session's own, and a row whose account left the pool was handed on to
-    // `Own::Stale` above. A row idle past the TTL expired, so its placement reads the agent's record in the arm ahead,
-    // or a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and a request that creates no pin
-    // replaces no row and keeps a fresh session's figures.
-    let replaces_row = creates && matches!(own, Some(Own::Live(_) | Own::Stale(_)));
-    // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a pin.
-    // A move and a failover's landing price their own row, and so does a placement over a live pin on an account that
-    // the pool still lists, so only a returning agent, a fresh session and a placement over a row that its pool left
-    // behind read it.
-    let prior = match (moving, &request.failed_over, &lapsed) {
-        (None, None, None) if replaces_row && own.and_then(Own::live).is_some() => Vec::new(),
-        (None, None, _) => fresh_prior(state, snapshot, pool, request.now),
-        _ => Vec::new(),
-    };
-    // The request's own figures, which the fit, rung 4's gate and the booking read alike. A failover's landing keeps
-    // the row its source lost, whatever record the agent left.
-    let figures = match (moving, &request.failed_over, &lapsed) {
-        (Some(row), ..) => Figures::Pin(row),
-        (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
-        (None, None, Some((kept, _))) => Figures::Lapsed(kept, &prior),
-        (None, None, None) if replaces_row => match own.and_then(Own::live) {
-            Some(live) => Figures::Replaced(&live.row),
-            None => Figures::LeftBehind(&prior),
-        },
-        (None, None, None) => Figures::Fresh(&prior),
-    };
-    let ctx = ReadContext::new(state, snapshot, affinity);
-    let fitting: Vec<&Candidate> = if moving.is_some() {
-        selection_set.clone()
-    } else {
-        let mut fitting = Vec::with_capacity(selection_set.len());
-        let mut rewrite_only: Vec<(&Candidate, FitRead)> = Vec::new();
-        let mut least_bad: Vec<(&Candidate, FitRead)> = Vec::new();
-        let mut ending: Vec<&Candidate> = Vec::new();
-        for c in selection_set.iter().copied() {
-            let read = fit_of(
-                ctx,
-                pool,
-                request,
-                figures,
-                &c.account_id,
-                &[],
-                request.now,
-                Judge::Placement,
-                own_key.as_ref(),
-            );
-            // The ladder refuses a `least_bad` or winding-down member with no allowance its rung, so its row reads
-            // `spent` with no runway toward the rung it was refused. A `least_bad` row states the runway to 1.0, the
-            // one its rung ranks by. A member that a line's partition let through takes no rung at all, and its row
-            // reads the partition's word for it.
-            let closed = read_of(&closed_words, &c.account_id);
-            let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
-                && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                    draw == Draw::Credits
-                        || (holds_allowance(
-                            ctx.state,
-                            ctx.snapshot,
-                            &c.account_id,
-                            window,
-                            request.now,
-                        ) && eligible
-                            .closed_of(ctx.state, snapshot, pool, request, &c.account_id)
-                            .is_none())
-                });
-            let (fit, runway_ms, binding) = if let Some(word) = closed {
-                (word, None, None)
-            } else if no_allowance {
-                (FitWord::Spent, None, None)
-            } else if read.verdict == FitWord::LeastBad {
-                (read.verdict, read.wall_shown_ms, read.wall_binding.clone())
-            } else {
-                (read.verdict, read.runway_ms, read.binding.clone())
-            };
-            if let Some(member) = rec.candidate_mut(&c.account_id) {
-                member.runway_ms = runway_ms;
-                member.fit = Some(fit.as_str());
-                member.binding = binding;
-            }
-            verdicts.push((&c.account_id, read.verdict));
-            match read.verdict {
-                _ if closed.is_some() => {}
-                FitWord::Fits => {
-                    fitting.push(c);
-                    reads.push((c.account_id.clone(), read));
-                }
-                FitWord::RewriteOnly => rewrite_only.push((c, read)),
-                FitWord::LeastBad if !no_allowance => least_bad.push((c, read)),
-                FitWord::Ending if !no_allowance => ending.push(c),
-                _ => {}
-            }
-        }
-        fn longest_of<'a>(
-            rung: &[(&'a Candidate, FitRead)],
-            runway: impl Fn(&FitRead) -> Option<i64>,
-        ) -> Vec<&'a Candidate> {
-            let rung = rung.iter().map(|(c, read)| (*c, read)).collect();
-            longest(rung, runway).into_iter().map(|(c, _)| c).collect()
-        }
-        let (rung, kept) = if !fitting.is_empty() {
-            (FitWord::Fits.as_str(), fitting)
-        } else if !rewrite_only.is_empty() {
-            (
-                FitWord::RewriteOnly.as_str(),
-                longest_of(&rewrite_only, |read| {
-                    read.rung_runway_ms(FitWord::RewriteOnly)
-                }),
-            )
-        } else if !least_bad.is_empty() {
-            (
-                FitWord::LeastBad.as_str(),
-                longest_of(&least_bad, |read| read.rung_runway_ms(FitWord::LeastBad)),
-            )
-        } else if !ending.is_empty() {
-            (FitWord::Ending.as_str(), ending)
-        } else {
-            ("every", Vec::new())
-        };
-        // A walk over no member takes no rung, so its record names none.
-        ladder = (!selection_set.is_empty()).then_some(rung);
-        kept
-    };
-    partitions.push(narrow(
-        &mut selection_set,
-        &mut skipped,
-        fitting,
-        "no_fit",
-        rec,
-    ));
-    if let Some(rung) = ladder {
-        partitions.push(Fact::text("ladder", rung));
-    }
-    // A session should not start on an account about to end.
-    let not_winding_down: Vec<&Candidate> = selection_set
-        .iter()
-        .copied()
-        .filter(|c| !winding_down(ctx.snapshot, pool, &c.account_id, request.now))
-        .collect();
-    partitions.push(narrow(
-        &mut selection_set,
-        &mut skipped,
-        not_winding_down,
-        "winding_down",
-        rec,
-    ));
-    rec.step(
-        "partitions",
-        if selection_set.is_empty() {
-            "none"
-        } else {
-            "match"
-        },
-        partitions,
+    let figures = figures_of(
+        request,
+        &pin_step,
+        &moves,
+        &narrowed.prior,
+        narrowed.replaces_row,
     );
+    let mut skipped = narrowed.skipped;
+    let ctx = ReadContext::new(state, snapshot, affinity);
     let placed = match directed {
         Some(_) => None,
         None => placement_of(
@@ -647,12 +300,12 @@ fn steps(
             pool,
             request,
             figures,
-            &allowed,
+            &narrowed.allowed,
             window,
             own_key.as_ref(),
-            &allowances,
+            &narrowed.allowances,
             &eligible.closes,
-            &verdicts,
+            &narrowed.verdicts,
             rec,
         ),
     };
@@ -678,7 +331,7 @@ fn steps(
         // the cap or not, keeps the strategy's own draw among its ties, which spreads new sessions over them.
         let tie_reads: &[(String, FitRead)] = match rule {
             Some((_, _, move_reads)) => move_reads,
-            None if request.failed_over.is_some() => &reads,
+            None if request.failed_over.is_some() => &narrowed.reads,
             None => &[],
         };
         let Some((strategy_choice, tier)) = choose(
@@ -686,12 +339,12 @@ fn steps(
             snapshot,
             pool,
             window,
-            &selection_set,
+            &narrowed.set,
             tie_reads,
-            &spent_model,
+            &narrowed.spent_model,
             request.now,
             request.fallback_ms,
-            !held,
+            !narrowed.held,
             own_key.as_ref(),
             rng,
             rec,
@@ -699,7 +352,7 @@ fn steps(
             let (pinned, others): (Vec<_>, Vec<_>) = eligible
                 .obstacles
                 .into_iter()
-                .chain(spent_deadlines)
+                .chain(narrowed.spent_deadlines)
                 .partition(|(id, _)| Some(id) == pinned_account.as_ref());
             let weighed: Vec<(String, Obstacle)> = pinned.into_iter().chain(others).collect();
             let names = weighed.iter().map(|(id, o)| weighed_name(id, o)).collect();
@@ -711,12 +364,19 @@ fn steps(
             );
             return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
         };
-        if held {
+        if narrowed.held {
             // The cohort-aware hold is a cap exemption and nothing more: a session already on an account under
             // any agent lands there rather than waiting, and a still-held subagent waits where its own cohort
             // is rather than on the strategy's unrelated choice. A token count never gets here: it is never held.
             let session_pin = any_agent_pin(
-                state, snapshot, pool, request, &allowed, window, ttl_ms, rec,
+                state,
+                snapshot,
+                pool,
+                request,
+                &narrowed.allowed,
+                window,
+                ttl_ms,
+                rec,
             );
             if let Some(candidate) = session_pin {
                 rec.step(
@@ -738,7 +398,7 @@ fn steps(
                 )
             } else {
                 let ctx = ReadContext::new(state, snapshot, affinity);
-                let cohort = subagent_cohort(ctx, pool, request, &allowed, window, rec);
+                let cohort = subagent_cohort(ctx, pool, request, &narrowed.allowed, window, rec);
                 let hold = HoldFacts {
                     cohort: cohort.map(|c| c.account_id.clone()),
                     ..hold_facts(
@@ -763,7 +423,7 @@ fn steps(
                 return ControlFlow::Break(SelectResult::Held(hold));
             }
         } else {
-            for c in &selection_set {
+            for c in &narrowed.set {
                 if c.account_id != strategy_choice.account_id {
                     skipped.push(Skipped {
                         account_id: c.account_id.clone(),
@@ -819,6 +479,7 @@ fn steps(
     }
 
     let left = previous_account
+        .clone()
         .or_else(|| {
             request
                 .failed_over
@@ -827,7 +488,7 @@ fn steps(
         })
         .filter(|account| account != &chosen.account_id);
     // Step 7: a fresh pin with a fresh epoch, for a request that creates one.
-    let handed = session.filter(|_| creates).map(|session| {
+    let handed = session.filter(|_| narrowed.creates).map(|session| {
         let live = own.and_then(Own::live).map(|live| &live.row);
         let epoch = state.fresh_epoch();
         // A failover's landing carries the row its source lost and remembers the source as a shed move does, and a
@@ -862,7 +523,7 @@ fn steps(
                         &chosen.account_id,
                     )
                 };
-            let dropped_thinking_tokens = match (&lapsed, moving) {
+            let dropped_thinking_tokens = match (lapsed, moving) {
                 (Some((kept, _)), None) => dropped(
                     &kept.model,
                     &kept.account_id,
@@ -973,7 +634,8 @@ fn steps(
         // placement itself is proof enough that it serves.
         trace_skipped.retain(|s| s.account_id != chosen.account_id);
     }
-    let row_handed = row_size
+    let row_handed = pin_step
+        .row_size
         .filter(|(account, _)| *account == chosen.account_id)
         .map(|(_, handed)| handed);
     ControlFlow::Continue(SelectResult::Selected(Selection {
@@ -1132,6 +794,30 @@ struct Moved<'a> {
     row: PinRow,
     /// `None` where a directed placement took the row, which leaves the eligible set whole.
     rule: Option<MoveRule<'a>>,
+}
+
+/// What the partitions of step 6 leave for the pick, the booking and step 7.
+struct Narrowed<'a> {
+    /// The candidates placement may choose among, ahead of the first partition.
+    allowed: Vec<&'a Candidate>,
+    /// The candidates behind the last partition.
+    set: Vec<&'a Candidate>,
+    /// The candidates that a partition dropped, each under that partition's word.
+    skipped: Vec<Skipped>,
+    /// The dated obstacles that `exhaustion_of` weighs when nothing is left to choose from.
+    spent_deadlines: Vec<(String, Obstacle)>,
+    /// The spent candidates kept on extra usage.
+    spent_model: Vec<String>,
+    allowances: Vec<(&'a str, bool)>,
+    verdicts: Vec<(&'a str, FitWord)>,
+    /// The fit reads that the `no_fit` partition keeps of the candidates that fit, empty for a move, whose reads stay
+    /// in `Moved::rule`. `choose` reads them for a failed-over request, never for a fresh session.
+    reads: Vec<(String, FitRead)>,
+    /// No candidate that the lines' partitions left stands under its cap.
+    held: bool,
+    creates: bool,
+    replaces_row: bool,
+    prior: Vec<PinRow>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -2023,6 +1709,410 @@ impl<'a> Walk<'a, '_> {
             )));
         }
         ControlFlow::Continue(())
+    }
+
+    /// Step 6: a standard request for a model with its own window needs allowance left in it and in both shared
+    /// windows. A request sent fast draws usage credits and no plan window, so the spent partition passes it whole and
+    /// hands the tier no spent account. The cap bounds a fresh placement, `no_fit` prefers the accounts the request
+    /// fits to every horizon, and the wind-down prefers accounts that can take a fresh session. Each preference falls
+    /// through to the wider set it narrowed when it would otherwise empty the selection, and every candidate a
+    /// partition drops joins the trace under that partition's name.
+    fn narrow_set(
+        &mut self,
+        pin_step: &PinStep,
+        moves: &Moves<'a>,
+        eligible: &Eligible<'a>,
+    ) -> Narrowed<'a> {
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            affinity,
+            window,
+            draw,
+            ..
+        } = *self;
+        let state = &*self.state;
+        let rec = &mut *self.rec;
+        let PinStep { lapsed, .. } = pin_step;
+        let own = moves.own();
+        let moving = moves.moved().map(|moved| &moved.row);
+        let rule = moves.moved().and_then(|moved| moved.rule.as_ref());
+        let mut selection_set: Vec<&'a Candidate> =
+            rule.map_or(&eligible.set, |(_, set, _)| set).clone();
+        let mut reads: Vec<(String, FitRead)> = Vec::new();
+        let mut skipped: Vec<Skipped> = Vec::new();
+        // A dated deadline for the accounts the model-window partition and a refusing line's partition pass over, kept
+        // apart from `skipped`: it answers `exhaustion_of` when nothing is left to choose from, but every dropped
+        // candidate joins the trace under its partition's word whether or not its reading names a reset, so the
+        // deadline never doubles as its own trace label.
+        let mut spent_deadlines: Vec<(String, Obstacle)> = Vec::new();
+        // Under `allow`, the spent candidates kept on extra usage: `choose` orders them behind every plan-funded one.
+        let mut spent_model: Vec<String> = Vec::new();
+        // The candidates placement may choose among, before any of step 6's own partitions: judged on the account
+        // itself, never on whether a preference below narrowed the wider set around it.
+        let allowed: Vec<&'a Candidate> = selection_set.clone();
+        // The allowance and fit reads, each by account, which the placement's rungs start from rather than reading the
+        // same state again. The spent partition reads every allowance of a standard request off `seven_day`, so the
+        // build runs there alone. The fit's ladder orders its last rungs by the allowance and reads one the build left
+        // out on demand.
+        let reads_allowance = window != SEVEN_DAY && !request.fast;
+        let allowances: Vec<(&'a str, bool)> = if reads_allowance {
+            selection_set
+                .iter()
+                .copied()
+                .map(|c| {
+                    let holds =
+                        holds_allowance(state, snapshot, &c.account_id, window, request.now);
+                    (c.account_id.as_str(), holds)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut verdicts: Vec<(&'a str, FitWord)> = Vec::new();
+        let mut partitions = Vec::with_capacity(6);
+        if reads_allowance {
+            let mut left: Vec<&Candidate> = Vec::new();
+            for (c, &(_, holds)) in selection_set.iter().copied().zip(&allowances) {
+                if holds {
+                    left.push(c);
+                    continue;
+                }
+                // An account that a refusing line closes too is dropped here alone, since `overage_funds` keeps it out,
+                // with its one obstacle in place of the spent one.
+                let refused = eligible
+                    .closed_of(state, snapshot, pool, request, &c.account_id)
+                    .filter(|closed| refuses(closed.line, pool, request));
+                let held = closed_obstacle(
+                    state,
+                    snapshot,
+                    &c.account_id,
+                    window,
+                    refused.as_ref(),
+                    request.now,
+                );
+                if let Some(held) = held {
+                    spent_deadlines.push((c.account_id.clone(), held));
+                }
+                if overage_funds(
+                    state,
+                    snapshot,
+                    pool,
+                    &c.account_id,
+                    window,
+                    draw,
+                    request.now,
+                ) {
+                    spent_model.push(c.account_id.clone());
+                    left.push(c);
+                }
+            }
+            partitions.push(keep_only(
+                &mut selection_set,
+                &mut skipped,
+                left,
+                "spent",
+                rec,
+            ));
+            // The tier `choose` orders a member by reads the partition's extra-usage list, which step 2 could not
+            // know yet.
+            for c in &selection_set {
+                let tier = tier_of(
+                    state,
+                    snapshot,
+                    pool,
+                    c,
+                    &spent_model,
+                    request.now,
+                    request.fallback_ms,
+                );
+                if let Some(member) = rec.candidate_mut(&c.account_id) {
+                    member.tier = tier;
+                }
+            }
+        } else {
+            partitions.push(Fact::text("spent", "off"));
+        }
+        // Each line passes each account it closes to the request over, under `spent` where the account holds no
+        // allowance and under the line's word otherwise. A steering line falls through where it would empty the
+        // selection, so the strategy then picks among the closed accounts, and a refusing line drops its accounts as a
+        // bound, each with its one obstacle, so where it leaves no account the selection answers the line. A member it
+        // passes over keeps that word as its fit, with no runway, and one it let through stands on the fit ladder's
+        // last rung alone. `closed_at` names one line per account, so an account at both lines meets the ceiling line's
+        // partition alone.
+        let mut closed_words: Vec<(&str, FitWord)> = Vec::new();
+        for (line, binds) in [
+            (Line::Ceiling, ceiling_line(pool)),
+            (Line::Fable, fable_line(pool, window)),
+        ] {
+            if draw != Draw::Lines || !binds {
+                partitions.push(Fact::text(line.as_str(), "off"));
+                continue;
+            }
+            let refusing = refuses(line, pool, request);
+            let mut open: Vec<&Candidate> = Vec::new();
+            for c in selection_set.iter().copied() {
+                let Some(closed) = eligible
+                    .closed_of(state, snapshot, pool, request, &c.account_id)
+                    .filter(|closed| closed.line == line)
+                else {
+                    open.push(c);
+                    continue;
+                };
+                let holds = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
+                    holds_allowance(state, snapshot, &c.account_id, window, request.now)
+                });
+                closed_words.push((c.account_id.as_str(), closed_word(line, holds)));
+                if refusing {
+                    let held = closed_obstacle(
+                        state,
+                        snapshot,
+                        &c.account_id,
+                        window,
+                        Some(&closed),
+                        request.now,
+                    );
+                    if let Some(held) = held {
+                        spent_deadlines.push((c.account_id.clone(), held));
+                    }
+                }
+            }
+            let from = skipped.len();
+            partitions.push(if refusing {
+                keep_only(&mut selection_set, &mut skipped, open, line.as_str(), rec)
+            } else {
+                narrow(&mut selection_set, &mut skipped, open, line.as_str(), rec)
+            });
+            for entry in &mut skipped[from..] {
+                let word = read_of(&closed_words, &entry.account_id)
+                    .expect("the partition passes over a closed account alone")
+                    .as_str();
+                entry.obstacle = word;
+                if let Some(member) = rec.candidate_mut(&entry.account_id) {
+                    member.partition = Some(word);
+                    member.fit = Some(word);
+                    member.runway_ms = None;
+                    member.binding = None;
+                }
+            }
+        }
+        // An account at its cap takes no fresh placement: a bound rather than a preference, so it runs ahead of the
+        // preferences below and a free account the fit would pass over still takes the request. With every
+        // account that could serve at its cap the request is held for a slot; the set is left whole so the answer
+        // names the account the strategy would have chosen. A pinned request never gets here: step 5 renewed it.
+        // A token count is bound to no cap: it occupies no slot (the task charges none for it), so the cap it would
+        // be held for is one it never fills. It keeps the whole set and lands where its pin or the strategy says.
+        let free: Vec<&Candidate> = selection_set
+            .iter()
+            .copied()
+            .filter(|c| request.count || under_cap(state, pool, &c.account_id))
+            .collect();
+        let held = free.is_empty();
+        let at_cap = if held && !selection_set.is_empty() {
+            Fact::text("at_cap", "held")
+        } else {
+            narrow(&mut selection_set, &mut skipped, free, "at_cap", rec)
+        };
+        partitions.push(at_cap);
+        // The fit is a preference, not a refusal: with no account fitting the request goes where the strategy picks
+        // rather than answering exhausted while capacity remains. A move's destinations are the set its rule's gate
+        // ordered, read with the moving pin already, so they stay as the gate left them with the gate's reads. Every
+        // other landing reads each candidate with the fresh figures, where one inside the wind-down never fits, and
+        // walks one ladder whose rung is the `ladder` fact: the fitting candidates, else the `rewrite_only` ones with
+        // the longest runway to the ceiling, else the `least_bad` ones holding allowance with the longest runway to
+        // 1.0, else the ones inside their wind-down holding allowance, else the whole set. `longest` reads across
+        // priorities, so a lower priority with the longer runway takes the landing. A `least_bad` or winding-down
+        // member with no allowance left stands on the last rung alone, where the whole set stands rather than an
+        // exhaustion on the router's own estimate. The partition keeps the read of each candidate that fits, which
+        // breaks the strategy's tie for a failed-over request.
+        let mut ladder = None;
+        // A token count touches no cache, so it creates no pin: a pin it left on an account at its cap would carry the
+        // agent's next message past the cap, since a renewal never reads it. A request that follows a bound row, live
+        // or idle past the TTL, or a bound record creates none either, so the row or the record stays for the session's
+        // next turn that references the state.
+        let creates = !request.count && !pin_step.follows_bound;
+        // A placement that writes the session's pin over a row that was released off its account or left behind by its
+        // pool moves the session as a failover's landing does. The first of the two is the live pin of an account that
+        // the pool still lists, whose burn is the session's own, and a row whose account left the pool was handed on to
+        // `Own::Stale` by step 3. A row idle past the TTL expired, so its placement reads the agent's record in an
+        // earlier arm of `figures_of`, or a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and a
+        // request that creates no pin replaces no row and keeps a fresh session's figures.
+        let replaces_row = creates && matches!(own, Some(Own::Live(_) | Own::Stale(_)));
+        // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a
+        // pin. A move and a failover's landing price their own row, and so does a placement over a live pin on an
+        // account that the pool still lists, so only a returning agent, a fresh session and a placement over a row that
+        // its pool left behind read it.
+        let prior = match (moving, &request.failed_over, lapsed) {
+            (None, None, None) if replaces_row && own.and_then(Own::live).is_some() => Vec::new(),
+            (None, None, _) => fresh_prior(state, snapshot, pool, request.now),
+            _ => Vec::new(),
+        };
+        let figures = figures_of(request, pin_step, moves, &prior, replaces_row);
+        let ctx = ReadContext::new(state, snapshot, affinity);
+        let fitting: Vec<&Candidate> = if moving.is_some() {
+            selection_set.clone()
+        } else {
+            let mut fitting = Vec::with_capacity(selection_set.len());
+            let mut rewrite_only: Vec<(&Candidate, FitRead)> = Vec::new();
+            let mut least_bad: Vec<(&Candidate, FitRead)> = Vec::new();
+            let mut ending: Vec<&Candidate> = Vec::new();
+            for c in selection_set.iter().copied() {
+                let read = fit_of(
+                    ctx,
+                    pool,
+                    request,
+                    figures,
+                    &c.account_id,
+                    &[],
+                    request.now,
+                    Judge::Placement,
+                    pin_step.own_key.as_ref(),
+                );
+                // The ladder refuses a `least_bad` or winding-down member with no allowance its rung, so its row reads
+                // `spent` with no runway toward the rung it was refused. A `least_bad` row states the runway to 1.0,
+                // the one its rung ranks by. A member that a line's partition let through takes no rung at all, and its
+                // row reads the partition's word for it.
+                let closed = read_of(&closed_words, &c.account_id);
+                let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
+                    && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
+                        draw == Draw::Credits
+                            || (holds_allowance(
+                                ctx.state,
+                                ctx.snapshot,
+                                &c.account_id,
+                                window,
+                                request.now,
+                            ) && eligible
+                                .closed_of(ctx.state, snapshot, pool, request, &c.account_id)
+                                .is_none())
+                    });
+                let (fit, runway_ms, binding) = if let Some(word) = closed {
+                    (word, None, None)
+                } else if no_allowance {
+                    (FitWord::Spent, None, None)
+                } else if read.verdict == FitWord::LeastBad {
+                    (read.verdict, read.wall_shown_ms, read.wall_binding.clone())
+                } else {
+                    (read.verdict, read.runway_ms, read.binding.clone())
+                };
+                if let Some(member) = rec.candidate_mut(&c.account_id) {
+                    member.runway_ms = runway_ms;
+                    member.fit = Some(fit.as_str());
+                    member.binding = binding;
+                }
+                verdicts.push((&c.account_id, read.verdict));
+                match read.verdict {
+                    _ if closed.is_some() => {}
+                    FitWord::Fits => {
+                        fitting.push(c);
+                        reads.push((c.account_id.clone(), read));
+                    }
+                    FitWord::RewriteOnly => rewrite_only.push((c, read)),
+                    FitWord::LeastBad if !no_allowance => least_bad.push((c, read)),
+                    FitWord::Ending if !no_allowance => ending.push(c),
+                    _ => {}
+                }
+            }
+            fn longest_of<'a>(
+                rung: &[(&'a Candidate, FitRead)],
+                runway: impl Fn(&FitRead) -> Option<i64>,
+            ) -> Vec<&'a Candidate> {
+                let rung = rung.iter().map(|(c, read)| (*c, read)).collect();
+                longest(rung, runway).into_iter().map(|(c, _)| c).collect()
+            }
+            let (rung, kept) = if !fitting.is_empty() {
+                (FitWord::Fits.as_str(), fitting)
+            } else if !rewrite_only.is_empty() {
+                (
+                    FitWord::RewriteOnly.as_str(),
+                    longest_of(&rewrite_only, |read| {
+                        read.rung_runway_ms(FitWord::RewriteOnly)
+                    }),
+                )
+            } else if !least_bad.is_empty() {
+                (
+                    FitWord::LeastBad.as_str(),
+                    longest_of(&least_bad, |read| read.rung_runway_ms(FitWord::LeastBad)),
+                )
+            } else if !ending.is_empty() {
+                (FitWord::Ending.as_str(), ending)
+            } else {
+                ("every", Vec::new())
+            };
+            // A walk over no member takes no rung, so its record names none.
+            ladder = (!selection_set.is_empty()).then_some(rung);
+            kept
+        };
+        partitions.push(narrow(
+            &mut selection_set,
+            &mut skipped,
+            fitting,
+            "no_fit",
+            rec,
+        ));
+        if let Some(rung) = ladder {
+            partitions.push(Fact::text("ladder", rung));
+        }
+        // A session should not start on an account about to end.
+        let not_winding_down: Vec<&Candidate> = selection_set
+            .iter()
+            .copied()
+            .filter(|c| !winding_down(ctx.snapshot, pool, &c.account_id, request.now))
+            .collect();
+        partitions.push(narrow(
+            &mut selection_set,
+            &mut skipped,
+            not_winding_down,
+            "winding_down",
+            rec,
+        ));
+        rec.step(
+            "partitions",
+            if selection_set.is_empty() {
+                "none"
+            } else {
+                "match"
+            },
+            partitions,
+        );
+        Narrowed {
+            allowed,
+            set: selection_set,
+            skipped,
+            spent_deadlines,
+            spent_model,
+            allowances,
+            verdicts,
+            reads,
+            held,
+            creates,
+            replaces_row,
+            prior,
+        }
+    }
+}
+
+/// The request's own figures, which the fit, the placement's rungs, the booking and the landing price alike. A
+/// failover's landing keeps the row its source lost, whatever record the agent left.
+fn figures_of<'f>(
+    request: &'f SelectRequest,
+    pin_step: &'f PinStep,
+    moves: &'f Moves<'_>,
+    prior: &'f [PinRow],
+    replaces_row: bool,
+) -> Figures<'f> {
+    let own = moves.own();
+    let moving = moves.moved().map(|moved| &moved.row);
+    match (moving, &request.failed_over, &pin_step.lapsed) {
+        (Some(row), ..) => Figures::Pin(row),
+        (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
+        (None, None, Some((kept, _))) => Figures::Lapsed(kept, prior),
+        (None, None, None) if replaces_row => match own.and_then(Own::live) {
+            Some(live) => Figures::Replaced(&live.row),
+            None => Figures::LeftBehind(prior),
+        },
+        (None, None, None) => Figures::Fresh(prior),
     }
 }
 

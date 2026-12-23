@@ -1956,14 +1956,14 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const records = await decisionsOf(s);
     const from = iso(Math.min(...s.requests.map((r) => Date.parse(r.at))) - HOUR);
     // Each wait and each selection past the bound holds on the member that the engine's `choose` takes among the
-    // members that the fit ladder keeps (`run` in crates/routing/src/select/walk.rs): the fitting ones ahead of a least-bad
-    // one, then the best tier, then under Pace the best score of the pick. A member whose 5-hour reading stands over
-    // the pool's ceiling of 0.75 reads least bad, secondary's 0.80 at 14:30Z and nightly's 0.77 at 03:40Z, so each is
-    // passed over after overflow, which fits alone in tier 2/1/0. The wait of req_77634945-72b holds on nightly, whose
-    // score of 0.01016 tops primary's 0.00018 in tier 0/0/0. The row reads the hold that ran out, the exhaustion's own
-    // fact and the status the request was answered with, as `answer_fact` in crates/routing/src/select.rs writes it: a
-    // model no member serves 404, an untimed exhaustion behind a dialed leg 503, the cap 429 with no leg dialed, and
-    // the fast credits' 429 where the members' credits are blocked.
+    // members that the fit ladder keeps (`narrow_set` in crates/routing/src/select/walk.rs): the fitting ones ahead of
+    // a least-bad one, then the best tier, then under Pace the best score of the pick. A member whose 5-hour reading
+    // stands over the pool's ceiling of 0.75 reads least bad, secondary's 0.80 at 14:30Z and nightly's 0.77 at 03:40Z,
+    // so each is passed over after overflow, which fits alone in tier 2/1/0. The wait of req_77634945-72b holds on
+    // nightly, whose score of 0.01016 tops primary's 0.00018 in tier 0/0/0. The row reads the hold that ran out, the
+    // exhaustion's own fact and the status the request was answered with, as `answer_fact` in
+    // crates/routing/src/select.rs writes it: a model no member serves 404, an untimed exhaustion behind a dialed leg
+    // 503, the cap 429 with no leg dialed, and the fast credits' 429 where the members' credits are blocked.
     const held = ['held', 60_000, 'ms'];
     const none = ['retry', 'none', 'text'];
     const RUN_OUTS = {
