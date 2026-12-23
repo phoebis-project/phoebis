@@ -1237,7 +1237,8 @@ The metrics listener counts the calls in two families ([Metrics](statistics.md#m
 Neither family carries a path, a status or an account. A refused call writes one line with its code, the method, the
 path without its query and the key's label: at `info` where its key resolved, so the default log names the path, and at
 `debug` for a call with no key and for a call that the client sends as a matter of routine and the router refuses by
-design. Those calls are the hourly policy read, the two settings reads, the write of the account settings and the
+design. Those calls are the policy read (`GET /api/claude_code/policy_limits`) that a client without the type `max` or
+`pro` sends at its start and about once an hour, the two settings reads, the write of the account settings and the
 referral read that [`CLAUDE_CODE_SUBSCRIPTION_TYPE`](client.md#claude_code_subscription_type) names, the profile read
 and the bootstrap read of a start, the event report `POST /api/frame/track` and the DesignSync tool's call
 `POST /v1/design/mcp`. A feature call under a key that the router answers with its own `502` `upstream_unreachable`

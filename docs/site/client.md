@@ -88,13 +88,11 @@ and a future build may drop it.
 
 In a setup for the claude.ai features the line is required and reads `max` or `pro`: under another type or none the
 client asks for the organization's policy limits, the router refuses that read, and the client then denies Artifacts.
-Under `max` and `pro` the client still sends the hourly policy read in the background
-(`GET /api/claude_code/policy_limits`). Where the configuration directory keeps an account from an earlier claude.ai
-login, an interactive start sends the two settings reads (`GET /api/claude_code_grove`,
-`GET /api/oauth/account/settings`) and the referral read (`GET /api/oauth/organizations/{id}/referral/eligibility`). The
-interactive start that dismisses the client's auto mode notice, once per configuration directory, sends one write,
-`PATCH /api/oauth/account/settings`. In a feature setup these calls reach the router and get its `403`, where the plain
-setup's get the upstream's `401`.
+Where the configuration directory keeps an account from an earlier claude.ai login, an interactive start sends the two
+settings reads (`GET /api/claude_code_grove`, `GET /api/oauth/account/settings`) and the referral read
+(`GET /api/oauth/organizations/{id}/referral/eligibility`). The interactive start that dismisses the client's auto mode
+notice, once per configuration directory, sends one write, `PATCH /api/oauth/account/settings`. In a feature setup these
+calls reach the router and get its `403`, where the plain setup's get the upstream's `401`.
 
 ### `_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL`
 
