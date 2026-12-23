@@ -116,7 +116,7 @@ is spelled with an escape too. Three edits send such a body on:
 
 - The insert of `diagnostics` adds a second member beside one whose key is escaped.
 - The edit that detaches the client's `diagnostics` sets the one `previous_message_id` that it finds in the raw spelling
-  to `null`, and leaves an escaped one as sent.
+  to `null`, and leaves an id as sent where its own key or the `diagnostics` key is escaped.
 - The restoration leaves a billing line without a `cch` under an escaped `text` key as sent.
 
 | Edit | Purpose | Request kinds | Account kinds | Switch and its home |
