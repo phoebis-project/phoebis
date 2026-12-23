@@ -68,12 +68,6 @@ export function AttentionLine({ error, items, loadedAt, now, refresh }: { error:
     const more = line?.querySelector<HTMLElement>(':scope > .attention-line__more') ?? null;
     if (line === null || row === null || more === null) return;
     const width = line.clientWidth;
-    // A line no layout measured (jsdom, the smoke) shows every badge, so the checks read them all on the row.
-    if (width === 0) {
-      setFit(Number.POSITIVE_INFINITY);
-      setWrapped(false);
-      return;
-    }
     const wraps = [...row.children].filter((el): el is HTMLElement => el instanceof HTMLElement);
     const was = { hidden: wraps.map((el) => el.hidden), line: line.className, more: more.hidden, words: more.textContent };
     line.className = 'attention-line';

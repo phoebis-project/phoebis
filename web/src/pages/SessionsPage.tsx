@@ -444,8 +444,7 @@ export function SessionsPage() {
   const accountById = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a])), [accounts.data]);
   const cost: CostContext = { accountById, accounts: accounts.data, unit, ...weekReading };
   const followFork = (id: string) => {
-    // jsdom leaves scrollIntoView undefined.
-    document.getElementById(id)?.scrollIntoView?.({ block: 'center' });
+    document.getElementById(id)?.scrollIntoView({ block: 'center' });
     setCurrent(id);
   };
   const allOpen = rows !== null && rows.length > 0 && rows.every((r) => expanded.has(rowKey(r.session)));

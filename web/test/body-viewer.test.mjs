@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
+import { stubBrowser } from '../smoke/browser.mjs';
 
 // React reads whether a DOM exists when its module loads, so the window stands before the bundle is imported.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
+stubBrowser(window);
 for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'getComputedStyle', 'Event']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
 }
@@ -167,6 +169,7 @@ test('a term with no active hit scrolls nothing and draws no row active', () => 
 test("a find set while the box has no height scrolls once the box's observer reports one", (t) => {
   // The viewer observes its box and its hidden copy, so each callback is kept with the element it watches.
   const observed = [];
+  const { ResizeObserver } = globalThis;
   globalThis.ResizeObserver = class {
     constructor(callback) {
       this.callback = callback;
@@ -177,7 +180,9 @@ test("a find set while the box has no height scrolls once the box's observer rep
     unobserve() {}
     disconnect() {}
   };
-  t.after(() => delete globalThis.ResizeObserver);
+  t.after(() => {
+    globalThis.ResizeObserver = ResizeObserver;
+  });
   const container = render(h(BodyViewer, { highlight: false, lines: THOUSAND }));
   const pre = container.querySelector('pre.body-block__pre');
   const box = stubBox(pre, 0);
@@ -193,6 +198,7 @@ test("a find set while the box has no height scrolls once the box's observer rep
 
 test("a hit whose column lies past the box scrolls sideways to a third of the box's width, one inside it does not", (t) => {
   const observed = [];
+  const { ResizeObserver } = globalThis;
   globalThis.ResizeObserver = class {
     constructor(callback) {
       this.callback = callback;
@@ -203,7 +209,9 @@ test("a hit whose column lies past the box scrolls sideways to a third of the bo
     unobserve() {}
     disconnect() {}
   };
-  t.after(() => delete globalThis.ResizeObserver);
+  t.after(() => {
+    globalThis.ResizeObserver = ResizeObserver;
+  });
   // A hundred lines of 100 columns each, every one holding its own `hit{nn}` at column 60.
   const lines = Array.from({ length: 100 }, (_, i) => `${'-'.repeat(60)}hit${String(i).padStart(2, '0')}`.padEnd(100, '-'));
   const container = render(h(BodyViewer, { highlight: false, lines }));
@@ -232,6 +240,7 @@ test("a hit whose column lies past the box scrolls sideways to a third of the bo
  */
 const observeBoxes = (t) => {
   const observed = [];
+  const { ResizeObserver } = globalThis;
   globalThis.ResizeObserver = class {
     constructor(callback) {
       this.callback = callback;
@@ -242,7 +251,9 @@ const observeBoxes = (t) => {
     unobserve() {}
     disconnect() {}
   };
-  t.after(() => delete globalThis.ResizeObserver);
+  t.after(() => {
+    globalThis.ResizeObserver = ResizeObserver;
+  });
   return observed;
 };
 

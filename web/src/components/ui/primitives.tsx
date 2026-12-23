@@ -1022,7 +1022,7 @@ export function GroupedDialog({
         pending.current = { focus: 'heading', id: initialGroup };
       }
     }
-    bodyRef.current?.scrollTo?.({ top: 0 });
+    bodyRef.current?.scrollTo({ top: 0 });
     const choice = pending.current;
     if (choice === null || choice.id !== chosen || !chosenShown) return;
     pending.current = null;
@@ -1033,7 +1033,7 @@ export function GroupedDialog({
   // would land out of view; the body returns to its top when one appears.
   const noticed = Boolean(notice);
   useEffect(() => {
-    if (noticed) bodyRef.current?.scrollTo?.({ top: 0 });
+    if (noticed) bodyRef.current?.scrollTo({ top: 0 });
   }, [noticed]);
   const runs: { groups: DialogGroup[]; parent?: string }[] = [];
   for (const g of shown) {
@@ -1244,8 +1244,7 @@ export function Menu({ align = 'right', items, label = 'Actions' }: { align?: Me
   useLayoutEffect(() => {
     if (!open || !ref.current) return;
     const trigger = ref.current.getBoundingClientRect();
-    // A wrap bounds the list only while it clips: the pool dialog's key table sets its wrap `overflow: visible`. The
-    // clipping values are named because a page without styles, as in the smoke run, reads the property empty.
+    // A wrap bounds the list only while it clips: the pool dialog's key table sets its wrap `overflow: visible`.
     const wrap = ref.current.closest<HTMLElement>('.table-wrap');
     const clip = wrap && CLIPPING.has(getComputedStyle(wrap).overflowY) ? wrap : null;
     const next = menuPlacement(trigger, clip, { height: listRef.current?.offsetHeight ?? 0, width: listRef.current?.offsetWidth ?? 0 }, window.innerHeight, align);

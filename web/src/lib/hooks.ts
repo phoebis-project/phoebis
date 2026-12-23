@@ -165,14 +165,14 @@ export function useKeyedMap<V>(): { drop: (id: string) => void; map: ReadonlyMap
 }
 
 /**
- * Calls `onResize` whenever the element under `ref` changes size, while `enabled` holds and the browser has a
- * `ResizeObserver` (the jsdom harness has none). The latest callback runs, so a caller passes a fresh one each render.
+ * Calls `onResize` whenever the element under `ref` changes size, while `enabled` holds. The latest callback runs, so a
+ * caller passes a fresh one each render.
  */
 export function useResizeObserver(ref: RefObject<Element>, onResize: () => void, enabled = true): void {
   const latest = useLatest(onResize);
   useEffect(() => {
     const el = ref.current;
-    if (!enabled || el === null || typeof ResizeObserver !== 'function') return;
+    if (!enabled || el === null) return;
     const observer = new ResizeObserver(() => latest.current());
     observer.observe(el);
     return () => observer.disconnect();
@@ -495,7 +495,7 @@ export function useQueryFilters<F>(codec: Codec<F>, options: { keep?: readonly s
 /**
  * A sectioned view's shown section, read from the hash: a link or a reload lands on the section it names, else on
  * `fallback`. A choice replaces the entry with the search kept, so a filter survives and Back leaves the page rather
- * than walking the sections, and scrolls to the top, a call jsdom does not implement and so guarded.
+ * than walking the sections, and scrolls to the top.
  */
 export function useHashSection<T extends string>(sections: readonly { id: T }[], fallback: T): [T, (id: T) => void] {
   const location = useLocation();
@@ -506,7 +506,7 @@ export function useHashSection<T extends string>(sections: readonly { id: T }[],
   }, [fallback, location.hash, sections]);
   const choose = (id: T) => {
     void navigate({ hash: `#${id}`, pathname: location.pathname, search: location.search }, { replace: true });
-    document.scrollingElement?.scrollTo?.({ top: 0 });
+    document.scrollingElement?.scrollTo({ top: 0 });
   };
   return [shown, choose];
 }

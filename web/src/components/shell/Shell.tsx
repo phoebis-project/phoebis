@@ -103,7 +103,7 @@ export function Shell() {
   const topRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const top = topRef.current;
-    if (top === null || typeof ResizeObserver !== 'function') return;
+    if (top === null) return;
     const observer = new ResizeObserver(() => top.parentElement?.style.setProperty('--main-top', `${top.getBoundingClientRect().height}px`));
     observer.observe(top);
     return () => observer.disconnect();

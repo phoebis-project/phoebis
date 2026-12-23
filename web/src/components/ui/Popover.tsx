@@ -17,6 +17,7 @@ export const TABBABLE = 'a[href], button:not(:disabled), input:not(:disabled):no
 function stopAfter(anchor: HTMLElement, box: HTMLElement): HTMLElement | undefined {
   const scope = anchor.closest('dialog[open]') ?? document;
   // `TABBABLE` matches a button whatever its tab index, and a tab list keeps each tab but the selected one at -1.
+  // Safari before 17.4 has no `checkVisibility`, so a stop counts as drawn there.
   return [...scope.querySelectorAll<HTMLElement>(TABBABLE)].find(
     (el) => (anchor.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0 && el.tabIndex >= 0 && !anchor.contains(el) && !box.contains(el) && el.closest('[hidden]') === null && (el.checkVisibility?.() ?? true),
   );
@@ -125,8 +126,8 @@ export function Popover({ anchor, children, className, id, label, labelledBy, on
     const el = ref.current;
     if (el === null || anchor === null) return;
     // A box over an anchor that has left the document (as the decision strip's popover also checks) or the layout (the
-    // top bar's legend button below 600 px) would hang from the window's corner, so it closes. A DOM with no layout
-    // engine answers an empty getClientRects for every anchor and has no checkVisibility, so only the latter is read.
+    // top bar's legend button below 600 px) would hang from the window's corner, so it closes. Safari before 17.4
+    // has no `checkVisibility`, so there only an anchor that has left the document closes it.
     if (!anchor.isConnected || anchor.checkVisibility?.() === false) {
       closeRef.current();
       return;
@@ -145,12 +146,12 @@ export function Popover({ anchor, children, className, id, label, labelledBy, on
     window.addEventListener('resize', place);
     window.addEventListener('scroll', scrolled, true);
     // Content that loads or filters after the box opens changes its size, and a flipped box would keep its old top.
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
-    observer?.observe(el);
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
     return () => {
       window.removeEventListener('resize', place);
       window.removeEventListener('scroll', scrolled, true);
-      observer?.disconnect();
+      observer.disconnect();
     };
   }, [place, shown]);
   // After the placement, since a box still hidden takes no focus. A step that focused its own field as it mounted

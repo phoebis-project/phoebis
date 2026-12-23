@@ -54,11 +54,6 @@ export function ChipLine({ addFilterRef, address, chips, editing = null, onClear
     const line = lineRef.current;
     if (line === null || line.classList.contains('is-expanded')) return;
     const width = line.clientWidth;
-    // A line no layout measured (jsdom, the smoke) reads as room for five, so the checks see the fold at five.
-    if (width === 0) {
-      setFit(MOST);
-      return;
-    }
     const items = childrenOf(line, 'chip--filter');
     const hidden = items.map((el) => el.hidden);
     for (const el of items) el.hidden = false;

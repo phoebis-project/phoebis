@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
+import { stubBrowser } from '../smoke/browser.mjs';
 
 // React reads whether a DOM exists when its module loads, so the window stands before the bundle is imported.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
+stubBrowser(window);
 for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
 }
@@ -14,17 +16,16 @@ const { act, AddFilter, Button, ChipLine, createElement: h, createRoot, PATTERN_
 const { chipsOf, KEYS_DIMENSIONS, REQUESTS_DIMENSIONS, withoutValue } = await import('./dist/api.js');
 
 // jsdom lays nothing out, so the boxes the placement reads are stood in: a 1280 by 800 window, an anchor's box from
-// its `data-rect` (left, top, width, height), and the popover's own size wherever its style puts it. A chip line is
-// unmeasured (room for five) until a case gives it a width, and then each chip reads 100 px, the fold 60 and Clear
-// all 50.
+// its `data-rect` (left, top, width, height), and the popover's own size wherever its style puts it. A chip line
+// has room for five chips until a case narrows it: each chip reads 100 px, the fold 60 and Clear all 50.
 let boxSize = { height: 100, width: 200 };
-let lineWidth = 0;
+let lineWidth = 700;
 const rect = (left, top, width, height) => ({ bottom: top + height, height, left, right: left + width, top, width, x: left, y: top });
 const LINE_ITEMS = { 'chip--filter': 100, 'chip--more': 60, 'link-btn': 50 };
 window.HTMLElement.prototype.getBoundingClientRect = function () {
   if (this.classList.contains('popover')) return rect(parseFloat(this.style.left) || 0, parseFloat(this.style.top) || 0, boxSize.width, boxSize.height);
   if (this.dataset.rect) return rect(...this.dataset.rect.split(',').map(Number));
-  const item = lineWidth > 0 && this.parentElement?.classList.contains('chip-line') ? Object.keys(LINE_ITEMS).find((c) => this.classList.contains(c)) : undefined;
+  const item = this.parentElement?.classList.contains('chip-line') ? Object.keys(LINE_ITEMS).find((c) => this.classList.contains(c)) : undefined;
   return item === undefined ? rect(0, 0, 0, 0) : rect(0, 0, LINE_ITEMS[item], 26);
 };
 Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { configurable: true, get() { return this.classList.contains('chip-line') ? lineWidth : 0; } });
@@ -36,7 +37,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) act(() => root.unmount());
   document.body.replaceChildren();
   boxSize = { height: 100, width: 200 };
-  lineWidth = 0;
+  lineWidth = 700;
 });
 
 const render = (node) => {
@@ -235,7 +236,7 @@ test('the chip line draws nothing without chips, five chips then a dashed +N mor
   assert.deepEqual(cleared, ['all']);
   none.render(lineOf({ chips: SEVEN }));
   const line = none.container.querySelector('.chip-line');
-  assert.deepEqual(shownWords(none.container), ['account:', 'key:', 'model:', 'pool:', 'status:'], 'a line no layout measured holds five chips');
+  assert.deepEqual(shownWords(none.container), ['account:', 'key:', 'model:', 'pool:', 'status:'], 'a wide line holds five chips');
   const more = line.querySelector('.chip--more');
   assert.deepEqual([more?.tagName, more?.className, more?.textContent, more?.title, more?.getAttribute('aria-expanded')], ['BUTTON', 'chip chip--more', '+2 more', 'Folded: effort, speed', 'false']);
   assert.ok(line.lastElementChild === line.querySelector('.link-btn') && more.nextElementSibling === line.lastElementChild, 'Clear all ends the line after the fold');

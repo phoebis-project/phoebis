@@ -730,8 +730,8 @@ function ResetTimeline({ accounts, now, slotOf }: { accounts: Account[]; now: nu
   const ink = useChartInk();
   const [mode, setMode] = useState<Mode>('weekly');
   const [offset, setOffset] = useState(0);
-  // The cells row's width sets the 5-hour zoom's cell count and the short pair. A row no layout measured (jsdom) reads
-  // 0 and keeps twelve cells with their full pair.
+  // The cells row's width sets the 5-hour zoom's cell count and the short pair. The first render runs ahead of
+  // the measure, reads 0 and keeps twelve cells with their full pair.
   const [rowWidth, setRowWidth] = useState(0);
   const cycle = getTimeFormat();
   const span = spanFor(mode, offset, now, rowWidth > 0 ? cellsFit(rowWidth, cycle) : 12);
@@ -774,7 +774,7 @@ function ResetTimeline({ accounts, now, slotOf }: { accounts: Account[]; now: nu
   const chartRef = useRef<HTMLDivElement>(null);
   const cellsRef = useRef<HTMLDivElement>(null);
   // Every label is shown whole for the reading and its hidden parts restored before paint, so a label that fell back on
-  // a narrow chart draws whole again once its bar holds it. A label no layout measured (jsdom) reads as fitting.
+  // a narrow chart draws whole again once its bar holds it.
   const measure = () => {
     setRowWidth(cellsRef.current?.getBoundingClientRect().width ?? 0);
     const chart = chartRef.current;

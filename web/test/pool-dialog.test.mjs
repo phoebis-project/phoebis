@@ -1,26 +1,17 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, beforeEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
+import { stubBrowser } from '../smoke/browser.mjs';
 
 // React reads whether a DOM exists when its module loads, so the window stands before the bundle is imported.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
+stubBrowser(window);
 // The chart ink of a pool card's traffic reads the theme on an animation frame, so the frame calls stand beside the DOM.
 for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event', 'requestAnimationFrame', 'cancelAnimationFrame']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
 }
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// The settings provider follows the color scheme through matchMedia, so the shim answers as the smoke run's does.
-window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-// A pool card with traffic draws a Recharts container, which constructs a ResizeObserver, and neither Node nor jsdom
-// has the class, so the smoke run's no-op stands in.
-class ResizeObserver {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-window.ResizeObserver = ResizeObserver;
-globalThis.ResizeObserver = ResizeObserver;
 // Node 26 carries a `localStorage` global of its own, which the bundle would read in place of the window's, so the
 // getter hands it the window's storage. That storage throws on a window without an origin, so the provider's read of
 // the expert view fails and the dialogs draw the plain view, as they do in a browser that blocks storage.

@@ -55,21 +55,11 @@ export function DecisionStrip({ now, record, row }: { now: number; record: Decis
       if (timer !== null) clock.clearTimeout(timer);
       timer = clock.setTimeout(read, REDRAW_MS);
     };
-    const cancel = () => {
-      if (timer !== null) clock.clearTimeout(timer);
-    };
-    if (typeof ResizeObserver === 'function') {
-      const observer = new ResizeObserver(later);
-      observer.observe(el);
-      return () => {
-        observer.disconnect();
-        cancel();
-      };
-    }
-    window.addEventListener('resize', later);
+    const observer = new ResizeObserver(later);
+    observer.observe(el);
     return () => {
-      window.removeEventListener('resize', later);
-      cancel();
+      observer.disconnect();
+      if (timer !== null) clock.clearTimeout(timer);
     };
   }, []);
   const model = useMemo(() => stationModel(record, now), [record, now]);
@@ -77,8 +67,7 @@ export function DecisionStrip({ now, record, row }: { now: number; record: Decis
   const [measured, setMeasured] = useState<LabelHeights>({});
   const layout = useMemo(() => (Object.keys(measured).length > 0 ? layoutStrip(model, width, measured) : counted), [counted, measured, model, width]);
   // A label whose words wrapped stands taller than the layout counts, which only the drawn box tells, so every draw
-  // reads the labels and lays the strip out once more with the heights that differ. jsdom's empty boxes read as no
-  // height.
+  // reads the labels and lays the strip out once more with the heights that differ.
   useLayoutEffect(() => {
     const el = ref.current;
     if (el === null) return;
@@ -86,7 +75,7 @@ export function DecisionStrip({ now, record, row }: { now: number; record: Decis
     for (const button of el.querySelectorAll<HTMLElement>('.strip-station')) {
       const id = button.dataset.station;
       const height = Math.round(button.getBoundingClientRect().height);
-      if (id !== undefined && height > 0 && height !== counted.labels[id]?.height) next[id] = height;
+      if (id !== undefined && height !== counted.labels[id]?.height) next[id] = height;
     }
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the drawn heights exist only once the strip is drawn, so the layout reads them before paint
     if (!sameHeights(next, measured)) setMeasured(next);

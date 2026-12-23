@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
+import { stubBrowser } from './browser.mjs';
 import { launch } from './launch.mjs';
 import { closingLines, exitAfterDrain, VIEWS } from './parts.mjs';
 
@@ -9,19 +10,11 @@ await launch(import.meta.url);
 
 const dom = new JSDOM('<!doctype html><html><head></head><body></body></html>', { url: 'http://127.0.0.1/', pretendToBeVisual: true });
 const { window } = dom;
+stubBrowser(window);
 for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 'Element', 'Node', 'SVGElement', 'localStorage', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'MouseEvent', 'KeyboardEvent', 'Event']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
 }
 globalThis.window = window;
-window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
-globalThis.matchMedia = window.matchMedia;
-class RO {
-  observe() {}
-  unobserve() {}
-  disconnect() {}
-}
-window.ResizeObserver = RO;
-globalThis.ResizeObserver = RO;
 window.HTMLDialogElement.prototype.showModal = function () {
   this.setAttribute('open', '');
 };
@@ -1076,6 +1069,7 @@ await forView('/', async () => {
       ['attention-line__more', 70],
       ['pill', 150],
     ];
+    const lineWidth = Object.getOwnPropertyDescriptor(window.HTMLElement.prototype, 'clientWidth');
     let room = 700;
     window.HTMLElement.prototype.getBoundingClientRect = function () {
       const width = widths.find(([c]) => this.classList.contains(c))?.[1];
@@ -1143,7 +1137,7 @@ await forView('/', async () => {
     lone.unmount();
     api.getAttention = storyAttention;
     window.HTMLElement.prototype.getBoundingClientRect = measure;
-    delete window.HTMLElement.prototype.clientWidth;
+    Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', lineWidth);
     const texts = want.map(([text]) => text);
     results.push({
       name: "/ an attention line too narrow for its items, nightly's reset item among them, shows the four that fit and folds the others behind \"+N more\" titled with their words one per line, whose list holds them all worst first with the row's tones and titles, closes on Escape with the focus back on the badge, and closes as one of its links opens its page",
@@ -3509,7 +3503,7 @@ await forView('/', async () => {
   });
   lost.unmount();
 });
-// The shell draws its drawer on a narrow window alone, which the harness's stand-in of the media query never answers.
+// The shell draws its drawer on a narrow window alone, and jsdom's window is 1024 px wide.
 const narrowWindow = () => {
   const { matchMedia } = window;
   const changes = new Set();
@@ -7649,11 +7643,9 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   empty.unmount();
 }
 {
-  // jsdom implements no scrollIntoView, so the check stands one in that records each element it was asked to bring
-  // into view and how.
   const proto = window.Element.prototype;
-  const had = Object.prototype.hasOwnProperty.call(proto, 'scrollIntoView');
   const original = proto.scrollIntoView;
+  // Each element the page brought into view, and how.
   const scrolls = [];
   proto.scrollIntoView = function (options) {
     scrolls.push([this.tagName, this.id, options?.behavior ?? null]);
@@ -7703,7 +7695,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   });
   lateKey.page.unmount();
   const { matchMedia } = window;
-  window.matchMedia = (query) => ({ ...matchMedia(query), matches: query === '(prefers-reduced-motion: reduce)' });
+  window.matchMedia = (query) => (query === '(prefers-reduced-motion: reduce)' ? { matches: true } : matchMedia(query));
   const reduced = await arrive('/keys#laptop', null, row);
   window.matchMedia = matchMedia;
   results.push({ name: '/keys#<key id> under reduced motion brings the row into view without the smooth scroll', ok: reduced.scrolled === JSON.stringify([['TR', 'laptop', 'auto']]) && reduced.focused, missing: [reduced.scrolled, `focused ${reduced.focused}`] });
@@ -7717,8 +7709,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     missing: [JSON.stringify(cleared), filtered.scrolled, `focused ${filtered.focused}`],
   });
   filtered.page.unmount();
-  if (had) proto.scrollIntoView = original;
-  else delete proto.scrollIntoView;
+  proto.scrollIntoView = original;
 }
 {
   const del = [...m.container.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === 'Delete pool all');

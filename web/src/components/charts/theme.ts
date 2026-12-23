@@ -9,7 +9,6 @@ export const SERIES_VARS = ['--series-1', '--series-2', '--series-3', '--series-
 export const RAMP_VARS = ['--ramp-1', '--ramp-2', '--ramp-3', '--ramp-4', '--ramp-5'] as const;
 
 export function cssVar(name: string): string {
-  if (typeof window === 'undefined') return '#888';
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || '#888';
 }
 

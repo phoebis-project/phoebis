@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, afterEach, test } from 'node:test';
 import { JSDOM } from 'jsdom';
+import { stubBrowser } from '../smoke/browser.mjs';
 
 // The span's words and the fields' minutes read the local zone, so the file reads them in UTC whatever the host's
 // zone, and `node --test` gives each file a process of its own.
@@ -8,6 +9,7 @@ process.env.TZ = 'UTC';
 
 // React reads whether a DOM exists when its module loads, so the window stands before the bundle is imported.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
+stubBrowser(window);
 for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
 }

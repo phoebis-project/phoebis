@@ -1067,7 +1067,7 @@ function PoolWarnings({ warnings }: { warnings: PoolWarning[] }) {
 function StaleNotice({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    ref.current?.closest('.dialog__body')?.scrollTo?.({ top: 0 });
+    ref.current?.closest('.dialog__body')?.scrollTo({ top: 0 });
   }, []);
   return <div ref={ref}>{children}</div>;
 }

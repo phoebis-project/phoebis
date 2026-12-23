@@ -212,7 +212,9 @@ test("a per-value chip opened from the bar reads expanded on its own body alone,
   // React reads whether a DOM exists when its module loads, so the window stands before the bundle that draws is
   // imported.
   const { JSDOM } = await import('jsdom');
+  const { stubBrowser } = await import('../smoke/browser.mjs');
   const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
+  stubBrowser(window);
   for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event']) {
     Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
   }
