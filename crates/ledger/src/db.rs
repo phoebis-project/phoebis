@@ -1091,8 +1091,6 @@ pub(crate) fn insert_request_in(
             a.agent_released,
             a.keepalive_stopped,
         ])?;
-    }
-    for a in attempts {
         for i in &a.iterations {
             tx.prepare_cached(concat!(
                 "INSERT INTO attempt_iterations (request_id, attempt, ",

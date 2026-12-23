@@ -1510,7 +1510,7 @@ pub fn fold_event(tx: &Transaction<'_>, event: &EventRecord) -> Result<(), Ledge
                 let seconds = unelapsed_segment_seconds(from, bucket, until, counted);
                 if seconds > 0 {
                     // The announcement counted these seconds, which the account never spent.
-                    unfold_account(tx, bucket, account, seconds, |r| &mut r.cooldown_seconds)?;
+                    unfold_account(tx, bucket, account, seconds)?;
                 }
                 // The seconds that stay booked pass to the scope that holds the latest end, so its own clear can
                 // take them back.
@@ -2243,17 +2243,15 @@ fn write_account(tx: &Transaction<'_>, row: &AccountRollupRow) -> Result<(), Led
     Ok(())
 }
 
-/// Takes `amount` back from the count of an account hour that `count` picks.
+/// Takes `seconds` back from the cooldown seconds of an account hour.
 fn unfold_account(
     tx: &Transaction<'_>,
     hour: i64,
     account_id: &str,
-    amount: u64,
-    count: fn(&mut AccountRollupRow) -> &mut u64,
+    seconds: u64,
 ) -> Result<(), LedgerError> {
     let mut row = account_row(tx, hour, account_id)?;
-    let booked = count(&mut row);
-    *booked = booked.saturating_sub(amount);
+    row.cooldown_seconds = row.cooldown_seconds.saturating_sub(seconds);
     write_account(tx, &row)
 }
 

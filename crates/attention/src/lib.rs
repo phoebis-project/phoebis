@@ -217,12 +217,10 @@ impl Attention {
                 keepalive: &keepalive,
                 ledger: ledger.as_ref(),
                 ledger_degraded: self.ledger.as_ref().is_some_and(Ledger::degraded),
+                limit_reset_warning_days: self.limit_reset_warning_days,
                 pairs: pairs.as_deref(),
                 polls: &polls,
                 refresh_facts: &refresh_facts,
-                resets: &reader::ResetFacts {
-                    warning_days: self.limit_reset_warning_days,
-                },
                 routing_degraded,
                 serving,
                 snapshot: &snapshot,

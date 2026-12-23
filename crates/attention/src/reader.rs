@@ -616,11 +616,6 @@ pub(crate) fn refresh_facts(
     store.refresh_histories(&holders, REFRESH_RUN_READ)
 }
 
-/// What the reset condition reads beside the accounts and their extras: the warning's days.
-pub(crate) struct ResetFacts {
-    pub warning_days: u32,
-}
-
 /// Each asked account's stored block, parsed once per read for the reset-ending item and the wall's join both.
 pub(crate) fn blocks(accounts: &[(AccountRow, AccountExtras)]) -> HashMap<&str, LimitResets> {
     accounts
@@ -687,12 +682,12 @@ pub(crate) struct Reads<'a> {
     /// `shed_no_runway` and `slowed_long`) and `expired_between_turns` then has a series.
     pub ledger: Option<&'a LedgerFacts>,
     pub ledger_degraded: bool,
+    pub limit_reset_warning_days: u32,
     /// `None` where no listener is built, and neither certificate kind then has a series.
     pub pairs: Option<&'a [PairFacts]>,
     /// The usage service's poll status by account id, empty where no usage service is built.
     pub polls: &'a HashMap<&'a str, PollStatus>,
     pub refresh_facts: &'a HashMap<String, RefreshHistory>,
-    pub resets: &'a ResetFacts,
     pub routing_degraded: bool,
     /// Each held pool in which the router read a member eligible, with the `since` that its entry carried. The pass
     /// clears each whose entry still carries it.
@@ -720,10 +715,10 @@ pub(crate) fn conditions(state: &mut ReaderState, reads: &Reads<'_>, now: i64) -
         keepalive,
         ledger,
         ledger_degraded,
+        limit_reset_warning_days,
         pairs,
         polls,
         refresh_facts,
-        resets,
         routing_degraded,
         serving,
         snapshot,
@@ -1005,7 +1000,7 @@ pub(crate) fn conditions(state: &mut ReaderState, reads: &Reads<'_>, now: i64) -
                 let (since, detail) = reset_ending(
                     &account.id,
                     blocks.get(account.id.as_str()),
-                    resets.warning_days,
+                    limit_reset_warning_days,
                     now,
                 );
                 out.push(condition(

@@ -327,39 +327,44 @@ fn main() -> anyhow::Result<()> {
 /// stop, so its arm says why the signal will not drain and the router keeps serving. `hangup` is `None` for a process
 /// that ignores the signal, and its failed install is logged here because the log opens with the start.
 async fn stop_signal(hangup: Option<std::io::Result<Signal>>) {
-    let interrupted = async {
-        if let Err(error) = tokio::signal::ctrl_c().await {
-            tracing::error!(%error, "no interrupt handler, so stop this process by other means");
-            std::future::pending::<()>().await;
-        }
-    };
-    let terminated = async {
-        match signal(SignalKind::terminate()) {
-            Ok(mut terminate) => {
-                terminate.recv().await;
-            }
-            Err(error) => {
-                tracing::error!(%error, "no SIGTERM handler, so a service manager's stop will not drain");
-                std::future::pending::<()>().await;
-            }
-        }
-    };
+    let interrupted = received(
+        signal(SignalKind::interrupt()),
+        "no interrupt handler, so stop this process by other means",
+    );
+    let terminated = received(
+        signal(SignalKind::terminate()),
+        "no SIGTERM handler, so a service manager's stop will not drain",
+    );
     let hung_up = async {
         match hangup {
-            Some(Ok(mut hangup)) => {
-                hangup.recv().await;
+            Some(installed) => {
+                received(
+                    installed,
+                    "no SIGHUP handler, so a closed terminal will not drain",
+                )
+                .await
             }
-            Some(Err(error)) => {
-                tracing::error!(%error, "no SIGHUP handler, so a closed terminal will not drain");
-                std::future::pending::<()>().await;
-            }
-            None => std::future::pending::<()>().await,
+            None => std::future::pending().await,
         }
     };
     tokio::select! {
         () = interrupted => {}
         () = terminated => {}
         () = hung_up => {}
+    }
+}
+
+/// Resolves at the signal's first delivery. For a handler that could not be installed it logs `missing` and never
+/// resolves.
+async fn received(installed: std::io::Result<Signal>, missing: &'static str) {
+    match installed {
+        Ok(mut signal) => {
+            signal.recv().await;
+        }
+        Err(error) => {
+            tracing::error!(%error, "{missing}");
+            std::future::pending::<()>().await;
+        }
     }
 }
 

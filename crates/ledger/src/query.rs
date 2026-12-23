@@ -19,8 +19,8 @@ use serde_json::Value;
 
 use crate::db::{
     event_select, fill_guardrails, iterations_of, on_one_snapshot, opt_u64, request_guardrails,
-    row_to_event, row_to_extra_usage_sample, row_to_landed_request, row_to_quota_sample,
-    row_to_request, with_attempts, LandedRequest, LedgerDb, REQUEST_COLUMNS, REQUEST_SELECT,
+    row_to_event, row_to_extra_usage_sample, row_to_quota_sample, row_to_request, with_attempts,
+    LedgerDb, REQUEST_SELECT,
 };
 use crate::histogram::Histogram;
 use crate::pattern::{literal_like, Patterns, ESCAPE};
@@ -988,30 +988,21 @@ pub fn request_by_id(
     conn: &Connection,
     id: &str,
 ) -> Result<Option<RequestWithAttempts>, LedgerError> {
-    Ok(request_with_stamp(conn, id)?.map(|(request, attempts, _)| (request, attempts)))
-}
-
-/// `request_by_id` with the `landed_at` the row carries, `None` on a row from before the column.
-pub(crate) fn request_with_stamp(
-    conn: &Connection,
-    id: &str,
-) -> Result<Option<LandedRequest>, LedgerError> {
-    static STATEMENT: LazyLock<String> = LazyLock::new(|| {
-        format!("SELECT {REQUEST_COLUMNS}, landed_at FROM requests WHERE id = ?1")
-    });
+    static STATEMENT: LazyLock<String> =
+        LazyLock::new(|| format!("{REQUEST_SELECT} WHERE id = ?1"));
     on_one_snapshot(conn, |conn| {
         let row = conn
             .prepare_cached(&STATEMENT)?
-            .query_row(params![id], row_to_landed_request)
+            .query_row(params![id], row_to_request)
             .optional()?;
-        let Some((request, landed_at)) = row else {
+        let Some(request) = row else {
             return Ok(None);
         };
         let (mut request, attempts) = with_attempts(conn, vec![request])?
             .pop()
             .expect("with_attempts answers one row per request");
         request.guardrails = request_guardrails(conn, id)?;
-        Ok(Some((request, attempts, landed_at)))
+        Ok(Some((request, attempts)))
     })
 }
 

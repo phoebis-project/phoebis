@@ -4,12 +4,6 @@ use crate::compile::{CompiledCondition, CompiledGuardrail};
 use crate::condition::{BodyTest, FactSubject, FactTest, Probe, Selector};
 use crate::path::BodyPath;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lookup<'a> {
-    Value(&'a str),
-    Absent,
-}
-
 pub trait HeaderLookup {
     /// Each value under `name` in the order sent, empty where the request carries none, and `None` where the lookup
     /// cannot answer for the name. A request can carry a header on several lines: a value test holds where any of them
@@ -154,9 +148,9 @@ fn decides(condition: &CompiledCondition, facts: &RequestFacts<'_>) -> Option<bo
             Some(match test {
                 FactTest::Absent => values.is_empty(),
                 FactTest::Present => !values.is_empty(),
-                FactTest::Equals(_) | FactTest::Matches(_) => values
-                    .into_iter()
-                    .any(|value| holds(test, Lookup::Value(value))),
+                FactTest::Equals(_) | FactTest::Matches(_) => {
+                    values.into_iter().any(|value| holds(test, Some(value)))
+                }
             })
         }
         Probe::Body(path, test) => Some(body_holds(path, test, facts.body)),
@@ -164,23 +158,18 @@ fn decides(condition: &CompiledCondition, facts: &RequestFacts<'_>) -> Option<bo
     }
 }
 
-fn fact<'f>(subject: FactSubject, facts: &'f RequestFacts<'_>) -> Lookup<'f> {
-    let optional = |value: Option<&'f str>| value.map_or(Lookup::Absent, Lookup::Value);
+fn fact<'f>(subject: FactSubject, facts: &'f RequestFacts<'_>) -> Option<&'f str> {
     match subject {
-        FactSubject::Kind => Lookup::Value(facts.kind),
-        FactSubject::RequestClass => optional(facts.request_class),
-        FactSubject::AgentType => optional(facts.agent_type),
-        FactSubject::Client => Lookup::Value(facts.client),
-        FactSubject::Model => Lookup::Value(facts.model),
-        FactSubject::UserAgent => optional(facts.user_agent),
+        FactSubject::Kind => Some(facts.kind),
+        FactSubject::RequestClass => facts.request_class,
+        FactSubject::AgentType => facts.agent_type,
+        FactSubject::Client => Some(facts.client),
+        FactSubject::Model => Some(facts.model),
+        FactSubject::UserAgent => facts.user_agent,
     }
 }
 
-fn holds(test: &FactTest<regex::Regex>, lookup: Lookup<'_>) -> bool {
-    let value = match lookup {
-        Lookup::Value(value) => Some(value),
-        Lookup::Absent => None,
-    };
+fn holds(test: &FactTest<regex::Regex>, value: Option<&str>) -> bool {
     match test {
         FactTest::Absent => value.is_none(),
         FactTest::Present => value.is_some(),

@@ -827,9 +827,7 @@ fn settle_session(
     }
     let mut deleted = 0;
     for (agent, facts) in read_all_facts(tx, key)? {
-        deleted += reread(tx, key, &agent, facts, |facts, pick| {
-            facts.instant(pick).is_some_and(|at| at < cutoff)
-        })?;
+        deleted += reread(tx, key, &agent, facts, cutoff)?;
     }
     Ok(deleted)
 }
@@ -1278,19 +1276,19 @@ fn exists(
         .is_some())
 }
 
-/// Each pick of facts row `agent` of session `key` that `stale` names, among those the row holds a value of, read again
-/// from the request rows that remain, the session's own row under `RESERVED_ID`. A pick that holds no value takes no
-/// walk of the session. An agent's row left with no pick is deleted, and the answer counts it.
+/// Each pick of facts row `agent` of session `key` whose instant lies before `cutoff`, read again from the request rows
+/// that remain, the session's own row under `RESERVED_ID`. A pick that holds no value takes no walk of the session. An
+/// agent's row left with no pick is deleted, and the answer counts it.
 fn reread(
     tx: &Transaction<'_>,
     key: &SessionSpendKey,
     agent: &str,
     mut facts: Facts,
-    stale: impl Fn(&Facts, Pick) -> bool,
+    cutoff: i64,
 ) -> Result<usize, LedgerError> {
     let picks: Vec<Pick> = Pick::ALL
         .into_iter()
-        .filter(|pick| facts.instant(*pick).is_some() && stale(&facts, *pick))
+        .filter(|pick| facts.instant(*pick).is_some_and(|at| at < cutoff))
         .collect();
     if picks.is_empty() {
         return Ok(0);
