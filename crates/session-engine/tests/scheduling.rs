@@ -7,7 +7,7 @@ use phoebis_ledger::{
 };
 use phoebis_relay::Accounting;
 use phoebis_routing::{
-    lane_key, resolve, ClientClass, EvidenceSource, Generations, OverageEvidence, PinRef,
+    lane_key, resolve, ClientClass, EvidenceSource, Generations, Obstacle, OverageEvidence, PinRef,
     Portability, Report, SelectRequest, SelectResult, UtilizationSample, WindowReading,
     WindowSource, SEVEN_DAY,
 };
@@ -310,14 +310,7 @@ async fn in_overage_at_the_due_probe(policy: OveragePolicy) -> Rig {
             incarnation: 1,
         })
         .await;
-    settled(&r, |r| async move {
-        r.h.router
-            .overage("a")
-            .await
-            .unwrap()
-            .is_some_and(|e| e.in_use)
-    })
-    .await;
+    settled(&r, a_in_overage).await;
     r.advance(270_000);
     r.step().await;
     r
@@ -346,14 +339,7 @@ async fn overage_under_prefer_plan_holds_and_under_allow_does_not() {
                 incarnation: 1,
             })
             .await;
-        settled(&r, |r| async move {
-            r.h.router
-                .overage("a")
-                .await
-                .unwrap()
-                .is_none_or(|e| !e.in_use)
-        })
-        .await;
+        settled(&r, |r| async move { !a_in_overage(r).await }).await;
         r.step().await;
         assert_eq!(
             r.view("main").probes_today,
@@ -426,7 +412,7 @@ async fn a_usage_based_member_under_prefer_plan_holds_under_its_budget_and_never
         })
         .await;
     // A query queues behind the report, so its answer says the router has folded it.
-    r.h.router.overage("a").await.unwrap();
+    r.h.router.overages().await.unwrap();
     r.advance(270_000);
     r.step().await;
     assert_eq!(
@@ -641,14 +627,7 @@ async fn after_the_named_reset_passes_the_probe_is_no_longer_held_for_overage_an
             incarnation: 1,
         })
         .await;
-    settled(&r, |r| async move {
-        r.h.router
-            .overage("a")
-            .await
-            .unwrap()
-            .is_some_and(|e| e.in_use)
-    })
-    .await;
+    settled(&r, a_in_overage).await;
     r.advance(270_000);
     r.step().await;
     assert_eq!(
@@ -685,14 +664,7 @@ async fn after_the_named_reset_passes_the_probe_is_no_longer_held_for_overage_an
             incarnation: 1,
         })
         .await;
-    settled(&r, |r| async move {
-        r.h.router
-            .overage("a")
-            .await
-            .unwrap()
-            .is_some_and(|e| e.in_use)
-    })
-    .await;
+    settled(&r, a_in_overage).await;
     r.advance(270_000);
     r.step().await;
     assert_eq!(
@@ -810,6 +782,26 @@ async fn raise_budget(r: &Rig) {
         )
         .unwrap();
     r.h.router.reload().await.unwrap();
+}
+
+/// Whether the selector holds `a` out of `main` because the ledger cannot tell what its budget has spent.
+async fn a_budget_unknown(r: &Rig) -> bool {
+    r.h.router
+        .projections("main")
+        .await
+        .unwrap()
+        .iter()
+        .any(|p| p.account_id == "a" && p.obstacle == Some(Obstacle::BudgetUnknown))
+}
+
+/// Whether the router holds evidence that `a` is in overage.
+async fn a_in_overage(r: &Rig) -> bool {
+    r.h.router
+        .overages()
+        .await
+        .unwrap()
+        .iter()
+        .any(|(id, e)| id == "a" && e.in_use)
 }
 
 /// Whether the router holds a pin for session `session` on account `a`.
@@ -975,10 +967,7 @@ async fn a_probe_refused_for_an_unknown_budget_retries_once_the_ledger_recovers(
     r.h.router
         .report(Report::Accounting { degraded: true })
         .await;
-    settled(&r, |r| async move {
-        r.h.router.accounting_degraded().await.unwrap()
-    })
-    .await;
+    settled(&r, a_budget_unknown).await;
     r.advance(270_000);
     r.step().await;
     let status = r.view("main");
@@ -999,10 +988,7 @@ async fn a_probe_refused_for_an_unknown_budget_retries_once_the_ledger_recovers(
     r.h.router
         .report(Report::Accounting { degraded: false })
         .await;
-    settled(&r, |r| async move {
-        !r.h.router.accounting_degraded().await.unwrap()
-    })
-    .await;
+    settled(&r, |r| async move { !a_budget_unknown(r).await }).await;
     r.advance(10_000);
     r.step().await;
     assert_eq!(
@@ -1791,14 +1777,7 @@ async fn an_auxiliary_request_mid_hold_leaves_the_skipped_count_at_one() {
     })
     .await;
     r.enter_overage("a", r.now() + 600_000).await;
-    settled(&r, |r| async move {
-        r.h.router
-            .overage("a")
-            .await
-            .unwrap()
-            .is_some_and(|e| e.in_use)
-    })
-    .await;
+    settled(&r, a_in_overage).await;
     r.advance(270_000);
     r.step().await;
     assert_eq!(

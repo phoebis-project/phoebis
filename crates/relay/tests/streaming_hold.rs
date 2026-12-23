@@ -305,6 +305,17 @@ async fn mixed_429_and_sse_rate_limit_errors_across_three_accounts_produce_at_mo
     up.shutdown().await;
 }
 
+/// The overage evidence that the router holds for `a`.
+async fn overage_of_a(h: &Harness) -> phoebis_routing::OverageEvidence {
+    h.router
+        .overages()
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|(id, evidence)| (id == "a").then_some(evidence))
+        .expect("a has overage evidence")
+}
+
 #[tokio::test]
 async fn overage_evidence_moves_forward_only() {
     let up = FakeUpstream::start(vec![]).await;
@@ -371,7 +382,7 @@ async fn overage_evidence_moves_forward_only() {
                 .status()
                 .as_u16(),
         );
-        flags.push(h.router.overage("a").await.unwrap().unwrap().in_use);
+        flags.push(overage_of_a(&h).await.in_use);
     }
     assert_eq!(
         statuses,
@@ -383,7 +394,7 @@ async fn overage_evidence_moves_forward_only() {
         [true, true, false, false],
         "set; a headerless 529 is not evidence; a newer head clears it; an older head arriving late cannot set it again"
     );
-    let evidence = h.router.overage("a").await.unwrap().unwrap();
+    let evidence = overage_of_a(&h).await;
     assert_eq!(
         evidence.since, None,
         "the persisted row follows the normalized state"
@@ -461,14 +472,9 @@ async fn a_usage_based_seats_head_moves_its_spend_share_and_records_no_overage_e
         (Some(0.4), 1_445_412_480_000, true),
         "the head's overage utilization is the seat's spend share, observed at the head's date"
     );
-    assert_eq!(
-        h.router.overage("a").await.unwrap(),
-        None,
-        "the head's overage family records no evidence"
-    );
     assert!(
         h.router.overages().await.unwrap().is_empty(),
-        "the map `in_overage` reads holds nothing for the seat"
+        "the head's overage family records no evidence"
     );
     assert_eq!(
         h.router

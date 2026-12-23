@@ -8077,6 +8077,13 @@ async fn budget_member_a(h: &Harness) {
     .await;
 }
 
+/// Whether the router holds `a` out of `main` because the ledger cannot tell what its budget has spent.
+async fn budget_unknown_for_a(h: &Harness) -> bool {
+    h.router.projections("main").await.unwrap().iter().any(|p| {
+        p.account_id == "a" && p.obstacle == Some(phoebis_routing::Obstacle::BudgetUnknown)
+    })
+}
+
 async fn spent_by_a(h: &Harness) -> f64 {
     h.router
         .member_spends()
@@ -8154,7 +8161,7 @@ async fn a_priced_batch_refused_once_lands_on_its_retry_and_the_member_spend_rea
     })
     .await;
     assert!(
-        h.router.accounting_degraded().await.unwrap(),
+        budget_unknown_for_a(&h).await,
         "the router learns the ledger is degraded"
     );
     assert_eq!(spent_by_a(&h).await, 0.0, "the refused charge is not read");
@@ -8171,7 +8178,7 @@ async fn a_priced_batch_refused_once_lands_on_its_retry_and_the_member_spend_rea
         "the retried batch's charge reaches the member's spend"
     );
     wait_for_async(Duration::from_secs(5), || async {
-        (!h.ledger.degraded() && !h.router.accounting_degraded().await.unwrap()).then_some(())
+        (!h.ledger.degraded() && !budget_unknown_for_a(&h).await).then_some(())
     })
     .await;
     assert_eq!(retrying(&h), 0);
@@ -8405,7 +8412,7 @@ async fn a_full_disk_holds_the_batch_and_recovers_with_the_spend_refreshed() {
         h.ledger.degraded(),
         "the ledger stays degraded while the batch is held"
     );
-    assert!(h.router.accounting_degraded().await.unwrap());
+    assert!(budget_unknown_for_a(&h).await);
     assert_eq!(retrying(&h), 1);
     assert_eq!(h.ledger.dropped(), 0, "a held batch is never dropped");
     assert_eq!(parked_rows(&h).await, 0, "a full disk parks nothing");
@@ -8427,7 +8434,7 @@ async fn a_full_disk_holds_the_batch_and_recovers_with_the_spend_refreshed() {
     h.db.free_the_disk();
     step(&h, BATCH_RETRY_HOLD);
     wait_for_async(Duration::from_secs(5), || async {
-        (!h.ledger.degraded() && !h.router.accounting_degraded().await.unwrap()).then_some(())
+        (!h.ledger.degraded() && !budget_unknown_for_a(&h).await).then_some(())
     })
     .await;
     assert!(
@@ -8640,7 +8647,7 @@ async fn a_landing_batch_whose_spend_read_fails_keeps_the_degradation() {
     })
     .await;
     assert!(
-        h.router.accounting_degraded().await.unwrap(),
+        budget_unknown_for_a(&h).await,
         "the landed batch's spend was never read, so the router keeps treating it as unknown"
     );
     // The failed read is retried one poll later, not at the month's end.
@@ -8648,7 +8655,7 @@ async fn a_landing_batch_whose_spend_read_fails_keeps_the_degradation() {
     stays_for(Duration::from_millis(400), || h.ledger.degraded()).await;
     step(&h, Duration::from_millis(1));
     wait_for_async(Duration::from_secs(5), || async {
-        (!h.ledger.degraded() && !h.router.accounting_degraded().await.unwrap()).then_some(())
+        (!h.ledger.degraded() && !budget_unknown_for_a(&h).await).then_some(())
     })
     .await;
     assert!(

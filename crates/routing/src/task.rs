@@ -1330,9 +1330,6 @@ pub enum ReloadError {
 }
 
 enum Command {
-    AccountingDegraded {
-        reply: oneshot::Sender<bool>,
-    },
     Canonicals {
         models: Vec<String>,
         reply: oneshot::Sender<Vec<String>>,
@@ -1353,10 +1350,6 @@ enum Command {
     },
     MemberSpends {
         reply: oneshot::Sender<Vec<MemberSpend>>,
-    },
-    Overage {
-        account_id: String,
-        reply: oneshot::Sender<Option<OverageEvidence>>,
     },
     Overages {
         reply: oneshot::Sender<Vec<(String, OverageEvidence)>>,
@@ -1932,12 +1925,6 @@ impl RouterHandle {
         &self.in_flight
     }
 
-    /// The shared affinity map: the relay's conversation climb reads it under the same lock the report handler
-    /// writes, without a command round trip.
-    pub fn affinity(&self) -> Arc<RwLock<AffinityMap>> {
-        self.affinity.clone()
-    }
-
     pub fn load_counts(&self) -> LoadCounts {
         self.load_counts
     }
@@ -2301,23 +2288,9 @@ impl RouterHandle {
     pub async fn member_spends(&self) -> Result<Vec<MemberSpend>, RouterGone> {
         self.ask(|reply| Command::MemberSpends { reply }).await
     }
-    /// Whether the selector treats every budgeted member's spend as unknown, from the ledger's last
-    /// `Report::Accounting`.
-    pub async fn accounting_degraded(&self) -> Result<bool, RouterGone> {
-        self.ask(|reply| Command::AccountingDegraded { reply })
-            .await
-    }
     /// One ask for the whole map: a scrape must not queue one command per account in front of selection.
     pub async fn overages(&self) -> Result<Vec<(String, OverageEvidence)>, RouterGone> {
         self.ask(|reply| Command::Overages { reply }).await
-    }
-    pub async fn overage(&self, account_id: &str) -> Result<Option<OverageEvidence>, RouterGone> {
-        let a = account_id.to_string();
-        self.ask(|reply| Command::Overage {
-            account_id: a,
-            reply,
-        })
-        .await
     }
     /// One ask for every account's latest utilization sample, each plan window predicted at the task's clock, so
     /// a rule sweep never queues one command per account in front of selection.
@@ -4834,9 +4807,6 @@ impl Task {
             Command::FundingRetries { reply } => {
                 let _ = reply.send(self.state.funding_retries());
             }
-            Command::AccountingDegraded { reply } => {
-                let _ = reply.send(self.state.accounting_degraded());
-            }
             Command::MemberSpends { reply } => {
                 let snapshot = self.snapshot();
                 let rows = snapshot
@@ -4852,9 +4822,6 @@ impl Task {
             }
             Command::Overages { reply } => {
                 let _ = reply.send(self.state.overages());
-            }
-            Command::Overage { account_id, reply } => {
-                let _ = reply.send(self.state.overage(&account_id).cloned());
             }
             Command::Samples { reply } => {
                 let now = (self.clock)();

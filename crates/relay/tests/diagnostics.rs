@@ -12,8 +12,9 @@ use phoebis_bus::{Bus, Delivery, DiagnosticsSource, Event, RequestComplete, Subs
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_relay::{CACHE_DIAGNOSIS_BETA, EXTENDED_TTL_BETA};
 use phoebis_routing::{
-    DecisionRecord, Report, RouterConfig, RouterEvent, UtilizationSample, WindowReading,
-    WindowSource, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_FABLE,
+    AffinityRow, ConversationLookup, DecisionRecord, PredecessorQuery, Report, RouterConfig,
+    RouterEvent, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
+    SEVEN_DAY_FABLE,
 };
 use tokio::sync::broadcast;
 use tower::ServiceExt;
@@ -149,16 +150,35 @@ fn fixture_tail() -> String {
         .expect("the fixture carries messages")
 }
 
-/// The map's entry at `boundary` under `model`, copied out of the lock.
-fn entry_at(h: &Harness, model: &str, boundary: &str) -> Option<phoebis_routing::AffinityEntry> {
-    let map = h.router.affinity();
-    let guard = map.read().unwrap();
-    guard.entry(model, boundary).cloned()
+/// The affinity rows the store holds under `FABLE`, once the router's writer wrote the one at `boundary`. A report
+/// writes the rows of its new boundaries in one batch, and an entry that a later answer refreshes in place keeps its row
+/// until the next purge.
+async fn rows_with(h: &Harness, boundary: &str) -> Vec<AffinityRow> {
+    wait_for(Duration::from_secs(2), || {
+        let mut rows = h.store.load_routing().unwrap().affinity;
+        rows.retain(|row| row.model == FABLE);
+        rows.iter().any(|row| row.hash == boundary).then_some(rows)
+    })
+    .await
 }
 
-/// The answer id the map holds at `boundary` under `model`, `None` for no entry or an entry without one.
-fn id_at(h: &Harness, model: &str, boundary: &str) -> Option<String> {
-    entry_at(h, model, boundary).and_then(|entry| entry.message_id)
+/// The row of `rows` at `boundary`.
+fn row_at<'a>(rows: &'a [AffinityRow], boundary: &str) -> Option<&'a AffinityRow> {
+    rows.iter().find(|row| row.hash == boundary)
+}
+
+/// The answer that the router's map names at `boundary` for a request of session `s1` on `account_id`, which shows a
+/// refresh in place that the store does not hold yet.
+fn answer_at(h: &Harness, account_id: &str, boundary: &str) -> Option<String> {
+    let key = h.store.api_key("desktop").unwrap().unwrap();
+    h.router.predecessor(&PredecessorQuery {
+        canonical_model: FABLE,
+        account_id,
+        key_id: &key.id,
+        key_generation: key.created_at,
+        roots: &["s1"],
+        message_boundaries: &[boundary.to_string()],
+    })
 }
 
 /// The `previous_message_id` a captured body names: `None` when the body carries no member at all, so a lost
@@ -791,7 +811,7 @@ async fn after_a_turn_the_gate_refused_the_memory_still_names_the_turn_before_it
     // that carried the member leaves its id there.
     settle(&h).await;
     assert_eq!(
-        id_at(&h, FABLE, &fixture_tail()).as_deref(),
+        answer_at(&h, "acct", &fixture_tail()).as_deref(),
         Some("msg_01"),
         "the gated turn's answer never reaches the map"
     );
@@ -1692,7 +1712,7 @@ async fn a_probe_names_no_previous_message_id_and_its_own_answer_is_never_rememb
     );
     settle(&h).await;
     assert_eq!(
-        id_at(&h, FABLE, &fixture_tail()).as_deref(),
+        answer_at(&h, "acct", &fixture_tail()).as_deref(),
         Some("msg_turn"),
         "the probes refresh the turn's tail and leave its answer there"
     );
@@ -1723,13 +1743,16 @@ async fn a_continuation_names_the_answer_to_its_prefix_found_on_the_third_probe(
 
     turn(&h, conversation_request(KEY, FABLE, "s1", &second[..1])).await;
     assert_eq!(named(&up), Some(None), "a first turn has no answer to name");
-    settle(&h).await;
     // Read before the second turn, whose own report writes its boundaries: the walk from its tail meets no entry
     // at `u2` or at `a1`, and the first turn's answer at `u1`.
     let walked = boundaries_of(&second);
-    assert!(entry_at(&h, FABLE, &walked[2]).is_none());
-    assert!(entry_at(&h, FABLE, &walked[1]).is_none());
-    assert_eq!(id_at(&h, FABLE, &walked[0]).as_deref(), Some("msg_a1"));
+    let rows = rows_with(&h, &walked[0]).await;
+    assert_eq!(row_at(&rows, &walked[2]), None);
+    assert_eq!(row_at(&rows, &walked[1]), None);
+    assert_eq!(
+        row_at(&rows, &walked[0]).and_then(|row| row.message_id.as_deref()),
+        Some("msg_a1")
+    );
 
     turn(&h, conversation_request(KEY, FABLE, "s1", &second)).await;
     assert_eq!(named(&up), Some(Some("msg_a1".into())));
@@ -1830,7 +1853,7 @@ async fn a_fork_that_regenerates_its_parents_tail_names_its_own_answer_on_its_ne
     );
     settle(&h).await;
     assert_eq!(
-        id_at(&h, FABLE, &boundaries_of(&next[..3])[2]).as_deref(),
+        answer_at(&h, "acct", &boundaries_of(&next[..3])[2]).as_deref(),
         Some("msg_p"),
         "the shared tail keeps the parent's answer under the parent's root"
     );
@@ -1868,9 +1891,9 @@ async fn the_describe_helper_of_a_member_less_client_names_the_subagents_last_an
     let helper = [user("u1 Describe your most recent action")];
     turn(&h, subagent(&helper)).await;
     assert_eq!(named(&up), Some(Some("msg_a2".into())));
-    settle(&h).await;
+    let tail = &boundaries_of(&helper)[0];
     assert_eq!(
-        id_at(&h, FABLE, &boundaries_of(&helper)[0]).as_deref(),
+        row_at(&rows_with(&h, tail).await, tail).and_then(|row| row.message_id.as_deref()),
         Some("msg_h"),
         "the helper's answer lands on its own tail"
     );
@@ -1967,15 +1990,14 @@ async fn an_account_move_names_the_new_accounts_memory_id_and_its_answer_replace
         Some(None),
         "b's leg asks again on b, which holds no answer and no memory"
     );
-    settle(&h).await;
-    let entries: Vec<phoebis_routing::AffinityEntry> = boundaries_of(third)
-        .iter()
-        .map(|boundary| entry_at(&h, FABLE, boundary).expect("every boundary has an entry"))
-        .collect();
+    // The tail is new with this turn, so its row lands with the rows of the boundaries that moved to b.
+    let boundaries = boundaries_of(third);
+    let rows = rows_with(&h, &boundaries[4]).await;
     assert_eq!(
-        entries
+        boundaries
             .iter()
-            .map(|entry| (entry.account_id.as_str(), entry.message_id.as_deref()))
+            .map(|boundary| row_at(&rows, boundary).expect("every boundary has a row"))
+            .map(|row| (row.account_id.as_str(), row.message_id.as_deref()))
             .collect::<Vec<_>>(),
         [
             ("b", None),
@@ -1998,9 +2020,9 @@ async fn a_first_turn_whose_first_message_another_session_shares_names_nothing()
     let up = FakeUpstream::start(vec![]).await;
     let h = answering(&up, &["msg_a1", "msg_b1"]).await;
     turn(&h, conversation_request(KEY, FABLE, "s1", &[user("u1")])).await;
-    settle(&h).await;
+    let tail = &boundaries_of(&[user("u1")])[0];
     assert_eq!(
-        id_at(&h, FABLE, &boundaries_of(&[user("u1")])[0]).as_deref(),
+        row_at(&rows_with(&h, tail).await, tail).and_then(|row| row.message_id.as_deref()),
         Some("msg_a1")
     );
 

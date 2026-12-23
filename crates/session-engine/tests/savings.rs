@@ -2009,10 +2009,11 @@ async fn probe_row_funding(in_overage: bool, head_flag: &str) -> String {
         r.enter_overage("o", r.now() + 10_000_000).await;
         settled(&r, |r| async move {
             r.h.router
-                .overage("o")
+                .overages()
                 .await
                 .unwrap()
-                .is_some_and(|e| e.in_use)
+                .iter()
+                .any(|(id, e)| id == "o" && e.in_use)
         })
         .await;
     }

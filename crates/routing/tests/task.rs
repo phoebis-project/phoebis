@@ -7,15 +7,16 @@ use fake_upstream::{stays_for, wait_for, wait_for_async};
 use phoebis_oauth::{Clock, ExtraUsage, UsageSnapshot, UsageWindow};
 use phoebis_routing::{
     credits_from_usage, decide, lane_key, resolve, sample_from_usage, shed_dwell_ms, spawn,
-    AffinityReport, BandWeight, BurnRates, BurnUnit, ClientClass, ConversationLookup, CreditsState,
-    DecisionRecord, DecisionSummary, Exhaustion, Generations, HoldFacts, HoldReason, Holder,
-    Judged, JudgedCharge, KeyRefusal, LongContextRates, MemberSpend, MoveCause, PinRef, PinUsage,
-    Portability, PredecessorQuery, Presented, RateTable, Rates, Refusal, RefusalFacts, RefusedKey,
-    RefusedRequest, RegimeRates, ReloadError, RenewalEnd, Report, ResolveError, RouterConfig,
-    RouterHandle, RoutingState, SelectAnswer, SelectRequest, SelectResult, SharePricer,
-    SpendResetSource, SpendWindow, UtilizationSample, WindowReading, WindowRestart, WindowSource,
-    WriterStatus, COMMANDS, DROP_WAIT_MS, FAST_CREDITS_REASON, FAST_RATE_LIMIT_REASON, FIVE_HOUR,
-    IN_FLIGHT_RECLAIM_MS, RESET_SLACK_MS, SEVEN_DAY, SEVEN_DAY_FABLE, WRITER_DEPTH,
+    AffinityChain, AffinityReport, AffinityRow, BandWeight, BurnRates, BurnUnit, ClientClass,
+    ConversationLookup, CreditsState, DecisionRecord, DecisionSummary, Exhaustion, Generations,
+    HoldFacts, HoldReason, Holder, Judged, JudgedCharge, KeyRefusal, LongContextRates, MemberSpend,
+    MoveCause, PinRef, PinUsage, Portability, PredecessorQuery, Presented, RateTable, Rates,
+    Refusal, RefusalFacts, RefusedKey, RefusedRequest, RegimeRates, ReloadError, RenewalEnd,
+    Report, ResolveError, RouterConfig, RouterHandle, RoutingState, SelectAnswer, SelectRequest,
+    SelectResult, SharePricer, SpendResetSource, SpendWindow, UtilizationSample, WindowReading,
+    WindowRestart, WindowSource, WriterStatus, COMMANDS, DROP_WAIT_MS, FAST_CREDITS_REASON,
+    FAST_RATE_LIMIT_REASON, FIVE_HOUR, IN_FLIGHT_RECLAIM_MS, RESET_SLACK_MS, SEVEN_DAY,
+    SEVEN_DAY_FABLE, WRITER_DEPTH,
 };
 use phoebis_store::{
     key_prefix, AccountKind, AccountRow, AccountState, ApiKeyRow, BindCause, BindCauseKind,
@@ -238,6 +239,71 @@ fn affinity_report(
         attempt: 1,
         message_id: None,
     }
+}
+
+/// The overage evidence that the router holds for `account_id`.
+async fn overage_of(
+    handle: &RouterHandle,
+    account_id: &str,
+) -> Option<phoebis_routing::OverageEvidence> {
+    handle
+        .overages()
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|(id, evidence)| (id == account_id).then_some(evidence))
+}
+
+/// The affinity row of `hash` once the writer wrote it.
+async fn affinity_row_of(store: &Store, hash: &str) -> AffinityRow {
+    wait_for(WRITTEN, || {
+        store
+            .load_routing()
+            .unwrap()
+            .affinity
+            .into_iter()
+            .find(|row| row.hash == hash)
+    })
+    .await
+}
+
+/// Waits until the store holds no affinity row. The purge queues its deletes behind the events it emits, so an event of
+/// the same purge has been emitted by then.
+async fn affinity_rows_gone(store: &Store) {
+    wait_for(WRITTEN, || {
+        store
+            .load_routing()
+            .unwrap()
+            .affinity
+            .is_empty()
+            .then_some(())
+    })
+    .await;
+}
+
+/// The entry that a new session's decision reads on `a` at `boundary`, an entry the rung refuses included.
+async fn prefix_on_a(
+    handle: &RouterHandle,
+    boundary: &str,
+) -> Option<phoebis_routing::PrefixEntry> {
+    let mut events = handle.subscribe_events();
+    handle
+        .select(SelectRequest {
+            boundaries: Arc::from([boundary.to_string()]),
+            ..request(handle, None, 2_000)
+        })
+        .await
+        .unwrap();
+    // An event of a report queued ahead of the selection can come first.
+    let record = loop {
+        if let phoebis_routing::RouterEvent::Decision { record, .. } = next_event(&mut events).await
+        {
+            break record;
+        }
+    };
+    let candidate = record.candidates[0].clone();
+    assert_eq!(candidate.account_id, "a");
+    candidate.prefix.content
 }
 
 #[tokio::test]
@@ -5611,7 +5677,7 @@ async fn the_router_broadcasts_pin_cooldown_and_overage_events() {
                 incarnation: 1,
             })
             .await;
-        handle.overage(&b).await.unwrap();
+        handle.overages().await.unwrap();
     }
     assert!(
         matches!(next_event(&mut events).await, RouterEvent::OverageStarted { account_id, .. } if account_id == b)
@@ -7882,7 +7948,7 @@ async fn a_resolution_between_selection_and_completion_files_the_affinity_entry_
     const DATED: &str = "claude-sonnet-4-5-20250929";
     let store = seeded(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));
-    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
     let selected = handle.select(spelled(&handle, 1_000)).await.unwrap();
     assert!(matches!(selected.result, SelectResult::Selected(_)));
     handle
@@ -7897,17 +7963,10 @@ async fn a_resolution_between_selection_and_completion_files_the_affinity_entry_
             ..affinity_report(&handle, "a", 2_000)
         }))
         .await;
-    // A query queues behind the report, so the map it reads afterwards holds the report's entries.
-    handle.pins().await.unwrap();
-    let entry = handle
-        .affinity()
-        .read()
-        .unwrap()
-        .entry(DATED, "b1")
-        .cloned()
-        .expect("the entry is filed under the dated id");
+    let row = affinity_row_of(&store, "b1").await;
+    assert_eq!(row.model, DATED, "the entry is filed under the dated id");
     assert_eq!(
-        entry.lane,
+        row.lane,
         lane_key(DATED, "standard", "none", "-"),
         "the entry's lane names the model its key does, so the next request on the dated id reads it warm"
     );
@@ -8043,10 +8102,8 @@ async fn older_overage_and_credits_readings_never_replace_newer_pending_ones() {
         .await;
     drop(park);
     assert_eq!(
-        handle
-            .overage("a")
+        overage_of(&handle, "a")
             .await
-            .unwrap()
             .map(|e| (e.in_use, e.observed_at)),
         Some((true, 3_000)),
         "the newer overage reading"
@@ -8127,7 +8184,7 @@ async fn a_spend_head_moves_the_credits_share_with_no_overage_edge_and_an_older_
     })
     .await;
     assert_eq!(
-        handle.overage("a").await.unwrap(),
+        overage_of(&handle, "a").await,
         None,
         "the head records no overage evidence"
     );
@@ -9220,7 +9277,7 @@ async fn a_usage_based_seat_starts_out_of_overage_over_a_stored_in_use_row_and_r
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
     assert_eq!(
-        handle.overage("a").await.unwrap(),
+        overage_of(&handle, "a").await,
         None,
         "the start drops the seat's stored evidence"
     );
@@ -9239,11 +9296,7 @@ async fn a_usage_based_seat_starts_out_of_overage_over_a_stored_in_use_row_and_r
         "no never hold reads the seat and its pin reads no overage"
     );
     handle.reload().await.unwrap();
-    assert_eq!(
-        handle.overage("a").await.unwrap(),
-        None,
-        "a reload keeps it so"
-    );
+    assert_eq!(overage_of(&handle, "a").await, None, "a reload keeps it so");
     handle
         .report(Report::Overage {
             account_id: "a".into(),
@@ -9259,7 +9312,7 @@ async fn a_usage_based_seat_starts_out_of_overage_over_a_stored_in_use_row_and_r
         })
         .await;
     assert_eq!(
-        handle.overage("a").await.unwrap(),
+        overage_of(&handle, "a").await,
         None,
         "a leg that reported the overage family as evidence records nothing"
     );
@@ -10956,7 +11009,7 @@ async fn a_reports_affinity_rows_reach_the_store_and_a_restart_reloads_them() {
         let report = AffinityReport {
             message_boundaries: Arc::from(["b1".to_string(), "b2".to_string()]),
             message_id: Some("msg_01".into()),
-            ..affinity_report(&handle, "a", 1_000)
+            ..warm_report(&handle, "a", 1_000)
         };
         handle.report(Report::Affinity(report)).await;
         wait_for(WRITTEN, || {
@@ -10966,36 +11019,41 @@ async fn a_reports_affinity_rows_reach_the_store_and_a_restart_reloads_them() {
     }
     let rows = store.load_routing().unwrap().affinity;
     assert_eq!(rows.len(), 2, "the two message boundaries");
-    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    let entry = handle
-        .affinity()
-        .read()
-        .unwrap()
-        .entry("claude-sonnet-5", "b1")
-        .cloned();
+    let handle = spawn(store, clock(&now), ticking()).unwrap();
+    let mut events = handle.subscribe_events();
+    let message_boundaries = ["b2".to_string()];
     assert_eq!(
-        entry
-            .as_ref()
-            .map(|e| (e.account_id.as_str(), e.written_at, e.depth)),
-        Some(("a", 1_000, 1)),
-        "the restart reloaded the map from the store"
-    );
-    let tail = handle
-        .affinity()
-        .read()
-        .unwrap()
-        .entry("claude-sonnet-5", "b2")
-        .cloned();
-    assert_eq!(
-        tail.as_ref().map(|e| e.depth),
-        Some(2),
-        "the reloaded tail keeps the depth its row names"
-    );
-    assert_eq!(
-        tail.as_ref().and_then(|e| e.message_id.as_deref()),
-        Some("msg_01"),
+        handle.predecessor(&PredecessorQuery {
+            canonical_model: "claude-sonnet-5",
+            account_id: "a",
+            key_id: "k",
+            key_generation: handle.snapshot().key("k").unwrap().created_at,
+            roots: &["s"],
+            message_boundaries: &message_boundaries,
+        }),
+        Some("msg_01".to_string()),
         "the reloaded tail keeps the message id its row names"
     );
+    // One millisecond past the lifetime of both entries, whose event names what the restart loaded.
+    now.store(301_001, Ordering::SeqCst);
+    match next_event(&mut events).await {
+        phoebis_routing::RouterEvent::WarmPrefixExpired {
+            account_id,
+            entries,
+            deepest,
+            ..
+        } => assert_eq!(
+            (
+                account_id.as_str(),
+                entries,
+                deepest.written_at,
+                deepest.depth
+            ),
+            ("a", 2, 1_000, 2),
+            "the restart reloaded both entries, each at the time and the depth its row names"
+        ),
+        other => panic!("a warm prefix expiry, not {other:?}"),
+    }
 }
 
 #[tokio::test]
@@ -11144,14 +11202,10 @@ async fn the_purge_tick_writes_a_refreshed_entrys_time_so_a_restart_without_a_sh
         // Dropped without a shutdown, the way a crash leaves the store: no drain runs after this point.
     }
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    let written_at = handle
-        .affinity()
-        .read()
-        .unwrap()
-        .entry("claude-sonnet-5", "b1")
-        .map(|e| e.written_at);
     assert_eq!(
-        written_at,
+        prefix_on_a(&handle, "b1")
+            .await
+            .map(|entry| entry.written_at),
         Some(2_000),
         "the reload reads the refresh the purge tick wrote"
     );
@@ -11225,34 +11279,50 @@ async fn an_account_recreated_under_its_id_drops_its_affinity_entries_and_a_late
     // A single reload sees the account already recreated under a fresh incarnation, so the purge drops the
     // old holder's entry as one under another incarnation, not as one whose account is gone.
     handle.reload().await.unwrap();
-    assert!(
-        handle.affinity().read().unwrap().is_empty(),
-        "the reload's purge drops the old holder's entry from the shared map at once"
+    assert_eq!(
+        prefix_on_a(&handle, "b1").await,
+        None,
+        "the reload's purge drops the old holder's entry from the map at once"
     );
-    wait_for(WRITTEN, || {
-        store
-            .load_routing()
-            .unwrap()
-            .affinity
-            .is_empty()
-            .then_some(())
-    })
-    .await;
+    affinity_rows_gone(&store).await;
 
     handle.report(Report::Affinity(report)).await;
-    stays_for(NOT_WRITTEN, || handle.affinity().read().unwrap().is_empty()).await;
-    assert!(
-        store.load_routing().unwrap().affinity.is_empty(),
-        "a report under the old incarnation writes nothing"
+    assert_eq!(
+        prefix_on_a(&handle, "b1").await,
+        None,
+        "a report under the old incarnation lands nowhere"
     );
+    stays_for(NOT_WRITTEN, || {
+        store.load_routing().unwrap().affinity.is_empty()
+    })
+    .await;
 }
 
 #[tokio::test]
 async fn the_handles_predecessor_reads_the_snapshots_incarnation() {
     let store = seeded(&["a"]);
+    let key_generation = store.api_key("k").unwrap().unwrap().created_at;
+    store
+        .upsert_affinity(&[AffinityRow {
+            model: "claude-sonnet-5".into(),
+            hash: "c1".into(),
+            chain: AffinityChain::Message,
+            account_id: "a".into(),
+            incarnation: 2,
+            written_at: 1_000,
+            ttl_ms: 0,
+            prefix_tokens: 0,
+            key_id: "k".into(),
+            key_generation,
+            root: "c1".into(),
+            lane: lane_key("claude-sonnet-5", "standard", "none", "-"),
+            depth: 1,
+            message_id: Some("msg_c1".into()),
+            static_hash: None,
+        }])
+        .unwrap();
     let now = Arc::new(AtomicI64::new(1_000));
-    // Held, so the purge cannot drop the entry under the other incarnation before the walk is asked to step over
-    // it.
+    // Held, so the purge cannot drop the entry under the other incarnation before the walk is asked to step over it.
     let handle = spawn(
         store,
         clock(&now),
@@ -11275,7 +11345,6 @@ async fn the_handles_predecessor_reads_the_snapshots_incarnation() {
             .wait_for_report(seq, tokio::time::Instant::now() + WRITTEN)
             .await
     );
-    let key_generation = handle.snapshot().key("k").unwrap().created_at;
     let query = |hash: &str| {
         let message_boundaries = [hash.to_string()];
         handle.predecessor(&PredecessorQuery {
@@ -11292,14 +11361,6 @@ async fn the_handles_predecessor_reads_the_snapshots_incarnation() {
         Some("msg_01".to_string()),
         "the entry sits under the account's current incarnation"
     );
-
-    handle.affinity().write().unwrap().record(&AffinityReport {
-        incarnation: 2,
-        root: "c1".into(),
-        message_boundaries: Arc::from(["c1".to_string()]),
-        message_id: Some("msg_c1".into()),
-        ..affinity_report(&handle, "a", 2_000)
-    });
     assert_eq!(
         query("c1"),
         None,
@@ -11326,13 +11387,7 @@ async fn the_accounting_report_flips_the_degraded_state_both_ways() {
         .unwrap();
     let now = Arc::new(AtomicI64::new(1_000));
     let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
-    assert!(
-        !handle.accounting_degraded().await.unwrap(),
-        "a router starts with the ledger current"
-    );
-
     handle.report(Report::Accounting { degraded: true }).await;
-    assert!(handle.accounting_degraded().await.unwrap());
     let answer = handle
         .select(request(&handle, Some("s1"), 1_000))
         .await
@@ -11344,7 +11399,6 @@ async fn the_accounting_report_flips_the_degraded_state_both_ways() {
     );
 
     handle.report(Report::Accounting { degraded: false }).await;
-    assert!(!handle.accounting_degraded().await.unwrap());
     let answer = handle
         .select(request(&handle, Some("s1"), 1_001))
         .await
@@ -15785,12 +15839,15 @@ async fn next_cache_map_write(
 #[tokio::test]
 async fn a_warm_entrys_event_is_written_at_its_own_lapse_and_the_purge_writes_no_second_one() {
     let now = Arc::new(AtomicI64::new(0));
-    let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();
+    let store = half_hour_affinity(&["a"]);
+    let handle = spawn(store.clone(), clock(&now), ticking()).unwrap();
     let mut events = handle.subscribe_events();
     handle
         .report(Report::Affinity(warm_report(&handle, "a", 0)))
         .await;
     next_cache_map_write(&mut events).await;
+    // Written before the clock moves, so the row that is gone at the end is one the purge deleted.
+    affinity_row_of(&store, "b1").await;
     // One millisecond past the entry's own lifetime, far inside the pool's TTL.
     now.store(300_001, Ordering::SeqCst);
     assert_eq!(
@@ -15821,39 +15878,24 @@ async fn a_warm_entrys_event_is_written_at_its_own_lapse_and_the_purge_writes_no
     ));
     // One millisecond past the pool's TTL for the entry, while the selection's pin stays within it.
     now.store(1_800_001, Ordering::SeqCst);
-    wait_for(WRITTEN, || {
-        handle
-            .affinity()
-            .read()
-            .unwrap()
-            .entry("claude-sonnet-5", "b1")
-            .is_none()
-            .then_some(())
-    })
-    .await;
+    affinity_rows_gone(&store).await;
     no_further_event(&mut events).await;
 }
 
 #[tokio::test]
 async fn an_entry_that_only_recorded_links_writes_no_event_at_its_purge() {
     let now = Arc::new(AtomicI64::new(0));
-    let handle = spawn(half_hour_affinity(&["a"]), clock(&now), ticking()).unwrap();
+    let store = half_hour_affinity(&["a"]);
+    let handle = spawn(store.clone(), clock(&now), ticking()).unwrap();
     let mut events = handle.subscribe_events();
     handle
         .report(Report::Affinity(affinity_report(&handle, "a", 0)))
         .await;
     next_cache_map_write(&mut events).await;
+    // Written before the clock moves, so the row that is gone at the end is one the purge deleted.
+    affinity_row_of(&store, "b1").await;
     now.store(1_800_001, Ordering::SeqCst);
-    wait_for(WRITTEN, || {
-        handle
-            .affinity()
-            .read()
-            .unwrap()
-            .entry("claude-sonnet-5", "b1")
-            .is_none()
-            .then_some(())
-    })
-    .await;
+    affinity_rows_gone(&store).await;
     no_further_event(&mut events).await;
 }
 
@@ -15891,10 +15933,6 @@ async fn an_account_that_leaves_ahead_of_the_lapse_writes_the_event_once_and_one
     now.store(600_000, Ordering::SeqCst);
     store.delete_account("b", "test").unwrap();
     handle.reload().await.unwrap();
-    assert!(
-        handle.affinity().read().unwrap().is_empty(),
-        "the reload's purge removed the entry with its account"
-    );
     no_further_event(&mut events).await;
 }
 

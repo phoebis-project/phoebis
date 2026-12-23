@@ -91,6 +91,18 @@ fn boundaries_of(body: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// The boundary and the lane of each affinity row the store holds under the fixture's model.
+fn entry_lanes(h: &Harness) -> Vec<(String, String)> {
+    h.store
+        .load_routing()
+        .unwrap()
+        .affinity
+        .into_iter()
+        .filter(|row| row.model == SPELLING)
+        .map(|row| (row.hash, row.lane))
+        .collect()
+}
+
 #[tokio::test]
 async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_the_entries() {
     let up = FakeUpstream::start(vec![Rule {
@@ -124,11 +136,9 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
     );
     let first_rows: HashSet<String> = boundaries_of(first).into_iter().collect();
     wait_for(Duration::from_secs(2), || {
-        let map = h.router.affinity();
-        let entries = map.read().unwrap();
-        first_rows
+        entry_lanes(&h)
             .iter()
-            .any(|hash| entries.entry(SPELLING, hash).is_some())
+            .any(|(hash, _)| first_rows.contains(hash))
             .then_some(())
     })
     .await;
@@ -159,15 +169,10 @@ async fn a_speed_switch_reads_the_pin_cold_and_stamps_the_lane_on_the_pin_and_th
         "the same conversation on another speed is another cache, which the turn writes"
     );
     let second_rows = wait_for(Duration::from_secs(2), || {
-        let map = h.router.affinity();
-        let entries = map.read().unwrap();
-        let lanes: Vec<(String, String)> = boundaries_of(&next)
+        let written = boundaries_of(&next);
+        let lanes: Vec<(String, String)> = entry_lanes(&h)
             .into_iter()
-            .filter(|hash| !first_rows.contains(hash))
-            .filter_map(|hash| {
-                let lane = entries.entry(SPELLING, &hash)?.lane.clone();
-                Some((hash, lane))
-            })
+            .filter(|(hash, _)| written.contains(hash) && !first_rows.contains(hash))
             .collect();
         (!lanes.is_empty()).then_some(lanes)
     })

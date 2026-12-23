@@ -640,7 +640,8 @@ async fn every_polled_account_is_read_once_per_interval_on_its_own_phase_and_rep
         Some(0.125),
         "the poll's reading reached the router"
     );
-    let overage = resumed(h.router.overage("a")).await.unwrap().unwrap();
+    let overages = resumed(h.router.overages()).await.unwrap();
+    let (_, overage) = overages.iter().find(|(id, _)| id == "a").unwrap();
     assert_eq!(
         (overage.in_use, overage.source),
         (false, EvidenceSource::Sample),
@@ -1526,6 +1527,7 @@ async fn the_startup_step_records_and_reports_one_sample_per_polled_account() {
         }
     );
     let samples = h.router.samples().await.unwrap();
+    let overages = h.router.overages().await.unwrap();
     for id in ["a", "b"] {
         let (_, sample) = samples.iter().find(|(named, _)| named == id).unwrap();
         assert_eq!(
@@ -1533,7 +1535,7 @@ async fn the_startup_step_records_and_reports_one_sample_per_polled_account() {
             Some(0.125),
             "{id}"
         );
-        let overage = h.router.overage(id).await.unwrap().unwrap();
+        let (_, overage) = overages.iter().find(|(named, _)| named == id).unwrap();
         assert!(!overage.in_use, "{id}");
         assert_eq!(overage.source, EvidenceSource::Sample, "{id}");
         assert_eq!(overage.observed_at, NOW, "{id}");

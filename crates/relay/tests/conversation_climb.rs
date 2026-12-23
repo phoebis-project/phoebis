@@ -2,12 +2,15 @@
 //! sees, for the shapes a conversation's boundaries take across turns, forks, and agents.
 mod common;
 
+use std::time::Duration;
+
 use axum::body::Body;
 use axum::http::Request;
 use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event, Fork};
+use phoebis_routing::{AffinityChain, AffinityRow, ConversationLookup, ConversationQuery};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -107,6 +110,33 @@ async fn settle(h: &Harness) {
     let _ = h.router.pins().await;
 }
 
+/// The affinity row of `hash` once the router's writer wrote it. A boundary's hash names it whichever spelling of the
+/// model the row is filed under.
+async fn row_at(h: &Harness, hash: &str) -> AffinityRow {
+    wait_for(Duration::from_secs(2), || {
+        h.store
+            .load_routing()
+            .unwrap()
+            .affinity
+            .into_iter()
+            .find(|row| row.hash == hash)
+    })
+    .await
+}
+
+/// Whether the conversation climb of the harness's key meets an entry at one of `boundaries`.
+fn climb_meets(h: &Harness, boundaries: &[String]) -> bool {
+    let key = h.store.api_key("desktop").unwrap().unwrap();
+    h.router
+        .conversation(&ConversationQuery {
+            canonical_model: MODEL,
+            key_id: &key.id,
+            key_generation: key.created_at,
+            message_boundaries: boundaries,
+        })
+        .is_some()
+}
+
 /// The fork facts of the request's own observed event, once its response has landed.
 async fn identified(sub: &mut phoebis_bus::Subscriber) -> Fork {
     let events = drain_until_complete(sub).await;
@@ -142,21 +172,16 @@ async fn a_one_hour_static_tier_and_a_five_minute_tail_record_both_lifetimes() {
 
     send(&h, cli_req(&value, &fresh_session())).await;
     identified(&mut sub).await;
-    settle(&h).await;
-    {
-        let map = h.router.affinity();
-        let guard = map.read().unwrap();
-        assert_eq!(
-            guard.entry(MODEL, &static_hash).unwrap().ttl_ms,
-            3_600_000,
-            "the last system block's hour marker is the static tier's"
-        );
-        assert_eq!(
-            guard.entry(MODEL, &tail_hash).unwrap().ttl_ms,
-            300_000,
-            "the last message's marker with no ttl member is the five-minute default"
-        );
-    }
+    assert_eq!(
+        row_at(&h, &static_hash).await.ttl_ms,
+        3_600_000,
+        "the last system block's hour marker is the static tier's"
+    );
+    assert_eq!(
+        row_at(&h, &tail_hash).await.ttl_ms,
+        300_000,
+        "the last message's marker with no ttl member is the five-minute default"
+    );
     up.shutdown().await;
 }
 
@@ -176,10 +201,8 @@ async fn a_one_hour_marker_answered_with_a_five_minute_write_records_five_minute
         .to_string();
     send(&h, cli_req(&value, &fresh_session())).await;
     identified(&mut sub).await;
-    settle(&h).await;
-    let map = h.router.affinity();
     assert_eq!(
-        map.read().unwrap().entry(MODEL, &tail_hash).unwrap().ttl_ms,
+        row_at(&h, &tail_hash).await.ttl_ms,
         300_000,
         "the upstream wrote at five minutes, whatever the marker asked"
     );
@@ -211,10 +234,8 @@ async fn a_mixed_marker_request_with_equal_deepest_ttls_keeps_its_markers_lifeti
         .to_string();
     send(&h, cli_req(&value, &fresh_session())).await;
     identified(&mut sub).await;
-    settle(&h).await;
-    let map = h.router.affinity();
     assert_eq!(
-        map.read().unwrap().entry(MODEL, &tail_hash).unwrap().ttl_ms,
+        row_at(&h, &tail_hash).await.ttl_ms,
         300_000,
         "a request marked at both TTLs keeps each tier's marker"
     );
@@ -242,30 +263,17 @@ async fn a_marker_on_the_tail_alone_records_the_static_boundaries_as_links_witho
 
     send(&h, cli_req(&value, &fresh_session())).await;
     identified(&mut sub).await;
-    settle(&h).await;
-    {
-        let map = h.router.affinity();
-        let guard = map.read().unwrap();
-        let now = h.clock.load(std::sync::atomic::Ordering::SeqCst);
-        let static_entry = guard
-            .entry(MODEL, &static_hash)
-            .expect("the links are always recorded, even without a marker of their own");
-        assert_eq!(
-            static_entry.ttl_ms, 0,
-            "no marker on the static tier confirms no warmth"
-        );
-        assert!(
-            !static_entry.live(now),
-            "an unconfirmed link is never live, so the static tier is never placed by"
-        );
-        let message_entry = guard
-            .entry(MODEL, &tail_hash)
-            .expect("the tail's own marker lands on the message tier");
-        assert_eq!(
-            message_entry.ttl_ms, 300_000,
-            "the tail's marker with no ttl member is the five-minute default"
-        );
-    }
+    // The links are always recorded, even without a marker of their own.
+    assert_eq!(
+        row_at(&h, &static_hash).await.ttl_ms,
+        0,
+        "no marker on the static tier confirms no warmth, so the static tier is never placed by"
+    );
+    assert_eq!(
+        row_at(&h, &tail_hash).await.ttl_ms,
+        300_000,
+        "the tail's marker with no ttl member is the five-minute default"
+    );
     up.shutdown().await;
 }
 
@@ -290,29 +298,25 @@ async fn a_completed_response_lands_its_boundaries_in_the_affinity_map() {
 
     send(&h, cli_req(&value, &fresh_session())).await;
     identified(&mut sub).await;
-    settle(&h).await;
 
-    let account_id = "a";
     let key = h.store.api_key("desktop").unwrap().unwrap();
-    let now = h.clock.load(std::sync::atomic::Ordering::SeqCst);
-    {
-        let map = h.router.affinity();
-        let guard = map.read().unwrap();
-        for boundary in message_boundaries.iter() {
-            let entry = guard
-                .entry(MODEL, boundary)
-                .expect("every message boundary lands in the map");
-            assert_eq!(entry.chain, phoebis_routing::AffinityChain::Message);
-            assert!(entry.live(now));
-            assert_eq!(entry.account_id, account_id);
-            assert_eq!(entry.key_id, key.id);
-            assert_eq!(entry.key_generation, key.created_at);
-        }
-        let static_entry = guard
-            .entry(MODEL, &static_hash)
-            .expect("the static boundary lands too, under the same cache evidence");
-        assert_eq!(static_entry.chain, phoebis_routing::AffinityChain::Static);
+    for boundary in message_boundaries.iter() {
+        let row = row_at(&h, boundary).await;
+        assert_eq!(row.chain, AffinityChain::Message);
+        assert_eq!(
+            (row.written_at, row.ttl_ms),
+            (NOW, 300_000),
+            "warm for five minutes from the answer"
+        );
+        assert_eq!(row.account_id, "a");
+        assert_eq!(row.key_id, key.id);
+        assert_eq!(row.key_generation, key.created_at);
     }
+    assert_eq!(
+        row_at(&h, &static_hash).await.chain,
+        AffinityChain::Static,
+        "the static boundary lands too, under the same cache evidence"
+    );
     up.shutdown().await;
 }
 
@@ -337,36 +341,26 @@ async fn a_rejected_answer_and_a_token_count_record_no_affinity_entry() {
 
     let rejected = body(vec![user("a request the account rejects")]);
     let chains = phoebis_relay::Chains::read(&rejected);
-    let rejected_boundary = chains.message_boundaries[0].clone();
     send(&h, cli_req(&rejected, &fresh_session())).await;
     identified(&mut sub).await;
     settle(&h).await;
-    {
-        let map = h.router.affinity();
-        let guard = map.read().unwrap();
-        assert!(
-            guard.entry(MODEL, &rejected_boundary).is_none(),
-            "a rejected answer continues no conversation"
-        );
-    }
+    assert!(
+        !climb_meets(&h, &chains.message_boundaries),
+        "a rejected answer continues no conversation"
+    );
 
     use phoebis_profile::fixtures::{inference_head, FixtureKind};
     let counted = body(vec![user("a token count of its own content")]);
     let count_chains = phoebis_relay::Chains::read(&counted);
-    let counted_boundary = count_chains.message_boundaries[0].clone();
     let count_bytes = serde_json::to_vec(&counted).unwrap();
     let count_req =
         request_from_fixture(inference_head(FixtureKind::CountApiKey), &count_bytes, KEY);
     send(&h, count_req).await;
     settle(&h).await;
-    {
-        let map = h.router.affinity();
-        let guard = map.read().unwrap();
-        assert!(
-            guard.entry(MODEL, &counted_boundary).is_none(),
-            "a token count writes no cache and records nothing"
-        );
-    }
+    assert!(
+        !climb_meets(&h, &count_chains.message_boundaries),
+        "a token count writes no cache and records nothing"
+    );
     up.shutdown().await;
 }
 
@@ -402,14 +396,8 @@ async fn a_subagents_first_request_identifies_by_its_session_under_its_own_agent
     assert_eq!(pins.len(), 1);
     assert_eq!(pins[0].session_id, "s1", "a pin under its own session");
     assert_eq!(pins[0].agent_id, "sub-1", "a pin under its own agent");
-    {
-        let map = h.router.affinity();
-        let guard = map.read().unwrap();
-        assert!(
-            guard.entry(MODEL, &static_hash).is_some(),
-            "the map holds the subagent's own static boundaries"
-        );
-    }
+    // The answer lands the subagent's own static boundaries.
+    row_at(&h, &static_hash).await;
     up.shutdown().await;
 }
 
@@ -512,28 +500,15 @@ async fn a_quota_probe_names_no_fork_and_leaves_no_content_entry_and_a_fork_need
         "an auxiliary request names no fork, whatever its one message matches"
     );
     settle(&h).await;
-    {
-        let map = h.router.affinity();
-        let guard = map.read().unwrap();
-        assert_eq!(
-            probe_chains.message_boundaries.len(),
-            1,
-            "the probe's one message is one boundary, so the loop below checks something"
-        );
-        for boundary in probe_chains.message_boundaries.iter() {
-            assert!(
-                guard.entry(MODEL, boundary).is_none(),
-                "an auxiliary request's report lands no message boundary"
-            );
-        }
-        let static_entry = guard
-            .entry(MODEL, &probe_chains.static_boundaries[0])
-            .expect("the probe's static boundary lands, a cache of its own");
-        assert_eq!(
-            static_entry.root, "s1",
-            "rooted at the first probe's session, as any static entry of the key is"
-        );
-    }
+    assert_eq!(
+        probe_chains.message_boundaries.len(),
+        1,
+        "the probe's one message is one boundary, so the climb below checks something"
+    );
+    assert!(
+        !climb_meets(&h, &probe_chains.message_boundaries),
+        "an auxiliary request's report lands no message boundary"
+    );
 
     let three = vec![user("one"), assistant("two"), user("three")];
     send(&h, classed(&body(three.clone()), "s1", "main")).await;
@@ -558,6 +533,13 @@ async fn a_quota_probe_names_no_fork_and_leaves_no_content_entry_and_a_fork_need
             fork_depth: Some(3),
         },
         "a conversation that parts after the first answer is a fork at the depth where it parts"
+    );
+    // The stop writes the entries that later answers refreshed in place, so the row is the entry as they left it.
+    h.router.shutdown().await.unwrap();
+    assert_eq!(
+        row_at(&h, &probe_chains.static_boundaries[0]).await.root,
+        "s1",
+        "the probe's static boundary lands, rooted at the first probe's session, as any static entry of the key is"
     );
     up.shutdown().await;
 }
