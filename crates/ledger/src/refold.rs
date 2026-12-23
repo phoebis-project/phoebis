@@ -182,6 +182,13 @@ fn rules_pass(
         return Ok(0);
     }
     let rules: Vec<FoldRule> = targets.iter().map(|rule| rule.rule).collect();
+    if reads_a_request(db, Some(walk.from), after.as_ref())? {
+        let names: Vec<&str> = rules.iter().map(|rule| rule.as_str()).collect();
+        tracing::info!(
+            rules = names.join(","),
+            "re-folding the retained requests that were folded before a fold rule of this build"
+        );
+    }
     walk_pages(after, |after| {
         walk_page(
             db,
@@ -527,6 +534,9 @@ fn pass(
     after: Option<After>,
 ) -> Result<usize, LedgerError> {
     let band = BandPass::new(db, since, cutoff, guard, &source, &target)?;
+    if reads_a_request(db, band.first, after.as_ref())? {
+        tracing::info!("re-folding the retained requests whose prompt-length band can move");
+    }
     walk_pages(after, |after| band.page(after))
 }
 
@@ -799,6 +809,19 @@ fn walk_page(
         tx.commit()?;
         Ok((moved, next))
     })
+}
+
+/// Whether a walk from `from` behind `after` reads a request. A pass asks ahead of its log line, since the first start
+/// on an empty ledger has open rules too and a pass that reads nothing still writes its marks.
+fn reads_a_request(
+    db: &LedgerDb,
+    from: Option<i64>,
+    after: Option<&After>,
+) -> Result<bool, LedgerError> {
+    let Some(from) = from else {
+        return Ok(false);
+    };
+    db.write(|c| Ok(!requests_after(c, from, after, 1)?.is_empty()))
 }
 
 /// The pages of a walk from `after` on, until a page answers no cursor. Answers how many requests moved.

@@ -73,6 +73,9 @@ the first release, 0.1.0.
   the account ([The body edits](relay.md#the-body-edits)). An upstream `400` that names the item still strips it for one
   retry, and the item now goes off for the account only where the retry's answer does not refuse it again. The releases
   up to 0.5.3 turn it off at the first `400`, for each key on the account, until the account's next write or a restart.
+- The first start of a build that walks the retained requests before it opens the listeners names the walk in the log
+  when it starts and, where a request moved, gives the count of the moved requests when it ends, and `phoebis status`
+  gets no answer until then ([Upgrades and renewals](operations.md#upgrades)).
 
 ## 0.5.3
 

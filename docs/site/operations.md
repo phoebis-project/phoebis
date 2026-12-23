@@ -443,6 +443,13 @@ registry a pre-release build wrote with phoebis init`, and the ledger with the s
 sentence under `reading the registry at {path}` or `reading the ledger at {path}`. Returning to an older binary after an
 upgrade therefore means restoring from the backup, not downgrading the binary in place.
 
+The first start of a build can walk the ledger's retained requests before it opens the listeners, to count them again
+under a fold rule that the build adds or under prompt-length thresholds that its price list moves. The log names the
+walk when it starts, in the `info` line `re-folding the retained requests that were folded before a fold rule of this
+build` or `re-folding the retained requests whose prompt-length band can move`. Where a request moved, a second line
+gives the count of the moved requests as `requests` when the walk ends. `phoebis status` gets no answer until the
+listeners are open.
+
 Every configuration block denies unknown keys, so a key the new build does not recognize refuses startup, and running
 `check-config` first catches that before the restart does.
 
