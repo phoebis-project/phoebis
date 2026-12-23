@@ -471,9 +471,8 @@ impl SessionMemory {
         latch.items.insert(item);
     }
 
-    /// The items the account's latch holds. A late 400 for an attempt made under an older row lands nowhere:
-    /// `latch` records the row it was given, and `refused` matches the current row's incarnation and revision
-    /// exactly.
+    /// The items the account's latch holds. A late answer for an attempt made under an older row lands nowhere: `latch`
+    /// records the row it was given, and `refused` matches the current row's incarnation and revision exactly.
     pub fn refused(&self, account: &AccountRow) -> BTreeSet<Injected> {
         let inner = self.inner.lock().unwrap();
         inner
