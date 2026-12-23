@@ -251,19 +251,18 @@ fn steps(
     turn: Option<&JudgedTurn>,
     rng: &mut impl Rng,
 ) -> ControlFlow<SelectResult, SelectResult> {
-    let (
-        PinStep {
-            follows_bound,
-            lapsed,
-            lapsed_holder,
-            own_key,
-            pinned_account,
-            previous_account,
-            row_size,
-            serves,
-        },
-        mut own,
-    ) = walk.read_pin();
+    let (pin_step, mut own) = walk.read_pin();
+    let eligible = walk.eligible_set(&pin_step, &own);
+    let PinStep {
+        follows_bound,
+        lapsed,
+        lapsed_holder,
+        own_key,
+        pinned_account,
+        previous_account,
+        row_size,
+        serves,
+    } = pin_step;
     let Walk {
         snapshot,
         pool,
@@ -279,89 +278,6 @@ fn steps(
     let rec = &mut *walk.rec;
     let writes = &mut *walk.writes;
 
-    // Step 2: the eligible set and the obstacle of everything outside it, each kept with its account id for
-    // the release event and the trace.
-    let mut eligible: Vec<&Candidate> = Vec::new();
-    let mut obstacles: Vec<(String, Obstacle)> = Vec::new();
-    let mut standing = Vec::with_capacity(request.candidates.len());
-    // Where step 1 left no live pin under the request's own key (no row, or one idle past the TTL or left behind by
-    // its pool), the record's Pace figures are a placement's and leave the row out as `choose` does. A live pin's
-    // renewal reads the row as every read other than a placement's own does.
-    let placing_own = own_key.as_ref().filter(|_| own.live().is_none());
-    // A request that reads the lines writes their closes, here ahead of each reader of `closed_at` below, so each
-    // reader of this selection reads one hold. A standing read, the projection and the probe holds write none and
-    // read the closes as the last such selection left them. Nothing below writes what `closed_at` reads ahead of the
-    // booking, so each candidate's close is read once, right behind its note, and each reader takes it from `closes`.
-    let mut closes: Vec<(&str, Option<Closed>)> = Vec::new();
-    if draw == Draw::Lines {
-        for candidate in &request.candidates {
-            let account_id = candidate.account_id.as_str();
-            note_lines(state, snapshot, pool, account_id, window, request.now);
-            let closed = closed_at(state, snapshot, pool, account_id, window, request.now);
-            closes.push((account_id, closed));
-        }
-    }
-    let closed_of = |state: &RoutingState, account_id: &str| {
-        close_of(
-            &closes,
-            state,
-            snapshot,
-            pool,
-            account_id,
-            window,
-            draw,
-            request.now,
-        )
-    };
-    for candidate in &request.candidates {
-        let blocking = state.blocking_cooldown(
-            &candidate.account_id,
-            &request.canonical_model,
-            request.now,
-            request.fast,
-        );
-        let found = obstacle(
-            state,
-            snapshot,
-            pool,
-            &candidate.account_id,
-            blocking,
-            &request.attempted,
-            Some(Priced::of(request)),
-            request.now,
-            request.fallback_ms,
-        );
-        let (facts, limit) = candidate_facts(
-            state,
-            snapshot,
-            pool,
-            request,
-            candidate,
-            window,
-            blocking,
-            found.as_ref(),
-            closed_of(state, &candidate.account_id),
-            placing_own,
-        );
-        rec.candidates.push(facts);
-        rec.horizon_bounds.push(limit);
-        standing.push(
-            Fact::text(
-                "standing",
-                found.as_ref().map_or("eligible", Obstacle::name),
-            )
-            .about(&candidate.account_id),
-        );
-        match found {
-            None => eligible.push(candidate),
-            Some(o) => obstacles.push((candidate.account_id.clone(), o)),
-        }
-    }
-    rec.step(
-        "eligible",
-        if eligible.is_empty() { "none" } else { "match" },
-        standing,
-    );
     // A request of the hold class whose session's pin expired for idleness or a client error released it stays bound to
     // the account that holds the state it references, for as long as the idle row or the lapsed agent's record stands,
     // the pin's last use lies inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no measure shows a second
@@ -372,7 +288,7 @@ fn steps(
         .as_ref()
         .filter(|_| request.portability == Portability::Hold)
         .map(|holder| holder.account_id.as_str());
-    let bound_to = bound.and_then(|account_id| candidate_in(&eligible, account_id));
+    let bound_to = bound.and_then(|account_id| candidate_in(&eligible.set, account_id));
     let credit_unread = request.count
         || request.probe.is_some()
         || follows_bound
@@ -385,12 +301,12 @@ fn steps(
     let credit = credit_candidate(
         request,
         credit_unread,
-        &eligible,
+        &eligible.set,
         own.live().map(|live| live.row.account_id.as_str()),
         state,
         pool,
     );
-    let judged = judged_candidate(state, snapshot, pool, request, turn, &eligible, window);
+    let judged = judged_candidate(state, snapshot, pool, request, turn, &eligible.set, window);
     let directed = bound_to
         .map(|c| (c, BOUND_REASON))
         .or(credit.map(|c| (c, CREDIT_REASON)))
@@ -434,7 +350,10 @@ fn steps(
             ));
         }
         let mut facts = Vec::new();
-        let pinned = obstacles.iter().find(|(id, _)| id == &current.account_id);
+        let pinned = eligible
+            .obstacles
+            .iter()
+            .find(|(id, _)| id == &current.account_id);
         let tried = request.attempted.contains(&current.account_id);
         if let Some((_, o)) = pinned {
             facts.push(Fact::text("obstacle", o.name()));
@@ -457,7 +376,7 @@ fn steps(
             Some(Obstacle::Paused) => Some(PinnedObstacle::Operator),
             // With no sibling to take the probe no pin could move, so the pool's own exhaustion is the truer answer,
             // a cooldown's deadline among it.
-            Some(_) if eligible.is_empty() => None,
+            Some(_) if eligible.set.is_empty() => None,
             // A member this probe tried whose state moved since, as when the attempt's own mark reached the snapshot
             // before this selection, is still the member the probe tried.
             Some(Obstacle::Unready) if tried => Some(PinnedObstacle::Attempted),
@@ -497,8 +416,9 @@ fn steps(
         }),
     ) = (request.portability.is_portable(), own.live())
     {
-        if let Some(candidate) = candidate_in(&eligible, &current.account_id) {
-            let pinned_close = closed_of(state, &current.account_id);
+        if let Some(candidate) = candidate_in(&eligible.set, &current.account_id) {
+            let pinned_close =
+                eligible.closed_of(state, snapshot, pool, request, &current.account_id);
             // Ahead of the read below, which writes the account's entry, so a refused turn writes no entry of the
             // account.
             if let Some(exhaustion) = spent_fence(
@@ -591,7 +511,7 @@ fn steps(
             let own = own_obstacle(state, snapshot, pool, request, account_id);
             Some(fenced(request, account_id, own, rec))
         } else {
-            let closed = closed_of(state, account_id);
+            let closed = eligible.closed_of(state, snapshot, pool, request, account_id);
             spent_fence(
                 state, snapshot, pool, request, account_id, window, closed, rec,
             )
@@ -612,7 +532,7 @@ fn steps(
     // The row a move takes off its source, whose burn, last prompt and compaction mark the new row carries, the mark
     // under a request that does not read it.
     let mut moving: Option<PinRow> = None;
-    let mut selection_set: Vec<&Candidate> = eligible.clone();
+    let mut selection_set: Vec<&Candidate> = eligible.set.clone();
     // The fit reads whose runway breaks the strategy's tie: a move's from its rule's gate, a placement's from the
     // `no_fit` partition, which keeps the reads of the candidates that fit. `choose` reads them for a move or a
     // failed-over request, never for a fresh session.
@@ -676,7 +596,7 @@ fn steps(
             } else {
                 request.fast
             };
-            let closed = closed_of(state, &current.account_id);
+            let closed = eligible.closed_of(state, snapshot, pool, request, &current.account_id);
             let moved = move_of(
                 state,
                 snapshot,
@@ -685,7 +605,7 @@ fn steps(
                 request,
                 &current,
                 &current_key,
-                &eligible,
+                &eligible.set,
                 window,
                 closed,
                 cold,
@@ -805,9 +725,12 @@ fn steps(
         // deadline the pace holds once step 4 has read the account.
         rec.restamp_slow_down(state, current_key, request.now);
         let refused = directed.is_none()
-            && closed_of(state, &current.account_id)
+            && eligible
+                .closed_of(state, snapshot, pool, request, &current.account_id)
                 .is_some_and(|closed| fences_bound(closed.line, pool, request));
-        if let Some(candidate) = candidate_in(&eligible, &current.account_id).filter(|_| !refused) {
+        if let Some(candidate) =
+            candidate_in(&eligible.set, &current.account_id).filter(|_| !refused)
+        {
             if let Some(hold) =
                 renewal_hold(state, snapshot, pool, request, current, current_key, rec)
             {
@@ -873,7 +796,8 @@ fn steps(
             }
             // An account that a refusing line closes too is dropped here alone, since `overage_funds` keeps it out,
             // with its one obstacle in place of the spent one.
-            let refused = closed_of(state, &c.account_id)
+            let refused = eligible
+                .closed_of(state, snapshot, pool, request, &c.account_id)
                 .filter(|closed| refuses(closed.line, pool, request));
             let held = closed_obstacle(
                 state,
@@ -943,7 +867,9 @@ fn steps(
         let refusing = refuses(line, pool, request);
         let mut open: Vec<&Candidate> = Vec::new();
         for c in selection_set.iter().copied() {
-            let Some(closed) = closed_of(state, &c.account_id).filter(|closed| closed.line == line)
+            let Some(closed) = eligible
+                .closed_of(state, snapshot, pool, request, &c.account_id)
+                .filter(|closed| closed.line == line)
             else {
                 open.push(c);
                 continue;
@@ -1082,7 +1008,9 @@ fn steps(
                             &c.account_id,
                             window,
                             request.now,
-                        ) && closed_of(ctx.state, &c.account_id).is_none())
+                        ) && eligible
+                            .closed_of(ctx.state, snapshot, pool, request, &c.account_id)
+                            .is_none())
                 });
             let (fit, runway_ms, binding) = if let Some(word) = closed {
                 (word, None, None)
@@ -1184,7 +1112,7 @@ fn steps(
             window,
             own_key.as_ref(),
             &allowances,
-            &closes,
+            &eligible.closes,
             &verdicts,
             rec,
         ),
@@ -1229,7 +1157,8 @@ fn steps(
             rng,
             rec,
         ) else {
-            let (pinned, others): (Vec<_>, Vec<_>) = obstacles
+            let (pinned, others): (Vec<_>, Vec<_>) = eligible
+                .obstacles
                 .into_iter()
                 .chain(spent_deadlines)
                 .partition(|(id, _)| Some(id) == pinned_account.as_ref());
@@ -1489,7 +1418,8 @@ fn steps(
         }
         handed
     });
-    let mut trace_skipped: Vec<Skipped> = obstacles
+    let mut trace_skipped: Vec<Skipped> = eligible
+        .obstacles
         .iter()
         .map(|(account_id, o)| Skipped {
             account_id: account_id.clone(),
@@ -1581,6 +1511,39 @@ struct PinStep {
     previous_account: Option<String>,
     row_size: Option<(String, PreviousRow)>,
     serves: bool,
+}
+
+/// What step 2 read of the candidates.
+struct Eligible<'a> {
+    /// The candidates that no obstacle holds off.
+    set: Vec<&'a Candidate>,
+    /// The obstacle of each other candidate.
+    obstacles: Vec<(String, Obstacle)>,
+    /// The close of each candidate as the selection read it once, empty for a request that reads no line.
+    closes: Vec<(&'a str, Option<Closed>)>,
+}
+
+impl Eligible<'_> {
+    /// The close of `account_id` for `request`, as `close_of` reads it.
+    fn closed_of(
+        &self,
+        state: &RoutingState,
+        snapshot: &RegistrySnapshot,
+        pool: &PoolRow,
+        request: &SelectRequest,
+        account_id: &str,
+    ) -> Option<Closed> {
+        close_of(
+            &self.closes,
+            state,
+            snapshot,
+            pool,
+            account_id,
+            window_for(&request.canonical_model),
+            Draw::of(request),
+            request.now,
+        )
+    }
 }
 
 impl<'a> Walk<'a, '_> {
@@ -1832,6 +1795,99 @@ impl<'a> Walk<'a, '_> {
             serves,
         };
         (step, own)
+    }
+
+    /// Step 2: the eligible set and the obstacle of everything outside it, each kept with its account id for the
+    /// release event and the trace.
+    fn eligible_set(&mut self, pin_step: &PinStep, own: &Own) -> Eligible<'a> {
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            window,
+            draw,
+            ..
+        } = *self;
+        let state = &mut *self.state;
+        let rec = &mut *self.rec;
+        let mut standing = Vec::with_capacity(request.candidates.len());
+        // Where step 1 left no live pin under the request's own key (no row, or one idle past the TTL or left behind
+        // by its pool), the record's Pace figures are a placement's and leave the row out as `choose` does. A live
+        // pin's renewal reads the row as every read other than a placement's own does.
+        let placing_own = pin_step.own_key.as_ref().filter(|_| own.live().is_none());
+        // A request that reads the lines writes their closes, here ahead of each reader of `closed_at`, so each reader
+        // of this selection reads one hold. A standing read, the projection and the probe holds write none and read
+        // the closes as the last such selection left them. Nothing behind this loop writes what `closed_at` reads
+        // ahead of the booking, so each candidate's close is read once, right behind its note, and each reader takes
+        // it from `closes`.
+        let mut closes: Vec<(&'a str, Option<Closed>)> = Vec::new();
+        if draw == Draw::Lines {
+            for candidate in &request.candidates {
+                let account_id = candidate.account_id.as_str();
+                note_lines(state, snapshot, pool, account_id, window, request.now);
+                let closed = closed_at(state, snapshot, pool, account_id, window, request.now);
+                closes.push((account_id, closed));
+            }
+        }
+        let mut eligible = Eligible {
+            set: Vec::new(),
+            obstacles: Vec::new(),
+            closes,
+        };
+        for candidate in &request.candidates {
+            let blocking = state.blocking_cooldown(
+                &candidate.account_id,
+                &request.canonical_model,
+                request.now,
+                request.fast,
+            );
+            let found = obstacle(
+                state,
+                snapshot,
+                pool,
+                &candidate.account_id,
+                blocking,
+                &request.attempted,
+                Some(Priced::of(request)),
+                request.now,
+                request.fallback_ms,
+            );
+            let (facts, limit) = candidate_facts(
+                state,
+                snapshot,
+                pool,
+                request,
+                candidate,
+                window,
+                blocking,
+                found.as_ref(),
+                eligible.closed_of(state, snapshot, pool, request, &candidate.account_id),
+                placing_own,
+            );
+            rec.candidates.push(facts);
+            rec.horizon_bounds.push(limit);
+            standing.push(
+                Fact::text(
+                    "standing",
+                    found.as_ref().map_or("eligible", Obstacle::name),
+                )
+                .about(&candidate.account_id),
+            );
+            match found {
+                None => eligible.set.push(candidate),
+                Some(o) => eligible.obstacles.push((candidate.account_id.clone(), o)),
+            }
+        }
+        rec.step(
+            "eligible",
+            if eligible.set.is_empty() {
+                "none"
+            } else {
+                "match"
+            },
+            standing,
+        );
+        eligible
     }
 }
 

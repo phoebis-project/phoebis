@@ -5936,8 +5936,8 @@ fn move_at(
 }
 
 /// The members of `pool` that no obstacle holds off for `model` at the lane speed `fast` names, with no account
-/// attempted: the set `run` builds for a pin's own next request at its first attempt. No request stands behind a
-/// standing, so the instant and the fallback are the read's own.
+/// attempted: the set `eligible_set` builds for a pin's own next request at its first attempt. No request stands behind
+/// a standing, so the instant and the fallback are the read's own.
 pub(crate) fn standing_eligible(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
