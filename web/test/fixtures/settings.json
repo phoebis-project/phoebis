@@ -4,7 +4,7 @@
     "about": {
       "build": "0123456789abcdef0123456789abcdef01234567",
       "profile": "claude-code-2.1.352-linux-x64",
-      "version": "0.5.4"
+      "version": "0.5.5"
     },
     "api_prices": {
       "effective": "2026-10-08",

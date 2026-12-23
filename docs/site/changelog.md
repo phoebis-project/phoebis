@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.5.5
 
 - `GET /admin/settings` answers no member `access`, and neither does the `settings` object of `phoebis status --json`
   ([API reference](api-reference.md)), where the releases up to 0.5.4 answer `access.admin_configured`, which reads
