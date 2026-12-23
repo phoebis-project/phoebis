@@ -31708,7 +31708,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       ok:
         (horizon?.getAttribute('title') ?? '') === "The session is parked on a scheduled wakeup further away than the pool's horizon, so the recipe is held. Probing resumes once the wake is within the horizon while the entry is still warm, and the recipe ends as expired when the entry's TTL passes." &&
         horizon?.classList.contains('badge--warning') === true &&
-        (parked?.getAttribute('title') ?? '') === "The pool's parked ceiling ran out while the session waited on a background command or a subagent, so the retained prompt was discarded. The next real request starts a new recipe." &&
+        (parked?.getAttribute('title') ?? '') === "The pool's parked ceiling ran out while the session waited on a background command or a subagent, or while a subagent was busy, so the retained prompt was discarded. The next real request starts a new recipe." &&
         parked?.classList.contains('badge--warning') === true,
       missing: [horizon?.getAttribute('title') ?? 'no horizon badge', parked?.getAttribute('title') ?? 'no parked limit badge'],
     });

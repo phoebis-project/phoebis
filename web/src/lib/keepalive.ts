@@ -118,7 +118,7 @@ export const CAUSE_HINT: Record<RecipeCause, string> = {
   no_probe_cache_evidence: "The last probe's answer showed no cache read or write. The next attempt is scheduled on the retry ladder before the entry expires.",
   opted_out: "The session's key permits no cache warming, so the request was not kept.",
   overage: 'The account is on extra usage and the pool policy skips probes there.',
-  parked_limit: "The pool's parked ceiling ran out while the session waited on a background command or a subagent, so the retained prompt was discarded. The next real request starts a new recipe.",
+  parked_limit: "The pool's parked ceiling ran out while the session waited on a background command or a subagent, or while a subagent was busy, so the retained prompt was discarded. The next real request starts a new recipe.",
   partial_cache_coverage: 'The last probe read only part of the prefix and wrote the rest, so it did not keep the whole entry warm.',
   paused: 'The pinned account is paused or has left the registry, so nothing probes this session.',
   pin_moved: "The session's pin stands on another account than the one that holds the recipe's cache entry. Probing resumes at its next real request.",
