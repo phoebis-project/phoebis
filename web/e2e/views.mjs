@@ -3927,10 +3927,10 @@ async function settingsOrder(theme) {
 
 /**
  * About's three retention lines drawn in the style of the lines around them: the label's type and ink, the value's ink
- * and the row's height of the Storage path line above, and the label's and the value's type and ink of the Reset warning
- * line below. A path line draws its value in the mono face, so the value's type is compared with the Reset warning
- * line's, whose value is not a path. In the 720 px strip and at 400 px the types and inks are read again, with the
- * label column at most half the list's width.
+ * and the row's height of the Storage path line above, and the label's and the value's type and ink of the Reset
+ * warning line below. A path line draws its value in the mono face, so the value's type is compared with the Reset
+ * warning line's, whose value is not a path. In the 720 px strip and at 400 px the types and inks are read again, with
+ * the label column at most half the list's width.
  */
 async function settingsRetentionLines(theme) {
   const reading = () => page.evaluate(() => {

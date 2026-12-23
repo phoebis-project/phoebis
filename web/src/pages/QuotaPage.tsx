@@ -203,8 +203,8 @@ function QuotaCard({ account, snapshot, now, refreshing, refreshHint, onRefreshe
   const [readingResets, setReadingResets] = useState(false);
   const openResets = async () => {
     setReadingResets(true);
-    // The stored block stands in where the fresh read fails, so the click gets an answer. A 401 has drawn the login over
-    // the page by then, and a dialog that opens behind it would stand above it and hold it inert.
+    // The stored block stands in where the fresh read fails, so the click gets an answer. A 401 has drawn the login
+    // over the page by then, and a dialog that opens behind it would stand above it and hold it inert.
     const read = await api.readLimitResets(account.id).catch((e: unknown): LimitResetsRead | null => (isUnauthorized(e) ? null : { error: messageOf(e), limitResets: account.limitResets }));
     setReadingResets(false);
     if (read === null) return;

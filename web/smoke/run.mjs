@@ -1957,8 +1957,8 @@ const quotaSection = async (page, label) => {
 const quotaListed = (a) => a.kind === 'oauth' && a.status !== 'reauth_required' && a.status !== 'unpaired' && a.planEndedAt === null;
 let quotaStoryCount;
 await forView('/quota', async () => {
-  // Ahead of the block below, whose uses leave nightly's reset on a cooldown. The read's 401 draws the login, and a reset
-  // dialog that opened behind it on nightly's stored grants would stand above it.
+  // Ahead of the block below, whose uses leave nightly's reset on a cooldown. The read's 401 draws the login, and a
+  // reset dialog that opened behind it on nightly's stored grants would stand above it.
   const page = await mount('/quota', { now: CLOCK_ORIGIN });
   const { readLimitResets } = api;
   api.readLimitResets = () => call('POST', '/admin/accounts/nightly/limit-resets/read', undefined, { report: 'quiet' });
