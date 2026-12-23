@@ -413,17 +413,12 @@ fn rewrite_cache_ttl(
         add_top_level_cache_control(body, ttl);
         return Ok((true, false));
     }
-    let markers = spans
-        .into_iter()
-        .map(|(start, end)| {
+    let mut edits = Vec::new();
+    let mut edited_len = body.len();
+    for (start, end) in spans {
+        let marker =
             serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(&body[start..end])
-                .map(|marker| (start, end, marker))
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| RelayError::BodyShape(BodyMember::CacheControl))?;
-    let mut changed = false;
-    // Last to first so an earlier span's offsets still hold after a later one is spliced.
-    for (start, end, marker) in markers.into_iter().rev() {
+                .map_err(|_| RelayError::BodyShape(BodyMember::CacheControl))?;
         if marker.get("type").and_then(serde_json::Value::as_str) != Some("ephemeral") {
             continue;
         }
@@ -446,11 +441,23 @@ fn rewrite_cache_ttl(
         }
         let rewritten = serde_json::to_string(&rebuilt).expect("a map serializes");
         if rewritten.as_bytes() != &body[start..end] {
-            body.splice(start..end, rewritten.into_bytes());
-            changed = true;
+            edited_len = edited_len - (end - start) + rewritten.len();
+            edits.push((start, end, rewritten));
         }
     }
-    Ok((changed, true))
+    if edits.is_empty() {
+        return Ok((false, true));
+    }
+    let mut edited = Vec::with_capacity(edited_len);
+    let mut copied = 0;
+    for (start, end, rewritten) in edits {
+        edited.extend_from_slice(&body[copied..start]);
+        edited.extend_from_slice(rewritten.as_bytes());
+        copied = end;
+    }
+    edited.extend_from_slice(&body[copied..]);
+    *body = edited;
+    Ok((true, true))
 }
 
 /// The top-level `cache_control` member for a body with no marker anywhere, placed as `insert_diagnostics` places
