@@ -7122,6 +7122,13 @@ struct JudgedTurn {
     pin: Option<(PinRef, String, u64)>,
 }
 
+/// Records each rung of the placement as `none` for `reason`, for a landing that walks none of them.
+fn rungs_none(rec: &mut Recorder, reason: &'static str) {
+    for rung in ["rung:content", "rung:with_main", "rung:static"] {
+        rec.step(rung, "none", vec![Fact::text("reason", reason)]);
+    }
+}
+
 /// A fresh request with no live pin lands where its prefix is already warm: the deepest message boundary on an entry
 /// whose writer sent the request's static chain, or that keeps none (rung 3, always, bypassing the cap as a pin renewal
 /// does, since a tail match is the conversation's own account), or else, behind the class knob, the parent agent's pin
@@ -7153,9 +7160,7 @@ fn placement_of<'a>(
         rec.step(rung, "none", vec![Fact::text("reason", reason)]);
     };
     if request.count {
-        for rung in ["rung:content", "rung:with_main", "rung:static"] {
-            none(rec, rung, "count");
-        }
+        rungs_none(rec, "count");
         return None;
     }
     let now = request.now;
