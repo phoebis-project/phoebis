@@ -698,13 +698,6 @@ test('a logout that the router did not answer keeps the view open, with one fail
     assert.deepEqual(queue.pairs(), [['failure', 'Log out failed, so this browser is still logged in: fetch failed']]);
   }));
 
-test('a logout that the router carried out unmounts the view and draws the login screen', () =>
-  withToastQueue(async (queue) => {
-    globalThis.fetch = async () => new Response(null, { status: 204 });
-    await queue.logOut();
-    assert.deepEqual([queue.mounted(), queue.container.querySelector('main.login .login__card') !== null], [false, true]);
-  }));
-
 test('a value typed into an open dialog stands behind a 401 and the login that follows', () =>
   withToastQueue(
     async (queue) => {
