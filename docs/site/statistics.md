@@ -39,7 +39,7 @@ A `ledger_gap` event names one of these reasons:
 | `capture_budget` | Past the 64 MiB capture budget, the largest capture, the oldest among equals, gave up its bodies. |
 | `chunk_dropped` | The completion counted more published chunks than arrived, so the tail was dropped at the bus. |
 | `chunk_skipped` | An interior chunk of a capture was dropped at the bus, and the capture is truncated from there on. |
-| `expired` | The completion never reached the ledger within the 15-minute in-flight window. |
+| `expired` | The completion never reached the ledger within the 35-minute in-flight window. |
 | `in_flight_cap` | The 16,384 requests in flight were reached, and the oldest entry was evicted to make room. |
 | `poison` | A record without money failed on its own row after its batch's retries and was dropped. A priced one is parked instead and counted in `phoebis_ledger_parked_priced_total`. |
 
