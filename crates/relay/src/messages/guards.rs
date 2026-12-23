@@ -203,19 +203,11 @@ impl HeadGuard {
         self.report(at);
     }
 
-    /// The leg hands the request to another leg: the entry reads `false` until that leg's answer is final, and the
-    /// drop reports this leg's end without reading `true`.
+    /// The leg hands the request to another leg: the entry stays `false` until that leg's answer is final, and the
+    /// drop reports this leg's end without writing `true`.
     pub(super) fn goes_on(&mut self) {
         if matches!(self.state, HeadState::Waiting) {
             self.state = HeadState::HandedOn;
-        }
-        if let Some(sender) = self
-            .heads
-            .lock()
-            .expect(HEADS_POISONED)
-            .get(&self.request_id)
-        {
-            sender.send_if_modified(|answered| std::mem::replace(answered, false));
         }
     }
 

@@ -2818,7 +2818,7 @@ async fn the_first_requests_retry_in_place_keeps_its_waiters_until_the_retrys_he
 }
 
 #[tokio::test]
-async fn the_forks_commit_alone_releases_the_waiter_and_an_error_event_releases_it_too() {
+async fn the_forks_commit_alone_releases_the_waiter_and_a_failover_leaves_it_waiting() {
     // The fork's commit, with the clock standing under the bound.
     let up = FakeUpstream::start(vec![]).await;
     up.add_credential_rule(B, "/v1/messages", json_200());
@@ -2851,7 +2851,8 @@ async fn the_forks_commit_alone_releases_the_waiter_and_an_error_event_releases_
     up.shutdown().await;
     drop(h);
 
-    // An error event ahead of `message_start` on the fork's leg: the fork fails over to c, and so does the turn.
+    // An error event ahead of `message_start` on the fork's leg: the fork fails over to c, whose answer the gate holds
+    // back, and the turn goes to c behind that answer.
     let up = FakeUpstream::start(vec![]).await;
     let far = (NOW + 22_000) / 1_000 + 10 * 3_600;
     let rejected = json_429_unified(far, "five_hour");
@@ -2876,6 +2877,7 @@ async fn the_forks_commit_alone_releases_the_waiter_and_an_error_event_releases_
         },
     );
     up.add_credential_rule(C, "/v1/messages", json_200());
+    up.push_credential_rule(C, "/v1/messages", Respond::Gated(Box::new(json_200())));
     let h = moved_harness(&up, &[oauth("a", A, 0), oauth("b", B, 1), oauth("c", C, 2)]).await;
     let mut events = h.router.subscribe_events();
     tokio::time::pause();
@@ -2912,14 +2914,18 @@ async fn the_forks_commit_alone_releases_the_waiter_and_an_error_event_releases_
     assert_eq!(hold.waits_for.as_deref(), Some(fork_id.as_str()));
     tokio::time::sleep(Duration::from_millis(500)).await;
     still_held(&up, &turn, 2);
+    up.release_one().await;
+    // The error event fails the fork over, so its leg on b answers nothing and the turn waits for the fork's next
+    // leg. The count is a lower bound, so a turn that went out early fails in `still_held` rather than in this wait.
+    wait_for(Duration::from_secs(5), || (posts(&up) >= 3).then_some(())).await;
+    tokio::time::sleep(2 * TICK).await;
+    still_held(&up, &turn, 3);
     up.release();
     let released = tokio::time::Instant::now();
     let turn = answered(turn).await;
-    // The error event fails the fork over, so its leg on b answers nothing and the turn waits for the fork's next
-    // leg, which c answers at once.
     assert!(
         released.elapsed() <= TICK,
-        "the turn goes out within a tick of the error event"
+        "the turn goes out within a tick of the fork's answer on c"
     );
     let fork = answered(fork).await;
     let waits = waits_of(&turn);
