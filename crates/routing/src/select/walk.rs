@@ -1307,7 +1307,7 @@ fn steps(
                 ctx,
                 pool,
                 &chosen.account_id,
-                request,
+                request.fit(),
                 figures,
                 tier,
                 request.now,
@@ -1356,7 +1356,13 @@ fn steps(
             .or(expired.as_ref().and_then(|key| state.pin(key)));
         if request.agent_id == MAIN_AGENT {
             let ctx = ReadContext::new(state, snapshot, affinity);
-            let write = rewrite_write(ctx, request, figures, Some(&chosen.account_id), request.now);
+            let write = rewrite_write(
+                ctx,
+                request.fit(),
+                figures,
+                Some(&chosen.account_id),
+                request.now,
+            );
             let dropped =
                 |model: &str, account: &str, sums: &BTreeMap<String, ThinkingSum>, zeroed| {
                     dropped_thinking(

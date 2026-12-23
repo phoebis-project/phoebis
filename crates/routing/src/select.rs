@@ -206,6 +206,40 @@ impl SelectRequest {
     pub(crate) fn at_cap(&self) -> bool {
         self.held_out && !self.dialed
     }
+
+    /// The facts of the request that the fit read takes.
+    pub(crate) fn fit(&self) -> FitRequest<'_> {
+        FitRequest {
+            model: &self.canonical_model,
+            entrypoint: self.entrypoint.as_deref(),
+            lane: &self.lane,
+            static_boundaries: &self.static_boundaries,
+            body_tokens: self.body_tokens,
+            classifier: self.classifier,
+            carries_conversation: carries_conversation(self),
+            reads_mark: reads_mark(self),
+        }
+    }
+}
+
+/// What the fit read takes of a request: the facts that price its rewrite and its burn.
+#[derive(Clone, Copy)]
+pub(crate) struct FitRequest<'a> {
+    /// `canonical_model`, which names the windows that the request draws.
+    pub model: &'a str,
+    /// The regime that the rewrite and a fresh session's burn price under.
+    pub entrypoint: Option<&'a str>,
+    /// The cache lane and the static chain, which name the prefix that a destination holds warm.
+    pub lane: &'a str,
+    pub static_boundaries: &'a [String],
+    /// The relay's estimate of the body's prompt tokens.
+    pub body_tokens: u64,
+    /// The client's classifier call, whose body prices no rewrite.
+    pub classifier: bool,
+    /// What `carries_conversation` answers for the request.
+    pub carries_conversation: bool,
+    /// What `reads_mark` answers for the request.
+    pub reads_mark: bool,
 }
 
 /// The account that issued a fallback credit token, under the incarnation that answered the refusal: a holder created
@@ -1165,14 +1199,14 @@ fn budget_counts(
 fn prompt_size(
     ctx: ReadContext<'_>,
     pin: &PinRow,
-    request: &SelectRequest,
+    request: FitRequest<'_>,
     destination: Option<&str>,
     now: i64,
 ) -> u64 {
     // A helper call carries its own static chain and lane, not the conversation's, so the pin's boundary and lane name
     // the prefix that its move leaves out.
-    let (chain, lane): (&[String], &str) = if carries_conversation(request) {
-        (&*request.static_boundaries, request.lane.as_str())
+    let (chain, lane): (&[String], &str) = if request.carries_conversation {
+        (request.static_boundaries, request.lane)
     } else {
         (pin.static_hash.as_slice(), pin.lane.as_str())
     };
@@ -1180,7 +1214,9 @@ fn prompt_size(
     if pin.last_input_tokens == 0 {
         return request.body_tokens.saturating_sub(held);
     }
-    let size = if confirms_compaction(pin, request) {
+    // A round reads another pin through the request `pin_request` shapes for it, which carries no class, so the round
+    // takes each other marked pin as stored.
+    let size = if pin.compacted && request.reads_mark {
         request.body_tokens
     } else {
         pin.last_input_tokens
@@ -1200,7 +1236,7 @@ fn prompt_size(
 /// holder in `ctx.snapshot` holds live for the request's model on `lane`, 0 with no destination.
 fn held_prefix(
     ctx: ReadContext<'_>,
-    request: &SelectRequest,
+    request: FitRequest<'_>,
     chain: &[String],
     lane: &str,
     destination: Option<&str>,
@@ -1208,7 +1244,7 @@ fn held_prefix(
 ) -> u64 {
     destination.map_or(0, |destination| {
         ctx.affinity.static_held(
-            &request.canonical_model,
+            request.model,
             chain,
             lane,
             destination,
@@ -1253,14 +1289,14 @@ fn dropped_thinking(
 }
 
 /// Whether `request` can read a compaction mark: a request of the class `main` or `subagent` that is no probe and no
-/// token count. The one test of the request that `confirms_compaction` makes for a row and `zeroes_on` for a record.
+/// token count. The one test of the request that `confirms_compaction` and `prompt_size` make for a row and `zeroes_on`
+/// for a record.
 fn reads_mark(request: &SelectRequest) -> bool {
     is_turn_class(request.request_class.as_deref()) && request.probe.is_none() && !request.count
 }
 
 /// Whether `row` carries the compaction mark and `request` reads it: a request of the class `main` or `subagent` that
-/// is no probe and no token count. A round reads another pin through the request `pin_request` shapes for it, which
-/// carries no class, so the round takes each other marked pin as stored.
+/// is no probe and no token count.
 fn confirms_compaction(row: &PinRow, request: &SelectRequest) -> bool {
     row.compacted && reads_mark(request)
 }
@@ -1346,7 +1382,7 @@ pub(crate) fn handed_sums(
 /// `destination` where the caller knows it. The gate's booking and the pick's figure price the same tokens through it.
 pub(crate) fn rewrite_write(
     ctx: ReadContext<'_>,
-    request: &SelectRequest,
+    request: FitRequest<'_>,
     figures: Figures<'_>,
     destination: Option<&str>,
     now: i64,
@@ -1372,8 +1408,8 @@ pub(crate) fn rewrite_write(
             body.saturating_sub(held_prefix(
                 ctx,
                 request,
-                &request.static_boundaries,
-                &request.lane,
+                request.static_boundaries,
+                request.lane,
                 destination,
                 now,
             )),
@@ -1410,7 +1446,7 @@ pub(crate) fn pin_figures<'a>(
     ctx: ReadContext<'_>,
     pool: &PoolRow,
     account_id: &str,
-    request: &'a SelectRequest,
+    request: FitRequest<'a>,
     figures: Figures<'a>,
     tier: &str,
     now: i64,
@@ -1420,7 +1456,7 @@ pub(crate) fn pin_figures<'a>(
     Option<&'a str>,
 ) {
     let share = ctx.state.share();
-    let model = request.canonical_model.as_str();
+    let model = request.model;
     let average_ms = burn_average_ms(pool);
     let write = rewrite_write(ctx, request, figures, Some(account_id), now);
     let priced = |window: &str, entrypoint: Option<&str>, p: &PinRow| {
@@ -1431,23 +1467,14 @@ pub(crate) fn pin_figures<'a>(
     let regime = match figures {
         Figures::Pin(pin) | Figures::Replaced(pin) => pin.entrypoint.as_deref(),
         Figures::FailedOver(failed_over) => failed_over.row.entrypoint.as_deref(),
-        Figures::Fresh(_) | Figures::LeftBehind(_) | Figures::Lapsed(..) => {
-            request.entrypoint.as_deref()
-        }
+        Figures::Fresh(_) | Figures::LeftBehind(_) | Figures::Lapsed(..) => request.entrypoint,
     };
     let mut rewrite = BTreeMap::new();
     let mut burn = BTreeMap::new();
     for window in ctx.state.plan_windows_held(account_id, model) {
         // Nothing priced, or a share of nothing, is nothing to book.
         if let Some(share) = share
-            .price(
-                window,
-                request.entrypoint.as_deref(),
-                tier,
-                model,
-                write,
-                now,
-            )
+            .price(window, request.entrypoint, tier, model, write, now)
             .filter(|s| *s > 0.0)
         {
             rewrite.insert(window.to_string(), share);
@@ -3484,7 +3511,16 @@ pub(crate) fn fit_of(
     own: Option<&PinKey>,
 ) -> FitRead {
     fit_read(
-        ctx, pool, request, figures, candidate, planned, now, judge, own, false,
+        ctx,
+        pool,
+        request.fit(),
+        figures,
+        candidate,
+        planned,
+        now,
+        judge,
+        own,
+        false,
     )
 }
 
@@ -3494,7 +3530,7 @@ pub(crate) fn fit_of(
 fn fit_read(
     ctx: ReadContext<'_>,
     pool: &PoolRow,
-    request: &SelectRequest,
+    request: FitRequest<'_>,
     figures: Figures<'_>,
     candidate: &str,
     planned: &[Reservation],
@@ -3520,10 +3556,10 @@ fn fit_read(
     };
     // Each answer words every window the model draws that the account holds a reading of.
     let held = || {
-        plan_windows(&request.canonical_model)
+        plan_windows(request.model)
             .filter(move |window| ctx.state.predicted(candidate, window, now).is_some())
     };
-    let judged = window_for(&request.canonical_model);
+    let judged = window_for(request.model);
     let closed_or = |window: &'static str, word: FitWord| {
         if spent_reading(ctx.state, candidate, window, now).is_some() {
             return FitWord::Spent;
@@ -3633,10 +3669,7 @@ fn fit_read(
     // The same two lists for the runway to 1.0, which the third rung ranks a `least_bad` member by.
     let mut walls: Vec<(&str, i64, bool)> = Vec::new();
     let mut walls_shown: Vec<(&str, i64, bool)> = Vec::new();
-    for window in ctx
-        .state
-        .plan_windows_held(candidate, &request.canonical_model)
-    {
+    for window in ctx.state.plan_windows_held(candidate, request.model) {
         let Some(projection) = projections.get(window) else {
             if judge == Judge::Move {
                 unread = true;
@@ -3754,10 +3787,11 @@ fn fit_read(
 
 /// The fit a fresh placement reads on `candidate` at `now` for a request on `model` that prices no rewrite, over the
 /// pool's fresh prior `prior` (`fresh_prior`'s rows, read once for the pool): the entry of one regime in the list of
-/// fits that the pools route answers for a member. The request carries no pin, no body, no failover entry, no
-/// classifier, probe, count or fast mark and no candidates, so the read is the gate's own for a fresh session on the
-/// windows `model` draws. The prior prices under the regime that `entrypoint` names, the base one for `None`. `memo`
-/// holds the candidate's demand projection, which reads the same for every model and regime of one ask.
+/// fits that the pools route answers for a member. The fit request states `model` and `entrypoint`, an empty lane and
+/// static chain, no body tokens, no classifier call, and a request that carries the conversation and reads no
+/// compaction mark, so the read is the gate's own for a fresh session on the windows `model` draws. The prior prices
+/// under the regime that `entrypoint` names, the base one for `None`. `memo` holds the candidate's demand projection,
+/// which reads the same for every model and regime of one ask.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fresh_fit(
     state: &RoutingState,
@@ -3771,47 +3805,16 @@ pub(crate) fn fresh_fit(
     now: i64,
     memo: &ProjectionMemo,
 ) -> FitRead {
-    // Every member is written out, as `standing_request` writes them, so a member the type gains states its value here.
-    let request = SelectRequest {
-        request_id: String::new(),
-        attempt: 0,
-        seq: 0,
-        key_id: String::new(),
-        key_generation: 0,
-        agent_id: String::new(),
-        session_id: String::new(),
-        canonical_model: model.to_string(),
-        folded_model: model.to_string(),
-        candidates: Vec::new(),
-        portability: Portability::Hold,
-        bind_cause: None,
-        credit_account: None,
-        attempted: Vec::new(),
-        now,
-        received_at: now,
-        fallback_ms: 0,
-        revision: 0,
-        probe: None,
-        count: false,
-        request_class: None,
-        context_compacted: false,
-        boundaries: Arc::from([]),
-        client: ClientClass::Other,
-        entrypoint: entrypoint.map(String::from),
-        static_boundaries: Arc::from([]),
-        marker: false,
-        parent_agent_id: None,
-        holds: Vec::new(),
-        failed_over: None,
-        pin_ended: false,
-        keepalive_stopped: false,
-        dialed: false,
-        held_out: false,
-        lane: String::new(),
-        fast: false,
-        classifier: false,
+    // Every member is written out, so a member the type gains states its value here.
+    let request = FitRequest {
+        model,
+        entrypoint,
+        lane: "",
+        static_boundaries: &[],
         body_tokens: 0,
-        effort: None,
+        classifier: false,
+        carries_conversation: true,
+        reads_mark: false,
     };
     let ctx = ReadContext {
         memo: Some(memo),
@@ -3820,7 +3823,7 @@ pub(crate) fn fresh_fit(
     fit_read(
         ctx,
         pool,
-        &request,
+        request,
         Figures::Fresh(prior),
         candidate,
         &[],
@@ -5604,8 +5607,8 @@ pub(crate) fn standing_request(pin: &PinRow, now: i64) -> SelectRequest {
 
 /// The request a lapsed agent's record is read by at `now` for the agent's next request, shaped from the facts the
 /// record keeps: its key and generation, its session, agent and model, and its last prompt as the body's size. The
-/// record keeps no lane and no entrypoint, so the request runs on the standard lane, an empty one that is not fast as
-/// `fresh_fit`'s, under no entrypoint, and every other member reads empty.
+/// record keeps no lane and no entrypoint, so the request runs on the standard lane, empty as `fresh_fit`'s and not
+/// fast, under no entrypoint, and every other member reads empty.
 pub(crate) fn lapsed_request(record: &LapsedAgentRow, now: i64) -> SelectRequest {
     // Every member is written out, as `standing_request` writes them, so a member the type gains states its value here.
     SelectRequest {
@@ -5772,8 +5775,9 @@ pub(crate) fn move_read(
     let unpriced_drop = priced_as_output.is_some() && weighed.is_none();
     let drop_size = weighed.map(|(size, _)| size);
     let drop_cost = weighed.map(|(_, cost)| cost);
-    let sized = prompt_size(ctx, pin, req, destination, now);
-    let size = (prompt_size(ctx, pin, req, None, now) > 0)
+    let fit = req.fit();
+    let sized = prompt_size(ctx, pin, fit, destination, now);
+    let size = (prompt_size(ctx, pin, fit, None, now) > 0)
         .then(|| (sized as f64 + drop_size.unwrap_or(0.0)).max(1.0));
     // A priced zero stays, since a move whose destination holds the whole rewrite costs nothing. A model with no weight
     // reads none from the pricer, and a pin with no prompt size holds no rewrite to price.
@@ -6430,7 +6434,7 @@ fn shed_round(
             ctx,
             pool,
             &destination,
-            &req,
+            req.fit(),
             Figures::Pin(p),
             destination_tier,
             now,
@@ -6438,7 +6442,7 @@ fn shed_round(
         read.runway_ms = runway_ms;
         let model = req.canonical_model.as_str();
         // The record shows the Pro-week figure of the write alone, one unit for every pin.
-        let write = rewrite_write(ctx, &req, Figures::Pin(p), Some(&destination), now);
+        let write = rewrite_write(ctx, req.fit(), Figures::Pin(p), Some(&destination), now);
         read.rewrite = ctx
             .state
             .share()
