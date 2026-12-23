@@ -35,8 +35,9 @@ pub(crate) const DUPLICATE_ID: &str = "an account with this id exists";
 /// The message of the 409 a stale account edit answers, in the shape a stale key, pool or guardrail edit answers.
 const STALE_EDIT: &str = "the account changed while it was being edited, so reload and try again";
 
-/// The account to create. A member the route does not name is ignored.
+/// The account to create. An unknown field in the body is refused.
 #[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct CreateAccountInput {
     /// Required, `[a-z0-9][a-z0-9-]{0,63}`.
     pub id: String,
@@ -50,11 +51,12 @@ pub(crate) struct CreateAccountInput {
     pub secret: Option<String>,
 }
 
-/// The fields to edit, all optional. A member the route does not name is ignored. Every field the body names lands
-/// in one write, fenced against `expected_revision` when the body carries it and against the row the route read
-/// otherwise, so an edit lands whole or not at all. `subscription_ends_at` needs `canceled` set on the resulting
-/// row, and `canceled` needs an end on it, stored or given. A bare `canceled: false` drops the stored end.
+/// The fields to edit, all optional. An unknown field in the body is refused. Every field the body names lands in one
+/// write, fenced against `expected_revision` when the body carries it and against the row the route read otherwise, so
+/// an edit lands whole or not at all. `subscription_ends_at` needs `canceled` set on the resulting row, and `canceled`
+/// needs an end on it, stored or given. A bare `canceled: false` drops the stored end.
 #[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct PatchAccountInput {
     /// At most 256 bytes.
     #[serde(default)]
@@ -156,7 +158,7 @@ fn checked_secret(value: &str) -> Result<Secret, Response> {
     request_body(content = CreateAccountInput, content_type = "application/json"),
     responses(
         (status = 201, description = "The account's fields, the same shape `GET /admin/accounts/{id}` answers.", body = crate::routes::Account),
-        (status = 400, description = "- `body must be a JSON object`\n- `body must carry id, kind, and label`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `kind must be oauth or api_key`\n- `an oauth account is paired, not keyed`\n- `an api_key account needs a secret`\n- `secret holds a control character`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must carry id, kind, and label"})),
+        (status = 400, description = "- `body must be a JSON object`\n- `body must carry id, kind, and label`, also the answer to an unknown field in the body\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `kind must be oauth or api_key`\n- `an oauth account is paired, not keyed`\n- `an api_key account needs a secret`\n- `secret holds a control character`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must carry id, kind, and label"})),
         (status = 404, description = "`account not found`: the row left between the create and its read-back.", body = ErrorBody, example = json!({"error": "account not found"})),
         (status = 409, description = "`an account with this id exists`", body = ErrorBody, example = json!({"error": "an account with this id exists"})),
         (status = 500, response = StorageFailure),
@@ -283,7 +285,7 @@ async fn verify_staged(
     request_body(content = PatchAccountInput, content_type = "application/json"),
     responses(
         (status = 200, description = "The account's fields, the same shape as `GET /admin/accounts/{id}`.", body = crate::routes::Account),
-        (status = 400, description = "- `body must be a JSON object`\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n- `label is at most 256 bytes`\n- `only an api_key account has a secret`\n- `only an oauth account is canceled`\n- `subscription_ends_at needs canceled`\n- `canceled needs subscription_ends_at`\n- `secret holds a control character`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = "- `body must be a JSON object`, also the answer to an unknown field in the body\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n- `label is at most 256 bytes`\n- `only an api_key account has a secret`\n- `only an oauth account is canceled`\n- `subscription_ends_at needs canceled`\n- `canceled needs subscription_ends_at`\n- `secret holds a control character`\n- `credential rejected by the upstream`", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "`account not found`", body = ErrorBody, example = json!({"error": "account not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.

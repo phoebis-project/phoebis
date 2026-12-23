@@ -529,33 +529,152 @@ async fn the_account_create_answers_its_own_sentence_to_an_object_that_lacks_id_
 }
 
 #[tokio::test]
-async fn an_account_write_ignores_a_member_the_route_does_not_name() {
-    let (app, _up, _store, _router) = common::admin_parts().await;
-    let cookie = login(&app, "admin-secret").await;
-    let created = post(
-        &app,
-        "/admin/accounts",
-        r#"{"id":"extra","kind":"api_key","label":"Extra","secret":"sk-ant-api03-EXTRA","region":"eu"}"#,
+async fn the_account_login_and_pairing_inputs_refuse_an_unknown_member() {
+    struct Row {
+        method: &'static str,
+        route: String,
+        body: String,
+        with_member: String,
+        sentence: &'static str,
+        admitted: u16,
+        admitted_as: Option<String>,
+    }
+    let h = common::admin_parts_polled().await;
+    let cookie = login(&h.app, "admin-secret").await;
+    // A pairing that the refused start had left would answer this second session's start with a 409.
+    let other = login(&h.app, "admin-secret").await;
+    let block = br#"{"cedar_ember":{"eligible":true,"grants":[{
+        "clears":["five_hour"],"ends_at":"2026-12-01T00:00:00Z","id":"rg-b-1","label":"Launch reset",
+        "resets_left":1,"resets_total":1,"starts_at":"2026-10-01T00:00:00Z","usable_now":true}]}}"#;
+    let block = phoebis_oauth::parse_limit_resets(block).unwrap().unwrap();
+    let business = h.store.account("business").unwrap().unwrap();
+    assert!(h
+        .store
+        .set_limit_resets(
+            "business",
+            business.incarnation,
+            business.lifecycle_generation,
+            0,
+            Some(&serde_json::to_string(&block).unwrap()),
+            common::NOW,
+        )
+        .unwrap());
+    let started = post(
+        &h.app,
+        "/admin/oauth/sessions",
+        r#"{"account_id":"business"}"#,
         Some(&cookie),
     )
     .await;
-    assert_eq!(created.status(), 201);
-    let body = json(created).await;
-    assert!(
-        body.get("region").is_none(),
-        "a member the route does not name is dropped, not echoed"
-    );
-    let patched = patch(
-        &app,
-        "/admin/accounts/extra",
-        r#"{"label":"Extra 2","region":"eu"}"#,
-        Some(&cookie),
-    )
-    .await;
-    assert_eq!(patched.status(), 200);
-    let body = json(patched).await;
-    assert_eq!(body["label"].as_str(), Some("Extra 2"));
-    assert!(body.get("region").is_none());
+    assert_eq!(started.status(), 201);
+    let started = json(started).await;
+    let pairing = format!("/admin/oauth/sessions/{}", started["id"].as_str().unwrap());
+    let url = started["authorization_url"].as_str().unwrap();
+    let state = url.split("state=").nth(1).unwrap();
+    let rows = [
+        Row {
+            method: "POST",
+            route: "/admin/accounts".into(),
+            body: r#"{"id":"extra","kind":"oauth","label":"Extra"}"#.into(),
+            with_member: r#"{"id":"extra","kind":"oauth","label":"Extra","region":"eu"}"#.into(),
+            sentence: "body must carry id, kind, and label",
+            admitted: 201,
+            admitted_as: Some(cookie.clone()),
+        },
+        Row {
+            method: "PATCH",
+            route: "/admin/accounts/direct".into(),
+            body: r#"{"label":"Renamed"}"#.into(),
+            with_member: r#"{"label":"Renamed","enabeld":false}"#.into(),
+            sentence: "body must be a JSON object",
+            admitted: 200,
+            admitted_as: Some(cookie.clone()),
+        },
+        Row {
+            method: "POST",
+            route: "/admin/session".into(),
+            body: r#"{"secret":"admin-secret"}"#.into(),
+            with_member: r#"{"secret":"admin-secret","stay_loged_in":true}"#.into(),
+            sentence: "body must carry a secret",
+            admitted: 204,
+            admitted_as: None,
+        },
+        Row {
+            method: "POST",
+            route: "/admin/oauth/sessions".into(),
+            body: r#"{"account_id":"extra"}"#.into(),
+            with_member: r#"{"account_id":"extra","logn":"console"}"#.into(),
+            sentence: "body must carry an account_id or a new account",
+            admitted: 201,
+            admitted_as: Some(other.clone()),
+        },
+        Row {
+            method: "POST",
+            route: "/admin/oauth/sessions".into(),
+            body: r#"{"new":{"id":"fresh","label":"Fresh"}}"#.into(),
+            with_member: r#"{"new":{"id":"fresh","label":"Fresh","kind":"oauth"}}"#.into(),
+            sentence: "body must carry an account_id or a new account",
+            admitted: 201,
+            admitted_as: Some(other.clone()),
+        },
+        Row {
+            method: "POST",
+            route: format!("{pairing}/callback"),
+            body: format!(r#"{{"code":"CODE123","state":"{state}"}}"#),
+            with_member: format!(r#"{{"code":"CODE123","state":"{state}","scope":"user"}}"#),
+            sentence: "body must carry the callback url, or a code and a state",
+            admitted: 200,
+            admitted_as: Some(cookie.clone()),
+        },
+        Row {
+            method: "POST",
+            route: "/admin/accounts/business/limit-resets/rg-b-1/use".into(),
+            body: "{}".into(),
+            with_member: r#"{"expected_revison":1}"#.into(),
+            sentence: "body must be a JSON object",
+            admitted: 200,
+            admitted_as: Some(cookie.clone()),
+        },
+    ];
+    for row in rows {
+        let case = format!("{} {} {}", row.method, row.route, row.with_member);
+        let accounts = json(get(&h.app, "/admin/accounts", Some(&cookie)).await).await;
+        let session = json(get(&h.app, &pairing, Some(&cookie)).await).await;
+        let upstream = h.up.requests().len();
+        // The login takes no cookie, and each other refused body goes out under the first session.
+        let refused_as = row.admitted_as.as_ref().map(|_| cookie.as_str());
+        let refused = match row.method {
+            "PATCH" => patch(&h.app, &row.route, &row.with_member, refused_as).await,
+            _ => post(&h.app, &row.route, &row.with_member, refused_as).await,
+        };
+        let status = refused.status().as_u16();
+        let opened = refused.headers().contains_key("set-cookie");
+        // Ahead of the sentence, since an admitted login answers no body to read it from.
+        assert_eq!((status, opened), (400, false), "{case}");
+        assert_eq!(json(refused).await["error"], row.sentence, "{case}");
+        assert_eq!(
+            (
+                json(get(&h.app, "/admin/accounts", Some(&cookie)).await).await,
+                json(get(&h.app, &pairing, Some(&cookie)).await).await,
+                h.up.requests().len(),
+            ),
+            (accounts, session, upstream),
+            "the refused body wrote nothing and sent nothing: {case}"
+        );
+        let admitted_as = row.admitted_as.as_deref();
+        let admitted = match row.method {
+            "PATCH" => patch(&h.app, &row.route, &row.body, admitted_as).await,
+            _ => post(&h.app, &row.route, &row.body, admitted_as).await,
+        };
+        assert_eq!(
+            admitted.status().as_u16(),
+            row.admitted,
+            "the same body with no such member is admitted: {} {} {}",
+            row.method,
+            row.route,
+            row.body
+        );
+    }
 }
 
 #[tokio::test]
@@ -1769,45 +1888,6 @@ async fn an_end_without_the_flag_a_flag_without_an_end_and_a_flag_on_an_api_key_
     assert_eq!(
         unchanged["canceled"], false,
         "every refusal above changed nothing"
-    );
-}
-
-#[tokio::test]
-async fn a_flag_under_another_spelling_is_a_member_the_edit_ignores_so_its_end_is_refused_and_alone_it_changes_nothing(
-) {
-    let parts = common::admin_parts_full().await;
-    let cookie = login(&parts.app, "admin-secret").await;
-    let with_end = patch(
-        &parts.app,
-        "/admin/accounts/business",
-        r#"{"cancelled":true,"subscription_ends_at":1790000000000}"#,
-        Some(&cookie),
-    )
-    .await;
-    assert_eq!(with_end.status(), 400);
-    assert_eq!(
-        json(with_end).await["error"].as_str(),
-        Some("subscription_ends_at needs canceled"),
-        "the end meets a row the edit left unflagged"
-    );
-    let before = json(get(&parts.app, "/admin/accounts/business", Some(&cookie)).await).await;
-    let alone = patch(
-        &parts.app,
-        "/admin/accounts/business",
-        r#"{"cancelled":true}"#,
-        Some(&cookie),
-    )
-    .await;
-    assert_eq!(alone.status(), 200);
-    let after = json(alone).await;
-    assert_eq!(
-        (
-            after["canceled"].as_bool(),
-            &after["subscription"]["ends_at"],
-            &after["revision"]
-        ),
-        (Some(false), &serde_json::Value::Null, &before["revision"]),
-        "a body naming no member of the edit writes nothing and moves no revision"
     );
 }
 

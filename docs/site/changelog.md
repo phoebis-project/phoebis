@@ -10,6 +10,14 @@ the first release, 0.1.0.
   kind of credential, and the failure that starts the login throttle writes the `warn` line `admin logins throttled`
   behind it, which holds the throttle's 60 seconds and no address of its own. The releases up to 0.5.3 write no line for
   a refused read or for the throttle, and a refused mutation's `admin mutation` line names no sender.
+- Six routes of the admin API answer a body with an unknown member by the `400` that each gives a body it cannot read,
+  and write nothing ([API reference](api-reference.md)). They take seven bodies: the account create
+  (`POST /admin/accounts`), the account edit (`PATCH /admin/accounts/{id}`), the use of a limit reset
+  (`POST /admin/accounts/{id}/limit-resets/{grant}/use`), the login (`POST /admin/session`), the pairing start
+  (`POST /admin/oauth/sessions`) with the account in its `new` member, and the pairing callback
+  (`POST /admin/oauth/sessions/{id}/callback`). A client that sent an extra member to release 0.5.3 was answered as if
+  the member were absent, so `{"enabeld": false}` on the account edit answered `200` and changed nothing. Such a client
+  drops the member before the upgrade.
 
 ## 0.5.3
 

@@ -485,8 +485,9 @@ fn session_cookie(value: &str, max_age: Option<u64>, secure: bool) -> String {
     cookie
 }
 
-/// The login's body.
+/// The login's body. An unknown field in it is refused.
 #[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct LoginInput {
     /// The admin secret.
     pub secret: String,
@@ -525,7 +526,7 @@ pub(crate) struct SessionView {
     responses(
         (status = 204, description = "Logged in. The `phoebis_admin` cookie is set and the answer carries no body.",
             headers(("Set-Cookie" = String, description = "`phoebis_admin=<token>; Path=/admin; HttpOnly; SameSite=Strict`, with `; Secure` where the admin listener terminates TLS or the request carries `X-Forwarded-Proto: https`. The session lives 15 minutes idle and 12 hours in all. With `stay_logged_in` true the token is signed and the cookie carries `; Max-Age=2592000` before any `; Secure`: the session lives 30 days from its last read, across a restart, every answer to it but its logout's sets a renewed cookie of the same shape and life, and a secret rotation or a logout of a kept login ends it."))),
-        (status = 400, description = "`body must carry a secret`", body = ErrorBody, example = json!({"error": "body must carry a secret"})),
+        (status = 400, description = "`body must carry a secret`, also the answer to an unknown field in the body", body = ErrorBody, example = json!({"error": "body must carry a secret"})),
         (status = 401, description = "`secret does not match`", body = ErrorBody, example = json!({"error": "secret does not match"})),
         (status = 429, description = "`too many failed logins, try again in a minute`", body = ErrorBody, example = json!({"error": "too many failed logins, try again in a minute"})),
     ),
@@ -1037,8 +1038,9 @@ fn uses_by_account(uses: Vec<phoebis_ledger::LimitResetUsed>) -> BTreeMap<String
     by_account
 }
 
-/// What a use names. A member the route does not name is ignored.
+/// What a use names. An unknown field in the body is refused.
 #[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct LimitResetUseInput {
     /// The `revision` of the account's `limit_resets` member the reset was confirmed on, as the last answer carried
     /// it. A malformed value answers `400`, one the member no longer carries `409` under `limit_reset_account_changed`,
@@ -1071,7 +1073,7 @@ pub(crate) struct LimitResetUseInput {
     request_body(content = Option<LimitResetUseInput>, description = "Optional: a request with no body, or with an empty one, names no `expected_revision`", content_type = "application/json"),
     responses(
         (status = 200, description = "The claim's outcome, for a claim whose answer the router parsed, which names a `result`. An upstream 200 that names a `result` beside a member of another type is no parsed answer and reads 502 `limit_reset_unanswered`.", body = LimitResetUse),
-        (status = 400, description = "- `only a subscription account holds limit resets`\n- `body must be a JSON object`\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer", body = ErrorBody, example = json!({"error": "only a subscription account holds limit resets"})),
+        (status = 400, description = "- `only a subscription account holds limit resets`\n- `body must be a JSON object`, also the answer to an unknown field in the body\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer", body = ErrorBody, example = json!({"error": "only a subscription account holds limit resets"})),
         (status = 404, description = "`account not found`", body = ErrorBody, example = json!({"error": "account not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
@@ -1361,8 +1363,9 @@ async fn verify(
     Ok(Json(Verify { ok, status }).into_response())
 }
 
-/// Exactly one of `account_id` or `new`, and the login kind.
+/// Exactly one of `account_id` or `new`, and the login kind. An unknown field in the body is refused.
 #[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct PairingStartInput {
     /// An existing OAuth account: its first pairing, or a re-pair after Disconnect or a credential failure.
     #[serde(default)]
@@ -1377,8 +1380,9 @@ pub(crate) struct PairingStartInput {
     pub new_account: Option<NewAccountInput>,
 }
 
-/// An account that does not exist yet.
+/// An account that does not exist yet. An unknown field in it is refused.
 #[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct NewAccountInput {
     /// `[a-z0-9][a-z0-9-]{0,63}`.
     pub id: String,
@@ -1386,8 +1390,9 @@ pub(crate) struct NewAccountInput {
     pub label: String,
 }
 
-/// Either `url` alone, or `code` and `state` together.
+/// Either `url` alone, or `code` and `state` together. An unknown field in the body is refused.
 #[derive(serde::Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct PairingCallbackInput {
     #[serde(default)]
     pub code: Option<String>,
@@ -1464,7 +1469,7 @@ pub(crate) struct Confirmed {
     request_body(content = PairingStartInput, content_type = "application/json"),
     responses(
         (status = 201, description = "The started session.", body = PairingStarted),
-        (status = 400, description = "- `a new account needs a label`\n- `body must carry an account_id or a new account`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `login must be claude_ai or console`\n- `only an OAuth account is paired this way`", body = ErrorBody, example = json!({"error": "a new account needs a label"})),
+        (status = 400, description = "- `a new account needs a label`\n- `body must carry an account_id or a new account`, also the answer to an unknown field in the body, its `new` member included\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n- `label is at most 256 bytes`\n- `login must be claude_ai or console`\n- `only an OAuth account is paired this way`", body = ErrorBody, example = json!({"error": "a new account needs a label"})),
         (status = 404, description = "`account not found`", body = ErrorBody, example = json!({"error": "account not found"})),
         (status = 409, description = "- `a pairing session is already in progress for this account`: another admin session's pairing stands, or the account's pairing is being confirmed. A start by the admin session that owns the standing pairing replaces it, and the old link stops working.\n- `an account with this id exists`", body = ErrorBody, example = json!({"error": "a pairing session is already in progress for this account"})),
         (status = 500, response = StorageFailure),
@@ -1658,7 +1663,7 @@ async fn pairing_cancel(
     request_body(content = PairingCallbackInput, content_type = "application/json"),
     responses(
         (status = 200, description = "The identity the upstream answered.", body = Exchanged),
-        (status = 400, description = "- `body must carry the callback url, or a code and a state`\n- `callback does not match the registered redirect`\n- `invalid callback: <detail>`\n- `state does not match the pairing session`", body = ErrorBody, example = json!({"error": "body must carry the callback url, or a code and a state"})),
+        (status = 400, description = "- `body must carry the callback url, or a code and a state`, also the answer to an unknown field in the body\n- `callback does not match the registered redirect`\n- `invalid callback: <detail>`\n- `state does not match the pairing session`", body = ErrorBody, example = json!({"error": "body must carry the callback url, or a code and a state"})),
         (status = 404, description = "`pairing session not found`", body = ErrorBody, example = json!({"error": "pairing session not found"})),
         (status = 409, description = "- `pairing session expired`\n- `pairing session already consumed`\n- `pairing session did not accept the callback`\n- `the pairing session was closed while the code was being exchanged`", body = ErrorBody, example = json!({"error": "pairing session expired"})),
         (status = 502, description = "The upstream's detail, never the token itself, when the exchange is rejected.", body = ErrorBody, example = json!({"error": "<the upstream's detail>"})),
