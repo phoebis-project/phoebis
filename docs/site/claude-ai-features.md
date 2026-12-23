@@ -1204,11 +1204,13 @@ and also where the forward failed. The rows stand in the ledger's table `feature
 | `duration_ms` | the time from the call's arrival to the answer's end |
 
 `forwarded` stands for an upstream answer that went back whole, whatever its status, `failed` for a forward that got the
-`502` or an answer that ended behind its head, and `canceled` for a client that left before the answer's end. A row
-holds no header value, no query and no body, and body capture stays a setting of model requests. The path can carry ids
-of the feature account's own content, an artifact's id or a connector's server id. A refused call leaves no row, and
-neither does the domain check. The rows age out with the request rows ([Retention](statistics.md#retention)), and a
-feature call enters no request row, no rollup, no price, no session and no analytics figure.
+`502` or an answer that ended behind its head, and `canceled` for a client that left before the answer's end or a call
+that the router's stop cut at the end of its drain. Neither cause of `canceled` leaves an error code, so the two read
+alike in the row. A row holds no header value, no query and no body, and body capture stays a setting of model requests.
+The path can carry ids of the feature account's own content, an artifact's id or a connector's server id. A refused call
+leaves no row, and neither does the domain check. The rows age out with the request rows
+([Retention](statistics.md#retention)), and a feature call enters no request row, no rollup, no price, no session and no
+analytics figure.
 
 A session that watches a page leaves two rows for each socket it opens: the page read with the status 200 and, right
 behind it, `GET /api/frame/sync` with the status 101 and the outcome `forwarded`, written at the `101` while the socket
