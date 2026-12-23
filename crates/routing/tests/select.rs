@@ -6865,6 +6865,31 @@ fn a_pinned_request_past_a_spent_week_under_a_ceiling_line_is_held_on_an_unliste
     assert_eq!(served_or_held(&mut st, &s, &turn(2_000)), "budget_unknown");
 }
 
+/// A pin with no open sibling renews at a spent window under each overage policy, and the upstream meters its request.
+#[test]
+fn a_pinned_request_past_a_spent_model_week_under_prefer_plan_is_held_on_an_unlisted_model() {
+    let s = lone_member(
+        AccountKind::Oauth,
+        Pool {
+            policy: OveragePolicy::PreferPlan,
+            weekly_ceiling: 1.0,
+            ..Pool::default()
+        },
+    );
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.record_sample("a", sample(0.1, 0.1, 500), 1_000);
+    let turn = |now| request(&s, Some("s1"), "claude-fable-5-1", true, &[], now);
+    assert_eq!(served_or_held(&mut st, &s, &turn(1_000)), "served");
+
+    st.set_share(SharePricer::default().with_listed(|model, _| model == "claude-sonnet-5"));
+    st.record_sample(
+        "a",
+        with_fable(sample(0.1, 0.1, 1_500), 1.0, Some(9 * HOUR)),
+        2_000,
+    );
+    assert_eq!(served_or_held(&mut st, &s, &turn(2_000)), "budget_unknown");
+}
+
 /// A pin on `a` written by a request under `before`, then a probe of that session under `at_probe` at a later
 /// instant, `attempted` naming the accounts the probe already tried: the probe's answer, its writes, and the
 /// account the session's pin names afterwards.

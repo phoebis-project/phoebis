@@ -127,8 +127,8 @@ state clears on the next landed batch.
 A member with a budget reads `budget_unknown` as well for a request that its budget counts on a model that the [price
 list](statistics.md#pricing) lacks, since the request would count at zero dollars. The list is the one in force when the
 router received the request. Four kinds of request count: any request on an API key or a usage-based seat, a fast
-request, a request on an account in overage, and a request that a pool under `allow` sends on in extra usage because the
-account's allowance for the model is spent. A subscription member still serves such a model on its plan quota. A pool
+request, a request on an account in overage, and a request on an account whose allowance for the model is spent, unless
+the account's extra usage reads as blocked. A subscription member still serves such a model on its plan quota. A pool
 whose members all carry budgets answers `accounts_unavailable` where none of them can take the request. A price list
 that holds the model clears the state, through an upgrade or through a file at `stats.api_prices_path`, which the router
 reads at its start.

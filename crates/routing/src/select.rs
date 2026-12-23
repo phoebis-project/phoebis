@@ -1109,7 +1109,6 @@ impl Priced<'_> {
 fn budget_unknown(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
-    pool: &PoolRow,
     member: &PoolMember,
     priced: Option<Priced<'_>>,
     now: i64,
@@ -1121,7 +1120,6 @@ fn budget_unknown(
                 && budget_counts(
                     state,
                     snapshot,
-                    pool,
                     &member.account_id,
                     priced,
                     now,
@@ -1131,30 +1129,24 @@ fn budget_unknown(
 }
 
 /// Whether the member's budget counts the request, as far as the selection can tell: on a paid source, sent fast, on
-/// an account in overage, or sent on in extra usage past a spent window. The last is a test of its own because the
-/// poll's overage evidence reads the two shared windows alone, so `in_overage` misses a spent model week. With
-/// `migrate_when_spent` off it reads the wall alone, since a line there binds no pinned request, which goes on past a
-/// spent window that stands at the ceiling line too.
+/// an account in overage, or on one with no allowance left whose extra usage no reading blocks. The last is a test of
+/// its own because the poll's overage evidence reads the two shared windows alone, so `in_overage` misses a spent model
+/// week. It reads neither the pool's overage policy nor a line, since a pin with no open sibling renews past a spent
+/// window under each policy, and a fallback credit places its request past a line.
 fn budget_counts(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
-    pool: &PoolRow,
     account_id: &str,
     priced: Priced<'_>,
     now: i64,
     fallback_ms: i64,
 ) -> bool {
     let window = window_for(priced.model);
-    let draw = if pool.shedding.migrate_when_spent {
-        priced.draw
-    } else {
-        Draw::Wall
-    };
     paid_source(snapshot, account_id)
         || priced.draw == Draw::Credits
         || state.in_overage(account_id, now, fallback_ms)
         || (!holds_allowance(state, snapshot, account_id, window, now)
-            && overage_funds(state, snapshot, pool, account_id, window, draw, now))
+            && state.credits_blocked(snapshot, account_id, now).is_none())
 }
 
 /// The prompt size a pin's burn is divided by and its move rewrites: the pin's own prompt, else the request's own body
@@ -2412,14 +2404,11 @@ fn release_reasons(
     {
         reasons.push(FAST_CREDITS_REASON);
     }
-    let budgeted = pool.and_then(|pool| {
-        budgeted_member(snapshot, &pool.id, &pin.account_id).map(|member| (pool, member))
-    });
-    if budgeted.is_some_and(|(pool, member)| {
+    let budgeted = pool.and_then(|pool| budgeted_member(snapshot, &pool.id, &pin.account_id));
+    if budgeted.is_some_and(|member| {
         budget_unknown(
             state,
             snapshot,
-            pool,
             member,
             Some(Priced::of(request)),
             request.now,
@@ -2427,8 +2416,7 @@ fn release_reasons(
         )
     }) {
         reasons.push("budget_unknown");
-    } else if budgeted
-        .is_some_and(|(_, member)| budget_exhausted(state, member, request.now).is_some())
+    } else if budgeted.is_some_and(|member| budget_exhausted(state, member, request.now).is_some())
     {
         reasons.push("budget");
     }
@@ -8638,7 +8626,7 @@ pub(crate) fn obstacle(
         }
     }
     if let Some(member) = budgeted_member(snapshot, &pool.id, account_id) {
-        if budget_unknown(state, snapshot, pool, member, priced, now, fallback_ms) {
+        if budget_unknown(state, snapshot, member, priced, now, fallback_ms) {
             return Some(Obstacle::BudgetUnknown);
         }
         if let Some((period, until)) = budget_exhausted(state, member, now) {

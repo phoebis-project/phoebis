@@ -30,12 +30,13 @@ the first release, 0.1.0.
   needs a new pairing behind it, as in the releases up to 0.5.3, which write no line for the failed write.
 - A pool member with a budget no longer takes a request that its budget would count at zero dollars because the price
   list lacks the model ([Pools](routing.md#pools)). That holds for any request on an API key or a usage-based seat, for
-  a fast request, for one on an account in overage and for one sent on in extra usage past a spent allowance. The member
-  reads `budget_unknown` for the request, and a member without a budget takes it. A pool whose members all carry budgets
-  refuses a model that the list lacks with `503` `accounts_unavailable`, except where a subscription member serves it on
-  plan quota. The releases up to 0.5.3 serve such a request, and its spend never reaches the budget. An operator with a
-  file at `stats.api_prices_path` adds the model's row to that file, and one on the shipped list upgrades to a release
-  that prices the model.
+  a fast request, for one on an account in overage and for one on an account whose allowance for the model is spent,
+  unless the account's extra usage reads as blocked. The member reads `budget_unknown` for the request, and a member
+  without a budget takes it. A pool whose members all carry budgets refuses a model that the list lacks with `503`
+  `accounts_unavailable`, except where a subscription member serves it on plan quota. The releases up to 0.5.3 serve
+  such a request, and its spend never reaches the budget, or they refuse it at a spent allowance with the date of the
+  reset, which the `503` does not name. An operator with a file at `stats.api_prices_path` adds the model's row to that
+  file, and one on the shipped list upgrades to a release that prices the model.
 - An overage episode counts in the hours that it spans, once it has ended ([The ledger](statistics.md#the-ledger)). The
   column Time in overage of the Analytics view's table Accounts in range and the member `overage_seconds` of
   `GET /admin/analytics/accounts` read each part in its hour. The releases up to 0.5.3 book the whole episode to the
