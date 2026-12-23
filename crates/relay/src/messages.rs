@@ -1,6 +1,13 @@
 //! The Messages routes: admission against the registry, the account the router selects, the failover loop
 //! across accounts, and the response the caller gets.
 
+mod attempts;
+mod contract;
+mod guardrails;
+mod parse;
+mod read;
+mod stamp;
+
 mod answer;
 mod credential;
 mod guards;
@@ -16,9 +23,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::request::Parts;
 use axum::http::response::Builder;
-use axum::http::{
-    header, header::CONTENT_ENCODING, HeaderMap, HeaderName, HeaderValue, StatusCode,
-};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::map_response;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, head, post};
@@ -30,25 +35,24 @@ use phoebis_bus::{
     ResponseFacts, Usage,
 };
 use phoebis_cch::Stamp;
-use phoebis_guardrails::{evaluate_all, Evaluation, HeaderLookup, RequestFacts};
+use phoebis_guardrails::{evaluate_all, Evaluation, RequestFacts};
 use phoebis_oauth::{AcquireError, Clock, CredentialManager};
 use phoebis_routing::{
     resolve, AccountTicket, AffinityReport, ChainFacts, ClientClass, CohortHold,
     ConversationLookup, CreditAccount, Exhaustion, Generations, HoldFacts, HoldReason, Holder,
     JudgedCharge, LaneFacts, PinnedObstacle, Portability, PredecessorQuery, Presented, Refusal,
     RefusalFacts, RefusedRequest, Report, RequestFlags, ResolveError, RouterHandle, SelectRequest,
-    SelectResult, Selection, BUDGET_WINDOW, MAIN_AGENT,
+    SelectResult, Selection, MAIN_AGENT,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, ApiKeyRow, MemoryStore, StateCause, Store,
 };
-use phoebis_transport::decode::{decoder, encoding, request_encoding, Decoder, Encoding};
+use phoebis_transport::decode::{decoder, encoding, Decoder, Encoding};
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
 use phoebis_transport::request::RawRequest;
 use phoebis_transport::response::{framing, keep_alive, lists, BodyReader, ResponseHead};
 use phoebis_transport::TransportError;
 use serde_json::json;
-use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
@@ -57,7 +61,7 @@ use crate::billing::Restore;
 use crate::body::{
     marker_ttls, AccountUuidEdit, RepeatedMember, UserIdForm, VersionCheck, EXTENDED_TTL_BETA,
 };
-use crate::budget::{BodyBudget, BodyReads, Reservation};
+use crate::budget::{BodyBudget, BodyReads};
 use crate::casing::OriginalHead;
 use crate::catalog::CatalogService;
 use crate::chains::Chains;
@@ -68,17 +72,17 @@ use crate::classify::{
 use crate::credit::CreditStore;
 use crate::dispatch::{self, until_canceled, AttemptFailure, Sent};
 use crate::errors::{
-    accounts_at_cap, body_budget_exhausted, body_over_budget, drift_words, key_body_reads,
-    no_store_answer, relay_failure, Failure, FailureClass, ACCOUNT_CANCELED, CLIENT_GONE_CODE,
-    GUARDRAIL_BLOCKED, KEY_REFUSED, METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED, NOT_FOUND,
-    ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE, UPSTREAM_UNREACHABLE,
+    body_budget_exhausted, body_over_budget, key_body_reads, no_store_answer, relay_failure,
+    FailureClass, ACCOUNT_CANCELED, CLIENT_GONE_CODE, GUARDRAIL_BLOCKED, KEY_REFUSED,
+    METHOD_NOT_ALLOWED, MODEL_NOT_ALLOWED, NOT_FOUND, ROUTER_SHUTDOWN_CODE, ROUTER_UNAVAILABLE,
+    UPSTREAM_UNREACHABLE,
 };
-use crate::exhaustion::{exhaustion_failure, exhaustion_response, pool_moved_failure};
+use crate::exhaustion::{exhaustion_failure, pool_moved_failure};
 use crate::facts::{
     element_count, reserved_first_key, AttributionLine, BodyFacts, ClientHints, MAX_BODY_ELEMENTS,
     TREE_BYTES_PER_ELEMENT,
 };
-use crate::headers::{outbound_headers, sent_lines, starts_with_ignoring_case, values_named};
+use crate::headers::{outbound_headers, starts_with_ignoring_case};
 use crate::hold::{hold, Commit, Held, Inspect, INSPECT_BUFFER};
 use crate::identity::{
     client_of, climb, contract_gap, identify, restores_prev_req, single_value_fault,
@@ -95,16 +99,25 @@ use crate::stream::{
     OnMessageId, Publish, Relayed, Renewal, TurnClass, Waiting, MAX_BUFFERED_BODY,
 };
 use crate::{
-    edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, ContractItem, DriftKind,
-    HeaderFault, Markerless, NativeEdit, RelayError, TtlBranch, UpstreamGzip,
+    edit_body, BodyEdits, BodyMember, CacheTtl, CacheTtlPolicy, DriftKind, Markerless, NativeEdit,
+    RelayError, TtlBranch, UpstreamGzip,
 };
 
 use answer::LocalRefusal;
+use attempts::{body_tokens, Waited, ATTEMPT_DEADLINE_MARGIN};
+use contract::ContractBreach;
 pub(crate) use credential::report_landed;
 use credential::{Credential, NoCredential, SecretEntry};
+use guardrails::HeaderMapLookup;
 use guards::{ending, head_of, EndGuard, HeadEntry, HeadGuard, Heads, EXHAUSTED};
 pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
+use parse::repeated_member;
+pub(crate) use read::read_outcome;
+use read::{inflate_request, request_coding};
 use reports::{cooldown_set, failover_reports};
+use stamp::{
+    from_build, PrevReqSource, RestoreContext, FIRST_PARTY_REQUEST_CLASS_FROM, TOOL_PROVENANCE_FROM,
+};
 use trace::{client_facts, Observed};
 pub(crate) use trace::{publish_as, publish_from_drop, Trace};
 
@@ -115,24 +128,6 @@ const LOG_TARGET: &str = "phoebis_relay::messages";
 /// How often the session memory's changes reach the store; a crash loses at most this much of it, and the
 /// shutdown flushes the rest.
 pub const MEMORY_FLUSH_INTERVAL: Duration = Duration::from_secs(5);
-
-/// Taken off `head_timeout` for the one deadline the attempt loop runs under, so the exhaustion answer leaves
-/// before the native client's own ten minutes run out.
-const ATTEMPT_DEADLINE_MARGIN: Duration = Duration::from_secs(30);
-
-/// The slice a held request sleeps between reads of the clock while it waits out an account's backoff.
-const HOLD_TICK: Duration = Duration::from_millis(250);
-
-/// How a wait on an account's backoff ended.
-enum Waited {
-    /// The account left the router meanwhile.
-    Canceled,
-    Cleared,
-    /// The request's deadline came before the backoff cleared.
-    Deadline,
-    /// The request the wait was for answered or ended before its bound.
-    Head,
-}
 
 /// Upstream response headers the relay keeps to itself: the connection and framing ones describe the upstream
 /// hop, and the framing no longer matches the body the caller is sent; the upstream's own identity and cookies
@@ -593,50 +588,6 @@ impl Relay {
     }
 }
 
-/// The refusal of the first member admission finds spelled twice: a top-level member, then the billing line's `text`,
-/// then `metadata.user_id`. A top-level member is refused as `RelayError::RepeatedTopLevelMember`.
-fn repeated_member(
-    members: &phoebis_cch::TopLevelMembers<'_>,
-) -> Result<Option<RelayError>, phoebis_cch::CchError> {
-    let refusal = |member| RelayError::BodyShape(BodyMember::Repeated(member));
-    if let Some(key) = members.first_repeated_top_level_member()? {
-        return Ok(Some(RelayError::RepeatedTopLevelMember(key)));
-    }
-    if members.first_system_block_member_count("text")? > 1 {
-        return Ok(Some(refusal(RepeatedMember::BillingLine)));
-    }
-    Ok(members
-        .repeated_member_within("metadata", &["user_id"])?
-        .map(|_| refusal(RepeatedMember::MetadataUserId)))
-}
-
-/// The live request's headers as the guardrail evaluator reads them: each line under a name among the lines that the
-/// outbound head is built from, absent where the request carries none, and never unknown.
-struct HeaderMapLookup<'a>(Vec<(&'a str, &'a str)>);
-
-impl<'a> HeaderMapLookup<'a> {
-    fn new(caller: &'a HeaderMap, original: Option<&'a OriginalHead>) -> Self {
-        HeaderMapLookup(sent_lines(caller, original))
-    }
-}
-
-impl HeaderLookup for HeaderMapLookup<'_> {
-    fn values(&self, name: &str) -> Option<Vec<&str>> {
-        Some(values_named(&self.0, name).collect())
-    }
-}
-
-/// The declared body length, when the caller sent one the relay can read; a chunked body has none.
-fn content_length(headers: &HeaderMap) -> Option<usize> {
-    headers
-        .get(header::CONTENT_LENGTH)?
-        .to_str()
-        .ok()?
-        .trim()
-        .parse()
-        .ok()
-}
-
 /// The request target as the caller sent it, its query among it.
 pub(crate) fn target_of(parts: &Parts) -> String {
     parts
@@ -644,71 +595,6 @@ pub(crate) fn target_of(parts: &Parts) -> String {
         .path_and_query()
         .map_or("/", |target| target.as_str())
         .to_owned()
-}
-
-impl Relay {
-    /// The byte budget's reservation for a body still to read. A declared length past the per-body bound is refused
-    /// ahead of it.
-    pub(crate) fn reserve_body(&self, headers: &HeaderMap) -> Result<Reservation, Failure> {
-        let bound = self.limits.max_request_bytes;
-        let declared = content_length(headers);
-        if declared.is_some_and(|length| length > bound) {
-            return Err(relay_failure(&RelayError::BodyTooLarge));
-        }
-        // A chunked body may run to the per-body bound, so it holds that much until it has been read.
-        self.body_budget
-            .try_reserve(declared.unwrap_or(bound) as u64)
-            .ok_or_else(body_budget_exhausted)
-    }
-}
-
-/// A body read's bytes, or the error its failure is answered with: its deadline, the per-body bound, or a body that
-/// ended early.
-pub(crate) fn read_outcome(
-    read: Result<Result<Bytes, axum::Error>, tokio::time::error::Elapsed>,
-) -> Result<Bytes, RelayError> {
-    match read {
-        Ok(Ok(raw)) => Ok(raw),
-        Err(_) => Err(RelayError::BodyTimeout),
-        Ok(Err(error)) => {
-            // axum wraps the limit and the body's own failure in one type. Only the limit is the caller's request
-            // being too large, and the rest is the caller leaving before its body was complete.
-            let too_large = error
-                .into_inner()
-                .downcast::<http_body_util::LengthLimitError>()
-                .is_ok();
-            Err(if too_large {
-                RelayError::BodyTooLarge
-            } else {
-                RelayError::BodyIncomplete
-            })
-        }
-    }
-}
-
-/// The coding of the caller's body, `None` for one the relay refuses: a token other than `gzip` or `identity`, a
-/// value that is not visible ASCII, or more than one line, which leaves the coding ambiguous.
-fn request_coding(headers: &HeaderMap) -> Option<Encoding> {
-    let mut lines = headers.get_all(CONTENT_ENCODING).iter();
-    match (lines.next(), lines.next()) {
-        (None, _) => Some(Encoding::Identity),
-        (Some(line), None) => request_encoding(Some(line.to_str().ok()?)).ok(),
-        (Some(_), Some(_)) => None,
-    }
-}
-
-/// A gzip request body inflated within `bound`, the per-body bound the read held the compressed bytes to: past
-/// it is the 413 an oversize body is, and anything else the decoder refuses is a body that is not gzip.
-fn inflate_request(raw: &[u8], bound: usize) -> Result<Vec<u8>, RelayError> {
-    let refused = |error: TransportError| match error {
-        TransportError::TooLarge(_) => RelayError::BodyTooLarge,
-        _ => RelayError::BodyNotGzip,
-    };
-    let mut decoder = decoder(Encoding::Gzip);
-    let mut plain = Vec::new();
-    decoder.feed_into(&mut plain, raw, bound).map_err(refused)?;
-    decoder.finish_into(&mut plain, bound).map_err(refused)?;
-    Ok(plain)
 }
 
 /// The upstream's word for an answer forwarded with its `status`, `None` below 400: the `error.type` that
@@ -1965,50 +1851,6 @@ impl Relay {
                 }
             }
         }
-    }
-
-    /// The answer for a pool with nothing to select, the outcome carrying the exhaustion's code. `at_cap` answers
-    /// an untimed exhaustion as a pool whose accounts are all at their in-flight cap; `auth_marked` is whether a
-    /// leg of this request marked its account for re-authentication.
-    async fn exhausted(
-        &self,
-        admitted: &Admitted<'_>,
-        attempt: u8,
-        exhaustion: &Exhaustion,
-        now: i64,
-        at_cap: bool,
-        auth_marked: bool,
-    ) -> Response {
-        // Each builder takes its status from `exhaustion_status` for its arm, the status the routing log's exhausted
-        // row records as its `answer`.
-        let mut failure = match exhaustion {
-            Exhaustion::Untimed if at_cap => accounts_at_cap(admitted.retry_in_place.as_secs()),
-            _ => exhaustion_failure(exhaustion, now),
-        };
-        let mut outcome = admitted.outcome("", 0, attempt, false, None, None);
-        let reauth = admitted.trace.kind == Kind::Probe && auth_marked;
-        outcome.obstacle = match exhaustion {
-            Exhaustion::Timed { window, .. } if window == BUDGET_WINDOW => {
-                Some(ProbeObstacle::Budget)
-            }
-            // A probe that tried its marked member is not one to retry, and no wait clears the mark. The
-            // re-authentication reason replaces `attempted` alone: a timed answer keeps the quota pause its 429 gets,
-            // a budget hold stays one, and a pinned member's other standings keep their own reasons.
-            Exhaustion::Untimed if reauth && !at_cap => Some(ProbeObstacle::ReauthRequired),
-            Exhaustion::Pinned {
-                obstacle: PinnedObstacle::Attempted,
-            } if reauth => Some(ProbeObstacle::ReauthRequired),
-            Exhaustion::Pinned { obstacle } => Some((*obstacle).into()),
-            _ => None,
-        };
-        // A probe held on the mark its leg wrote is refused for the probe alone, as one held on its pinned member's
-        // standing is, so the pool's exhaustion gauge and rollups never count it.
-        if matches!(outcome.obstacle, Some(ProbeObstacle::ReauthRequired)) {
-            failure.class = FailureClass::Rejected;
-        }
-        outcome.answered(failure.code, failure.class.outcome(attempt));
-        let response = exhaustion_response(exhaustion, &failure, &admitted.trace.request_id);
-        self.answer(admitted.trace, response, outcome).await
     }
 
     /// One account's leg of the request. `attempt` is the wire-submission index every bus event and attempt row
@@ -3376,188 +3218,6 @@ impl Relay {
             .then_some(delay)
     }
 
-    /// A client-drift refusal with its trigger, the warn that tells the operator whether a re-pin cures it, and the
-    /// refusal's record as the request's one decision. The record is try-sent, so a full router queue drops it
-    /// rather than delaying the 403. A moved client is cured by the re-pin, so a hash drift and a resumed body's
-    /// suffix warn with it, and a suffix on a conversation that was not resumed warns with its refusal's condition,
-    /// that a re-pin does not help where the session's main turns pass. A resumed body warns `resume` and its suffix
-    /// refusal's words name the resume, so the operator sees the refused conversation was a resumed one.
-    #[allow(clippy::too_many_arguments)]
-    fn drift_refusal(
-        &self,
-        kind: DriftKind,
-        resumed: bool,
-        headers: &HeaderMap,
-        trace: &Trace,
-        key: &ApiKeyRow,
-        identity: &RequestIdentity,
-        client_version: Option<&str>,
-    ) -> LocalRefusal {
-        let advice = drift_words(kind, resumed).1;
-        tracing::warn!(
-            drift = %kind.as_str(),
-            user_agent = ?user_agent(headers),
-            profile = %self.profile_name,
-            resume = resumed,
-            "a caller stamped a billing line this build cannot reproduce. {advice}",
-        );
-        self.router.record_refusal(
-            RefusedRequest {
-                request_id: trace.request_id.clone(),
-                attempt: 1,
-                seq: 1,
-                at: (self.clock)(),
-                key_id: key.id.clone(),
-                key_generation: key.created_at,
-                agent_id: identity.agent_id.clone(),
-                parent_agent_id: None,
-                session_id: identity.session_id.clone(),
-                request_class: None,
-                canonical_model: identity.canonical_model.clone(),
-                lane: LaneFacts::default(),
-                flags: RequestFlags::default(),
-                chain: ChainFacts::default(),
-                attempted: Vec::new(),
-                holds: Vec::new(),
-                client: identity.class,
-                client_version: client_version.map(str::to_string),
-            },
-            RefusalFacts {
-                kind: "client",
-                code: "drift",
-                reason: kind.as_str().to_string(),
-            },
-        );
-        LocalRefusal {
-            failure: relay_failure(&RelayError::ClientDrift { kind, resumed }),
-            client_drift: Some(kind),
-            client_contract: None,
-        }
-    }
-
-    /// A contract refusal with its breach, the warn that tells the operator which environment line the client lacks or
-    /// which header that takes one value it sent in a form the router refuses, and the refusal's record as the
-    /// request's one decision. The item, or the header fault's word, is the refusal's reason and the request row's
-    /// `client_contract`. The record keeps the class the request named, so the routing log shows it, and is try-sent
-    /// as the drift's is.
-    #[allow(clippy::too_many_arguments)]
-    fn contract_refusal(
-        &self,
-        breach: ContractBreach,
-        headers: &HeaderMap,
-        trace: &Trace,
-        key: &ApiKeyRow,
-        identity: &RequestIdentity,
-        request_class: Option<&str>,
-        client_version: Option<&str>,
-    ) -> LocalRefusal {
-        let (reason, failure) = match breach {
-            ContractBreach::Item(item) => {
-                tracing::warn!(
-                    item = %item,
-                    user_agent = ?user_agent(headers),
-                    key = %key.id,
-                    "a Claude Code client sent a request without the {item} the router requires. \
-                     Read the client page for the environment block",
-                );
-                (
-                    item.word(),
-                    relay_failure(&RelayError::ClientContract { item }),
-                )
-            }
-            ContractBreach::Header(header, fault) => {
-                tracing::warn!(
-                    header = %header,
-                    fault = %fault.reason(),
-                    user_agent = ?user_agent(headers),
-                    key = %key.id,
-                    "a Claude Code client sent a request with a header that takes one value in a form the router \
-                     refuses",
-                );
-                (
-                    fault.reason(),
-                    relay_failure(&RelayError::ClientHeader { header, fault }),
-                )
-            }
-        };
-        self.router.record_refusal(
-            RefusedRequest {
-                request_id: trace.request_id.clone(),
-                attempt: 1,
-                seq: 1,
-                at: (self.clock)(),
-                key_id: key.id.clone(),
-                key_generation: key.created_at,
-                agent_id: identity.agent_id.clone(),
-                parent_agent_id: None,
-                session_id: identity.session_id.clone(),
-                request_class: request_class.map(str::to_string),
-                canonical_model: identity.canonical_model.clone(),
-                lane: LaneFacts::default(),
-                flags: RequestFlags {
-                    count: trace.kind == Kind::CountTokens,
-                    probe: trace.kind == Kind::Probe,
-                    ..RequestFlags::default()
-                },
-                chain: ChainFacts::default(),
-                attempted: Vec::new(),
-                holds: Vec::new(),
-                client: identity.class,
-                client_version: client_version.map(str::to_string),
-            },
-            RefusalFacts {
-                kind: "client",
-                code: "contract",
-                reason: reason.to_string(),
-            },
-        );
-        LocalRefusal {
-            failure,
-            client_drift: None,
-            client_contract: Some(reason),
-        }
-    }
-
-    /// Sleeps until the relay's clock reaches `until`, or `deadline` when that comes first, or until `head` reads the
-    /// answer of the request it belongs to. The clock is read again after every `HOLD_TICK` rather than slept against
-    /// once, so a clock a test steps is noticed within a tick and production time passes as it does. `None` waits to
-    /// the bound: the receiver is one more wake source, never a precondition.
-    async fn wait_out(
-        &self,
-        until: i64,
-        deadline: Option<i64>,
-        cancel: &CancellationToken,
-        mut head: Option<&mut watch::Receiver<bool>>,
-    ) -> Waited {
-        if head.as_deref().is_some_and(|head| *head.borrow()) {
-            return Waited::Head;
-        }
-        let end = deadline.map_or(until, |deadline| deadline.min(until));
-        loop {
-            let now = (self.clock)();
-            if now >= end {
-                return if deadline.is_some_and(|deadline| deadline < until) {
-                    Waited::Deadline
-                } else {
-                    Waited::Cleared
-                };
-            }
-            let slice = HOLD_TICK.min(Duration::from_millis((end - now) as u64));
-            let slept = match head.as_deref_mut() {
-                // Any change wakes the waiter: the value moves to `true` at a leg's final answer alone, and a dropped
-                // sender means the request ended.
-                Some(head) => tokio::select! {
-                    slept = until_canceled(tokio::time::sleep(slice), cancel) => slept,
-                    _ = head.changed() => return Waited::Head,
-                },
-                None => until_canceled(tokio::time::sleep(slice), cancel).await,
-            };
-            if slept.is_none() {
-                return Waited::Canceled;
-            }
-        }
-    }
-
     /// The answer to a response that arrived for an account that is no longer there.
     async fn canceled(
         &self,
@@ -3949,12 +3609,6 @@ impl Responding<'_> {
     }
 }
 
-/// The relay's estimate of the body's prompt tokens: its bytes over four, the byte estimate the static affinity
-/// entries carry, so a fresh session's rewrite is priced the way its cache entries will be read.
-fn body_tokens(raw: &[u8]) -> u64 {
-    (raw.len() / 4) as u64
-}
-
 /// What the response half decided the account loop should do next.
 enum Next {
     /// This account is finished; another one takes the request. `auth_marked` is whether this leg marked the
@@ -3969,62 +3623,6 @@ enum Next {
     RetryInPlace(Duration),
     /// A 400 named these items; strip them and try again on the same account.
     Strip(Vec<Injected>),
-}
-
-/// What the contract refuses a request for: an item that it lacks, or a header that takes one value, which it carries
-/// in the fault's form.
-enum ContractBreach {
-    Item(ContractItem),
-    Header(&'static str, HeaderFault),
-}
-
-/// The restoration facts computed once at admission: the client version the wire already named, the
-/// version-suffix code units, the prompt id the client's header names, and where the previous request id comes from.
-/// An inference's id is not here because it is per-account, looked up in the failover loop against the account each
-/// attempt actually tries. A probe's is the value that its marker carries, and the probe reads no session memory for
-/// it, since the answer of its turn recorded the turn's own request id on the account.
-struct RestoreContext {
-    cli_version: String,
-    /// Whether this request takes the `x-claude-1p-request-class` line of the pinned build's first-party head, by its
-    /// class and its client's version. Each leg writes it where its account has not refused it.
-    request_class_header: bool,
-    /// Whether this request takes the `tool-provenance-2026-10-26` beta of the pinned build's first-party head, by its
-    /// class and its client's version. Each OAuth leg writes it where its account has not refused it.
-    tool_provenance_beta: bool,
-    prompt_units: Vec<[u16; 3]>,
-    prompt_id: Option<String>,
-    /// Where the leg's `cc_prev_req` value comes from, read once at admission: the session memory on an inference of
-    /// a class that takes the field (the conversation classes and the conversation-shaped forks), the marker's value on
-    /// a probe, and nowhere on each other request.
-    prev_req: PrevReqSource,
-}
-
-/// Where a leg's restoration takes its `cc_prev_req` value from.
-enum PrevReqSource {
-    /// The session memory's previous request on the leg's account: an inference whose class takes the field.
-    Memory,
-    /// The value that the leg of a probe's turn wrote on the holder, from the probe's marker.
-    Kept(String),
-    /// No value: an inference whose class takes no field, and a probe whose turn's leg wrote none.
-    Off,
-}
-
-// Each bound is the first build whose first-party head the captures show with the item. The builds from 2.1.311 to
-// 2.1.317, and from 2.1.319 to 2.1.324 for the header, are not on record, so a build that sent an item first can stand
-// before its bound.
-const TOOL_PROVENANCE_FROM: [u32; 3] = [2, 1, 318];
-const FIRST_PARTY_REQUEST_CLASS_FROM: [u32; 3] = [2, 1, 325];
-
-/// Whether `version` names `bound` or a later build, read by the numbers between the dots of its release part, the
-/// text up to its first `-`. A part that does not parse as a number reads as earlier.
-fn from_build(version: &str, bound: [u32; 3]) -> bool {
-    let release = version
-        .split_once('-')
-        .map_or(version, |(release, _)| release);
-    release
-        .split('.')
-        .map(|part| part.parse::<u32>().ok())
-        .ge(bound.map(Some))
 }
 
 /// What the same-account leg reads about the request it is part of: fixed at admission and shared by every
@@ -4341,49 +3939,5 @@ mod tests {
             !pays_for_writes(AccountKind::Oauth, false, false),
             "a plan seat on its plan quota keeps the plan set"
         );
-    }
-
-    #[test]
-    fn a_request_with_no_content_encoding_line_is_identity() {
-        assert_eq!(request_coding(&HeaderMap::new()), Some(Encoding::Identity));
-    }
-
-    #[test]
-    fn two_content_encoding_lines_leave_the_coding_ambiguous_and_are_refused() {
-        let mut headers = HeaderMap::new();
-        headers.append(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-        headers.append(CONTENT_ENCODING, HeaderValue::from_static("gzip"));
-        assert_eq!(request_coding(&headers), None);
-    }
-
-    #[test]
-    fn a_content_encoding_value_that_is_not_visible_ascii_is_refused() {
-        // A no-break space after `gzip` decodes as UTF-8 and trims away, so only the visible-ASCII rule refuses
-        // it.
-        let mut headers = HeaderMap::new();
-        headers.insert(
-            CONTENT_ENCODING,
-            HeaderValue::from_bytes(b"gzip\xc2\xa0").unwrap(),
-        );
-        assert_eq!(request_coding(&headers), None);
-    }
-
-    #[test]
-    fn a_plain_body_labelled_gzip_is_not_gzip() {
-        assert!(matches!(
-            inflate_request(br#"{"model":"claude-sonnet-4-5"}"#, 1 << 20),
-            Err(RelayError::BodyNotGzip)
-        ));
-    }
-
-    #[test]
-    fn a_truncated_gzip_stream_is_not_gzip() {
-        let plain = vec![b'x'; 8 << 10];
-        let whole = phoebis_transport::encode::gzip(&plain);
-        assert_eq!(inflate_request(&whole, 1 << 20).unwrap(), plain);
-        assert!(matches!(
-            inflate_request(&whole[..whole.len() - 4], 1 << 20),
-            Err(RelayError::BodyNotGzip)
-        ));
     }
 }
