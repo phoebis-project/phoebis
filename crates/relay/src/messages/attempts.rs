@@ -78,7 +78,6 @@ struct Passes {
     /// Every hold this request waited through, oldest first: carried onto the next selection so the
     /// attempt that follows names the wait on its trace.
     holds: Vec<HoldFacts>,
-    retry_in_place_ms: i64,
     /// The selections asked for this request, the decision's `seq`: a hold and the placement after it are two
     /// decisions of one wire attempt, and a retry in place or a refresh pass dispatches again under one.
     selections: u32,
@@ -126,7 +125,6 @@ impl Relay {
         });
         let mut passes = Passes {
             body_tokens: body_tokens(admitted.raw),
-            retry_in_place_ms: phoebis_routing::saturating_ms(admitted.retry_in_place),
             ..Passes::default()
         };
 
@@ -204,15 +202,8 @@ impl Relay {
         if admitted.deadline.is_some_and(|deadline| now >= deadline) {
             ending(end_guard, EXHAUSTED);
             return Some(
-                self.exhausted(
-                    admitted,
-                    passes.attempt,
-                    &Exhaustion::Untimed,
-                    now,
-                    false,
-                    passes.auth_marked,
-                )
-                .await,
+                self.exhausted(admitted, passes, &Exhaustion::Untimed, now, false)
+                    .await,
             );
         }
         None
@@ -326,11 +317,10 @@ impl Relay {
                 ending(end_guard, EXHAUSTED);
                 self.exhausted(
                     admitted,
-                    passes.attempt,
+                    passes,
                     &exhaustion,
                     now,
                     passes.held_out && !passes.dialed,
-                    passes.auth_marked,
                 )
                 .await
             }
@@ -421,7 +411,7 @@ impl Relay {
         let (hold_deadline, hold_bound) = *passes.hold_deadline.get_or_insert_with(|| {
             (
                 tokio::time::Instant::now() + admitted.retry_in_place,
-                now.saturating_add(passes.retry_in_place_ms),
+                now.saturating_add(phoebis_routing::saturating_ms(admitted.retry_in_place)),
             )
         });
         // A spent window about to reset: the request sleeps to the hold's end, the later of the reset and
@@ -513,15 +503,8 @@ impl Relay {
             Leg::AtCap => {
                 ending(end_guard, EXHAUSTED);
                 Some(
-                    self.exhausted(
-                        admitted,
-                        passes.attempt,
-                        &Exhaustion::Untimed,
-                        now,
-                        false,
-                        passes.auth_marked,
-                    )
-                    .await,
+                    self.exhausted(admitted, passes, &Exhaustion::Untimed, now, false)
+                        .await,
                 )
             }
             Leg::FailOver {
@@ -544,16 +527,14 @@ impl Relay {
     }
 
     /// The answer for a pool with nothing to select, the outcome carrying the exhaustion's code. `at_cap` answers
-    /// an untimed exhaustion as a pool whose accounts are all at their in-flight cap; `auth_marked` is whether a
-    /// leg of this request marked its account for re-authentication.
+    /// an untimed exhaustion as a pool whose accounts are all at their in-flight cap.
     async fn exhausted(
         &self,
         admitted: &Admitted<'_>,
-        attempt: u8,
+        passes: &Passes,
         exhaustion: &Exhaustion,
         now: i64,
         at_cap: bool,
-        auth_marked: bool,
     ) -> Response {
         // Each builder takes its status from `exhaustion_status` for its arm, the status the routing log's exhausted
         // row records as its `answer`.
@@ -561,8 +542,8 @@ impl Relay {
             Exhaustion::Untimed if at_cap => accounts_at_cap(admitted.retry_in_place.as_secs()),
             _ => exhaustion_failure(exhaustion, now),
         };
-        let mut outcome = admitted.outcome("", 0, attempt, false, None, None);
-        let reauth = admitted.trace.kind == Kind::Probe && auth_marked;
+        let mut outcome = admitted.outcome("", 0, passes.attempt, false, None, None);
+        let reauth = admitted.trace.kind == Kind::Probe && passes.auth_marked;
         outcome.obstacle = match exhaustion {
             Exhaustion::Timed { window, .. } if window == BUDGET_WINDOW => {
                 Some(ProbeObstacle::Budget)
@@ -582,7 +563,7 @@ impl Relay {
         if matches!(outcome.obstacle, Some(ProbeObstacle::ReauthRequired)) {
             failure.class = FailureClass::Rejected;
         }
-        outcome.answered(failure.code, failure.class.outcome(attempt));
+        outcome.answered(failure.code, failure.class.outcome(passes.attempt));
         let response = exhaustion_response(exhaustion, &failure, &admitted.trace.request_id);
         self.answer(admitted.trace, response, outcome).await
     }
