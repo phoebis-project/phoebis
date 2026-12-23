@@ -1461,25 +1461,26 @@ names no `Retry-After`, and a request bound to its account all take the failover
 ### In-flight caps
 
 Every wire submission counts against its account from its charge until its response ends: a buffered answer when it is
-returned, a stream for its whole length, whether it finishes, fails or the client hangs up. The first attempt on an
-account is charged by the selection that chose it, so two selections answered together never read the same free slot,
-and a retry on the same account is charged at its dispatch. The count is kept by the router itself, and no report is
-involved. A token count is not counted: it occupies no slot, is never passed over at the cap and is never held for one.
-An account at the pool's `in_flight_cap` (default 16) is passed over while a sibling is under it, even a sibling the
-request does not fit: the cap is a bound, the fit a preference. Only when every account that could serve is at its cap
-is the request held: it waits for a slot on the account it would have chosen, and every hold of one request for a slot
-or a reset shares one bound of `retry_in_place_seconds` from the first hold, whatever the pool's size, while the
-slow-down's hold and the wait for a moved pin's first head have their own, `slow_down_hold_seconds`
-([Slow-down](#slow-down)). A slot that frees inside it lands the request there, and past it the request is selected
-again with that account passed over. With every account passed over it is answered `429` with the error code
-`accounts_at_cap` and a `Retry-After` of the pool's `retry_in_place_seconds` held between 1 and 19 seconds: the client
-waits out a `Retry-After` under 20 seconds and treats a longer one as a block it does not retry. A request is held at
-most once per account and never past the request's one bound: a hold that runs out, or whose freed slot another request
-takes first, adds the account to the request's attempted set and the selection runs again. A request that dialed an
-account before its holds ran out, and a pool with no account to hold for, keep the `503 accounts_unavailable` below. A
-request whose session already holds a pin under any agent is never held for a slot, and a move whose every destination
-is at its cap is not made: the pin renews in place and the next request judges the move again. A held subagent waits
-where its cohort is.
+returned, a stream for its whole length up to one hour, whether it finishes, fails or the client hangs up. A stream that
+runs longer goes on, but leaves the count at the first sweep after its hour, within a minute, so an account can then
+hold one more request than its cap for each such stream. The first attempt on an account is charged by the selection
+that chose it, so two selections answered together never read the same free slot, and a retry on the same account is
+charged at its dispatch. The count is kept by the router itself, and no report is involved. A token count is not
+counted: it occupies no slot, is never passed over at the cap and is never held for one. An account at the pool's
+`in_flight_cap` (default 16) is passed over while a sibling is under it, even a sibling the request does not fit: the
+cap is a bound, the fit a preference. Only when every account that could serve is at its cap is the request held: it
+waits for a slot on the account it would have chosen, and every hold of one request for a slot or a reset shares one
+bound of `retry_in_place_seconds` from the first hold, whatever the pool's size, while the slow-down's hold and the wait
+for a moved pin's first head have their own, `slow_down_hold_seconds` ([Slow-down](#slow-down)). A slot that frees
+inside it lands the request there, and past it the request is selected again with that account passed over. With every
+account passed over it is answered `429` with the error code `accounts_at_cap` and a `Retry-After` of the pool's
+`retry_in_place_seconds` held between 1 and 19 seconds: the client waits out a `Retry-After` under 20 seconds and treats
+a longer one as a block it does not retry. A request is held at most once per account and never past the request's one
+bound: a hold that runs out, or whose freed slot another request takes first, adds the account to the request's
+attempted set and the selection runs again. A request that dialed an account before its holds ran out, and a pool with
+no account to hold for, keep the `503 accounts_unavailable` below. A request whose session already holds a pin under any
+agent is never held for a slot, and a move whose every destination is at its cap is not made: the pin renews in place
+and the next request judges the move again. A held subagent waits where its cohort is.
 
 ### When nothing can serve
 
