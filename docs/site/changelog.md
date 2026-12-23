@@ -69,6 +69,10 @@ the first release, 0.1.0.
   `a feature call failed ahead of the upstream's answer` holds the cause as `case`, the method, the path without its
   query and the key's label. The releases up to 0.5.3 write it at `debug`. The `502` of a domain check, which needs no
   key, keeps its own line at `debug`.
+- A request whose own text quotes the name of a field or a beta that the router adds no longer turns that item off for
+  the account ([The body edits](relay.md#the-body-edits)). An upstream `400` that names the item still strips it for one
+  retry, and the item now goes off for the account only where the retry's answer does not refuse it again. The releases
+  up to 0.5.3 turn it off at the first `400`, for each key on the account, until the account's next write or a restart.
 
 ## 0.5.3
 

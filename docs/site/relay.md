@@ -130,10 +130,13 @@ upstream that rejects the placeholder, and is off until such a rejection shows. 
 whatever the switch says.
 
 A latched refusal: an upstream `400` naming a field or a beta this leg injected strips it for one more try on the same
-account and latches it off for that account ([How a head is classified](#how-a-head-is-classified)). The latch is keyed
-on the account row, so an edit of the account in the console clears it, and a restart forgets it. The session memory
-behind `cc_prev_req` holds what the router last saw for a key, a session and an agent, in process and written behind to
-the registry, and is kept for `sessions.memory_retention_days` ([sessions](installation.md#sessions)).
+account ([How a head is classified](#how-a-head-is-classified)). The item is latched off for that account where the try
+draws an answer that does not refuse it again. A second refusal of the same item latches nothing, since the name then
+stood in the request's own text, and neither does a `400` whose body the router cannot decode or reads only in part. The
+latch is keyed on the account row, so an edit of the account in the console clears it, and a restart forgets it. The
+session memory behind `cc_prev_req` holds what the router last saw for a key, a session and an agent, in process and
+written behind to the registry, and is kept for `sessions.memory_retention_days`
+([sessions](installation.md#sessions)).
 
 ## The header edits
 
@@ -174,7 +177,7 @@ forwards](claude-ai-features.md#what-the-router-forwards)).
 | Token | Action | Request kinds | Setting |
 | --- | --- | --- | --- |
 | `oauth-2025-04-20` | Injected first in the list for an OAuth account when the client's line lacks it (the whole line when the line is empty), dropped for an API-key account, and never added when the client sent no line at all | All three | None, the account's kind |
-| `extended-cache-ttl-2025-04-11` | Injected when the leg's TTL is one hour, dropped when it is five minutes, else passed through. Stripped and latched after a `400` naming it, after which the leg sends five minutes | Inference and probe (a count carries no TTL, so its token passes) | The pool's cache TTL policy |
+| `extended-cache-ttl-2025-04-11` | Injected when the leg's TTL is one hour, dropped when it is five minutes, else passed through. Stripped after a `400` naming it, after which the leg sends five minutes, and latched behind that retry ([The body edits](#the-body-edits)) | Inference and probe (a count carries no TTL, so its token passes) | The pool's cache TTL policy |
 | `cache-diagnosis-2026-04-07` | Injected with the `diagnostics` member, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `cache_diagnostics` |
 | `thinking-binding-controls-2026-08-01` | Injected where thinking is on and the client's line lacks it, else passed through. A client-sent one is never reported as injected | Inference and probe | The pool's `thinking_diagnostics` |
 | `tool-provenance-2026-10-26` | Injected from client 2.1.318 on where the client's line lacks it: behind the last of the tokens ahead of it in the pinned build's first-party list that the line holds, or at the end of a line that holds none of them ([The restoration](#the-restoration)). A client-sent one is passed through and never reported as injected | Inference and probe of the class `main` with a restoration context | None, an OAuth account alone |
@@ -184,10 +187,11 @@ forwards](claude-ai-features.md#what-the-router-forwards)).
 
 The OAuth claim is a claim about the credential rather than about the client's feature set, so it leads the list and the
 client's own entries keep their order behind it, and an API key that sends it is rejected upstream, so the router strips
-it there. A beta the router injects is reported as its own, so an upstream `400` naming it strips it for one retry and
-latches it off for the account, while a `400` naming a beta the client sent is the client's to handle and reaches it as
-sent. The one-hour body and its beta stand or fall together: an upstream that refused the beta cannot serve the hour, so
-a leg that stripped it, or an account latched against it, sends five minutes and reports that.
+it there. A beta the router injects is reported as its own, so an upstream `400` naming it strips it for one retry, and
+an answer to the retry that does not refuse it again latches it off for the account. A `400` naming a beta the client
+sent is the client's to handle and reaches it as sent. The one-hour body and its beta stand or fall together: an
+upstream that refused the beta cannot serve the hour, so a leg that stripped it, or an account latched against it, sends
+five minutes and reports that.
 
 ## The restoration
 
@@ -409,7 +413,7 @@ sent at the reset is not refused by a clock a hair behind.
 
 | Head | Verdict | What follows |
 | --- | --- | --- |
-| `400` `invalid_request_error` naming a field or a beta this leg injected, on a leg that has not stripped yet | `StripInjected` | One more try on the same account without the named items, which are latched off for the account |
+| `400` `invalid_request_error` naming a field or a beta this leg injected, on a leg that has not stripped yet | `StripInjected` | One more try on the same account without the named items, each latched off for the account where the try's answer does not refuse it again |
 | `404` `not_found_error` naming the model sent | `FailOver` | Another account, the model cooled on this one for `routing.model_rejection_seconds` under the window `model_rejection` |
 | A fast request rate limited, with the credits refused or no plan window rejected | `FailOver` | The fast lane cools apart from the account: refused credits until the overage reset the head names, else an hour (a spend cap until the month turns), and a rate limit until the fast bucket's reset, else `Retry-After`, else ten minutes |
 | OAuth `429`, or a `200` whose first event is `rate_limit_error` | `FailOver` | Another account, this one or the model cooled until the rejected window's reset, else `Retry-After`, else `routing.cooldown_fallback_seconds` |

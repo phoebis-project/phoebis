@@ -887,22 +887,17 @@ async fn a_400_naming_the_injected_beta_strips_it_retries_once_on_the_same_accou
         .split(',')
         .any(|t| t == CACHE_DIAGNOSIS_BETA));
 
-    // Latched again with a scripted 400 on both the first attempt and its strip retry, then the account
-    // deleted and re-created under the same id: the incarnation moved, so the latch clears and the beta is
-    // injected again.
+    // Latched again by a refusal and a retry that succeeds, then the account deleted and re-created under the same
+    // id: the incarnation moved, so the latch clears and the beta is injected again.
     up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_400(REFUSED_BETA));
-    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_400(REFUSED_BETA));
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_200());
     let resp5 = h
         .app
         .clone()
         .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
         .await
         .unwrap();
-    assert_eq!(
-        resp5.status(),
-        400,
-        "the strip retry's own 400 has no attempt left to strip again"
-    );
+    assert_eq!(resp5.status(), 200);
 
     h.store.delete_account("acct", "test").unwrap();
     h.store
@@ -928,6 +923,95 @@ async fn a_400_naming_the_injected_beta_strips_it_retries_once_on_the_same_accou
         .split(',')
         .any(|t| t == CACHE_DIAGNOSIS_BETA));
 
+    up.shutdown().await;
+}
+
+/// A caller's own text that spells the beta's name draws the same refusal without the beta, which says nothing of the
+/// account.
+#[tokio::test]
+async fn a_400_that_the_stripped_retry_repeats_latches_nothing() {
+    let up = FakeUpstream::start(vec![]).await;
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_400(REFUSED_BETA));
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_400(REFUSED_BETA));
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_200());
+    let h = harness(
+        &up,
+        &[api_key("acct", ACCT_SECRET, 0)],
+        PoolSpec {
+            cache_diagnostics: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!((resp.status().as_u16(), outcome(&resp).attempt), (400, 2));
+    let answer = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(answer.as_ref(), REFUSED_BETA.as_bytes());
+    assert!(!carries_the_beta(&up.requests()[1]));
+
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert!(
+        carries_the_beta(&up.requests()[2]),
+        "the next request on the account carries the beta again"
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_stripped_retry_whose_400_does_not_decode_latches_nothing() {
+    let up = FakeUpstream::start(vec![]).await;
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_400(REFUSED_BETA));
+    up.push_credential_rule(
+        ACCT_SECRET,
+        "/v1/messages",
+        Respond::Json {
+            status: 400,
+            headers: vec![("content-encoding".into(), "gzip".into())],
+            body: b"not gzip".to_vec(),
+        },
+    );
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_200());
+    let h = harness(
+        &up,
+        &[api_key("acct", ACCT_SECRET, 0)],
+        PoolSpec {
+            cache_diagnostics: true,
+            ..Default::default()
+        },
+    )
+    .await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    resp.into_body().collect().await.ok();
+    assert_eq!(up.requests().len(), 2);
+    assert!(!carries_the_beta(&up.requests()[1]));
+
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    assert!(
+        carries_the_beta(&up.requests()[2]),
+        "the next request on the account carries the beta again"
+    );
     up.shutdown().await;
 }
 
@@ -1178,6 +1262,20 @@ async fn a_400_naming_the_diagnostics_member_strips_the_member_and_a_second_400_
     assert_eq!(up.requests().len(), 2);
     assert!(!has_diagnostics(&up.requests()[1].body));
     assert_eq!(outcome(&resp).attempt, 2);
+
+    // The retry's 400 names the hash alone: the member is latched off, and the hash, which this leg never took off,
+    // is not.
+    up.push_credential_rule(ACCT_SECRET, "/v1/messages", json_200());
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    let sent = &up.requests()[2].body;
+    assert!(!has_diagnostics(sent));
+    assert_eq!(cch_digits(sent), Some(&b"00000"[..]));
     up.shutdown().await;
 }
 

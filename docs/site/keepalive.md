@@ -97,7 +97,7 @@ log reads `not_returned` for it, as for any attempt whose body carried the membe
 by the probe's cache tokens, the read and the write of its usage. A probe's own answer is never remembered as a previous
 turn, so the next real request on the same account names the last real answer. A probe's 400 naming an injected item
 strips it and retries the probe but never latches the account, since only a real request's diagnostics latch. The next
-real request re-sends the item, takes its own 400, and latches.
+real request re-sends the item, takes its own 400, and latches behind its retry.
 
 The thinking-binding report applies to a probe the same way. A probe replays its turn's thinking blocks whole and the
 request's headers as the bus published them, the client's `thinking-binding-controls-2026-08-01` token among them, and

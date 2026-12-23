@@ -544,7 +544,8 @@ fn names_model(error: &ErrorBody, wire_model: &str) -> bool {
     })
 }
 
-/// `injected_named` over the body bytes the latch holds, parsed only past the gate.
+/// The items among `injected` that a stripped retry's answer still refuses, which the latch leaves out:
+/// `injected_named` over the answer's body bytes, parsed only past the gate.
 pub(crate) fn refused_injected(
     status: u16,
     body: Option<&[u8]>,
@@ -557,8 +558,8 @@ pub(crate) fn refused_injected(
 }
 
 /// The items of `injected` an upstream 400 `invalid_request_error` names, the one gate the strip and the latch
-/// both read: a 400 of another kind that happens to spell an injected name in its message never strips or
-/// latches on the strength of a coincidence. `error` is asked only past the status and the empty list.
+/// both read: a 400 of another kind that happens to spell an injected name in its message neither strips the item
+/// nor counts as a second refusal of it. `error` is asked only past the status and the empty list.
 fn injected_named<'e>(
     status: u16,
     injected: &[Injected],

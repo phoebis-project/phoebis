@@ -1319,8 +1319,8 @@ fn restore_with<'a>(
     })
 }
 
-/// Whether a 400 on this request says anything about the account past this leg. A `count_tokens` request injects
-/// nothing at all, and a probe replays a recipe on the account's behalf, so the refusal of either has nothing to latch.
+/// Whether a strip on this request says anything about the account past this leg. A `count_tokens` request injects
+/// nothing at all, and a probe replays a recipe on the account's behalf, so the strip of either has nothing to latch.
 /// The strip retry still corrects this leg's own edit.
 fn latches(trace: &Trace) -> bool {
     trace.kind == Kind::Inference
@@ -2915,7 +2915,7 @@ impl Relay {
         let mut retried = false;
         let mut retried_in_place = false;
         let mut replayed = false;
-        let mut stripped_once = false;
+        let mut stripped: Vec<Injected> = Vec::new();
         // Built before the pass loop, so every pass of the leg shares it and a pass that continues drops nothing, with
         // the attempt the selection wrote the landing's mark under. A count carries no mark.
         let mut leg_head = (admitted.trace.kind != Kind::CountTokens).then(|| HeadGuard {
@@ -3035,7 +3035,7 @@ impl Relay {
                 auth_marked: false,
                 cache_ttl_ms: cache_ttl_ms(built.ttl),
                 can_retry_in_place: !retried_in_place,
-                can_strip: !stripped_once,
+                can_strip: stripped.is_empty(),
                 cancel,
                 credential_generation: credential.generation,
                 diagnostics,
@@ -3049,6 +3049,7 @@ impl Relay {
                 replayed,
                 selection,
                 seq,
+                stripped: &stripped,
                 thinking_diagnostics,
                 ticket,
             };
@@ -3177,9 +3178,7 @@ impl Relay {
                     fresh = false;
                 }
                 Next::Strip(items) => {
-                    for item in items {
-                        skip.insert(item);
-                    }
+                    skip.extend(items.iter().copied());
                     // `skip` only grew from a set `build` already succeeded with, so the rebuild fails only if
                     // the body stopped being editable between two edits of the same bytes.
                     match build(&skip) {
@@ -3196,9 +3195,9 @@ impl Relay {
                             );
                         }
                     }
-                    // The next pass submits the corrected body on this account, and `stripped_once` keeps the
+                    // The next pass submits the corrected body on this account, and `stripped` keeps the
                     // strip to one round per leg.
-                    stripped_once = true;
+                    stripped = items;
                     fresh = false;
                     continue;
                 }
@@ -3332,11 +3331,13 @@ impl Relay {
         {
             leg_head.arrived(arrived);
         }
-        if !ctx.can_strip && latches(ctx.admitted.trace) {
-            // This leg cannot retry a strip, so the 400 is forwarded as it came; the account is still latched
-            // against the item it named, a fact about the account whether or not this request could use it.
-            for item in refused_injected(head.status, text, ctx.injected) {
-                self.memory.latch(ctx.account, item);
+        // A second refusal of an item the leg no longer sends quotes the request's own text and says nothing of the
+        // account. A 400 whose text was not read whole can be that refusal.
+        let unread = head.status == 400 && (cut || text.is_none());
+        if latches(ctx.admitted.trace) && !unread {
+            let refused = refused_injected(head.status, text, ctx.stripped);
+            for item in ctx.stripped.iter().filter(|item| !refused.contains(item)) {
+                self.memory.latch(ctx.account, *item);
             }
         }
         let verdict = classify(
@@ -3490,12 +3491,6 @@ impl Relay {
             // `classify` only returns this under `can_strip`, so the one-round rule is already applied; without
             // it the same 400 classifies as `Commit` and is forwarded as any other.
             Verdict::StripInjected(items) => {
-                // The retry itself still runs whatever the request is: it corrects this leg's own edit.
-                if latches(ctx.admitted.trace) {
-                    for item in &items {
-                        self.memory.latch(ctx.account, *item);
-                    }
-                }
                 return Next::Strip(items);
             }
             // An account marked for re-authentication keeps its pin, as a refresh's own mark does: the next
@@ -4909,6 +4904,9 @@ struct Responding<'a> {
     /// The decision that selected this leg's account, its `seq` among the request's selections. Every pass of the
     /// leg answers under it.
     seq: u32,
+    /// The items that this leg's strip took off, empty ahead of it. The head of this pass says whether the strip cleared
+    /// the refusal.
+    stripped: &'a [Injected],
     /// The source of the thinking-binding beta on this pass's head, read for the completion event.
     thinking_diagnostics: Option<DiagnosticsSource>,
     /// This pass's account ticket, which a committed stream takes into its body.

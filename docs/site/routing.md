@@ -180,8 +180,9 @@ the pool dialog's expert view, turns the thinking-binding report on for this poo
 the client sent no `thinking-binding-controls-2026-08-01` token, the router adds it ([The betas](relay.md#the-betas)),
 never to a token count, and the upstream's answer then lists in `input_transformations` each thinking block it dropped
 or let pass. The token changes nothing the model receives, and the router never sets `thinking.block_binding`. A `400`
-naming the token strips it for one retry and latches it off for the account, apart from the cache diagnostics' latch.
-How the router reads the report on a move is under [What a move drops](#what-a-move-drops). Off by default.
+naming the token strips it for one retry, and an answer to the retry that does not refuse it again latches it off for
+the account, apart from the cache diagnostics' latch. How the router reads the report on a move is under
+[What a move drops](#what-a-move-drops). Off by default.
 
 ### Cache TTL
 
