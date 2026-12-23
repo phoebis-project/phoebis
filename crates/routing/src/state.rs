@@ -553,6 +553,7 @@ pub struct SharePricer {
     band_segments: Arc<BandSegments>,
     week_factor: Arc<WeekFactor>,
     regimes: Arc<Regimes>,
+    listed: Arc<Listed>,
 }
 
 type Price = dyn Fn(&str, Option<&str>, &str, &str, PinUsage, i64) -> Option<f64> + Send + Sync;
@@ -562,6 +563,7 @@ type Equivalent = dyn Fn(&str, Option<&str>, &str, PinUsage, i64) -> Option<f64>
 type BandSegments = dyn Fn(&str, Option<&str>, i64, i64) -> Vec<BandSegment> + Send + Sync;
 type WeekFactor = dyn Fn(&str, i64) -> Option<f64> + Send + Sync;
 type Regimes = dyn Fn(i64) -> Vec<(String, Vec<String>)> + Send + Sync;
+type Listed = dyn Fn(&str, i64) -> bool + Send + Sync;
 
 /// One piece of a span as the band weighs it: `[from, to)` in milliseconds at `weight`, one over the regime's capacity
 /// factor inside the band and 1 outside.
@@ -596,6 +598,7 @@ impl SharePricer {
             }),
             week_factor: Arc::new(|_, _| None),
             regimes: Arc::new(|_| Vec::new()),
+            listed: Arc::new(|_, _| true),
         }
     }
 
@@ -688,6 +691,22 @@ impl SharePricer {
 
     pub fn regimes(&self, at: i64) -> Vec<(String, Vec<String>)> {
         (self.regimes)(at)
+    }
+
+    /// `listed(canonical_model, at)`: whether the price revision in force at `at` holds a row for the model, by the
+    /// resolution of `PriceTable::entry`. Each model reads listed until this is set.
+    pub fn with_listed(
+        self,
+        listed: impl Fn(&str, i64) -> bool + Send + Sync + 'static,
+    ) -> SharePricer {
+        SharePricer {
+            listed: Arc::new(listed),
+            ..self
+        }
+    }
+
+    pub fn listed(&self, model: &str, at: i64) -> bool {
+        (self.listed)(model, at)
     }
 
     pub fn rate(

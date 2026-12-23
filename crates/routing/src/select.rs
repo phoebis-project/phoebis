@@ -788,8 +788,9 @@ pub enum Exhaustion {
 /// The standing a probe's pinned answer names. A probe warms the pin it was sent for, and a placement on a sibling
 /// would move the session's pin onto a member no request asked for, so the selector answers the standing instead.
 /// No wait clears `attempted` (a member this probe already tried while a sibling could take it), `budget_unknown` (a
-/// budgeted member whose spend the degraded ledger leaves unknown), `operator` (an account the operator paused, or one
-/// deleted or in a state other than ready that the probe did not try while a sibling could take it),
+/// budgeted member whose spend the degraded ledger leaves unknown, or whose budget counts a request on a model without
+/// a price), `operator` (an account the operator paused, or one deleted or in a state other than ready that the probe
+/// did not try while a sibling could take it),
 /// `subscription_ended` (one past its saved end), `no_pin` or `pin_moved` (a live pin on another holder than the one
 /// the probe names), so each answers untimed. `cooldown`, `credits`, `overage` and `spent` name a wait while a sibling
 /// could take the probe, dated where the obstacle names its end.
@@ -943,8 +944,9 @@ pub enum Obstacle {
         until: i64,
         period: BudgetPeriod,
     },
-    /// The ledger is degraded, so the member's spend rows may be stale. A budgeted member is not placed on until the
-    /// writer catches up and the spend is read afresh. Untimed: no deadline clears it.
+    /// The member carries a budget that cannot be held for the request (`budget_unknown`): the ledger is degraded, so
+    /// the member's spend rows may be stale until the writer catches up and the spend is read afresh, or the budget
+    /// counts the request and the price list lacks its model. Untimed: no deadline clears it.
     BudgetUnknown,
     Cooldown {
         reason: String,
@@ -1084,15 +1086,65 @@ pub(crate) fn budget_facts(
         .unwrap_or_default()
 }
 
-/// A budgeted member while the ledger is degraded: its spend rows may lack a batch the writer still holds, so what
-/// they say about the budget is not trusted either way.
+/// What the budget's rule reads of a request. `obstacle` takes `None` where it judges an account for no model.
+#[derive(Clone, Copy)]
+pub(crate) struct Priced<'a> {
+    draw: Draw,
+    model: &'a str,
+    received_at: i64,
+}
+
+impl Priced<'_> {
+    fn of(request: &SelectRequest) -> Priced<'_> {
+        Priced {
+            draw: Draw::of(request),
+            model: &request.canonical_model,
+            received_at: request.received_at,
+        }
+    }
+}
+
+/// Whether the member carries a budget that the ledger cannot hold. While the ledger is degraded, its spend rows may
+/// lack a batch the writer still holds, so what they say about the budget is not trusted either way. A request that
+/// the budget counts on a model without a price would land at zero dollars, so the budget would never trip on it. The
+/// price is read at the request's receipt, the instant the ledger prices it by.
 fn budget_unknown(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
-    pool_id: &str,
+    pool: &PoolRow,
     account_id: &str,
+    priced: Option<Priced<'_>>,
+    now: i64,
+    fallback_ms: i64,
 ) -> bool {
-    state.accounting_degraded() && budgeted_member(snapshot, pool_id, account_id).is_some()
+    if budgeted_member(snapshot, &pool.id, account_id).is_none() {
+        return false;
+    }
+    state.accounting_degraded()
+        || priced.is_some_and(|priced| {
+            !state.share().listed(priced.model, priced.received_at)
+                && budget_counts(state, snapshot, pool, account_id, priced, now, fallback_ms)
+        })
+}
+
+/// Whether the member's budget counts the request, as far as the selection can tell: on a paid source, sent fast, on
+/// an account in overage, or sent on in extra usage past a spent window. The last is a test of its own because the
+/// poll's overage evidence reads the two shared windows alone, so `in_overage` misses a spent model week.
+fn budget_counts(
+    state: &RoutingState,
+    snapshot: &RegistrySnapshot,
+    pool: &PoolRow,
+    account_id: &str,
+    priced: Priced<'_>,
+    now: i64,
+    fallback_ms: i64,
+) -> bool {
+    let window = window_for(priced.model);
+    paid_source(snapshot, account_id)
+        || priced.draw == Draw::Credits
+        || state.in_overage(account_id, now, fallback_ms)
+        || (!holds_allowance(state, snapshot, account_id, window, now)
+            && overage_funds(state, snapshot, pool, account_id, window, priced.draw, now))
 }
 
 /// The prompt size a pin's burn is divided by and its move rewrites: the pin's own prompt, else the request's own body
@@ -2288,7 +2340,7 @@ fn not_ready(account: &AccountRow) -> Option<&'static str> {
 /// `funding_required`, `reauth_required`, `unpaired`), `subscription_ended` (canceled and past its saved end),
 /// `cooldown` (a live row blocks the model on the account), `fast_rate_limit` or `fast_credits` for a fast request (one
 /// of the fast lane's two rows, or the poll's credits state, blocks it), `budget_unknown` (the member carries a budget
-/// while the ledger is degraded) or else `budget` (the member's spend is at or above its configured budget), `overage`
+/// while the ledger is degraded, or one that counts the request on a model without a price) or else `budget` (the member's spend is at or above its configured budget), `overage`
 /// (in overage under a policy other than `allow`), `attempted` (this request already tried it), `spent` (no
 /// allowance left in the request's window), and else a line's word (`at_ceiling` or `fable_reserved`) where a line
 /// closes the account to a request that reads the lines. A fast request draws no plan window, so neither `overage`,
@@ -2349,7 +2401,17 @@ fn release_reasons(
     {
         reasons.push(FAST_CREDITS_REASON);
     }
-    if pool.is_some_and(|p| budget_unknown(state, snapshot, &p.id, &pin.account_id)) {
+    if pool.is_some_and(|pool| {
+        budget_unknown(
+            state,
+            snapshot,
+            pool,
+            &pin.account_id,
+            Some(Priced::of(request)),
+            request.now,
+            request.fallback_ms,
+        )
+    }) {
         reasons.push("budget_unknown");
     } else if pool.is_some_and(|p| {
         budget_exhausted(state, snapshot, &p.id, &pin.account_id, request.now).is_some()
@@ -2843,6 +2905,7 @@ fn run(
             &candidate.account_id,
             blocking,
             &request.attempted,
+            Some(Priced::of(request)),
             request.now,
             request.fallback_ms,
             request.fast,
@@ -6154,6 +6217,7 @@ fn move_of<'a>(
                         &current.account_id,
                         None,
                         &[],
+                        Some(Priced::of(request)),
                         now,
                         request.fallback_ms,
                         request.fast,
@@ -7771,6 +7835,11 @@ pub(crate) fn standing_eligible(
     now: i64,
     fallback_ms: i64,
 ) -> Vec<Candidate> {
+    let priced = Priced {
+        draw: if fast { Draw::Credits } else { Draw::Lines },
+        model,
+        received_at: now,
+    };
     pool_candidates(snapshot, pool, model)
         .into_iter()
         .filter(|candidate| {
@@ -7779,7 +7848,7 @@ pub(crate) fn standing_eligible(
                 snapshot,
                 pool,
                 &candidate.account_id,
-                model,
+                Some(priced),
                 &[],
                 now,
                 fallback_ms,
@@ -8514,6 +8583,7 @@ pub(crate) fn obstacle(
     account_id: &str,
     blocking: Option<&CooldownRow>,
     attempted: &[String],
+    priced: Option<Priced<'_>>,
     now: i64,
     fallback_ms: i64,
     fast: bool,
@@ -8556,7 +8626,7 @@ pub(crate) fn obstacle(
             });
         }
     }
-    if budget_unknown(state, snapshot, &pool.id, account_id) {
+    if budget_unknown(state, snapshot, pool, account_id, priced, now, fallback_ms) {
         return Some(Obstacle::BudgetUnknown);
     }
     if let Some((period, until)) = budget_exhausted(state, snapshot, &pool.id, account_id, now) {
@@ -8594,19 +8664,21 @@ pub(crate) fn obstacle(
     None
 }
 
-/// `obstacle` over the account's blocking cooldown for `model`, for a caller that reads the cooldown for nothing else.
+/// `obstacle` over the account's blocking cooldown for the model `priced` names, for a caller that reads the cooldown
+/// for nothing else. With `None` only a cooldown of the whole account blocks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn obstacle_on(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     pool: &PoolRow,
     account_id: &str,
-    model: &str,
+    priced: Option<Priced<'_>>,
     attempted: &[String],
     now: i64,
     fallback_ms: i64,
     fast: bool,
 ) -> Option<Obstacle> {
+    let model = priced.map_or("", |priced| priced.model);
     obstacle(
         state,
         snapshot,
@@ -8614,6 +8686,7 @@ pub(crate) fn obstacle_on(
         account_id,
         state.blocking_cooldown(account_id, model, now, fast),
         attempted,
+        priced,
         now,
         fallback_ms,
         fast,
@@ -8634,7 +8707,7 @@ fn own_obstacle(
         snapshot,
         pool,
         account_id,
-        &request.canonical_model,
+        Some(Priced::of(request)),
         &[],
         request.now,
         request.fallback_ms,

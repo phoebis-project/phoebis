@@ -3442,7 +3442,7 @@ fn projections(
                     snapshot,
                     pool,
                     account_id,
-                    "",
+                    None,
                     &[],
                     now,
                     fallback_ms,

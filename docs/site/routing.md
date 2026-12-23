@@ -124,6 +124,15 @@ on, a session pinned to it moves to a sibling without a budget, and a pool whose
 `accounts_unavailable` until the writer catches up and reads the spend afresh. No operator action is needed, and the
 state clears on the next landed batch.
 
+A member with a budget reads `budget_unknown` as well for a request that its budget counts on a model that the [price
+list](statistics.md#pricing) lacks, since the request would count at zero dollars. The list is the one in force when the
+router received the request. Four kinds of request count: any request on an API key or a usage-based seat, a fast
+request, a request on an account in overage, and a request that a pool under `allow` sends on in extra usage because the
+account's allowance for the model is spent. A subscription member still serves such a model on its plan quota. A pool
+whose members all carry budgets answers `accounts_unavailable` where none of them can take the request. A price list
+that holds the model clears the state, through an upgrade or through a file at `stats.api_prices_path`, which the router
+reads at its start.
+
 `prefer_subscription` orders the set by kind (subscription accounts with plan quota, then those in overage, then the
 paid sources: API keys and usage-based seats) before priority. It is the operator's answer alone, on by default, and no
 strategy overrides it. The pool dialog's "Prioritize subscription accounts" toggle sets it.
@@ -815,21 +824,22 @@ within `retry_in_place_seconds`, the request waits in place for the latest of th
 per account, and the decision reads held for the reset. The wait runs to the later of that reset and the end of any
 cooldown the 429 set, so the request does not select again on a cooling account, and it holds only when that later
 instant falls within the bound and the request's own deadline. It holds only where the pinned account can serve once
-that instant has passed. An account that is paused, not ready or deleted, one whose budget is unknown and one that
-another obstacle holds past that instant send the request to the move or to the pool's answer at once, and an overage of
-a pool under `never` that ends by that instant keeps the wait. The router has to know the sibling's allowance: an
-API-key account or a usage-based seat has no plan window to spend, and any other sibling needs a reading of each of
-those windows, from a head, the poll or the windows kept across restarts, carried forward as the windows passage says. A
-sibling with none stays out of the choice. Under `prefer_plan` a sibling in overage does not receive a spent pin, since
-the overage move would hand the session straight back. With the toggle off the session stays, and a line then binds
-placements and the destinations of a move alone. With no open sibling, a session at a spent window stays, and one at a
-steering line stays and is served there. At a refusing line, with the toggle on, a pin that no rule moved is not
-renewed: its request is placed as a fresh one is, so an open account that the rule's gate left out or found at its cap
-still takes it, and with no open account the pool refuses the request ([When nothing can
-serve](#when-nothing-can-serve)). Where a line alone closed the account, the rule's `move:spent` line reads
-`holds_allowance` false with the fact `line` naming the line's word, and a move off the account reads that word,
-`at_ceiling` or `fable_reserved`, as the request's `moved` and as the reason of its `pin_migrated` event, while the
-decision's rule stays `spent`. A move off an account that a line closes and whose window is also spent reads `spent`.
+that instant has passed. An account that is paused, not ready or deleted, one whose budget is unknown, one that reads
+`budget_unknown` because the model has no price ([Pools](#pools)) and one that another obstacle holds past that instant
+send the request to the move or to the pool's answer at once, and an overage of a pool under `never` that ends by that
+instant keeps the wait. The router has to know the sibling's allowance: an API-key account or a usage-based seat has no
+plan window to spend, and any other sibling needs a reading of each of those windows, from a head, the poll or the
+windows kept across restarts, carried forward as the windows passage says. A sibling with none stays out of the choice.
+Under `prefer_plan` a sibling in overage does not receive a spent pin, since the overage move would hand the session
+straight back. With the toggle off the session stays, and a line then binds placements and the destinations of a move
+alone. With no open sibling, a session at a spent window stays, and one at a steering line stays and is served there. At
+a refusing line, with the toggle on, a pin that no rule moved is not renewed: its request is placed as a fresh one is,
+so an open account that the rule's gate left out or found at its cap still takes it, and with no open account the pool
+refuses the request ([When nothing can serve](#when-nothing-can-serve)). Where a line alone closed the account, the
+rule's `move:spent` line reads `holds_allowance` false with the fact `line` naming the line's word, and a move off the
+account reads that word, `at_ceiling` or `fable_reserved`, as the request's `moved` and as the reason of its
+`pin_migrated` event, while the decision's rule stays `spent`. A move off an account that a line closes and whose window
+is also spent reads `spent`.
 
 **Overage** Under `prefer_plan`, a pin on a subscription account in overage returns to plan quota: warm or cold, it
 moves to a subscription sibling that is not in overage, never to an API-key account. The sibling has to hold allowance
@@ -1047,15 +1057,16 @@ word for a request that ended without usage (`canceled`, `exhausted`, `refused` 
 booking an hour old. A pin released without a move records `pin_expired` with `reasons`, every fact the selection found
 against the account: `at_ceiling` (the ceiling line closes the pinned account to the request, where the account still
 holds allowance), `attempted`, `budget` (the pinned member has reached one of its spend budgets), `budget_unknown` (the
-ledger is degraded and the pinned member carries a budget), `cooldown`, `deleted`, `expired`, `fable_reserved` (as
-`at_ceiling`, at the Fable line), `fast_credits` (a fast request's pinned account whose `fast_credits` row stands or
-whose usage credits the poll reads as unavailable) and `fast_rate_limit` (one whose `fast` row is the blocking row that
-stands latest), `overage`, `paused`, `spent`, `subscription_ended`, `unserved`, the account's state when it cannot serve
-(`disconnected`, `funding_required` until its retry is admitted, `reauth_required`, `unpaired`), or `released` when the
-selection found nothing else against the account, as with a move whose destination emptied. A pin whose creating request
-was answered 400, 403 or 404, or was bound to its account and ended at an authentication failure that marked nothing,
-with no cooldown or mark on the account and no other turn of the session renewing it meanwhile, records the single
-reason `client_error`: it never served, so the session's next request is placed afresh rather than moved.
+pinned member carries a budget, and the ledger is degraded or the budget counts the request on a model without a price),
+`cooldown`, `deleted`, `expired`, `fable_reserved` (as `at_ceiling`, at the Fable line), `fast_credits` (a fast
+request's pinned account whose `fast_credits` row stands or whose usage credits the poll reads as unavailable) and
+`fast_rate_limit` (one whose `fast` row is the blocking row that stands latest), `overage`, `paused`, `spent`,
+`subscription_ended`, `unserved`, the account's state when it cannot serve (`disconnected`, `funding_required` until its
+retry is admitted, `reauth_required`, `unpaired`), or `released` when the selection found nothing else against the
+account, as with a move whose destination emptied. A pin whose creating request was answered 400, 403 or 404, or was
+bound to its account and ended at an authentication failure that marked nothing, with no cooldown or mark on the account
+and no other turn of the session renewing it meanwhile, records the single reason `client_error`: it never served, so
+the session's next request is placed afresh rather than moved.
 
 A placement that replaces a live pin and lands on another account is a move as well, recorded as `pin_migrated` with the
 reason the pin left its account for (`paused`, `disconnected`, `funding_required`, `reauth_required`, `unpaired`,
@@ -1511,18 +1522,18 @@ routed is refused with the `401` admission answers a key the registry does not h
 accepts](client.md#what-the-proxy-accepts)). A pool whose every member has reached its spend budget answers `429` with
 the `overage` claim, the same one an account in overage carries ([Pools](#pools)), and a probe pinned to a member at its
 budget is answered with the end of the latest period whose budget is reached as its reset, whatever its siblings hold. A
-probe whose pinned account is disabled, past its subscription's end, or a member with a budget while the ledger is
-degraded is answered `503` `accounts_unavailable` whatever its siblings hold, and so is one whose session holds no pin.
-So is a probe whose pin stands on another account than the one that last answered its recipe, or on that account created
-again under its id, under the obstacle `pin_moved`. While a sibling could take it, a probe that already tried its pinned
-account gets the same `503`, and so does one whose pinned account was deleted or is in a state other than ready, under
-the obstacle `operator`. A probe whose pinned account cools, is out of usage credits for a fast request, is in overage
-under `never` or is a usage-based seat at its spend cap is answered `429` `accounts_exhausted` while a sibling could
-take it, with the wait as its `retry-after` where the obstacle names one. Such a probe never moves the pin and creates
-none, and its request row reads rejected rather than exhausted, so the `pool_exhausted` condition of the
-`phoebis_attention` gauge does not count it. With no sibling to take it, a probe that already tried its pinned account,
-one whose pinned account was deleted or is in a state other than ready, and one whose pinned account cools, is out of
-credits, is in overage or is at its spend cap get the pool's own answer above.
+probe whose pinned account is disabled, past its subscription's end, or a member that reads `budget_unknown` is answered
+`503` `accounts_unavailable` whatever its siblings hold, and so is one whose session holds no pin. So is a probe whose
+pin stands on another account than the one that last answered its recipe, or on that account created again under its id,
+under the obstacle `pin_moved`. While a sibling could take it, a probe that already tried its pinned account gets the
+same `503`, and so does one whose pinned account was deleted or is in a state other than ready, under the obstacle
+`operator`. A probe whose pinned account cools, is out of usage credits for a fast request, is in overage under `never`
+or is a usage-based seat at its spend cap is answered `429` `accounts_exhausted` while a sibling could take it, with the
+wait as its `retry-after` where the obstacle names one. Such a probe never moves the pin and creates none, and its
+request row reads rejected rather than exhausted, so the `pool_exhausted` condition of the `phoebis_attention` gauge
+does not count it. With no sibling to take it, a probe that already tried its pinned account, one whose pinned account
+was deleted or is in a state other than ready, and one whose pinned account cools, is out of credits, is in overage or
+is at its spend cap get the pool's own answer above.
 
 Every answer the router commits loses the upstream's rate-limit headers, the `anthropic-ratelimit-*` families and the
 `anthropic-fast-*` token family, so an organization's standing never reads as the key holder's own and a client sees one

@@ -750,9 +750,9 @@ impl WarmingState {
     /// failure. A probe the selector answered on its pinned member's standing holds under that standing:
     /// `Paused` for the operator's pause and for a deleted member or one in a state other than ready,
     /// `IneligibleCredential` for a subscription that ended between the gate's read and the selection (both read
-    /// `paused` in the console), a retry for a member this probe already tried or for one whose budget the degraded
-    /// ledger leaves unknown, which the ledger's recovery clears without a real request, and `NoPin` for a session that
-    /// held no pin to renew, paused until its next real request. A probe whose pin stands on another holder than its
+    /// `paused` in the console), a retry for a member this probe already tried or for one that reads
+    /// `budget_unknown`, which the ledger's recovery or a price for the model clears without a real request, and
+    /// `NoPin` for a session that held no pin to renew, paused until its next real request. A probe whose pin stands on another holder than its
     /// recipe's holds under `pin_moved` without a pause, so the gate reads the pin again at each tick and releases the
     /// recipe once a request arms it on the pin's account. A pinned member's cooldown, credits block, overage or
     /// spend cap answers a 429, which retries under `probe_quota_exhausted` as above. A pinned member a leg of the

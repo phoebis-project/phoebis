@@ -19550,6 +19550,35 @@ async fn a_members_projection_answers_its_account_wide_cooldown_and_a_clean_memb
     );
 }
 
+/// A projection judges its account for no model, so a list without a row says nothing against it.
+#[tokio::test]
+async fn a_budgeted_accounts_projection_reads_no_obstacle_under_an_empty_list() {
+    let store = seeded(&["a"]);
+    store
+        .set_pool_members(
+            "p",
+            &[MemberWrite {
+                account_id: "a".into(),
+                priority: 0,
+                budget_daily_usd: None,
+                budget_monthly_usd: Some(5.0),
+            }],
+            "test",
+        )
+        .unwrap();
+    let handle = spawn(
+        store,
+        clock(&Arc::new(AtomicI64::new(1_000))),
+        RouterConfig {
+            share: SharePricer::default().with_listed(|_, _| false),
+            ..RouterConfig::default()
+        },
+    )
+    .unwrap();
+    let projections = handle.projections("p").await.unwrap();
+    assert_eq!(projection_of_account(&projections, "a").obstacle, None);
+}
+
 #[tokio::test]
 async fn a_regime_that_a_later_revision_names_joins_the_fits_at_its_instant() {
     // The instant from which the pricer names the regime `desk`.

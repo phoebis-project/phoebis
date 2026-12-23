@@ -6745,6 +6745,135 @@ fn a_probe_on_a_pin_whose_member_spend_is_unknown_answers_the_obstacle_and_moves
     assert!(writes.is_empty(), "the probe moves no pin: {writes:?}");
 }
 
+/// The pool `p` over the one member `a`, of the kind `kind`, with a monthly budget where `budgeted`, under `pool`'s
+/// other settings.
+fn lone_member(kind: AccountKind, budgeted: bool, pool: Pool) -> RegistrySnapshot {
+    let s = snapshot(Pool {
+        members: vec![("a", 0)],
+        kinds: vec![("a", kind)],
+        ..pool
+    });
+    if budgeted {
+        with_member_budget(&s, "a", None, Some(5.0))
+    } else {
+        s
+    }
+}
+
+/// A state whose price list holds `claude-sonnet-5` alone.
+fn listing_sonnet_alone() -> RoutingState {
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.set_share(SharePricer::default().with_listed(|model, _| model == "claude-sonnet-5"));
+    st
+}
+
+/// The word that stood against `a`, the pool's one member, for a refused request, and `served` where it took it.
+fn served_or_held(st: &mut RoutingState, s: &RegistrySnapshot, req: &SelectRequest) -> String {
+    let d = decide(st, s, req, &mut rng());
+    match &d.result {
+        SelectResult::Selected(_) => "served".into(),
+        SelectResult::Exhausted(_) => d.record.candidates[0]
+            .obstacle
+            .as_ref()
+            .map_or("no obstacle".into(), |o| o.name.to_string()),
+        other => panic!("expected a selection or a refusal, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_budgeted_api_key_member_is_held_out_of_an_unlisted_model() {
+    let s = lone_member(AccountKind::ApiKey, true, Pool::default());
+    let mut st = listing_sonnet_alone();
+    assert_eq!(
+        served_or_held(
+            &mut st,
+            &s,
+            &request(&s, None, "claude-opus-5", true, &[], 1_000)
+        ),
+        "budget_unknown"
+    );
+    assert_eq!(
+        served_or_held(
+            &mut st,
+            &s,
+            &request(&s, None, "claude-sonnet-5", true, &[], 1_000)
+        ),
+        "served"
+    );
+}
+
+/// The ledger prices a request by its receipt, and a body read or a hold can lie between that and the selection.
+#[test]
+fn a_request_received_ahead_of_a_models_entry_is_held_at_its_receipt() {
+    let s = lone_member(AccountKind::ApiKey, true, Pool::default());
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.set_share(SharePricer::default().with_listed(|_, at| at >= 1_000));
+    let ahead = SelectRequest {
+        received_at: 999,
+        ..request(&s, None, "claude-opus-5", true, &[], 1_000)
+    };
+    assert_eq!(served_or_held(&mut st, &s, &ahead), "budget_unknown");
+}
+
+#[test]
+fn an_unlisted_model_is_served_by_a_member_without_a_budget() {
+    let s = lone_member(AccountKind::ApiKey, false, Pool::default());
+    assert_eq!(
+        served_or_held(
+            &mut listing_sonnet_alone(),
+            &s,
+            &request(&s, None, "claude-opus-5", true, &[], 1_000)
+        ),
+        "served"
+    );
+}
+
+#[test]
+fn a_budgeted_subscription_serves_an_unlisted_model_on_plan_quota_alone() {
+    let s = lone_member(AccountKind::Oauth, true, Pool::default());
+    let plain = request(&s, None, "claude-opus-5", true, &[], 1_000);
+    let mut st = listing_sonnet_alone();
+    st.record_sample("a", sample(0.1, 0.1, 500), 1_000);
+    assert_eq!(served_or_held(&mut st, &s, &plain), "served", "plan quota");
+    assert_eq!(
+        served_or_held(&mut st, &s, &fast(plain.clone())),
+        "budget_unknown",
+        "a fast request draws usage credits"
+    );
+    st.record_overage("a", overage(true, 900, Some(9 * HOUR)));
+    assert_eq!(
+        served_or_held(&mut st, &s, &plain),
+        "budget_unknown",
+        "an account in overage"
+    );
+
+    // The overage evidence reads the two shared windows alone, so a spent Fable week leaves none.
+    let s = lone_member(
+        AccountKind::Oauth,
+        true,
+        Pool {
+            policy: OveragePolicy::Allow,
+            weekly_ceiling: 1.0,
+            ..Pool::default()
+        },
+    );
+    let mut st = listing_sonnet_alone();
+    st.record_sample(
+        "a",
+        with_fable(sample(0.1, 0.1, 500), 1.0, Some(9 * HOUR)),
+        1_000,
+    );
+    assert_eq!(
+        served_or_held(
+            &mut st,
+            &s,
+            &request(&s, None, "claude-fable-5-1", true, &[], 1_000)
+        ),
+        "budget_unknown",
+        "a spent model week that extra usage funds"
+    );
+}
+
 /// A pin on `a` written by a request under `before`, then a probe of that session under `at_probe` at a later
 /// instant, `attempted` naming the accounts the probe already tried: the probe's answer, its writes, and the
 /// account the session's pin names afterwards.

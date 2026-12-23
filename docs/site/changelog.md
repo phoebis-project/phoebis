@@ -28,6 +28,14 @@ the first release, 0.1.0.
   `warn` line `a refresh attempt could not be settled in the registry` holds the attempt's id as `attempt` and the error
   as `error`. The account then serves its stored token to the token's expiry and needs a new pairing behind it, as in
   the releases up to 0.5.3, which write no line for the failed write.
+- A pool member with a budget no longer takes a request that its budget would count at zero dollars because the price
+  list lacks the model ([Pools](routing.md#pools)). That holds for any request on an API key or a usage-based seat, for
+  a fast request, for one on an account in overage and for one sent on in extra usage past a spent allowance. The member
+  reads `budget_unknown` for the request, and a member without a budget takes it. A pool whose members all carry budgets
+  refuses a model that the list lacks with `503` `accounts_unavailable`, except where a subscription member serves it on
+  plan quota. The releases up to 0.5.3 serve such a request, and its spend never reaches the budget. An operator with a
+  file at `stats.api_prices_path` adds the model's row to that file, and one on the shipped list upgrades to a release
+  that prices the model.
 
 ## 0.5.3
 

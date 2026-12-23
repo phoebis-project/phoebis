@@ -204,11 +204,10 @@ pub async fn run_until(
     let tables = Arc::new(load_plan_tables(&config.stats)?);
     let revisions = pricing.revisions();
     let started = clock();
-    let prices = revisions.in_force(started);
     let router_task = phoebis_routing::spawn(
         store.clone(),
         clock.clone(),
-        router_config(prices, tables.clone(), &config.routing, started),
+        router_config(revisions.clone(), tables.clone(), &config.routing, started),
     )?;
     let bus = Bus::new();
     let ledger_db = Arc::new(LedgerDb::open(&config.stats.ledger_path).with_context(|| {
@@ -902,17 +901,17 @@ fn monotonic_clock() -> phoebis_oauth::MonotonicClock {
 }
 
 /// The routing task's burn prices and peak band: the model's two share tables, its 5-hour and its 7-day share per
-/// token on its anchor tier per regime, and its band, and for dollars `prices`, the revision of the table
-/// `Pricing::load` chose that is in force at the start `now`, the share of an account's window a completed request
+/// token on its anchor tier per regime, and its band, and for dollars the revision of `prices`, the list
+/// `Pricing::load` chose, that is in force at the start `now`, the share of an account's window a completed request
 /// consumed, and the share per second a pin's burn consumes, both priced through the model on the account's tier, the
-/// Pro share of a window a pin's rewrite spends, priced on the anchor tier whatever the account's, and the factor that
-/// turns a model week's share into one of the 7-day window. Every closure that prices does so under the regime of the
-/// entrypoint it is handed, the base one for `None`. The `BurnRates` tables and the measured windows are read at `now`
-/// and fixed for the life of the process, so a pending revision reaches them at the next start, while the two shares,
-/// the regime list, the equivalent and the model week's factor read at each call's instant under the revision in force
-/// then.
+/// Pro share of a window a pin's rewrite spends, priced on the anchor tier whatever the account's, the factor that
+/// turns a model week's share into one of the 7-day window, and whether `prices` lists a model. Every closure that
+/// prices does so under the regime of the entrypoint it is handed, the base one for `None`. The `BurnRates` tables and
+/// the measured windows are read at `now` and fixed for the life of the process, so a pending revision reaches them at
+/// the next start, while the two shares, the regime list, the equivalent, the model week's factor and whether a model
+/// is listed read at each call's instant under the revision in force then.
 fn router_config(
-    prices: &phoebis_ledger::PriceTable,
+    prices: Arc<phoebis_ledger::PriceRevisions>,
     tables: Arc<phoebis_ledger::PlanTables>,
     routing: &RoutingConfig,
     now: i64,
@@ -928,7 +927,7 @@ fn router_config(
         band: phoebis_routing::BandWeight::new(move |window, entrypoint, at| {
             band.band_factor(window, entrypoint, at)
         }),
-        rates: tables.burn_rates(prices, now),
+        rates: tables.burn_rates(prices.in_force(now), now),
         share: phoebis_routing::SharePricer::new(
             move |window, entrypoint, tier, model, usage, at| {
                 tables.share_at(window, entrypoint, tier, model, usage, at)
@@ -946,7 +945,8 @@ fn router_config(
         .with_band_segments(move |window, entrypoint, from, to| {
             segment_tables.band_segments(window, entrypoint, from, to)
         })
-        .with_regimes(move |at| regime_tables.regimes_at(at)),
+        .with_regimes(move |at| regime_tables.regimes_at(at))
+        .with_listed(move |model, at| prices.in_force(at).price(model).is_some()),
         cooldown_fallback: Duration::from_secs(routing.cooldown_fallback_seconds),
         funding_retry: Duration::from_secs(300.min(routing.model_rejection_seconds)),
         // Released once the ledger's mirror subscribed and the start row is recorded, below.
@@ -1264,7 +1264,7 @@ mod tests {
     fn the_router_config_prices_a_windows_share_through_the_shipped_plan_tables() {
         let tables = phoebis_ledger::PlanTables::shipped();
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(tables.clone()),
             &RoutingConfig::default(),
             START,
@@ -1389,7 +1389,7 @@ mod tests {
             source: "test".into(),
         };
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(tables),
             &RoutingConfig::default(),
             START,
@@ -1436,7 +1436,7 @@ mod tests {
         );
         let shipped = phoebis_ledger::PlanTables::shipped();
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(shipped.clone()),
             &RoutingConfig::default(),
             START,
@@ -1470,7 +1470,7 @@ mod tests {
             source: "test".to_string(),
         };
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(tables),
             &RoutingConfig::default(),
             START,
@@ -1562,7 +1562,7 @@ mod tests {
     ) {
         let config = |routing: &RoutingConfig| {
             router_config(
-                phoebis_ledger::PriceRevisions::shipped().in_force(START),
+                Arc::new(phoebis_ledger::PriceRevisions::shipped()),
                 Arc::new(phoebis_ledger::PlanTables::shipped()),
                 routing,
                 START,
@@ -1599,7 +1599,7 @@ mod tests {
             source: "test".to_string(),
         };
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(tables.clone()),
             &RoutingConfig::default(),
             START,
@@ -1646,11 +1646,11 @@ mod tests {
     #[test]
     fn the_router_config_prices_the_burn_through_the_cost_models_five_hour_rates_and_the_price_table(
     ) {
-        let revisions = phoebis_ledger::PriceRevisions::shipped();
+        let revisions = Arc::new(phoebis_ledger::PriceRevisions::shipped());
         let prices = revisions.in_force(START);
         let tables = phoebis_ledger::PlanTables::shipped();
         let config = router_config(
-            prices,
+            revisions.clone(),
             Arc::new(tables.clone()),
             &RoutingConfig::default(),
             START,
@@ -1807,7 +1807,7 @@ mod tests {
             source: "test".to_string(),
         };
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(tables.clone()),
             &RoutingConfig::default(),
             START,
@@ -1856,7 +1856,7 @@ mod tests {
             source: "test".to_string(),
         };
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(tables),
             &RoutingConfig::default(),
             JANUARY_2026,
@@ -1897,7 +1897,7 @@ mod tests {
             source: "test".to_string(),
         };
         let config = router_config(
-            phoebis_ledger::PriceRevisions::shipped().in_force(START),
+            Arc::new(phoebis_ledger::PriceRevisions::shipped()),
             Arc::new(tables),
             &RoutingConfig::default(),
             JANUARY_2026,
@@ -1924,6 +1924,30 @@ mod tests {
             ],
             "the entry in force at the call, which took effect after the start"
         );
+    }
+
+    /// The list's second entry, in force from 2026-02-01T00:00:00Z, adds `claude-late-1`, and the start lies inside the
+    /// first entry.
+    #[test]
+    fn router_config_lists_a_model_from_its_entrys_instant_on() {
+        const LATE_ROW: &str = "\
+revisions:
+  - effective: 2026-01-01
+    models:
+      claude-early-1: {input: 2, cache_write_5m: 3, cache_write_1h: 4, cache_read: 1, output: 10}
+  - effective: 2026-02-01
+    models:
+      claude-early-1: {input: 2, cache_write_5m: 3, cache_write_1h: 4, cache_read: 1, output: 10}
+      claude-late-1: {input: 2, cache_write_5m: 3, cache_write_1h: 4, cache_read: 1, output: 10}
+";
+        let config = router_config(
+            Arc::new(phoebis_ledger::PriceRevisions::from_yaml(LATE_ROW, "test").unwrap()),
+            Arc::new(phoebis_ledger::PlanTables::shipped()),
+            &RoutingConfig::default(),
+            phoebis_ledger::test_tables::JANUARY_2026,
+        );
+        assert!(!config.share.listed("claude-late-1", 1_769_903_999_999));
+        assert!(config.share.listed("claude-late-1", 1_769_904_000_000));
     }
 
     /// The start log names the price list's entry in force and its revision count, and a held entry's date only while
@@ -1981,7 +2005,7 @@ revisions:
     ) {
         let prices = phoebis_ledger::PriceRevisions::from_yaml(FAST_ROW, "test").unwrap();
         let config = router_config(
-            prices.in_force(START),
+            Arc::new(prices),
             Arc::new(phoebis_ledger::PlanTables::shipped()),
             &RoutingConfig::default(),
             START,
