@@ -15,7 +15,8 @@
 # a phase whose control receiver cannot bind its port, stops where its inference receiver cannot bind its own, ends
 # non-zero at the stop of an inference receiver that bound nothing behind the start's read, removes the capture CA's
 # keys where its exit trap reads a failed receiver, and refuses a real token. capture-through-router.sh stops where its
-# receiver cannot bind its port, hands the check a relative baseline as the directory under the caller's own and starts
+# receiver cannot bind its port, hands the check a relative baseline as the directory under the caller's own, writes its
+# recording for its owner alone under a caller's umask of 022, over a readable body of an earlier run too, and starts
 # each of its four client runs with the gateway hint switch, and the self-test of rewrite_config.py passes. lib.sh's
 # runcli takes KEEP_CONFIG and ALLOW_NONESSENTIAL_TRAFFIC from a call's prefix and never from the caller's environment,
 # its start_receiver runs the receiver isolated, it refuses an output directory at or below the state root ahead of any
@@ -734,12 +735,14 @@ done
 # --- capture-through-router.sh ---
 
 # The capture through the router finds a phoebis that answers its readiness probe in place of the router, and a client
-# that prints the hint switch it was started with and exits, since no case here reads what the router hands its
-# upstream. The export ahead of capture_control skips the capture's namespace, and the three secrets are invented.
+# that posts one request straight to the capture's receiver, so that a run writes a body file, and prints the hint
+# switch it was started with, since no case here reads what the router hands its upstream. The export ahead of
+# capture_control skips the capture's namespace, and the three secrets are invented.
 router_stubs="$tmp/router-stubs"
 mkdir -p "$router_stubs"
 cat >"$router_stubs/client" <<'EOF'
 #!/usr/bin/env bash
+curl -sk -o /dev/null --noproxy '*' --max-time 10 -d '{}' https://127.0.0.1:48444/v1/messages
 echo "hint ${CLAUDE_CODE_GATEWAY_HINT_HEADERS:-unset}"
 EOF
 cat >"$router_stubs/phoebis" <<'EOF'
@@ -811,13 +814,25 @@ done
 exec $(printf %q "$(command -v python3)") "\$@"
 EOF
 chmod +x "$check_bin/python3"
+# The body of an earlier run that each local user can read, for the modes read behind the run.
+mkdir "$tmp/through-baseline"
+echo '{}' >"$tmp/through-baseline/clean_body_0.json"
+chmod 644 "$tmp/through-baseline/clean_body_0.json"
 status=0
-out=$(cd "$caller" && PATH="$check_bin:$PATH" capture_through_router "$tmp/through-baseline" "$router_config" \
+out=$(cd "$caller" && umask 022 && PATH="$check_bin:$PATH" \
+  capture_through_router "$tmp/through-baseline" "$router_config" \
   PHOEBIS_CAPTURE_BASELINE=baseline 2>&1) || status=$?
 [[ -s "$check_args" ]] || fail "capture-through-router.sh exited $status without running the check: $out"
 want=$(realpath -m "$caller/baseline")
 [[ "$(<"$check_args")" == *$'\n--baseline\n'"$want"$'\n'* ]] \
   || fail "capture-through-router.sh handed the check a baseline other than $want: $(<"$check_args")"
+
+# A probe of a real session can land in the recording, so no other local user may read it, whatever the caller's umask
+# and whatever the mode of the file that an earlier run left at the name.
+for file in clean_modes.json clean_body_0.json; do
+  mode=$(stat -c %a "$tmp/through-baseline/$file")
+  [[ "$mode" == 600 ]] || fail "capture-through-router.sh under umask 022 left $file at mode $mode, want 600: $out"
+done
 
 # The router refuses a Claude Code request without the class header, which a client in the reduced shape sends under
 # CLAUDE_CODE_GATEWAY_HINT_HEADERS=1 alone, so each of the four client runs of the same capture starts with the switch.

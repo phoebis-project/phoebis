@@ -464,11 +464,13 @@ runs a build re-pinned to the client. To re-pin the profile against a new build:
    writes the body of a restored recipe's probe that comes due beside the capture's own bodies. A probe that comes due
    while the receiver records the three credential modes and the second run of the first-party override counts as a
    session of its own, so the check at the script's end stops with a line such as `holds 5 POST /v1/messages sessions,
-   want 4`, and the capture is taken again. Each run mounts a private tmpfs over the client state root
-   `/tmp/cc-capture`, so the fixture bodies keep that path and no run reads another run's files or a file that another
-   user placed there. The script refuses a root that is a symlink or that belongs to a user other than the caller or,
-   under `sudo`, the invoking user. Each of its client runs sets `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, since the router
-   refuses a reduced-shape request without the `x-claude-code-request-class` header that the switch adds ([The required
+   want 4`, and the capture is taken again. Such a body holds a prompt of a real session, so the script creates its
+   output readable by the service user alone, and another user reads it with `sudo`. Each run mounts a private tmpfs
+   over the client state root `/tmp/cc-capture`, so the fixture bodies keep that path and no run reads another run's
+   files or a file that another user placed there. The script refuses a root that is a symlink or that belongs to a user
+   other than the caller or, under `sudo`, the invoking user. Each of its client runs sets
+   `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, since the router refuses a reduced-shape request without the
+   `x-claude-code-request-class` header that the switch adds ([The required
    set](client.md#the-required-set)). The script ends with `python3 -I scripts/build-fixtures.py --check
    --through-router --baseline <baseline-dir> <output-dir>`, which must print `fixtures match`. The `Content-Length`
    and `account_uuid` masks are the only differences the check allows, and it treats the billing fields,

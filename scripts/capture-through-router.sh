@@ -53,6 +53,7 @@
 #   mid-run fails at the TLS handshake rather than reaching the receiver at all. This is deliberate, not a gap:
 #   pair the account (or otherwise ensure its stored token has plenty of life left) immediately before a run, or
 #   the whole capture fails wherever the refresh would have landed.
+# - Each file that the run creates is readable by its owner alone, whatever the caller's umask.
 # - The CONNECT run capture-baseline.sh's step 6 performs has nothing to record here: the router answers
 #   HEAD /api/hello itself rather than forwarding it, and the router's own ClientHello toward its upstream is
 #   graded by crates/transport/tests/client_hello.rs, not by this capture.
@@ -63,6 +64,9 @@
 # this host, or the check must be finished by hand elsewhere.
 
 set -euo pipefail
+# A restored recipe's probe that comes due while the capture instance runs writes a prompt of a real session into the
+# output. The mask stands ahead of the re-exec and of the receiver's start, since both inherit it.
+umask 077
 
 DUMMY_API_KEY="sk-ant-api03-capture-dummy"
 DUMMY_OAUTH_TOKEN="sk-ant-oat01-DUMMYOAUTH"

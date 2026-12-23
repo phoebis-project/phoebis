@@ -43,17 +43,18 @@ def redact(line: bytes) -> bytes:
 
 
 # A write that a stop cuts short keeps .tmp, a name that no reader of a capture takes.
-# mkstemp makes the file 0600, and another user can read a capture, as the router capture reads a baseline.
-def write_whole(name, value):
+# mkstemp makes the file 0600, and the caller's umask alone decides who reads a capture. Replacing the name also drops
+# the mode of a file that an earlier run left there, which a write in place would keep.
+def write_whole(name, data):
     fd, tmp = tempfile.mkstemp(suffix='.tmp', dir=OUT); os.fchmod(fd, 0o666 & ~UMASK)
-    with os.fdopen(fd, 'w') as f: json.dump(value, f, indent=1)
+    with os.fdopen(fd, 'wb') as f: f.write(data)
     os.replace(tmp, os.path.join(OUT, name))
 
 
 def dump(*_):
     with lock:
-        write_whole('clean_modes.json', reqs)
-        write_whole('connect.json', conns)
+        write_whole('clean_modes.json', json.dumps(reqs, indent=1).encode())
+        write_whole('connect.json', json.dumps(conns, indent=1).encode())
 
 
 signal.signal(signal.SIGTERM, lambda *a: (dump(), sys.exit(0)))
@@ -149,7 +150,7 @@ def handle(c):
         json_body = framing or (rest.decode('utf8', 'replace') if is_messages else 'REDACTED')
         with lock:
             if framing is None:
-                open(os.path.join(OUT, 'clean_body_%d.json' % len(reqs)), 'wb').write(stored_body)
+                write_whole('clean_body_%d.json' % len(reqs), stored_body)
             reqs.append({'t': round(time.time(), 2), 'request_line': line, 'headers': [redact(l).decode() for l in lines[1:]], 'body': json_body})
             dump()
         body = b'{"type":"error","error":{"type":"invalid_request_error","message":"capture"}}'
