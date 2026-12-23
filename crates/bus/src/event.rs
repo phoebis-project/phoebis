@@ -660,8 +660,8 @@ pub const INSTANCE_ID_HEADER: &str = "x-phoebis-instance-id";
 /// Caller headers the relay never repeats upstream: the hop-by-hop ones describe the caller's connection
 /// rather than the payload, cookies and proxy credentials are the caller's own secrets, forwarding headers
 /// would disclose the caller's network, and `x-phoebis-instance-id` is the router's marker of the client process's
-/// instance. The credential, `content-encoding`, `content-length`, and `host` are not here because the relay owns
-/// their values rather than dropping them, as the match in its `outbound_headers` shows.
+/// instance. The credential, `anthropic-beta`, `connection`, `content-encoding`, `content-length`, and `host` are not
+/// here because the relay owns their values rather than dropping them, as the match in its `outbound_headers` shows.
 pub const NEVER_COPIED: &[&str] = &[
     "cookie",
     // A caller's `Expect: 100-continue` would make the upstream wait for a continue the relay never sends, since
