@@ -2,6 +2,9 @@
 # console and the metrics port on the host's loopback only, so the console's cookie stays off the LAN. Publishing
 # 8081 on a LAN address is one edit to the ports line. The installation page says what that costs. A listener you
 # publish beyond the host serves plain HTTP unless its `tls` names a certificate pair.
+# A host firewall such as ufw does not close the published proxy port, since Docker's own rules accept its traffic ahead
+# of the firewall's. To offer the port on one network alone, put the host's address there in front of it in the ports
+# line, as in "192.0.2.10:8317:8317".
 secrets:
   router-storage-key:
     # Compose bind-mounts a file secret with the host file's owner and mode: own it by uid 65532, mode 0400.

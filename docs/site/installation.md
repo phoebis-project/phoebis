@@ -8,7 +8,11 @@ TLS on the two public listeners, the two database files and the limits compiled 
 ## Download a release
 
 Every release carries a static binary for `x86_64` and `aarch64` Linux, which runs on any Linux of its architecture
-with no shared library, glibc version or distribution in the way:
+with no shared library, glibc version or distribution in the way. It reads the trust roots of the host, from the
+directory `/etc/ssl/certs` or the file `/etc/ssl/cert.pem`, or from the directory that `SSL_CERT_DIR` names and the file
+that `SSL_CERT_FILE` names in their place. On a host with no roots, such as a minimal system without its
+`ca-certificates` package, the router's first call to the upstream fails. These lines fetch, check and install the
+binary:
 
 ```sh
 release=https://github.com/phoebis-project/phoebis/releases/download/<version>
@@ -104,7 +108,8 @@ sudo bash -c 'set -a; . /etc/phoebis/phoebis.env; set +a; exec phoebis check-con
 ```
 
 With both price files left uninstalled, `check-config` names the shipped revisions on its two table lines, and its
-`account tiers` count names the tiers the base rows size, leaving out a tier only a regime sizes:
+`account tiers` count names the tiers the base rows size, leaving out a tier only a regime sizes. The two lines below
+are from a run on 2026-12-23, and a later day or another release can print other revisions and dates:
 
 ```text
 api prices: built in (4 revisions, in force 2026-12-21, 14 models), since /etc/phoebis/api_prices.yaml was not found
@@ -167,9 +172,10 @@ Every release publishes `ghcr.io/phoebis-project/phoebis:<version>` for `linux/a
 of its workflow run have passed. The one exception is a release whose run failed for a reason in its commit: it stays
 published with its tag, can lack that image, and its correction is the next patch version
 ([Releasing](development.md#releasing)). The image holds the binary alone: no shell, no configuration, no key, and no
-price table (the shipped one is compiled in). It runs as uid 65532, reads `/etc/phoebis/config.yaml` (`PHOEBIS_CONFIG`
-is set in the image, so `phoebis` needs no flag), keeps both databases under `/var/lib/phoebis`, and probes its own
-proxy listener with `phoebis health` every 30 seconds, which Docker reports as the container's health.
+price table (the shipped one is compiled in). Its base image holds the trust roots and sets `SSL_CERT_FILE` to them, so
+the container needs none from the host. It runs as uid 65532, reads `/etc/phoebis/config.yaml` (`PHOEBIS_CONFIG` is set
+in the image, so `phoebis` needs no flag), keeps both databases under `/var/lib/phoebis`, and probes its own proxy
+listener with `phoebis health` every 30 seconds, which Docker reports as the container's health.
 
 The images of each release after 0.5.3 carry a provenance attestation: a signed statement that the `Release` workflow of
 this repository built the image from the release's commit. The GitHub CLI verifies the image of a version against it:
@@ -180,7 +186,9 @@ gh attestation verify oci://ghcr.io/phoebis-project/phoebis:<version> -R phoebis
 
 `deploy/compose.yaml` and `deploy/config.container.yaml` are the example: the three listeners bind every interface
 inside the container, the proxy port is published on every host interface, and the admin and metrics ports on the
-host's loopback only. In an empty directory:
+host's loopback only. A host firewall such as ufw does not close the published proxy port, since Docker's own rules
+accept its traffic ahead of the firewall's. To offer the port on one network alone, bind it to the host's address there
+in the `ports` line, such as `"192.0.2.10:8317:8317"`. In an empty directory:
 
 ```sh title="Set up the compose directory"
 install -m 0644 deploy/compose.yaml compose.yaml
@@ -435,11 +443,15 @@ placeholder`, and a value with a character outside printable ASCII or a leading 
 | `PHOEBIS_ADMIN_SECRET` | `admin.secret_env` | The admin login, which reaches every admin route. |
 
 Pick your own name, one with no `=` and no NUL byte: `PHOEBIS_ADMIN_SECRET` is the example file's, and `init
---secret-env` writes another. `RUST_LOG` sets the log filter and defaults to `info`. Nothing else is named here: an
-account's upstream credential and the keys downstream clients present belong to the registry, not the bootstrap file.
+--secret-env` writes another. `RUST_LOG` sets the log filter and defaults to `info`. `SSL_CERT_DIR` and `SSL_CERT_FILE`
+name the trust roots in place of the host's default paths ([Download a release](#download-a-release)). Nothing else is
+named here: an account's upstream credential and the keys downstream clients present belong to the registry, not the
+bootstrap file.
 
 `init --env-file` writes the file the service reads with a generated secret, and without it `init` prints the secret
-once.
+once. A secret of your own keeps to letters, digits and characters such as `-`, `.` and `_`, as the generated one does.
+The shell that sources the file, systemd and Compose each read a `$`, a backtick, a quote or a backslash by rules of
+their own, so the router can hold another secret than the one you typed.
 
 ## The bootstrap file
 

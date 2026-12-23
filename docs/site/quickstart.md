@@ -16,10 +16,11 @@ routes into that pool, and Claude Code presents the key on every request.
 ## What you need
 
 A Linux host on `x86_64` or `aarch64` takes the release archive's static binary, which runs on any Linux of its
-architecture with no shared library, glibc version or distribution in the way. Another Unix host, macOS (untested) or
-Linux on another architecture, builds from source, and [Build](installation.md#build) says how a Windows machine runs
-the router. The console needs a browser, the first run a Claude.ai subscription to pair or an Anthropic API key to
-store, and the first request Claude Code on the same machine.
+architecture with no shared library, glibc version or distribution in the way and needs the host's trust roots
+([Download a release](installation.md#download-a-release)). Another Unix host, macOS (untested) or Linux on another
+architecture, builds from source, and [Build](installation.md#build) says how a Windows machine runs the router. The
+console needs a browser, the first run a Claude.ai subscription to pair or an Anthropic API key to store, and the first
+request Claude Code on the same machine.
 
 ## Install
 
