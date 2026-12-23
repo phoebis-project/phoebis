@@ -5,13 +5,21 @@ import { JSDOM } from 'jsdom';
 // React reads whether a DOM exists when its module loads, so the window stands before the bundle is imported. A visual
 // window reads `document.hidden` false, and the refresh skips every read while the document is hidden.
 const { window } = new JSDOM('<!doctype html><html><body></body></html>', { pretendToBeVisual: true });
-for (const key of ['document', 'navigator', 'HTMLElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event']) {
+for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLDialogElement', 'Element', 'Node', 'getComputedStyle', 'MouseEvent', 'Event']) {
   Object.defineProperty(globalThis, key, { value: window[key], configurable: true, writable: true });
 }
 globalThis.window = window;
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+// jsdom has no showModal, so the shims keep the open attribute in step with the calls, as the smoke run's do.
+window.HTMLDialogElement.prototype.showModal = function () {
+  this.setAttribute('open', '');
+};
+window.HTMLDialogElement.prototype.close = function () {
+  this.removeAttribute('open');
+  this.dispatchEvent(new window.Event('close'));
+};
 after(() => window.close());
-const { act, api, ApiError, call, createElement: h, createRoot, currentContext, fakeClock, installClock, SessionProvider, setHooks, useAsync, useRun, useSession, useToastQueue } = await import('./dist/ui.js');
+const { act, api, ApiError, call, createElement: h, createRoot, currentContext, Dialog, fakeClock, installClock, SessionProvider, setHooks, useAsync, useAttention, useRun, useSession, useToastQueue } = await import('./dist/ui.js');
 
 const ORIGIN = Date.UTC(2026, 8, 16, 14, 30);
 const at = (ms) => new Date(ORIGIN + ms).toISOString();
@@ -551,19 +559,20 @@ const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototy
 /**
  * `QueueProbe` under the session provider, its session read answered: the queue's messages and kinds, the id of the
  * toast on screen, a page's confirmation through `notify`, a row's write through `useRun`, a failed call of a route,
- * which the provider's transport hooks queue, a login through the login screen, with the session it starts, a logout,
- * and whether the provider still draws its children.
+ * which the provider's transport hooks queue, a login through the login form, with the session it starts, a logout,
+ * and whether the provider still draws its children, `children` beside the probe among them.
  */
-async function toastQueue() {
+async function toastQueue(...children) {
   api.getSession = async () => ({ persistent: false, sessionId: 'session' });
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
   roots.push(root);
   const seen = [];
-  act(() => root.render(h(SessionProvider, null, h(QueueProbe, { seen }))));
+  act(() => root.render(h(SessionProvider, null, h(QueueProbe, { seen }), ...children)));
   await settled();
   return {
+    container,
     failed: async (path, status, body) => {
       globalThis.fetch = async () => new Response(body, { status });
       const failing = call('GET', path).catch(() => undefined);
@@ -599,20 +608,25 @@ async function toastQueue() {
   };
 }
 
-/** Runs `steps` on a mounted `toastQueue()` and puts back the session read, the login and the fetch that it stages. */
-async function withToastQueue(steps) {
+/**
+ * Runs `steps` on a mounted `toastQueue(...children)` and puts back the attention read, the session read, the login and
+ * the fetch that a case stages.
+ */
+async function withToastQueue(steps, ...children) {
   const { fetch: wire } = globalThis;
-  const { getSession, login } = api;
+  const { getAttention, getSession, login } = api;
   try {
-    await steps(await toastQueue());
+    await steps(await toastQueue(...children));
   } finally {
     globalThis.fetch = wire;
+    api.getAttention = getAttention;
     api.getSession = getSession;
     api.login = login;
   }
 }
 
 const LOCKED = '{"error":"ledger locked"}';
+const NO_SESSION = '{"error":"no admin session"}';
 const VIEWER = '{"error":"the viewer role cannot change anything"}';
 
 test('a confirmation replaces a showing one, and a failure on screen keeps its turn', () =>
@@ -683,6 +697,103 @@ test('a logout that the router did not answer keeps the view open, with one fail
     assert.equal(queue.mounted(), true, 'the session still stands, so its view stays drawn');
     assert.deepEqual(queue.pairs(), [['failure', 'Log out failed, so this browser is still logged in: fetch failed']]);
   }));
+
+test('a logout that the router carried out unmounts the view and draws the login screen', () =>
+  withToastQueue(async (queue) => {
+    globalThis.fetch = async () => new Response(null, { status: 204 });
+    await queue.logOut();
+    assert.deepEqual([queue.mounted(), queue.container.querySelector('main.login .login__card') !== null], [false, true]);
+  }));
+
+test('a value typed into an open dialog stands behind a 401 and the login that follows', () =>
+  withToastQueue(
+    async (queue) => {
+      const typed = queue.container.querySelector('.typed');
+      typed.value = 'ci-runner';
+      await queue.failed('/admin/keys', 401, NO_SESSION);
+      assert.ok(queue.container.querySelector('dialog.login[open]'), 'the login stands over the view');
+      api.login = async () => ({ persistent: false, sessionId: 'next' });
+      await queue.logIn('admin');
+      assert.equal(queue.container.querySelector('dialog.login'), null, 'the login takes its dialog down');
+      assert.ok(queue.container.querySelector('dialog[open] .typed') === typed, 'the field is the element that took the text');
+      assert.equal(typed.value, 'ci-runner');
+    },
+    h(Dialog, { onClose: () => undefined, open: true, title: 'Edit' }, h('input', { className: 'typed' })),
+  ));
+
+test('the polls rest under the login that follows a 401, and each reads once behind it', async () => {
+  const clock = frozen();
+  const load = counting();
+  const attention = counting(() => Promise.resolve([]));
+  const Polls = () => {
+    useAsync(load, [], { refreshMs: 30_000 });
+    useAttention();
+    return null;
+  };
+  await withToastQueue(async () => {
+    api.getAttention = attention;
+    const queue = await toastQueue(h(Polls));
+    assert.deepEqual([load.calls, attention.calls], [1, 1], 'the mount reads each once');
+    await queue.failed('/admin/keys', 401, NO_SESSION);
+    act(() => clock.tick(31_000));
+    act(() => window.dispatchEvent(new window.Event('focus')));
+    assert.deepEqual([load.calls, attention.calls], [1, 1], 'neither the period nor the focus reads under the login');
+    api.login = async () => ({ persistent: false, sessionId: 'next' });
+    await queue.logIn('admin');
+    assert.deepEqual([load.calls, attention.calls], [2, 2], 'the login reads each once');
+  });
+});
+
+test('a first read that the ended session refused runs once more behind the login, with no period', () =>
+  withToastQueue(async () => {
+    let reads = 0;
+    globalThis.fetch = async () => {
+      reads += 1;
+      return new Response(NO_SESSION, { status: 401 });
+    };
+    const Options = () => h('p', { className: 'options' }, useAsync(() => call('GET', '/admin/guardrails/presets')).data?.word ?? 'none');
+    const queue = await toastQueue(h(Options));
+    assert.equal(reads, 1, 'the mount reads once');
+    globalThis.fetch = async () => {
+      reads += 1;
+      return new Response('{"word":"secrets"}', { status: 200 });
+    };
+    api.login = async () => ({ persistent: false, sessionId: 'next' });
+    await queue.logIn('admin');
+    assert.deepEqual([reads, queue.container.querySelector('.options').textContent], [2, 'secrets']);
+  }));
+
+test('the login over a kept view takes no Escape, and a close that the browser forces opens it again', () =>
+  withToastQueue(async (queue) => {
+    await queue.failed('/admin/keys', 401, NO_SESSION);
+    const login = queue.container.querySelector('dialog.login');
+    assert.equal(login.dispatchEvent(new window.Event('cancel', { cancelable: true })), false, 'the cancel is prevented');
+    login.close();
+    assert.equal(login.open, true);
+  }));
+
+test('a 401 that overtakes the answer of a logout leaves no word of an ended session on the login screen', async () => {
+  const Polls = () => {
+    useAttention();
+    return null;
+  };
+  await withToastQueue(async () => {
+    api.getAttention = () => call('GET', '/admin/attention', undefined, { report: 'quiet' });
+    globalThis.fetch = async () => new Response('{"items":[]}', { status: 200 });
+    const queue = await toastQueue(h(Polls));
+    let answer;
+    globalThis.fetch = (_url, init) => (init.method === 'DELETE' ? new Promise((resolve) => (answer = () => resolve(new Response(null, { status: 204 })))) : Promise.resolve(new Response(NO_SESSION, { status: 401 })));
+    const leaving = queue.logOut();
+    await settled();
+    act(() => window.dispatchEvent(new window.Event('focus')));
+    await settled();
+    assert.ok(queue.container.querySelector('dialog.login'), 'the 401 lands first');
+    answer();
+    await settled();
+    await leaving;
+    assert.deepEqual([queue.mounted(), queue.container.querySelector('.login [role="status"]')?.textContent ?? null], [false, null]);
+  });
+});
 
 test('the frozen harness clock fires timers only on tick, each at its deadline', async () => {
   const clock = fakeClock();

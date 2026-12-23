@@ -3,6 +3,7 @@ import type { AttentionItem, AttentionKind } from '@/api/types';
 import { accountMeterHref, quotaCardHref } from './address';
 import { lookup } from './counts';
 import { fmtAbsolute, fmtPct, fmtRelative, instant as clockInstant, joinPresent, listWords, messageOf, noun, percentText, plural } from './format';
+import { onPollsRest, pollsRest } from './pollRest';
 import { clearsWords } from './resets';
 import { entityHref, formatFact, logHref, sinceCondition, type LogLink } from './routingLog';
 import { windowTag } from './windows';
@@ -391,8 +392,8 @@ export interface AttentionRead {
 
 /**
  * One schedule for every reader on the page: the first subscription reads at once and starts the interval, the window
- * regaining focus reads again, and the last one leaving stops each. A tick in a hidden document reads nothing, and the
- * return to view reads once. A tick or a focus that finds a read still out is skipped, so a read slower than the period
+ * regaining focus reads again, and the last one leaving stops each. A tick or a focus while the polls rest
+ * (`pollsRest`) reads nothing, and the end of the rest reads once. A tick or a focus that finds a read still out is skipped, so a read slower than the period
  * lands and the tick after it reads again. Nothing runs before a subscription, since the node test bundle loads this
  * module with no window and no reader. `refresh` reads once now, for a write that changed what the route answers, even
  * beside a read still out, whose older answer then lands nothing.
@@ -405,6 +406,7 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
   let state: AttentionRead = { error: null, items: null, loadedAt: null };
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setInterval> | null = null;
+  let offRest = () => {};
   let started = 0;
   let out = 0;
   const publish = (next: AttentionRead) => {
@@ -425,7 +427,7 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
     }
   };
   const tick = () => {
-    if (document.hidden) return;
+    if (pollsRest()) return;
     if (out === 0) void refresh();
   };
   return {
@@ -437,14 +439,14 @@ export function createAttentionPoll(read: () => Promise<AttentionItem[]>): {
         void refresh();
         timer = setInterval(tick, ATTENTION_REFRESH_MS);
         window.addEventListener('focus', tick);
-        document.addEventListener('visibilitychange', tick);
+        offRest = onPollsRest(tick);
       }
       return () => {
         if (!listeners.delete(listener) || listeners.size > 0) return;
         if (timer !== null) clearInterval(timer);
         timer = null;
         window.removeEventListener('focus', tick);
-        document.removeEventListener('visibilitychange', tick);
+        offRest();
       };
     },
   };

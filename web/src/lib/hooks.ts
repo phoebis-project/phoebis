@@ -10,6 +10,7 @@ import { createAttentionPoll, type AttentionRead } from './attention';
 import { clock } from './clock';
 import { weekReadingOf } from './costs';
 import { messageOf } from './format';
+import { onPollsRest, onVisibility, pollsRest } from './pollRest';
 import type { WeekPosition } from './unit';
 
 export interface Loaded<T> {
@@ -42,10 +43,10 @@ export function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
 
 export interface AsyncOptions {
   /**
-   * Re-run `load` every `refreshMs` while the document is visible and `paused` is false. A refresh keeps `data` drawn,
+   * Re-run `load` every `refreshMs` while the polls do not rest (`pollsRest`) and `paused` is false. A refresh keeps `data` drawn,
    * never turns `loading` on, replaces `data` on success and keeps it on failure with `error` set, and one still in
-   * flight when `paused` turns true is dropped. When the pause ends, the period is set or the tab comes back, a refresh
-   * runs at once if the last answer is a full period old. A read that settles after a newer one has landed is dropped.
+   * flight when `paused` turns true is dropped. When the pause ends, the period is set, the tab comes back or a
+   * login follows an ended session, a refresh runs at once if the last answer is a full period old. A read that settles after a newer one has landed is dropped.
    * A tick, or such a read at once, that finds a read of the hook still out, a load or a refresh, is skipped.
    */
   refreshMs?: number;
@@ -201,25 +202,25 @@ export function useLatest<T>(value: T): MutableRefObject<T> {
 }
 
 /**
- * Arms a poll that reads every `periodMs` while the tab is visible and `idle()` holds. When the tab comes back, and on
- * arming, it reads at once if `answeredAt()` is a full period old and `idle()` holds, with `returned` true only for the
- * tab's return. Returns the cleanup.
+ * Arms a poll that reads every `periodMs` while the polls do not rest (`pollsRest`) and `idle()` holds. When the rest
+ * ends, and on arming, it reads at once if `answeredAt()` is a full period old and `idle()` holds, with `returned` true
+ * only for the end of a rest. Returns the cleanup.
  */
 export function armPoll(periodMs: number, read: (returned: boolean) => void, idle: () => boolean, answeredAt: () => number | null): () => void {
   // A tick or a due read that finds a read still out skips with no catch-up read, which would read back to back under a
   // slow server, and the next tick arrives one period later at most.
   const id = clock.setInterval(() => {
-    if (!document.hidden && idle()) read(false);
+    if (!pollsRest() && idle()) read(false);
   }, periodMs);
   const readDue = (returned: boolean) => {
     const at = answeredAt();
-    if (!document.hidden && idle() && at !== null && clock.now() - at >= periodMs) read(returned);
+    if (!pollsRest() && idle() && at !== null && clock.now() - at >= periodMs) read(returned);
   };
   readDue(false);
-  const offVisible = onVisibility(() => readDue(true));
+  const offRest = onPollsRest(() => readDue(true));
   return () => {
     clock.clearInterval(id);
-    offVisible();
+    offRest();
   };
 }
 
@@ -261,11 +262,14 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   const streak = useRef<Streak>({ failing: false, paths: new Set() });
   // The deps the streak's routes failed for.
   const failedFor = useRef(deps);
+  // Whether the hook's last read answered 401.
+  const refused = useRef(false);
 
   const landed = useCallback((value: T, answered: readonly unknown[]) => {
     const at = stamp();
     streakLanded(streak.current);
     fetched.current = at;
+    refused.current = false;
     setData(value);
     setLoadedFor(answered);
     setError(null);
@@ -273,6 +277,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   }, []);
   const failed = (err: unknown) => {
     streakFailed(streak.current, err);
+    refused.current = err instanceof ApiError && err.status === 401;
     setError(messageOf(err));
   };
   /** Lands `read`, the read for the deps `answered`, or its failure, while `alive()` holds. */
@@ -343,6 +348,19 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
     // The load is read through `latest` when the period fires, so the effect re-arms only when the period or the pause
     // changes.
   }, [latest, paused, refreshMs, settle]);
+
+  // A page that reads its options once and draws no failed state of theirs would keep them empty behind the login, so a
+  // first read that the ended session refused runs again there, whatever the period and the pause.
+  useEffect(
+    () =>
+      onPollsRest(() => {
+        if (pollsRest() || !refused.current || fetched.current !== null) return;
+        refused.current = false;
+        bumps.current += 1;
+        setNonce(bumps.current);
+      }),
+    [],
+  );
 
   const stale = error !== null || (loadedFor !== null && !sameDeps(loadedFor, deps));
   const reload = () =>
@@ -541,11 +559,6 @@ export function useNow(intervalMs = 15_000, active = true): number {
   }, [active, intervalMs]);
   return now;
 }
-
-const onVisibility = (changed: () => void) => {
-  document.addEventListener('visibilitychange', changed);
-  return () => document.removeEventListener('visibilitychange', changed);
-};
 
 /** document.hidden, followed through visibilitychange. */
 export function useDocumentHidden(): boolean {

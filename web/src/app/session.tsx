@@ -1,9 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type SessionInfo } from '@/api';
 import { ApiError, quietly, SessionNotKept, setHooks } from '@/api/http';
 import { Button, Field, Input } from '@/components/ui/primitives';
 import { Mark } from '@/components/ui/Mark';
 import { messageOf } from '@/lib/format';
+import { restForLogin } from '@/lib/pollRest';
 
 export interface SessionState {
   /** Ends the dwell of the toast with this id, so the next one in the queue shows. */
@@ -58,6 +59,8 @@ const sessionOf = (probe: Probe): SessionInfo | null => (typeof probe === 'objec
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [probe, setProbe] = useState<Probe>('pending');
+  // A 401 ended the session in `probe`, which stays there for the children kept under the login.
+  const [ended, setEnded] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [queue, setQueue] = useState<ToastItem[]>([]);
   const lastId = useRef(0);
@@ -90,7 +93,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       onRecovered: dismiss,
       onUnauthorized: () => {
         setNotice('Your session ended, so log in again.');
-        setProbe('none');
+        setEnded(true);
       },
     });
     probeSession();
@@ -104,8 +107,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     setNotice(null);
+    setEnded(false);
     setProbe('none');
   }, [notifyFailure]);
+  const onLoggedIn = useCallback((s: SessionInfo) => {
+    // The queue belongs to the session that ended, so the next login starts with none of its toasts.
+    setQueue([]);
+    setNotice(null);
+    setEnded(false);
+    setProbe(s);
+  }, []);
+
+  // A passive effect, so where a logout takes the ended view down, its polls have unsubscribed before the rest ends. One
+  // still subscribed would read then, and its 401 would put the notice of an ended session on the login screen.
+  useEffect(() => {
+    if (!ended) return;
+    restForLogin(true);
+    return () => restForLogin(false);
+  }, [ended]);
 
   const session = sessionOf(probe);
   const value = useMemo<SessionState | null>(
@@ -123,12 +142,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return (
       <LoginScreen
         notice={notice}
-        onLoggedIn={(s) => {
-          // The queue belongs to the session that ended, so the next login starts with none of its toasts.
-          setQueue([]);
-          setNotice(null);
-          setProbe(s);
-        }}
+        onLoggedIn={onLoggedIn}
         onRetry={probeSession}
         outage={typeof probe === 'object' && 'noAnswer' in probe ? probe.noAnswer : null}
       />
@@ -136,6 +150,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={value}>
       <QueueCtx.Provider value={queue}>{children}</QueueCtx.Provider>
+      {ended && <LoginDialog notice={notice} onLoggedIn={onLoggedIn} />}
     </Ctx.Provider>
   );
 }
@@ -178,8 +193,8 @@ function Brand() {
   );
 }
 
-/** `outage` is the status of a session read the router did not answer as 2xx or 401, 0 when no answer came at all. */
-export function LoginScreen({ notice, onLoggedIn, onRetry, outage }: { notice: string | null; onLoggedIn: (s: SessionInfo) => void; onRetry: () => void; outage: number | null }) {
+/** `children` stand between the notice and the refusal of the last login. */
+function LoginForm({ autoFocus, children, notice, onLoggedIn }: { autoFocus?: boolean; children?: ReactNode; notice: string | null; onLoggedIn: (s: SessionInfo) => void }) {
   const [secret, setSecret] = useState('');
   const [stay, setStay] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -206,27 +221,44 @@ export function LoginScreen({ notice, onLoggedIn, onRetry, outage }: { notice: s
     }
   };
   return (
+    <form
+      className="login__card card card--padded"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+    >
+      <Brand />
+      <label className="field">
+        <span className="field__label">Admin secret</span>
+        <Input type="password" autoComplete="current-password" autoFocus={autoFocus} value={secret} onChange={(e) => setSecret(e.target.value)} />
+      </label>
+      <Field label="Stay logged in" beside hint="Keeps this browser logged in for 30 days, renewed on every visit. A secret rotation ends it earlier.">
+        <input type="checkbox" checked={stay} onChange={(e) => setStay(e.target.checked)} />
+      </Field>
+      {notice && (
+        <p className="secondary" role="status">
+          {notice}
+        </p>
+      )}
+      {children}
+      {error && (
+        <p className="pairing__expired" role="alert">
+          {error}
+        </p>
+      )}
+      <Button type="submit" variant="primary" disabled={!secret || busy}>
+        {busy ? 'Logging in…' : 'Log in'}
+      </Button>
+    </form>
+  );
+}
+
+/** `outage` is the status of a session read the router did not answer as 2xx or 401, 0 when no answer came at all. */
+export function LoginScreen({ notice, onLoggedIn, onRetry, outage }: { notice: string | null; onLoggedIn: (s: SessionInfo) => void; onRetry: () => void; outage: number | null }) {
+  return (
     <main className="login">
-      <form
-        className="login__card card card--padded"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void submit();
-        }}
-      >
-        <Brand />
-        <label className="field">
-          <span className="field__label">Admin secret</span>
-          <Input type="password" autoComplete="current-password" autoFocus value={secret} onChange={(e) => setSecret(e.target.value)} />
-        </label>
-        <Field label="Stay logged in" beside hint="Keeps this browser logged in for 30 days, renewed on every visit. A secret rotation ends it earlier.">
-          <input type="checkbox" checked={stay} onChange={(e) => setStay(e.target.checked)} />
-        </Field>
-        {notice && (
-          <p className="secondary" role="status">
-            {notice}
-          </p>
-        )}
+      <LoginForm autoFocus notice={notice} onLoggedIn={onLoggedIn}>
         {outage !== null && (
           <div className="row">
             <p className="pairing__expired" role="alert">
@@ -237,15 +269,41 @@ export function LoginScreen({ notice, onLoggedIn, onRetry, outage }: { notice: s
             </Button>
           </div>
         )}
-        {error && (
-          <p className="pairing__expired" role="alert">
-            {error}
-          </p>
-        )}
-        <Button type="submit" variant="primary" disabled={!secret || busy}>
-          {busy ? 'Logging in…' : 'Log in'}
-        </Button>
-      </form>
+      </LoginForm>
     </main>
+  );
+}
+
+/**
+ * The login over the view that an ended session leaves mounted. It stays out of the modal stack that the toast draws in
+ * the top of, since the toasts of the ended session belong under it. The secret field takes no `autoFocus`: a focus
+ * ahead of `showModal` would replace the control that the browser hands the focus back to at the close, and `showModal`
+ * focuses the field itself.
+ */
+function LoginDialog({ notice, onLoggedIn }: { notice: string | null; onLoggedIn: (s: SessionInfo) => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (el === null) return;
+    const hold = (e: Event) => e.preventDefault();
+    // Chromium closes a modal on an Escape without a fresh activation whatever the `cancel` listener did, and the view
+    // under this one has no session.
+    const reopen = () => {
+      if (!el.open) el.showModal();
+    };
+    el.addEventListener('cancel', hold);
+    el.addEventListener('close', reopen);
+    el.showModal();
+    return () => {
+      el.removeEventListener('cancel', hold);
+      el.removeEventListener('close', reopen);
+      // Closed while it still stands in the document, so the browser hands the focus back to the kept view.
+      el.close();
+    };
+  }, []);
+  return (
+    <dialog ref={ref} className="login login--over" aria-label="Log in">
+      <LoginForm notice={notice} onLoggedIn={onLoggedIn} />
+    </dialog>
   );
 }

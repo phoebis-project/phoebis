@@ -40,6 +40,7 @@ import { SESSION_CHARS, fmtAbsolute, fmtBytes, fmtCompact, fmtDayTick, fmtDurati
 import { BUCKET_COUNT, BUCKET_EDGES, PERCENTILE_HINT, histogramCount } from '@/lib/histogram';
 import { useAsync, useHashSection, useQueryFilters, useRangeTakenAt, useResizeObserver, useWeekReading, type Loaded } from '@/lib/hooks';
 import { accountBound, transformationLabel, transformationOrder } from '@/lib/inputTransformations';
+import { pollsRest } from '@/lib/pollRest';
 import { rateKind, REFUSED_TITLE } from '@/lib/requests';
 import { CLIENT_PATTERNS_PLAIN, linkedKeyIds, refusalLink, requestsLink, type RequestsLinkInput, type RequestsLinkTarget } from '@/lib/requestsLink';
 import { wordOf } from '@/lib/routingLog';
@@ -572,11 +573,11 @@ export function AnalyticsPage() {
   const rangeBucketMs = bucketSizeFor(span.toMs - span.fromMs);
   // At the auto reload interval: a passed bucket boundary moves the end, so a page left open shows the hour it is in.
   // Off, the end holds where it was read. The check waits, as the reads do, while a menu under the bar or a dialog is
-  // open or the tab is hidden.
+  // open or the polls rest.
   useEffect(() => {
     if (polledMs === 0 || paused) return;
     const id = clock.setInterval(() => {
-      if (!document.hidden && Math.floor(clock.now() / rangeBucketMs) !== Math.floor(now / rangeBucketMs)) setNow(clock.now());
+      if (!pollsRest() && Math.floor(clock.now() / rangeBucketMs) !== Math.floor(now / rangeBucketMs)) setNow(clock.now());
     }, polledMs);
     return () => clock.clearInterval(id);
   }, [now, paused, polledMs, rangeBucketMs]);

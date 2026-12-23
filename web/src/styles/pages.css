@@ -3344,6 +3344,18 @@
   padding: 24px;
 }
 
+/* The ground is opaque, so a browser with no session shows none of the figures of the view under the login. */
+.login--over {
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  max-height: none;
+  margin: 0;
+  color: var(--ink);
+  background: var(--page);
+  border: 0;
+}
+
 .login__card {
   display: grid;
   gap: 16px;

@@ -234,6 +234,31 @@ const buttonIn = (dlg, label) => [...(dlg?.querySelectorAll('button') ?? [])].fi
  * A multi-select's own options: the Select all row heads every list, so a count, a list or a first pick reads past it.
  */
 const CHOICE = '.mselect__option:not(.mselect__option--all)';
+/** Runs `steps` with a transport whose fetch answers each call 401, as the router does once the session has ended. */
+const withNoSession = async (steps) => {
+  const { fetch: wire } = globalThis;
+  globalThis.fetch = async () => new Response(JSON.stringify({ error: 'no admin session' }), { status: 401 });
+  try {
+    await steps();
+  } finally {
+    globalThis.fetch = wire;
+  }
+};
+/** Ends the session of `p` through a call of the transport that answers 401, which no mock call does. */
+const endSession = async (p) => {
+  await withNoSession(() => call('GET', '/admin/keys').catch(() => undefined));
+  await p.settle(100);
+};
+/** Logs in through the login form that `p` draws, the screen's or the dialog's. */
+const logIn = async (p) => {
+  const input = p.container.querySelector('.login__card input[type="password"]');
+  if (input) {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'admin');
+    input.dispatchEvent(new window.Event('input', { bubbles: true }));
+  }
+  [...p.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Log in')?.click();
+  await p.settle(500);
+};
 /** The outside path of a modal dialog: a click whose target is the dialog element itself is a click on the backdrop. */
 const clickOutside = (dlg) => dlg?.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
 /** The discard question while it is up, the topmost open dialog (the question's own modal makes it so), or null. */
@@ -1936,6 +1961,27 @@ const quotaSection = async (page, label) => {
  */
 const quotaListed = (a) => a.kind === 'oauth' && a.status !== 'reauth_required' && a.status !== 'unpaired' && a.planEndedAt === null;
 let quotaStoryCount;
+await forView('/quota', async () => {
+  // Ahead of the block below, whose uses leave nightly's reset on a cooldown. The read's 401 draws the login, and a reset
+  // dialog that opened behind it on nightly's stored grants would stand above it.
+  const page = await mount('/quota', { now: CLOCK_ORIGIN });
+  const { readLimitResets } = api;
+  api.readLimitResets = () => call('POST', '/admin/accounts/nightly/limit-resets/read', undefined, { report: 'quiet' });
+  const card = [...page.container.querySelectorAll('.qcard')].find((c) => c.querySelector('.qcard__name')?.textContent?.trim() === 'nightly');
+  const button = card?.querySelector('.qcard__use') ?? null;
+  await withNoSession(async () => {
+    button?.click();
+    await page.settle();
+  });
+  api.readLimitResets = readLimitResets;
+  const read = { button: button?.disabled ?? null, login: page.container.querySelector('dialog.login[open]') !== null, resets: document.querySelectorAll('dialog.reset-dialog[open]').length };
+  page.unmount();
+  results.push({
+    name: "/quota a Use reset whose read finds the session ended opens no reset dialog above the login (seed nightly)",
+    ok: read.button === false && read.login && read.resets === 0,
+    missing: [JSON.stringify(read)],
+  });
+});
 await forView('/quota', async () => {
 m = await mount('/quota');
 // secondary's backoff and the failed polls of reserve and workshop are the listed rows needing attention, legacy's
@@ -21321,6 +21367,29 @@ await forView('/analytics', async () => {
   results.push({ name: hiddenCheck, ok: held.calls.length === 0, missing: held.calls.map(([q]) => `${q?.groupBy} to ${q?.to}`) });
   hidden.unmount();
 
+  const loginCheck = '/analytics no end moves past the next hour boundary under the login of an ended session, and the first tick behind the next login moves it';
+  const kept = await mount('/analytics', { now: CLOCK_ORIGIN });
+  await endSession(kept);
+  const under = countCalls('getAnalyticsSeries');
+  tick(31 * 60_000);
+  await kept.settle();
+  const underLogin = under.calls.length;
+  await logIn(kept);
+  const beforeTick = under.calls.length;
+  tick(5_000);
+  await kept.settle();
+  under.restore();
+  const moved = under.calls.slice(beforeTick);
+  results.push({
+    name: loginCheck,
+    ok: underLogin === 0 && beforeTick === 0 && groupingsOf(moved) === JSON.stringify(['key', 'speed']) && moved.every(([q]) => Date.parse(q?.to) >= hour),
+    missing: [`${underLogin} reads under the login, ${beforeTick} before the tick`, ...moved.map(([q]) => `${q?.groupBy} to ${q?.to}`)],
+  });
+  kept.unmount();
+  // The form's login holds the mock's session past a cleared mark, so it is ended and the mark set again.
+  await api.logout();
+  localStorage.setItem('phoebis.mockSession', 'admin');
+
   const retryCheck = '/analytics Try again after a failed read sends a later to';
   const failing = failCalls({ getAnalyticsSeries: '/admin/analytics/series' }, 'ledger locked');
   const failed = await mount('/analytics', { now: CLOCK_ORIGIN });
@@ -34298,18 +34367,8 @@ await forView(['/', '/keys'], async () => {
     missing: [JSON.stringify(raised), JSON.stringify(recovered)],
   });
 
-  // On the live clock, well inside a failure's 6-second dwell: the login screen unmounts the shell, so a toast still
-  // queued would show again after the next login.
-  const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-  const logIn = async (p) => {
-    const input = p.container.querySelector('.login__card input[type="password"]');
-    if (input) {
-      setValue.call(input, 'admin');
-      input.dispatchEvent(new window.Event('input', { bubbles: true }));
-    }
-    [...p.container.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Log in')?.click();
-    await p.settle(500);
-  };
+  // On the live clock, well inside a failure's 6-second dwell: the queue outlives the shell that a logout unmounts and
+  // stands under the login that follows a 401, so a toast still queued would show again after the next login.
   failNextCall('listKeys', '/admin/keys', 'ledger locked');
   page = await mount('/keys');
   const beforeLogout = toasts(page);
@@ -34321,14 +34380,7 @@ await forView(['/', '/keys'], async () => {
   failNextCall('listKeys', '/admin/keys', 'ledger locked');
   page = await mount('/keys');
   const beforeExpiry = toasts(page);
-  const realFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ error: 'no admin session' }), { status: 401 });
-  try {
-    await call('GET', '/admin/keys').catch(() => undefined);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-  await page.settle(100);
+  await endSession(page);
   const ended = page.text().includes('Your session ended, so log in again.');
   await logIn(page);
   const afterExpiry = { keys: page.container.querySelector('.card--table') !== null, toasts: toasts(page) };
@@ -34368,8 +34420,8 @@ await forView(['/', '/keys'], async () => {
   });
 
   // The shell registers its build hook beside the session's handlers, so with the banner drawn a failed read still
-  // toasts and a 401 still returns to the login, and the shell that mounts after the next login registers it again. The
-  // failure is armed once the banner stands, so it lands on a read the page makes after the shell's hook is in place.
+  // toasts and a 401 still draws the login, and the shell that the login finds kept draws the banner on. The failure is
+  // armed once the banner stands, so it lands on a read the page makes after the shell's hook is in place.
   page = await mount('/keys');
   mismatchBuild();
   await page.settle(100);
@@ -34377,23 +34429,15 @@ await forView(['/', '/keys'], async () => {
   page.container.querySelector('.refresh-control__body')?.click();
   await page.settle(100);
   const withBanner = { banner: bannerOf(page) !== null, toasts: toasts(page) };
-  globalThis.fetch = async () => new Response(JSON.stringify({ error: 'no admin session' }), { status: 401 });
-  try {
-    await call('GET', '/admin/keys').catch(() => undefined);
-  } finally {
-    globalThis.fetch = realFetch;
-  }
-  await page.settle(100);
+  await endSession(page);
   const endedUnderBanner = page.text().includes('Your session ended, so log in again.');
   await logIn(page);
-  mismatchBuild();
-  await page.settle(100);
   const relogged = { banner: bannerOf(page) !== null, keys: page.container.querySelector('.card--table') !== null };
   page.unmount();
   await api.logout();
   localStorage.setItem('phoebis.mockSession', 'admin');
   results.push({
-    name: '/keys with the reload banner drawn a failed read still toasts and a 401 still returns to the login, and the shell after the next login draws the banner again',
+    name: '/keys with the reload banner drawn a failed read still toasts and a 401 still draws the login, and the kept shell behind the next login draws the banner on',
     ok: withBanner.banner && withBanner.toasts.length === 1 && withBanner.toasts[0].startsWith('/admin/keys failed') && endedUnderBanner && relogged.banner && relogged.keys,
     missing: [JSON.stringify(withBanner), `ended ${endedUnderBanner}`, JSON.stringify(relogged)],
   });

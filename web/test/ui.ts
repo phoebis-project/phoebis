@@ -31,7 +31,7 @@ export { UnitLegend } from '@/components/ui/UnitControls';
 export { Button, CopyButton, Descriptions, Dialog, Menu, PageLoadFailed, Warning } from '@/components/ui/primitives';
 export { installClock } from '@/lib/clock';
 export { getTimeFormat, setTimeFormat, spanText } from '@/lib/format';
-export { useAsync, useCommittedText, useNow, useQueryFilters, useRangeTakenAt } from '@/lib/hooks';
+export { useAsync, useAttention, useCommittedText, useNow, useQueryFilters, useRangeTakenAt } from '@/lib/hooks';
 export { AccountsPage } from '@/pages/AccountsPage';
 export { MeterPage } from '@/pages/MeterPage';
 export { PoolsPage } from '@/pages/PoolsPage';

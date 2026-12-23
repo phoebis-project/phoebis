@@ -12,6 +12,9 @@ the first release, 0.1.0.
 - A "Log out" that the router did not carry out keeps the console's view open with a toast that says this browser is
   still logged in ([The shell](console.md#the-shell)), where the releases up to 0.5.4 show the login screen while the
   session stays valid.
+- A session that ends while a view of the console is open draws the login over the view, and the login returns to the
+  view with an open form as it was ([The shell](console.md#the-shell)), where the releases up to 0.5.4 replace the view
+  with the login screen and lose what was typed.
 
 ## 0.5.4
 

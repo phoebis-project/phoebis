@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '@/api';
+import { ApiError } from '@/api/http';
 import type { Account, ExtraUsage, LimitResetsRead, QuotaPoll, QuotaSnapshot, RateLimitWindow, Spend, WindowId } from '@/api/types';
 import { useAppSettings } from '@/app/settings';
 import { useHashLanding } from '@/app/useHashLanding';
@@ -202,9 +203,11 @@ function QuotaCard({ account, snapshot, now, refreshing, refreshHint, onRefreshe
   const [readingResets, setReadingResets] = useState(false);
   const openResets = async () => {
     setReadingResets(true);
-    // The stored block stands in where the fresh read fails, so the click always gets an answer.
-    const read = await api.readLimitResets(account.id).catch((e: unknown): LimitResetsRead => ({ error: messageOf(e), limitResets: account.limitResets }));
+    // The stored block stands in where the fresh read fails, so the click gets an answer. A 401 has drawn the login over
+    // the page by then, and a dialog that opens behind it would stand above it and hold it inert.
+    const read = await api.readLimitResets(account.id).catch((e: unknown): LimitResetsRead | null => (e instanceof ApiError && e.status === 401 ? null : { error: messageOf(e), limitResets: account.limitResets }));
     setReadingResets(false);
+    if (read === null) return;
     if ((read.limitResets?.grants.length ?? 0) === 0) onRefreshed();
     else setOpening(read);
   };

@@ -171,9 +171,9 @@ async function withinDeadline<T>(read: (signal: AbortSignal) => Promise<T>, call
  * `report` names the failure hooks a call runs, `'all'` by default. `'quiet'` keeps a failure from the shell's toast
  * for a read that draws its own failed state and repeats on a schedule, which would otherwise toast once per tick, and
  * a 401 still returns the console to the login. `'none'` runs none of the failure hooks, the 401's included, for the
- * callers that report their own refusals: the login screen, which draws every refusal of its own call, since the shell
- * that would toast one mounts only after the next login succeeds, where it would report a failure the operator has
- * already read, and the logout, whose refusal the session provider toasts over the kept view.
+ * callers that report their own refusals: the login, which draws each refusal of its own call, since a toast would
+ * stand under the login or wait for a shell that is not mounted, and the logout, whose refusal the session provider
+ * toasts over the kept view.
  */
 export async function call<T = unknown>(method: string, path: string, body?: unknown, { report = 'all' }: { report?: 'all' | 'none' | 'quiet' } = {}): Promise<T> {
   // Read before the first await: the context's window is synchronous, and the report comes after the answer.
