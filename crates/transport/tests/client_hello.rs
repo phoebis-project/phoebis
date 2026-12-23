@@ -1,5 +1,7 @@
 use phoebis_profile::{claude_code_2_1_352_linux_x64, fixtures};
-use phoebis_transport::{connector, hello, Plane};
+use phoebis_transport::{connector, Plane};
+
+mod hello;
 
 #[tokio::test]
 async fn inference_plane_hello_matches_the_fixture_after_masking() {

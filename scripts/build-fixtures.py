@@ -568,7 +568,7 @@ def build_count(src: pathlib.Path, out: pathlib.Path, resign: bool = True) -> No
 
 
 def mask_hello(raw: bytes) -> bytes:
-    """Python port of transport::hello::mask; zeroes per-run randomness, leaves structure and lengths intact."""
+    """Port of mask in crates/transport/tests/hello/mod.rs; zeroes per-run randomness, keeps structure and lengths."""
     h = bytearray(raw)
     random = 11  # record(5) + handshake header(4) + version(2)
     if len(h) < random + 32:
