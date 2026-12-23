@@ -21,9 +21,7 @@ use rusqlite::{
 };
 
 use crate::pricing::PriceRevisions;
-use crate::query::{
-    bind_all, clamped_count, request_by_id, request_with_stamp, RequestWithAttempts,
-};
+use crate::query::{bind_all, clamped_count, request_by_id, RequestWithAttempts};
 use crate::record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
     GuardrailMatchRecord, InputTransformation, IterationRecord, QuotaSampleRecord, RequestRecord,
@@ -912,8 +910,8 @@ fn serving_values(facts: &ServingFacts) -> [Value; 12] {
 /// The landing's insert, the serving facts' columns last at `?63` to `?74`.
 static INSERT_REQUEST: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "INSERT OR REPLACE INTO requests (id, received_at, finished_at, key_id, key_generation, pool_id, session_id, agent_id, parent_agent_id, model, canonical_model, stream, kind, origin, status, outcome, attempts, request_bytes, response_bytes, ttfb_ms, ttfc_ms, duration_ms, error_code, client_drift, kept_warm, bodies_captured, user_agent, effort, thinking_type, thinking_budget, max_tokens, tool_count, system_blocks, message_count, context_edits, temperature, requested_speed, requested_service_tier, presented_retired, rotation_at, response_truncated, client, agent_type, compaction, context_compacted, prev_tool_ms, turn_origin, request_class, identified_by, identity_root, identity_depth, forked_from, fork_depth, auto_mode, held, stream_end_at, diagnostics_source, guardrail_id, classifier, client_contract, landed_at, refused, fallback_digest, cache_marker, thinking_diagnostics_source, {}) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, NULL, NULL, NULL, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61, ?62, ?63, ?64, ?65, ?66, ?67, ?68, ?69, ?70, ?71, ?72, ?73, ?74)",
+        "INSERT INTO requests (id, received_at, finished_at, key_id, key_generation, pool_id, session_id, agent_id, parent_agent_id, model, canonical_model, stream, kind, origin, status, outcome, attempts, request_bytes, response_bytes, ttfb_ms, ttfc_ms, duration_ms, error_code, client_drift, kept_warm, bodies_captured, user_agent, effort, thinking_type, thinking_budget, max_tokens, tool_count, system_blocks, message_count, context_edits, temperature, requested_speed, requested_service_tier, presented_retired, rotation_at, response_truncated, client, agent_type, compaction, context_compacted, prev_tool_ms, turn_origin, request_class, forked_from, fork_depth, auto_mode, held, stream_end_at, diagnostics_source, guardrail_id, classifier, client_contract, landed_at, refused, fallback_digest, cache_marker, thinking_diagnostics_source, {}) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61, ?62, ?63, ?64, ?65, ?66, ?67, ?68, ?69, ?70, ?71, ?72, ?73, ?74)",
         SERVING_COLUMNS.join(", ")
     )
 });
@@ -946,19 +944,16 @@ macro_rules! iteration_columns {
 /// A request row with its attempts and the `landed_at` it carries.
 pub(crate) type LandedRequest = (RequestRecord, Vec<AttemptRecord>, Option<i64>);
 
-/// Writes the request and its attempts, answering the rows the id held before, if any, with the `landed_at` that the
-/// replaced row carried, `None` on a row from before the column, which was folded before each step: a replacement has
-/// to take its earlier contribution out of every aggregate that was folded from it. `now` is the writer's clock, which
-/// the row's `landed_at` is stamped from. The row's serving facts are derived here from the attempts it writes, so
-/// every landing path writes them through one rule.
+/// Writes the request and its attempts. An id lands once, and the primary key refuses a second row of it. `now` is the
+/// writer's clock, which the row's `landed_at` is stamped from. The row's serving facts are derived here from the
+/// attempts it writes, so every landing path writes them through one rule.
 pub(crate) fn insert_request_in(
     tx: &Transaction<'_>,
     request: &RequestRecord,
     attempts: &[AttemptRecord],
     bodies: Option<&BodyRecord>,
     now: i64,
-) -> Result<Option<LandedRequest>, LedgerError> {
-    let previous = request_with_stamp(tx, &request.id)?;
+) -> Result<(), LedgerError> {
     // A kept-warm credit is recorded behind the engine's next landed save, which can come ahead of the writer's
     // batch, so the mark can be in the table before the request's own row lands here.
     let marked: bool = tx
@@ -1039,8 +1034,6 @@ pub(crate) fn insert_request_in(
             .copied()
             .chain(serving_values(&serving).iter().map(|v| v as &dyn ToSql)),
         ))?;
-    tx.prepare_cached("DELETE FROM attempts WHERE request_id = ?1")?
-        .execute(params![request.id])?;
     for a in attempts {
         tx.prepare_cached(&INSERT_ATTEMPT)?.execute(params![
             a.request_id,
@@ -1099,12 +1092,6 @@ pub(crate) fn insert_request_in(
             a.keepalive_stopped,
         ])?;
     }
-    // A first landing finds no advisor turn to clear, so it pays no statement. The replaced attempts that `previous`
-    // answers carry their turns, which the fold and the session's sums take back out.
-    if previous.is_some() {
-        tx.prepare_cached("DELETE FROM attempt_iterations WHERE request_id = ?1")?
-            .execute(params![request.id])?;
-    }
     for a in attempts {
         for i in &a.iterations {
             tx.prepare_cached(concat!(
@@ -1125,12 +1112,6 @@ pub(crate) fn insert_request_in(
             ])?;
         }
     }
-    // A new row with no match has no child row to clear, so it pays no statement. A replaced row keeps the delete
-    // so a stale match never survives a re-landing.
-    if previous.is_some() || !request.guardrails.is_empty() {
-        tx.prepare_cached("DELETE FROM request_guardrails WHERE request_id = ?1")?
-            .execute(params![request.id])?;
-    }
     for m in &request.guardrails {
         tx.prepare_cached(
             "INSERT INTO request_guardrails (request_id, guardrail_id, position, blocked, received_at) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -1143,7 +1124,7 @@ pub(crate) fn insert_request_in(
         )?
         .execute(params![b.request_id, b.request_body, b.response_body, b.request_len_seen as i64, b.response_len_seen as i64, b.expires_at])?;
     }
-    Ok(previous)
+    Ok(())
 }
 
 /// One request's landing in `tx`: `insert_request_in`, then `rollup::fold_request` and `session_totals::land`, in the
@@ -1156,18 +1137,9 @@ pub(crate) fn land_request_in(
     now: i64,
     prices: &PriceRevisions,
 ) -> Result<(), LedgerError> {
-    let previous = insert_request_in(tx, request, attempts, bodies, now)?;
-    let previous = previous
-        .as_ref()
-        .map(|(r, a, landed_at)| (r, a.as_slice(), *landed_at));
-    crate::rollup::fold_request(tx, request, attempts, previous, prices)?;
-    crate::session_totals::land(
-        tx,
-        request,
-        attempts,
-        previous.map(|(r, a, _)| (r, a)),
-        prices,
-    )
+    insert_request_in(tx, request, attempts, bodies, now)?;
+    crate::rollup::fold_request(tx, request, attempts, prices)?;
+    crate::session_totals::land(tx, request, attempts, prices)
 }
 
 /// Request rows one slice of the backfill writes at most, the newest first, so the most recent history reads complete
@@ -2005,16 +1977,6 @@ mod tests {
             Some(&bodies),
         )
         .unwrap();
-        // A second write of the same request replaces rather than fails, so a retried record is not an error.
-        db.insert_request(
-            &request("r1"),
-            &[
-                attempt("r1", 1, "a", "rate_limited"),
-                attempt("r1", 2, "b", "succeeded"),
-            ],
-            None,
-        )
-        .unwrap();
         let (row, attempts) = db.request("r1").await.unwrap().unwrap();
         assert_eq!(
             row,
@@ -2801,7 +2763,7 @@ mod tests {
         );
     }
 
-    /// The fill ended before the step with `s` above its cursor and no mark, as a request landed again can leave it.
+    /// The fill ended before the step with `s` above its cursor and no mark.
     #[test]
     fn the_sixth_step_drops_an_ended_cursor_so_the_fill_marks_a_session_with_no_mark() {
         let dir = tempfile::tempdir().unwrap();
@@ -2829,117 +2791,6 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["s"]
         );
-    }
-
-    /// A ledger stored at step 6, opened by this build, whose hour 0 holds two failed probes of the model `m` with no
-    /// attempt and the row their fold wrote: `p0` from before the landing stamp's column and `p1` landed at 5, so the
-    /// open writes `probe_unsent_from` as 6.
-    fn two_refused_probes_stored_at_step_six(dir: &Path) -> LedgerDb {
-        let path = dir.join("ledger.sqlite");
-        let mut conn = Connection::open(&path).unwrap();
-        prepare(&mut conn, &schema::MIGRATIONS[..5]).unwrap();
-        conn.execute_batch(
-            "INSERT INTO requests (id, received_at, model, canonical_model, stream, kind, origin, status, outcome, \
-               attempts, key_id, pool_id, landed_at) VALUES \
-               ('p0', 1000, 'm', 'm', 0, 'probe', 'keepalive', 429, 'exhausted', 0, 'k', 'p', NULL), \
-               ('p1', 1000, 'm', 'm', 0, 'probe', 'keepalive', 429, 'exhausted', 0, 'k', 'p', 5); \
-             INSERT INTO rollups_hourly (hour, key_id, pool_id, account_id, canonical_model, kind, user_agent, \
-               requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits, \
-               cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, \
-               cache_write_1h_tokens, output_tokens, kept_warm_requests, kept_warm_5m_tokens, wasted_probes, \
-               wasted_probe_reasons_json, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json, \
-               cache_miss_reasons_json) VALUES \
-               (0, 'k', 'p', '-', 'm', 'probe', '-', 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, \
-                '{}', x'', x'', x'', x'', '{}', '{}');",
-        )
-        .unwrap();
-        drop(conn);
-        LedgerDb::open(&path).unwrap()
-    }
-
-    /// A probe of the stored hour's group that ended `exhausted`, with no attempt or with one attempt that drew a 429.
-    fn exhausted_probe(id: &str, attempted: bool) -> (RequestRecord, Vec<AttemptRecord>) {
-        let request = RequestRecord {
-            id: id.into(),
-            received_at: 1000,
-            key_id: Some("k".into()),
-            pool_id: Some("p".into()),
-            model: "m".into(),
-            canonical_model: "m".into(),
-            kind: "probe".into(),
-            origin: "keepalive".into(),
-            status: Some(429),
-            outcome: "exhausted".into(),
-            attempts: u32::from(attempted),
-            ..Default::default()
-        };
-        let attempts = attempted
-            .then(|| AttemptRecord {
-                request_id: id.into(),
-                attempt: 1,
-                account_id: "a".into(),
-                account_kind: AccountKind::Oauth,
-                started_at: 1000,
-                upstream_status: Some(429),
-                outcome: "rate_limited".into(),
-                ..Default::default()
-            })
-            .into_iter()
-            .collect();
-        (request, attempts)
-    }
-
-    fn land(db: &LedgerDb, (request, attempts): (RequestRecord, Vec<AttemptRecord>)) {
-        db.insert_request(&request, &attempts, None).unwrap();
-    }
-
-    /// The probe counts of the model `m`, the group that both accounts' rows of the hour fall in.
-    fn probes_of_m(db: &LedgerDb) -> (u64, u64) {
-        let rows = db
-            .read_blocking(|c| {
-                crate::rollup::read_rollups(c, 0, i64::MAX, &crate::rollup::RollupSelect::default())
-            })
-            .unwrap();
-        let groups = crate::query::breakdown(
-            &rows,
-            crate::query::GroupBy::Model,
-            true,
-            &crate::query::LiveKeys::default(),
-            &[],
-            &crate::test_tables::api_prices(),
-            &crate::test_tables::subscription_costs(),
-            0,
-        );
-        let probes = &groups
-            .iter()
-            .find(|g| g.key == "m")
-            .expect("the group m is answered")
-            .probes;
-        (probes.failed, probes.unsent_failed)
-    }
-
-    /// `p2` folds its refused probe behind the open, then `p1` and `p0`, which the stored hour counts with none, land
-    /// again with an attempt each: their unfold takes no count out, so `p2`'s stands.
-    #[test]
-    fn a_replaced_probe_of_an_hour_folded_before_the_count_takes_no_newer_probes_count_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = two_refused_probes_stored_at_step_six(dir.path());
-        land(&db, exhausted_probe("p2", false));
-        land(&db, exhausted_probe("p1", true));
-        land(&db, exhausted_probe("p0", true));
-        assert_eq!(probes_of_m(&db), (3, 1), "failed and unsent_failed");
-    }
-
-    /// `p2` lands at the stamp `probe_unsent_from` itself, since the stored stamps end at 5, and `p3` behind it, both
-    /// refused. `p2` lands again with an attempt, so its own count leaves and `p3`'s stays in the row.
-    #[test]
-    fn a_replaced_probe_that_landed_at_the_counts_first_stamp_takes_its_own_count_out() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = two_refused_probes_stored_at_step_six(dir.path());
-        land(&db, exhausted_probe("p2", false));
-        land(&db, exhausted_probe("p3", false));
-        land(&db, exhausted_probe("p2", true));
-        assert_eq!(probes_of_m(&db), (4, 1), "failed and unsent_failed");
     }
 
     /// A ledger stored at step 7 whose hours hold, in Unix seconds: at 0 a map that is no JSON and one whose `reported`
@@ -3065,60 +2916,6 @@ mod tests {
             },
             "with no write begun, the next slice fills the rest"
         );
-    }
-
-    #[tokio::test]
-    async fn a_relanded_row_keeps_only_its_new_matches_and_a_new_row_with_none_leaves_the_child_table_as_it_was(
-    ) {
-        async fn matches(db: &Arc<LedgerDb>, id: &str) -> Vec<String> {
-            let (row, _) = db.request(id).await.unwrap().unwrap();
-            row.guardrails.into_iter().map(|m| m.guardrail_id).collect()
-        }
-        let (db, _dir) = crate::db::open_temp();
-        let db = Arc::new(db);
-        let matched = |id: &str, guardrails: &[&str]| RequestRecord {
-            guardrails: guardrails
-                .iter()
-                .enumerate()
-                .map(|(position, g)| GuardrailMatchRecord {
-                    guardrail_id: (*g).into(),
-                    position: position as u32,
-                    blocked: false,
-                })
-                .collect(),
-            ..request(id)
-        };
-        let child_rows = || -> i64 {
-            db.read_blocking(|c| {
-                Ok(c.query_row("SELECT COUNT(*) FROM request_guardrails", [], |r| r.get(0))?)
-            })
-            .unwrap()
-        };
-        db.insert_request(&matched("r1", &["g1", "g2"]), &[], None)
-            .unwrap();
-        assert_eq!(matches(&db, "r1").await, ["g1", "g2"]);
-        db.insert_request(&matched("r1", &["g3"]), &[], None)
-            .unwrap();
-        assert_eq!(
-            matches(&db, "r1").await,
-            ["g3"],
-            "the second landing's matches replace the first's"
-        );
-        db.insert_request(&matched("r2", &["g1"]), &[], None)
-            .unwrap();
-        db.insert_request(&matched("r2", &[]), &[], None).unwrap();
-        assert!(
-            matches(&db, "r2").await.is_empty(),
-            "a row landed again with no match keeps none of its earlier ones"
-        );
-        assert_eq!(child_rows(), 1, "r1's one match is all the table holds");
-        db.insert_request(&matched("r3", &[]), &[], None).unwrap();
-        assert_eq!(
-            child_rows(),
-            1,
-            "a new row with no match leaves the table as it was"
-        );
-        assert_eq!(matches(&db, "r1").await, ["g3"]);
     }
 
     #[test]

@@ -216,14 +216,14 @@ impl Counts {
 }
 
 /// The sums keys and the counts `request` adds to its session's totals, none for a refused request and a request with
-/// no key or no session, which add to no sums row. The landing, the unfold of a request landed again, the fill and the
-/// purge's split hour each read a request through this one function. The request's own key holds the words
-/// `deltas_of` folds for the hourly key, the funding's rollup word and the band of the serving attempt's own prompt at
-/// the thresholds of `prices` in force at the receipt, and its counts the serving attempt's five token counts and its
-/// web searches, a missing count read as 0. A request no account served keys the reserved account and its receipt's
-/// hour as its completion's. Each advisor turn of the serving attempt adds a row keyed as the request's, with the
-/// turn's model, the band of the turn's own prompt and the attempt's own speed, holding the turn's five counts, no
-/// request and no search, since the attempt reports its searches once.
+/// no key or no session, which add to no sums row. The landing, the fill and the purge's split hour each read a request
+/// through this one function. The request's own key holds the words `deltas_of` folds for the hourly key, the funding's
+/// rollup word and the band of the serving attempt's own prompt at the thresholds of `prices` in force at the receipt,
+/// and its counts the serving attempt's five token counts and its web searches, a missing count read as 0. A request no
+/// account served keys the reserved account and its receipt's hour as its completion's. Each advisor turn of the
+/// serving attempt adds a row keyed as the request's, with the turn's model, the band of the turn's own prompt and the
+/// attempt's own speed, holding the turn's five counts, no request and no search, since the attempt reports its
+/// searches once.
 pub(crate) fn sums_of(request: &SessionRequest, prices: &PriceRevisions) -> Vec<(SumsKey, Counts)> {
     if request.key.is_none() || request.refused {
         return Vec::new();
@@ -431,19 +431,6 @@ impl Facts {
             Pick::Probe => self.probe.as_ref().map(|p| p.at),
         }
     }
-
-    /// Whether `request` is the one `pick` names: its id is the pick's, or its receipt the pick's instant where the
-    /// pick keeps no id and for `LastRequest`, whose id this match does not read.
-    fn held(&self, pick: Pick, request: &SessionRequest) -> bool {
-        match pick {
-            Pick::LastRequest | Pick::LastInference | Pick::FirstRequest => {
-                self.instant(pick) == Some(request.received_at)
-            }
-            Pick::Served => self.served.as_ref().is_some_and(|s| s.id == request.id),
-            Pick::Newest => self.newest.as_ref().is_some_and(|n| n.id == request.id),
-            Pick::Probe => self.probe.as_ref().is_some_and(|p| p.id == request.id),
-        }
-    }
 }
 
 /// A pick of a facts row, which `reread` reads again on its own: the session row's first three, an agent row's last
@@ -518,22 +505,16 @@ pub(crate) fn totals_of(
 }
 
 /// The landing's writes into a session's totals, in the transaction of `insert_request_in` and `fold_request` and
-/// behind both. A request landed again first leaves the sums row its replaced record was added to, and each pick that
-/// record held is read again from the session's request rows that remain. The request then adds to a marked session
-/// alone, its counts and its facts, a refused one its facts alone. A session with no mark that holds no other request
-/// under its key takes the request as its first and its mark with it. One that holds another is left to the fill,
-/// which counts the request with the rest, and the landing drops the cursor of a fill that ended so that a walk
-/// reaches the session.
+/// behind both. The request adds to a marked session alone, its counts and its facts, a refused one its facts alone. A
+/// session with no mark that holds no other request under its key takes the request as its first and its mark with it.
+/// One that holds another is left to the fill, which counts the request with the rest, and the landing drops the cursor
+/// of a fill that ended so that a walk reaches the session.
 pub(crate) fn land(
     tx: &Transaction<'_>,
     request: &RequestRecord,
     attempts: &[AttemptRecord],
-    previous: Option<(&RequestRecord, &[AttemptRecord])>,
     prices: &PriceRevisions,
 ) -> Result<(), LedgerError> {
-    if let Some((record, record_attempts)) = previous {
-        leave(tx, record, record_attempts, prices)?;
-    }
     let new = SessionRequest::of(request, attempts);
     let Some(key) = &new.key else {
         return Ok(());
@@ -562,33 +543,6 @@ pub(crate) fn land(
         facts.add_to_agent(&new);
         if stored.as_ref() != Some(&facts) {
             write_facts(tx, key, agent, &facts)?;
-        }
-    }
-    Ok(())
-}
-
-/// The replaced record of a request landed again, taken back out of a marked session's totals.
-fn leave(
-    tx: &Transaction<'_>,
-    record: &RequestRecord,
-    attempts: &[AttemptRecord],
-    prices: &PriceRevisions,
-) -> Result<(), LedgerError> {
-    let old = SessionRequest::of(record, attempts);
-    let Some(key) = &old.key else {
-        return Ok(());
-    };
-    let Some(own) = read_facts(tx, key, RESERVED_ID)? else {
-        return Ok(());
-    };
-    for (sums, counts) in sums_of(&old, prices) {
-        take_sums(tx, key, &sums, counts)?;
-    }
-    let held = |facts: &Facts, pick| facts.held(pick, &old);
-    reread(tx, key, RESERVED_ID, own, held)?;
-    if let Some(agent) = old.agent_id.as_deref() {
-        if let Some(facts) = read_facts(tx, key, agent)? {
-            reread(tx, key, agent, facts, held)?;
         }
     }
     Ok(())
@@ -904,7 +858,7 @@ pub(crate) const SUMS_KEY_COLUMNS: [&str; 16] = [
     "completed_hour",
 ];
 
-/// The sums table's counts in `Counts::columns`' order, which `TAKE_SUMS` binds behind the key's terms.
+/// The sums table's counts in `Counts::columns`' order.
 const SUMS_COUNT_COLUMNS: [&str; 7] = [
     "requests",
     "input_tokens",
@@ -955,30 +909,8 @@ static PUT_SUMS: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
-static TAKE_SUMS: LazyLock<String> = LazyLock::new(|| {
-    format!(
-        "UPDATE session_sums SET {} WHERE {}",
-        SUMS_COUNT_COLUMNS
-            .iter()
-            .enumerate()
-            .map(|(i, c)| format!("{c} = MAX({c} - ?{}, 0)", SUMS_KEY_COLUMNS.len() + i + 1))
-            .collect::<Vec<_>>()
-            .join(", "),
-        *SUMS_ROW_KEY
-    )
-});
-
 static DELETE_SUMS: LazyLock<String> =
     LazyLock::new(|| format!("DELETE FROM session_sums WHERE {}", *SUMS_ROW_KEY));
-
-/// A row that counts no request can hold an advisor turn's tokens, so a row leaves once each of its counts reads 0.
-static EMPTIED_SUMS: LazyLock<String> = LazyLock::new(|| {
-    format!(
-        "DELETE FROM session_sums WHERE {} AND {}",
-        *SUMS_ROW_KEY,
-        SUMS_COUNT_COLUMNS.map(|c| format!("{c} = 0")).join(" AND ")
-    )
-});
 
 static READ_SUMS_OF_HOUR: LazyLock<String> = LazyLock::new(|| {
     format!("SELECT {SUMS_COLUMNS} FROM session_sums WHERE {SESSION_KEY} AND received_hour = ?4")
@@ -1140,20 +1072,6 @@ fn put_sums(
 ) -> Result<(), LedgerError> {
     tx.prepare_cached(&PUT_SUMS)?
         .execute(counted_params(key, sums, &counts.columns()))?;
-    Ok(())
-}
-
-/// Takes `counts` back out of the row `sums` names, and deletes a row whose counts all reach 0.
-fn take_sums(
-    tx: &Transaction<'_>,
-    key: &SessionSpendKey,
-    sums: &SumsKey,
-    counts: Counts,
-) -> Result<(), LedgerError> {
-    tx.prepare_cached(&TAKE_SUMS)?
-        .execute(counted_params(key, sums, &counts.columns()))?;
-    tx.prepare_cached(&EMPTIED_SUMS)?
-        .execute(sums_params(key, sums))?;
     Ok(())
 }
 

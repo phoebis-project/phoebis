@@ -203,8 +203,7 @@ fn rules_pass(
                 if moved {
                     // A rule moves no band, speed or funding, so the two folds' deltas at one index name the same row.
                     // Where the folds differ in length or in a key, a pair by position would drop a delta or write it
-                    // under another row, so the request leaves its old rows and joins its new ones as `fold_request`
-                    // moves a replaced request.
+                    // under another row, so the request leaves its old rows and joins its new ones.
                     let key = |delta: &RollupRow| {
                         RollupRow::key(
                             delta.hour,

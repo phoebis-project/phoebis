@@ -1167,62 +1167,21 @@ impl AccountRollupRow {
     }
 }
 
-/// The `meta` key that ledger step 7 writes: the first landing stamp whose request was folded with `probe_unsent`. A
-/// fold rule that moves an unsent probe reads this mark first, since the saturating subtract answers 0 for a count that
-/// a row never held.
-const PROBE_UNSENT_FROM: &str = "probe_unsent_from";
-
-/// Whether a request that landed at `landed_at` was folded with `probe_unsent`: at or above `PROBE_UNSENT_FROM`. A row
-/// from before the landing stamp's column was folded before each step. Where the ledger holds no value under
-/// `PROBE_UNSENT_FROM`, each stamped request counts as folded with `probe_unsent`, an arm that no ledger reaches, since
-/// ledger step 7 writes the key.
-fn folded_with_probe_unsent(
-    tx: &Transaction<'_>,
-    landed_at: Option<i64>,
-) -> Result<bool, LedgerError> {
-    let Some(landed_at) = landed_at else {
-        return Ok(false);
-    };
-    let from: Option<i64> = crate::refold::read_meta(tx, PROBE_UNSENT_FROM)?;
-    Ok(from.is_none_or(|from| landed_at >= from))
-}
-
 /// Folds a landed request into the hourly and account rows, and at the ledger's first reported count writes the instant
-/// from which the count is whole. `previous` is the replaced request with its attempts and the `landed_at` it carried,
-/// which tells whether its probe was folded with `probe_unsent`. That stamp is `None` on a row from before the column,
-/// which was folded before each step.
+/// from which the count is whole.
 pub fn fold_request(
     tx: &Transaction<'_>,
     request: &RequestRecord,
     attempts: &[AttemptRecord],
-    previous: Option<(&RequestRecord, &[AttemptRecord], Option<i64>)>,
     prices: &PriceRevisions,
 ) -> Result<(), LedgerError> {
-    // A replaced request first leaves the rows it was folded into, under the keys it had then: the same id can
-    // land under another account or hour once its attempts are known. A request folded under its raw dimensions by
-    // an earlier build and replaced after the upgrade keeps its old contribution in the raw row, while the
-    // subtraction lands on whatever row the folded key names: none while no request wrote it, so the request counts
-    // in both rows, and a later request's row otherwise, where the counters saturate at zero while the totals still
-    // balance. Accepted for a record replaced across one restart.
-    if let Some((old_request, old_attempts, landed_at)) = previous {
-        let mut old = deltas_of(old_request, old_attempts, prices);
-        // A probe folded before ledger step 7 added no `probe_unsent`, so its unfold would take a newer probe's out.
-        if old.iter().any(|d| d.probe_unsent > 0) && !folded_with_probe_unsent(tx, landed_at)? {
-            for d in &mut old {
-                d.probe_unsent = 0;
-            }
-        }
-        for old in &old {
-            unfold(tx, old)?;
-        }
-    }
     for delta in deltas_of(request, attempts, prices) {
         fold_delta(tx, &delta)?;
         if delta
             .input_transformations
             .contains_key(TRANSFORMATIONS_REPORTED)
         {
-            // The first reported count names the instant once. A later report and a replaced request leave it.
+            // The first reported count names the instant once. A later report leaves it.
             tx.prepare_cached("INSERT OR IGNORE INTO meta (key, value) VALUES (?1, ?2)")?
                 .execute(params![
                     TRANSFORMATIONS_REPORTED_FROM,
@@ -1249,14 +1208,6 @@ pub fn fold_request(
     // can ever have anything to book: an earlier pass of the same leg (a retry in place, a strip retry, a 401
     // replay) republishes the same trace with no usage yet, and an earlier leg's own attempt carries its own
     // trace regardless of this one's.
-    if let Some((_, old_attempts, _)) = previous {
-        if let Some((a, tokens)) = serving_rewrite(old_attempts) {
-            // The replaced request's booking comes out, so a replay of the same request never doubles it.
-            unfold_account(tx, hour_of(a.started_at), &a.account_id, tokens, |r| {
-                &mut r.rewrite_tokens
-            })?;
-        }
-    }
     if let Some((a, tokens)) = serving_rewrite(attempts) {
         fold_account(
             tx,
@@ -1267,18 +1218,6 @@ pub fn fold_request(
                 ..Default::default()
             },
         )?;
-    }
-    // The three utilization columns are maxima, so a replaced attempt's reading cannot be subtracted out of
-    // them: every hour and account its old attempts fed is read again from the raw attempts that remain.
-    if let Some((_, old_attempts, _)) = previous {
-        let touched: BTreeSet<(i64, &str)> = old_attempts
-            .iter()
-            .filter(|a| reads_utilization(a))
-            .map(|a| (hour_of(a.started_at), a.account_id.as_str()))
-            .collect();
-        for (hour, account_id) in touched {
-            reread_utilization(tx, hour, account_id)?;
-        }
     }
     Ok(())
 }
@@ -1358,37 +1297,6 @@ fn serving_rewrite(attempts: &[AttemptRecord]) -> Option<(&AttemptRecord, u64)> 
     }
     let tokens = a.cache_write_tokens().unwrap_or(0);
     (tokens > 0).then_some((a, tokens))
-}
-
-/// One hour and account's utilization maxima, taken again from the raw attempts and set on the row beside its counts,
-/// which come from cooldown, overage and pin events that no replaced request has anything to say about. The row goes
-/// through `write_account`, so an hour that the reread leaves holding nothing is not stored.
-fn reread_utilization(
-    tx: &Transaction<'_>,
-    hour: i64,
-    account_id: &str,
-) -> Result<(), LedgerError> {
-    let (five, seven, oi) = tx
-        .prepare_cached(
-            "SELECT MAX(ratelimit_5h_utilization), MAX(ratelimit_7d_utilization), MAX(ratelimit_7d_oi_utilization) \
-             FROM attempts WHERE account_id = ?1 AND started_at >= ?2 AND started_at < ?3",
-        )?
-        .query_row(params![account_id, hour * 1_000, hour_end(hour) * 1_000], |r| {
-            Ok((
-                r.get::<_, Option<f64>>(0)?,
-                r.get::<_, Option<f64>>(1)?,
-                r.get::<_, Option<f64>>(2)?,
-            ))
-        })?;
-    write_account(
-        tx,
-        &AccountRollupRow {
-            utilization_5h_max: five,
-            utilization_7d_max: seven,
-            utilization_7d_oi_max: oi,
-            ..account_row(tx, hour, account_id)?
-        },
-    )
 }
 
 /// The keepalive engine's own delta: one row of its key, holding a kept-warm request's credit, a skip, the counts a
@@ -4269,15 +4177,11 @@ mod tests {
         assert_eq!(two("a", "b").failovers, 1);
     }
 
-    /// The landing stamp of a replaced request that a fresh ledger folded with `probe_unsent`: the ledger's
-    /// `probe_unsent_from`, which its step wrote over no request.
-    const FOLDED_WITH_PROBE_UNSENT: Option<i64> = Some(1);
-
     #[test]
-    fn folding_two_requests_adds_a_replacement_subtracts_its_old_self_and_the_row_round_trips() {
+    fn folding_two_requests_adds_both_contributions_and_the_row_round_trips() {
         let (db, _dir) = crate::db::open_temp();
-        // The replaced request is a client's cancel beside a success, its answer dropped a block, and its body marked
-        // no cache it read or wrote, so its counts must leave with it.
+        // The first request is a client's cancel beside a success, its answer dropped a block, and its body marked no
+        // cache it read or wrote, so the row holds counts that the second request adds nothing to.
         let (req, attempts) = (
             RequestRecord {
                 canonical_model: SONNET.into(),
@@ -4308,8 +4212,8 @@ mod tests {
         );
         db.write(|c| {
             let tx = c.transaction()?;
-            fold_request(&tx, &req, &attempts, None, &prices())?;
-            fold_request(&tx, &req2, &attempts2, None, &prices())?;
+            fold_request(&tx, &req, &attempts, &prices())?;
+            fold_request(&tx, &req2, &attempts2, &prices())?;
             tx.commit()?;
             Ok(())
         })
@@ -4330,122 +4234,6 @@ mod tests {
                 accounts[0].utilization_5h_max
             ),
             ("a", Some(0.5))
-        );
-        // The first request is written again with more output and a cache write: its earlier split goes, the new
-        // one lands whole, never mixed with what it replaced.
-        let more = vec![AttemptRecord {
-            thinking_tokens: Some(30),
-            web_search_requests: Some(1),
-            web_fetch_requests: Some(0),
-            input_transformations: Some(BTreeMap::new()),
-            ..attempt(1, "a", Some(5), Some(100), Some(50))
-        }];
-        db.write(|c| {
-            let tx = c.transaction()?;
-            fold_request(
-                &tx,
-                &req,
-                &more,
-                Some((&req, &attempts, FOLDED_WITH_PROBE_UNSENT)),
-                &prices(),
-            )?;
-            tx.commit()?;
-            Ok(())
-        })
-        .unwrap();
-        let rows = db
-            .read_blocking(|c| read_rollups(c, 0, i64::MAX, &RollupSelect::default()))
-            .unwrap();
-        let mut expected = one_delta(&req2, &attempts2, &prices());
-        expected.add(&one_delta(&req, &more, &prices()));
-        assert_eq!(
-            rows[0], expected,
-            "the replacement stands in for what it took back"
-        );
-        assert_eq!(
-            (rows[0].requests, rows[0].output_tokens),
-            (2, 70),
-            "still two requests, and the output is 20 + 50"
-        );
-        assert_eq!(
-            (
-                rows[0].thinking_tokens,
-                rows[0].web_search_requests,
-                rows[0].web_fetch_requests
-            ),
-            (55, 3, 1),
-            "the replacement's counts stand in for the ones it took back"
-        );
-        assert_eq!(
-            rows[0].output_tps_hist, expected.output_tps_hist,
-            "the old sample left the histogram"
-        );
-        // The second request's counts and the replacement's: ten input tokens and five cache reads each, the
-        // replacement's hundred cache writes, and 20 + 50 output tokens.
-        assert_eq!(
-            (
-                rows[0].input_tokens,
-                rows[0].cache_read_tokens,
-                rows[0].cache_write_5m_tokens
-            ),
-            (20, 10, 100),
-            "the replaced request's counts land whole, unblended with what it replaced"
-        );
-        // A request whose two answered attempts fall in two bands, replaced by a version its serving account moved
-        // under: both of its band rows go back to zero and leave, and the new row stands under the new account.
-        let two_bands = RequestRecord {
-            id: "r3".into(),
-            canonical_model: HAIKU.into(),
-            ..request("succeeded", Some(200), Some("k"))
-        };
-        let over = haiku_over(two_bands.received_at);
-        let answered = vec![prompted(1, "c", over + 1), prompted(2, "c", over)];
-        let moved = vec![prompted(1, "d", over)];
-        let haiku_rows = |account: &str| -> Vec<(String, u64, u64)> {
-            db.read_blocking(|c| read_rollups(c, 0, i64::MAX, &RollupSelect::default()))
-                .unwrap()
-                .into_iter()
-                .filter(|r| r.canonical_model == HAIKU && r.account_id == account)
-                .map(|r| (r.band, r.attempts, r.input_tokens))
-                .collect()
-        };
-        db.write(|c| {
-            let tx = c.transaction()?;
-            fold_request(&tx, &two_bands, &answered, None, &prices())?;
-            tx.commit()?;
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(
-            haiku_rows("c"),
-            [
-                (LONG_BAND.to_string(), 1, over + 1),
-                (STANDARD_BAND.to_string(), 1, over)
-            ],
-            "one row per band before the replace"
-        );
-        db.write(|c| {
-            let tx = c.transaction()?;
-            fold_request(
-                &tx,
-                &two_bands,
-                &moved,
-                Some((&two_bands, &answered, FOLDED_WITH_PROBE_UNSENT)),
-                &prices(),
-            )?;
-            tx.commit()?;
-            Ok(())
-        })
-        .unwrap();
-        assert_eq!(
-            haiku_rows("c"),
-            [],
-            "both band rows went back to zero and left"
-        );
-        assert_eq!(
-            haiku_rows("d"),
-            [(STANDARD_BAND.to_string(), 1, over)],
-            "the replacement files under its own serving account"
         );
     }
 
@@ -4643,55 +4431,6 @@ mod tests {
                     (1, 1, 1)
                 ),
             ]
-        );
-    }
-
-    /// Two requests whose earlier attempts both fall under `long` and whose serving attempts fall under `standard`
-    /// share the `long` row, which no request counter backs. Replacing one with a version without its earlier
-    /// attempt takes its counts out of the shared row and leaves the other request's there, while its own standard
-    /// row moves as any replace moves it.
-    #[test]
-    fn a_replaced_request_leaves_the_counts_another_request_holds_in_the_band_row_they_share() {
-        let (db, _dir) = crate::db::open_temp();
-        let first = RequestRecord {
-            canonical_model: HAIKU.into(),
-            ..request("succeeded", Some(200), Some("k"))
-        };
-        let second = RequestRecord {
-            id: "r2".into(),
-            ..first.clone()
-        };
-        let over = haiku_over(first.received_at);
-        let both = vec![prompted(1, "a", over + 1), prompted(2, "a", over)];
-        let serving_alone = vec![prompted(1, "a", over)];
-        db.write(|c| {
-            let tx = c.transaction()?;
-            fold_request(&tx, &first, &both, None, &prices())?;
-            fold_request(&tx, &second, &both, None, &prices())?;
-            fold_request(
-                &tx,
-                &first,
-                &serving_alone,
-                Some((&first, &both, FOLDED_WITH_PROBE_UNSENT)),
-                &prices(),
-            )?;
-            tx.commit()?;
-            Ok(())
-        })
-        .unwrap();
-        let rows: Vec<_> = db
-            .read_blocking(|c| read_rollups(c, 0, i64::MAX, &RollupSelect::default()))
-            .unwrap()
-            .into_iter()
-            .map(|r| (r.band, r.attempts, r.requests, r.input_tokens))
-            .collect();
-        assert_eq!(
-            rows,
-            [
-                (LONG_BAND.to_string(), 1, 0, over + 1),
-                (STANDARD_BAND.to_string(), 2, 2, 2 * over),
-            ],
-            "the shared long row keeps the second request's counts"
         );
     }
 

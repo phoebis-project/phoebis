@@ -2056,14 +2056,12 @@ fn write_raw(path: &std::path::Path, sql: &str) {
         .unwrap();
 }
 
-/// A request landed again leaves the sums row its first landing added and counts its serving attempt's tokens alone,
-/// though the trail's earlier attempt on `a` answered with tokens too and the trail lists it last. The first landing
-/// found the session holding no other request, so it marked it, and the agent's newest request names the replacement's
-/// account. Each landing's serving attempt carries one turn of an advisor's model, and the advisor's hourly row and the
-/// session's sums hold the second landing's turn alone.
+/// A request counts its serving attempt's tokens alone, though the trail's earlier attempt on `a` answered with tokens
+/// too and the trail lists it last. The landing finds the session holding no other request, so it marks it, and the
+/// agent's newest request names the serving account. The serving attempt carries one turn of an advisor's model, which
+/// the advisor's hourly row and the session's sums hold.
 #[test]
-fn a_request_landed_again_counts_once_by_its_serving_attempt_in_the_session_its_first_landing_marked(
-) {
+fn a_request_counts_once_by_its_serving_attempt_in_the_session_its_landing_marks() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("ledger.sqlite");
     let db = LedgerDb::open(&path).unwrap();
@@ -2079,12 +2077,6 @@ fn a_request_landed_again_counts_once_by_its_serving_attempt_in_the_session_its_
         cache_write_5m_tokens: 0,
         cache_write_1h_tokens: 0,
     };
-    let first = AttemptRecord {
-        iterations: vec![turn(7, 5, 0)],
-        ..answered("r1", 1, "a", at, 100)
-    };
-    db.insert_request_at(&request, &[first], None, &prices)
-        .unwrap();
     let serving = AttemptRecord {
         iterations: vec![turn(11, 13, 17)],
         ..answered("r1", 2, "b", at, 300)
@@ -2116,69 +2108,7 @@ fn a_request_landed_again_counts_once_by_its_serving_attempt_in_the_session_its_
             .into_iter()
             .map(|(_, requests, attempts, counts)| (requests, attempts, counts))
             .collect::<Vec<_>>(),
-        [(0, 0, [11, 17, 0, 0, 13])],
-        "the first landing's turn left the advisor's row"
-    );
-}
-
-/// Two requests of one agent on one account in one hour, the serving attempt of each carrying one turn of Fable 5.2, so
-/// both turns stand in one sums row that counts no request. The first request lands again with a turn of other counts,
-/// and the row holds the second request's turn and the replacement's: 13 and 31 input tokens, 19 and 41 cache reads, 23
-/// and 43 tokens of 5-minute writes, 29 and 47 tokens of 1-hour writes and 17 and 37 output tokens.
-#[test]
-fn a_request_landed_again_leaves_the_advisor_turn_of_another_request_in_the_sums_row_they_share() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("ledger.sqlite");
-    let db = LedgerDb::open(&path).unwrap();
-    let prices = advisor_prices();
-    let at = phoebis_ledger::test_tables::JANUARY_2026;
-    let turn = |input_tokens: u64,
-                output_tokens: u64,
-                cache_read_tokens: u64,
-                cache_write_5m_tokens: u64,
-                cache_write_1h_tokens: u64| IterationRecord {
-        place: 1,
-        canonical_model: "claude-fable-5-2".into(),
-        input_tokens,
-        output_tokens,
-        cache_read_tokens,
-        cache_write_5m_tokens,
-        cache_write_1h_tokens,
-    };
-    let first = session_request("r1", "s", at);
-    let second = session_request("r2", "s", at + 1_000);
-    for (request, served) in [
-        (&first, turn(2, 3, 5, 7, 11)),
-        (&second, turn(13, 17, 19, 23, 29)),
-        (&first, turn(31, 37, 41, 43, 47)),
-    ] {
-        let attempt = AttemptRecord {
-            iterations: vec![served],
-            ..answered(&request.id, 1, "a", request.received_at, 100)
-        };
-        db.insert_request_at(request, &[attempt], None, &prices)
-            .unwrap();
-    }
-    let advisor_rows: Vec<(i64, [i64; 5])> = rusqlite::Connection::open(&path)
-        .unwrap()
-        .prepare(
-            "SELECT requests, input_tokens, cache_read_tokens, cache_write_5m_tokens, cache_write_1h_tokens, \
-             output_tokens FROM session_sums WHERE session_id = ?1 AND canonical_model = ?2",
-        )
-        .unwrap()
-        .query_map(["s", "claude-fable-5-2"], |r| {
-            Ok((
-                r.get(0)?,
-                [r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?],
-            ))
-        })
-        .unwrap()
-        .collect::<rusqlite::Result<_>>()
-        .unwrap();
-    assert_eq!(
-        advisor_rows,
-        [(0, [44, 60, 66, 76, 54])],
-        "the second request's turn stays beside the replacement's"
+        [(0, 0, [11, 17, 0, 0, 13])]
     );
 }
 
@@ -2776,7 +2706,7 @@ fn a_request_of_a_boundary_hour_whose_own_row_is_no_boundary_row_counts_once_fro
 
 /// A request's `held` names each of its waits with the reason: the hourly row sums the `slow_down` waits under
 /// `slow_down_held_ms` and counts the request once under `slow_down_held`, a request that waited for a slot alone
-/// counts under neither, and a replaced request takes its waits back out of its row.
+/// counts under neither.
 #[test]
 fn a_requests_slow_down_waits_count_into_its_hourly_row() {
     let (db, _dir) = common::temp_ledger();
@@ -2836,17 +2766,6 @@ fn a_requests_slow_down_waits_count_into_its_hourly_row() {
         row("laptop"),
         Some((1, 0, 0)),
         "a wait for a slot alone is no slow-down"
-    );
-    db.insert_request(
-        &request("slowed", "desktop", at_cap),
-        &[attempt("slowed")],
-        None,
-    )
-    .unwrap();
-    assert_eq!(
-        row("desktop"),
-        Some((1, 0, 0)),
-        "the replaced request's slow-down wait left its row"
     );
 }
 
@@ -6967,17 +6886,8 @@ fn the_first_request_after_a_move_books_its_cache_writes_as_rewrite_tokens_and_t
         selection: Some(moved_trace.into()),
         ..Default::default()
     };
-    db.insert_request(&r1, std::slice::from_ref(&r1_attempt), None)
-        .unwrap();
-    assert_eq!(rewrite_tokens_of(&db, "b"), 150);
-    // A replay of the same request (the writer retries a record it never saw acknowledged) must not double
-    // the booking: the old serving attempt's write comes out before the new one goes back in.
     db.insert_request(&r1, &[r1_attempt], None).unwrap();
-    assert_eq!(
-        rewrite_tokens_of(&db, "b"),
-        150,
-        "a replace subtracts the old booking before adding the new one"
-    );
+    assert_eq!(rewrite_tokens_of(&db, "b"), 150);
     db.insert_request(
         &RequestRecord {
             id: "r2".into(),

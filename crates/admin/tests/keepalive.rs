@@ -1605,7 +1605,6 @@ async fn the_overview_answers_the_counts_beside_their_caps_and_each_pools_day_an
                         ..Default::default()
                     },
                     &[],
-                    None,
                     &phoebis_ledger::PriceRevisions::shipped(),
                 )?;
             }
@@ -1910,7 +1909,6 @@ async fn the_overviews_expired_count_sums_every_row_of_the_day_the_inference_row
                         agent_released: Some(false),
                         ..Default::default()
                     }],
-                    None,
                     &phoebis_ledger::PriceRevisions::shipped(),
                 )?;
             }

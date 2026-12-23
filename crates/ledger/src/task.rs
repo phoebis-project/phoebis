@@ -2142,8 +2142,8 @@ mod tests {
         assert_eq!(ledger.dropped(), 0);
     }
 
-    /// Session `s` holds two requests and no mark above a fill that ended, as a request landed again can leave it, and
-    /// a third request lands into it once the task's first pass found the fill ended.
+    /// Session `s` holds two requests and no mark above a fill that ended, and a third request lands into it once the
+    /// task's first pass found the fill ended.
     #[tokio::test(start_paused = true)]
     async fn the_purge_task_starts_the_fill_again_behind_a_landing_that_dropped_an_ended_cursor() {
         let (db, _dir) = crate::db::open_temp();

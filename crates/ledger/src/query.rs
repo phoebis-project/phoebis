@@ -7706,7 +7706,7 @@ mod tests {
         };
         db.write(|c| {
             let tx = c.transaction()?;
-            fold_request(&tx, &r, std::slice::from_ref(&answered), None, &prices)?;
+            fold_request(&tx, &r, std::slice::from_ref(&answered), &prices)?;
             tx.commit()?;
             Ok(())
         })

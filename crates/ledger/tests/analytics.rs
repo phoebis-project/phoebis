@@ -225,31 +225,13 @@ fn sum_by(
 #[test]
 fn rollups_for_a_synthetic_day_equal_a_direct_aggregation_for_every_group_by() {
     let (db, _dir) = common::temp_ledger();
-    let mut rows = synthetic_day(11);
-    // Every twentieth request is written twice, the first time with other tokens and another serving account:
-    // a retried record must leave exactly one contribution, under the rows the ledger holds now.
-    for (request, attempts) in rows.iter_mut().step_by(20) {
-        let mut earlier = attempts.clone();
-        if let Some(last) = earlier.last_mut() {
-            last.output_tokens = last.output_tokens.map(|n| n + 999);
-            last.account_id = "z".into();
-            last.speed = match last.speed {
-                Some(_) => None,
-                None => Some("fast".into()),
-            };
-        }
-        db.insert_request(request, &earlier, None).unwrap();
-    }
+    let rows = synthetic_day(11);
     for (request, attempts) in &rows {
         db.insert_request(request, attempts, None).unwrap();
     }
     let rollups = db
         .read_blocking(|c| read_rollups(c, 0, i64::MAX, &RollupSelect::default()))
         .unwrap();
-    assert!(
-        rollups.iter().all(|r| r.account_id != "z"),
-        "a replace that moves a request to another account leaves no row at all for the vacated key"
-    );
     assert!(
         rollups
             .iter()
@@ -1134,8 +1116,8 @@ fn a_keepalive_credits_row_files_under_the_reserved_class() {
     assert_eq!(rows[0].request_class, NO_CLASS);
 }
 
-/// One request the replace path rewrites, always under the same id.
-fn replaced(id: &str) -> RequestRecord {
+/// A served inference request of the key `k`, folded into the hour of 3,600 seconds.
+fn served(id: &str) -> RequestRecord {
     RequestRecord {
         id: id.into(),
         received_at: 3_700_000,
@@ -1151,66 +1133,6 @@ fn replaced(id: &str) -> RequestRecord {
         attempts: 1,
         ..Default::default()
     }
-}
-
-/// Its one attempt, carrying the 5h utilization the account rollup takes a maximum of.
-fn reading(id: &str, account: &str, utilization: f64) -> AttemptRecord {
-    AttemptRecord {
-        request_id: id.into(),
-        attempt: 1,
-        account_id: account.into(),
-        account_kind: AccountKind::Oauth,
-        started_at: 3_700_000,
-        outcome: "succeeded".into(),
-        ratelimit_5h_utilization: Some(utilization),
-        ..Default::default()
-    }
-}
-
-fn peak(db: &LedgerDb, account: &str) -> Option<f64> {
-    db.read_blocking(|c| read_account_rollups(c, 0, i64::MAX))
-        .unwrap()
-        .into_iter()
-        .find(|r| r.account_id == account)
-        .and_then(|r| r.utilization_5h_max)
-}
-
-#[test]
-fn a_replace_that_lowers_a_reading_lowers_the_accounts_hourly_peak() {
-    let (db, _dir) = common::temp_ledger();
-    db.insert_request(&replaced("r1"), &[reading("r1", "a", 0.9)], None)
-        .unwrap();
-    assert_eq!(peak(&db, "a"), Some(0.9));
-    db.insert_request(&replaced("r1"), &[reading("r1", "a", 0.2)], None)
-        .unwrap();
-    assert_eq!(
-        peak(&db, "a"),
-        Some(0.2),
-        "the peak is a maximum over the attempts the ledger holds, not over every one it ever held"
-    );
-}
-
-#[test]
-fn a_replace_that_moves_the_serving_attempt_empties_the_old_accounts_reading() {
-    let (db, _dir) = common::temp_ledger();
-    db.insert_request(&replaced("r1"), &[reading("r1", "a", 0.9)], None)
-        .unwrap();
-    db.insert_request(&replaced("r1"), &[reading("r1", "b", 0.4)], None)
-        .unwrap();
-    assert_eq!(
-        peak(&db, "a"),
-        None,
-        "nothing is left in the hour to read the vacated account's utilization from"
-    );
-    assert_eq!(
-        db.read_blocking(|c| read_account_rollups(c, 0, i64::MAX))
-            .unwrap()
-            .into_iter()
-            .find(|r| r.account_id == "a"),
-        None,
-        "an account hour that the replace left holding nothing is not stored"
-    );
-    assert_eq!(peak(&db, "b"), Some(0.4));
 }
 
 /// A request the router refused under `key` before it asked any account, flagged as the landing flags it.
@@ -1689,7 +1611,7 @@ fn a_rejection_after_an_attempt_folds_as_a_rejected_request_as_before() {
         duration_ms: Some(4),
         error_code: Some("client_not_allowed".into()),
         refused: false,
-        ..replaced("r1")
+        ..served("r1")
     };
     let attempt = AttemptRecord {
         request_id: "r1".into(),
@@ -1718,53 +1640,6 @@ fn a_rejection_after_an_attempt_folds_as_a_rejected_request_as_before() {
         ),
         "an account was asked, so the rejection counts as a request and an error"
     );
-}
-
-#[test]
-fn a_replaced_flagged_request_leaves_its_old_row_and_a_row_of_refusals_alone_is_kept() {
-    let (db, _dir) = common::temp_ledger();
-    db.insert_request(&refusal("r1", "k"), &[], None).unwrap();
-    db.insert_request(&refusal("r1", "k2"), &[], None).unwrap();
-    assert_eq!(
-        all_rows(&db)
-            .iter()
-            .map(request_figures)
-            .collect::<Vec<_>>(),
-        [("k2".to_string(), 0, 0, 0, BTreeMap::new(), 0, blocked(1))],
-        "the old row held the refusal alone and goes, the new row holds the map alone and stays"
-    );
-
-    let (db, _dir) = common::temp_ledger();
-    // Landed without an attempt row, the served request files under the unattributed account the refusal's row names:
-    // a request with an attempt files under that attempt's account, a row of its own.
-    db.insert_request(&replaced("s1"), &[], None).unwrap();
-    db.insert_request(&refusal("r1", "k"), &[], None).unwrap();
-    assert_eq!(
-        all_rows(&db)
-            .iter()
-            .map(|r| (r.key_id.as_str(), r.requests, r.refusals.clone()))
-            .collect::<Vec<_>>(),
-        [("k", 1, blocked(1))],
-        "the served request and the refusal share the row before the replace"
-    );
-    db.insert_request(&refusal("r1", "k2"), &[], None).unwrap();
-    let rows = all_rows(&db);
-    let row = |key: &str| {
-        rows.iter()
-            .find(|r| r.key_id == key)
-            .unwrap_or_else(|| panic!("a row under {key}: {rows:?}"))
-    };
-    assert_eq!(
-        (
-            row("k").requests,
-            row("k").succeeded,
-            row("k").refusals.clone()
-        ),
-        (1, 1, BTreeMap::new()),
-        "the row keeps the served request and gives the refusal up"
-    );
-    assert_eq!(row("k2").refusals, blocked(1));
-    assert_eq!(rows.len(), 2);
 }
 
 #[test]
@@ -10446,43 +10321,6 @@ fn a_session_whose_one_request_of_the_span_is_a_token_count_answers_no_last_infe
             .collect::<Vec<_>>(),
         [("s", None)]
     );
-}
-
-/// The session's newest request lands again under another session, so `s` keeps its older request alone.
-#[test]
-fn a_request_landed_again_hands_the_newest_members_to_the_request_that_remains() {
-    let (db, _dir) = common::temp_ledger();
-    let (older, older_attempts) = session_request(
-        "r1",
-        WEEKDAY_OFF_PEAK - 120_000,
-        "inference",
-        "claude-opus-5-5",
-        "agent",
-        Some("a"),
-    );
-    let (newer, newer_attempts) = session_request(
-        "r2",
-        WEEKDAY_OFF_PEAK - 60_000,
-        "inference",
-        "claude-sonnet-5",
-        "agent",
-        Some("a"),
-    );
-    db.insert_request(&older, &older_attempts, None).unwrap();
-    db.insert_request(&newer, &newer_attempts, None).unwrap();
-    let moved = RequestRecord {
-        session_id: Some("t".into()),
-        ..newer
-    };
-    db.insert_request(&moved, &newer_attempts, None).unwrap();
-    let sessions = db
-        .read_blocking(|c| phoebis_ledger::session_activity(c, WEEKDAY_OFF_PEAK - 3_600_000))
-        .unwrap();
-    let s = sessions
-        .iter()
-        .find(|a| a.session_id == "s")
-        .unwrap_or_else(|| panic!("the session s is listed: {sessions:?}"));
-    assert_eq!(s.model, "claude-opus-5-5", "{sessions:?}");
 }
 
 /// The purge takes the inference request and keeps the token count, so the settle reads the session's newest

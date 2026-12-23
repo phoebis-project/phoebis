@@ -166,30 +166,6 @@ fn a_listed_page_answers_each_requests_own_matches() {
     assert_eq!(listed, [newer, older]);
 }
 
-/// A record written again under its id replaces its matches: the child rows it no longer names leave with the write.
-#[test]
-fn a_row_written_again_replaces_its_child_rows() {
-    let (db, _dir) = common::temp_ledger();
-    db.insert_request(
-        &request(
-            "r1",
-            5_000,
-            "k",
-            vec![matched("g1", 0, false), matched("g2", 1, true)],
-        ),
-        &[],
-        None,
-    )
-    .unwrap();
-    let again = request("r1", 5_000, "k", vec![matched("g3", 0, false)]);
-    db.insert_request(&again, &[], None).unwrap();
-    let (shown, _) = db
-        .read_blocking(|c| request_by_id(c, "r1"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(shown, again);
-}
-
 /// A listed id keeps the requests that guardrail matched, `-` the requests no guardrail matched, and both together
 /// keep either.
 #[test]
