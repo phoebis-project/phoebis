@@ -35,9 +35,9 @@ services:
   # listener by the router's service name, so config.yaml holds features.listen on 0.0.0.0:8443 and the proxy needs
   # no port of the router published. The allow list names the network its clients' connections arrive from, since the
   # proxy tunnels to each host that an admitted client names. It answers 403 for a target that resolves to loopback,
-  # link-local or unspecified addresses alone, and drops such addresses from a mixed answer. The router's address in the
-  # compose network is none of these, so an admitted client also reaches phoebis:8081, where the admin listener asks for
-  # its secret, and phoebis:9464, where the metrics listener asks for nothing.
+  # link-local or unspecified addresses alone, and drops such addresses of a name that also has others. The router's
+  # address in the compose network is none of these, so an admitted client also reaches phoebis:8081, where the admin
+  # listener asks for its secret, and phoebis:9464, where the metrics listener asks for nothing.
   # The stack example with both services is at https://github.com/phoebis-project/phoebis-proxy
   # phoebis-proxy:
   #   environment:
