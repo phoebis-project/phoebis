@@ -56,6 +56,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// with its watchdog on, the client leaves no later than these two guards, which catch a dead upstream behind a
 /// client that already left.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(600);
+/// The longest gap between two stream events, and the longest wait for the client to take one piece of its answer.
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(600);
 
 /// A domain check runs under this one bound from its arrival, over its wait for a place, its send and its answer, so a

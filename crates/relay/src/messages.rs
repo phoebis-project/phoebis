@@ -169,7 +169,8 @@ pub struct Limits {
     pub domain_checks_total: usize,
     pub head_timeout: Duration,
     pub hold_timeout: Duration,
-    /// The longest an upstream may go silent mid-stream before the relay gives up.
+    /// The longest an upstream may go silent mid-stream before the relay gives up, and the longest the client may
+    /// leave one piece of its answer untaken before it counts as gone.
     pub idle_timeout: Duration,
     /// The bodies one key may have arriving at once.
     pub key_body_reads: u32,
