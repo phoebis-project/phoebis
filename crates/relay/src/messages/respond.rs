@@ -145,10 +145,6 @@ impl Relay {
             )
             .await;
         let generations = ctx.generations();
-        // A mark this head forms carries the upstream's own words for it to the log's row.
-        let marked = |(state, cause): (AccountState, StateCause)| {
-            (state, cause, text.and_then(error_message))
-        };
 
         let (cooldown, mark, moves_pin) = match verdict {
             // A rejected replay is conclusive: the refreshed token was refused too. The cache refuses that token's
@@ -167,86 +163,13 @@ impl Relay {
                 // Nothing of the rejection goes back, so a body cut at the bound gives up its connection before
                 // the ladder's waits rather than hold the rest unread through them.
                 drop(reader.take());
-                let mut tries = 0u8;
-                loop {
-                    tries += 1;
-                    match self
-                        .manager
-                        .refresh_now(ctx.account, ctx.credential_generation)
-                        .await
-                    {
-                        Ok(token) => return Next::Replay(Credential::from(token)),
-                        // A 401 that an earlier sign-in earned says nothing of the account's current sign-in, so the
-                        // leg waits for nothing and reports nothing, and the request fails over as it does for a stale
-                        // credential.
-                        Err(AcquireError::Stale) => break (None, None, false),
-                        // Once the ladder ends nothing was replaced, so the account is finished for this request
-                        // and nothing of the upstream's 401 goes back: the request fails over, and a request with
-                        // no account left, or one bound to this account, is answered the router's own exhaustion.
-                        // An account the refresh found marked, by its own invalid_grant or by a disconnect
-                        // meanwhile, keeps its pin for the next selection to end under the account's state; any
-                        // other failure moves the pin.
-                        Err(error) => {
-                            tracing::warn!(
-                                target: LOG_TARGET,
-                                account = %ctx.account.id,
-                                %error,
-                                "the rejected token could not be refreshed",
-                            );
-                            let marked = matches!(
-                                error,
-                                AcquireError::Disconnected
-                                    | AcquireError::ReauthRequired(..)
-                                    | AcquireError::Unpaired
-                            );
-                            if marked || tries == 2 {
-                                // A disconnect reached the registry through the admin's own reload; the
-                                // re-authentication mark is the manager's store write alone, so it is reported:
-                                // the routing writer's fenced write and the reload after it take the snapshot's
-                                // row off `ready`, and until that reload the manager's cache refuses the marked
-                                // credential, so no leg dials the account in between. The word is the manager's,
-                                // so the re-report stores what its own write stored.
-                                let mark = matches!(error, AcquireError::ReauthRequired(..))
-                                    .then_some((
-                                        AccountState::ReauthRequired,
-                                        StateCause::RefreshFailed,
-                                    ));
-                                break (None, mark, !marked);
-                            }
-                            // One wait on the same account, bounded by the manager's own rule: a short refusal
-                            // clears in seconds and a token endpoint's bad minute in a minute, both cheaper than
-                            // moving a warm session; a backoff asked for past the floor is not waited out, and
-                            // the minute is waited out once per request, since a second account's bad minute is
-                            // the same minute. The armed length tells the two apart, not the time left, which a
-                            // clock that moved since the arming would misread.
-                            let Some(backoff) = self.manager.backoff(&ctx.account.id) else {
-                                break (None, None, true);
-                            };
-                            let floor = backoff.length_ms > phoebis_oauth::TRANSIENT_BACKOFF_MS;
-                            if backoff.length_ms > phoebis_oauth::SERVER_ERROR_BACKOFF_MS
-                                || (floor && ctx.admitted.floor_held.load(Ordering::Relaxed))
-                            {
-                                break (None, None, true);
-                            }
-                            if floor {
-                                ctx.admitted.floor_held.store(true, Ordering::Relaxed);
-                            }
-                            match self
-                                .wait_out(backoff.until, ctx.admitted.deadline, ctx.cancel, None)
-                                .await
-                            {
-                                Waited::Cleared | Waited::Head => {}
-                                // The loop head answers the exhaustion past the deadline; this account is done.
-                                Waited::Deadline => break (None, None, true),
-                                // The 401's head is this attempt's, published before the verdict.
-                                Waited::Canceled => {
-                                    ctx.answers();
-                                    return Next::Respond(
-                                        self.canceled_after_head(&ctx, head.status).await,
-                                    );
-                                }
-                            }
-                        }
+                match self.climb_ladder(&ctx).await {
+                    Ladder::Refreshed(credential) => return Next::Replay(credential),
+                    Ladder::Ended { mark, moves_pin } => (None, mark, moves_pin),
+                    // The 401's head is this attempt's, published before the verdict.
+                    Ladder::Canceled => {
+                        ctx.answers();
+                        return Next::Respond(self.canceled_after_head(&ctx, head.status).await);
                     }
                 }
             }
@@ -322,41 +245,25 @@ impl Relay {
                 return Next::Respond(responded);
             }
         };
-        let marked_state = mark.map(|(state, _)| state);
-        if marked_state == Some(AccountState::ReauthRequired) {
+        if mark.map(|(state, _)| state) == Some(AccountState::ReauthRequired) {
             ctx.auth_marked = true;
         }
-        let retry_in_place = self.retry_in_place(
-            &ctx,
-            &head,
-            reading.date,
-            cooldown.as_ref(),
-            marked_state,
-            arrived,
-        );
-        // A non-portable request keeps its pin: the answer goes back to the client on the account that holds
-        // its state, and only the cooldown is recorded. So does one about to retry in place: the row is there
-        // for the siblings, and the pin stays where the retry lands.
-        let hands_pin = ctx.admitted.moves_pins && moves_pin && retry_in_place.is_none();
-        for report in failover_reports(
-            &ctx.account.id,
-            &ctx.admitted.identity.canonical_model,
-            cooldown,
-            // The head of a held stream whose first event is the rate limit is its 200 head, from before the refusal,
-            // so it names no share of the refusal.
-            reading
-                .unified
-                .as_ref()
-                .and_then(|u| u.overage_utilization)
-                .filter(|_| !rate_limit_event),
-            mark.map(marked),
-            hands_pin.then(|| ctx.selection.pin.clone()).flatten(),
-            &ctx.admitted.trace.request_id,
-            generations,
-            arrived,
-        ) {
-            self.router.report(report).await;
-        }
+        let retry_in_place = self
+            .report_failover(
+                &ctx,
+                FailOver {
+                    arrived,
+                    cooldown,
+                    generations,
+                    head: &head,
+                    mark,
+                    moves_pin,
+                    rate_limit_event,
+                    reading: &reading,
+                    text,
+                },
+            )
+            .await;
         if let Some(delay) = retry_in_place {
             drop(reader);
             return Next::RetryInPlace(delay);
@@ -650,6 +557,102 @@ impl Relay {
         })
     }
 
+    /// Refreshes the rejected token in up to two tries, with at most one wait between them.
+    async fn climb_ladder(&self, ctx: &Responding<'_>) -> Ladder {
+        let mut tries = 0u8;
+        loop {
+            tries += 1;
+            match self
+                .manager
+                .refresh_now(ctx.account, ctx.credential_generation)
+                .await
+            {
+                Ok(token) => return Ladder::Refreshed(Credential::from(token)),
+                // A 401 that an earlier sign-in earned says nothing of the account's current sign-in, so the
+                // leg waits for nothing and reports nothing, and the request fails over as it does for a stale
+                // credential.
+                Err(AcquireError::Stale) => {
+                    return Ladder::Ended {
+                        mark: None,
+                        moves_pin: false,
+                    }
+                }
+                // Once the ladder ends nothing was replaced, so the account is finished for this request
+                // and nothing of the upstream's 401 goes back: the request fails over, and a request with
+                // no account left, or one bound to this account, is answered the router's own exhaustion.
+                // An account the refresh found marked, by its own invalid_grant or by a disconnect
+                // meanwhile, keeps its pin for the next selection to end under the account's state; any
+                // other failure moves the pin.
+                Err(error) => {
+                    tracing::warn!(
+                        target: LOG_TARGET,
+                        account = %ctx.account.id,
+                        %error,
+                        "the rejected token could not be refreshed",
+                    );
+                    let marked = matches!(
+                        error,
+                        AcquireError::Disconnected
+                            | AcquireError::ReauthRequired(..)
+                            | AcquireError::Unpaired
+                    );
+                    if marked || tries == 2 {
+                        // A disconnect reached the registry through the admin's own reload; the
+                        // re-authentication mark is the manager's store write alone, so it is reported:
+                        // the routing writer's fenced write and the reload after it take the snapshot's
+                        // row off `ready`, and until that reload the manager's cache refuses the marked
+                        // credential, so no leg dials the account in between. The word is the manager's,
+                        // so the re-report stores what its own write stored.
+                        let mark = matches!(error, AcquireError::ReauthRequired(..))
+                            .then_some((AccountState::ReauthRequired, StateCause::RefreshFailed));
+                        return Ladder::Ended {
+                            mark,
+                            moves_pin: !marked,
+                        };
+                    }
+                    // One wait on the same account, bounded by the manager's own rule: a short refusal
+                    // clears in seconds and a token endpoint's bad minute in a minute, both cheaper than
+                    // moving a warm session; a backoff asked for past the floor is not waited out, and
+                    // the minute is waited out once per request, since a second account's bad minute is
+                    // the same minute. The armed length tells the two apart, not the time left, which a
+                    // clock that moved since the arming would misread.
+                    let Some(backoff) = self.manager.backoff(&ctx.account.id) else {
+                        return Ladder::Ended {
+                            mark: None,
+                            moves_pin: true,
+                        };
+                    };
+                    let floor = backoff.length_ms > phoebis_oauth::TRANSIENT_BACKOFF_MS;
+                    if backoff.length_ms > phoebis_oauth::SERVER_ERROR_BACKOFF_MS
+                        || (floor && ctx.admitted.floor_held.load(Ordering::Relaxed))
+                    {
+                        return Ladder::Ended {
+                            mark: None,
+                            moves_pin: true,
+                        };
+                    }
+                    if floor {
+                        ctx.admitted.floor_held.store(true, Ordering::Relaxed);
+                    }
+                    match self
+                        .wait_out(backoff.until, ctx.admitted.deadline, ctx.cancel, None)
+                        .await
+                    {
+                        Waited::Cleared | Waited::Head => {}
+                        // The attempt loop answers the exhaustion past the deadline; this account is done.
+                        Waited::Deadline => {
+                            return Ladder::Ended {
+                                mark: None,
+                                moves_pin: true,
+                            }
+                        }
+                        Waited::Canceled => return Ladder::Canceled,
+                    }
+                }
+            }
+        }
+    }
+
     /// The funding retry's report and the session memory's request id. `errored` is whether the held stream committed
     /// on an error event.
     async fn commit_reports(
@@ -791,6 +794,61 @@ impl Relay {
                 }
             }
         })
+    }
+
+    /// Reports the failover, and answers how long the leg waits where it tries the same account again.
+    async fn report_failover(
+        &self,
+        ctx: &Responding<'_>,
+        failing: FailOver<'_>,
+    ) -> Option<Duration> {
+        let FailOver {
+            arrived,
+            cooldown,
+            generations,
+            head,
+            mark,
+            moves_pin,
+            rate_limit_event,
+            reading,
+            text,
+        } = failing;
+        // A mark this head forms carries the upstream's own words for it to the log's row.
+        let marked = |(state, cause): (AccountState, StateCause)| {
+            (state, cause, text.and_then(error_message))
+        };
+        let retry_in_place = self.retry_in_place(
+            ctx,
+            head,
+            reading.date,
+            cooldown.as_ref(),
+            mark.map(|(state, _)| state),
+            arrived,
+        );
+        // A non-portable request keeps its pin: the answer goes back to the client on the account that holds
+        // its state, and only the cooldown is recorded. So does one about to retry in place: the row is there
+        // for the siblings, and the pin stays where the retry lands.
+        let hands_pin = ctx.admitted.moves_pins && moves_pin && retry_in_place.is_none();
+        for report in failover_reports(
+            &ctx.account.id,
+            &ctx.admitted.identity.canonical_model,
+            cooldown,
+            // The head of a held stream whose first event is the rate limit is its 200 head, from before the refusal,
+            // so it names no share of the refusal.
+            reading
+                .unified
+                .as_ref()
+                .and_then(|u| u.overage_utilization)
+                .filter(|_| !rate_limit_event),
+            mark.map(marked),
+            hands_pin.then(|| ctx.selection.pin.clone()).flatten(),
+            &ctx.admitted.trace.request_id,
+            generations,
+            arrived,
+        ) {
+            self.router.report(report).await;
+        }
+        retry_in_place
     }
 
     /// The router's own answer when an account's authentication failure is the request's last word: the
@@ -1089,6 +1147,19 @@ pub(super) enum Next {
     Strip(Vec<Injected>),
 }
 
+/// What a failover reports.
+struct FailOver<'a> {
+    arrived: i64,
+    cooldown: Option<Cooldown>,
+    generations: Generations,
+    head: &'a ResponseHead,
+    mark: Option<(AccountState, StateCause)>,
+    moves_pin: bool,
+    rate_limit_event: bool,
+    reading: &'a HeadReading,
+    text: Option<&'a [u8]>,
+}
+
 /// What the verdict reads of the upstream's answer.
 struct HeadRead<'a> {
     commit: Option<&'a Commit>,
@@ -1105,6 +1176,18 @@ struct Judged {
     arrived: i64,
     auth_failed: bool,
     verdict: Verdict,
+}
+
+/// How the refresh ladder of a rejected token ended.
+enum Ladder {
+    /// The account left the router during the wait.
+    Canceled,
+    /// No token came: the mark to report, and whether the pin moves.
+    Ended {
+        mark: Option<(AccountState, StateCause)>,
+        moves_pin: bool,
+    },
+    Refreshed(Credential),
 }
 
 /// Why the upstream's answer gave nothing to judge.
