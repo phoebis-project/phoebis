@@ -752,15 +752,16 @@ impl WarmingState {
     /// `IneligibleCredential` for a subscription that ended between the gate's read and the selection (both read
     /// `paused` in the console), a retry for a member this probe already tried or for one that reads
     /// `budget_unknown`, which the ledger's recovery or a price for the model clears without a real request, and
-    /// `NoPin` for a session that held no pin to renew, paused until its next real request. A probe whose pin stands on another holder than its
-    /// recipe's holds under `pin_moved` without a pause, so the gate reads the pin again at each tick and releases the
-    /// recipe once a request arms it on the pin's account. A pinned member's cooldown, credits block, overage or
-    /// spend cap answers a 429, which retries under `probe_quota_exhausted` as above. A pinned member a leg of the
-    /// probe marked for re-authentication pauses under the authentication reason. The untimed exhaustion 503, when
-    /// every account of the pool was unusable at selection, retries under its own reason. A 5xx forwarded from upstream
-    /// retries. A 403 under `client_contract` or `client_drift` refuses the probe's own request shape and pauses as an
-    /// unsupported probe, any other 401 or 403 pauses under the authentication reason, any other 4xx is a shape the
-    /// upstream refuses, and a canceled, timed-out, or lost exchange (status 0) retries as a transport error.
+    /// `NoPin` for a session that held no pin to renew, paused until its next real request. A probe whose pin stands on
+    /// another holder than its recipe's holds under `pin_moved` without a pause, so the gate reads the pin again at
+    /// each tick and releases the recipe once a request arms it on the pin's account. A pinned member's cooldown,
+    /// credits block, overage or spend cap answers a 429, which retries under `probe_quota_exhausted` as above. A
+    /// pinned member a leg of the probe marked for re-authentication pauses under the authentication reason. The
+    /// untimed exhaustion 503, when every account of the pool was unusable at selection, retries under its own reason.
+    /// A 5xx forwarded from upstream retries. A 403 under `client_contract` or `client_drift` refuses the probe's own
+    /// request shape and pauses as an unsupported probe, any other 401 or 403 pauses under the authentication reason,
+    /// any other 4xx is a shape the upstream refuses, and a canceled, timed-out, or lost exchange (status 0) retries as
+    /// a transport error.
     pub(crate) fn probe_error(
         &mut self,
         sessions: &SessionsState,

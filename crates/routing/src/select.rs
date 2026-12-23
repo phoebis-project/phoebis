@@ -2340,12 +2340,13 @@ fn not_ready(account: &AccountRow) -> Option<&'static str> {
 /// `funding_required`, `reauth_required`, `unpaired`), `subscription_ended` (canceled and past its saved end),
 /// `cooldown` (a live row blocks the model on the account), `fast_rate_limit` or `fast_credits` for a fast request (one
 /// of the fast lane's two rows, or the poll's credits state, blocks it), `budget_unknown` (the member carries a budget
-/// while the ledger is degraded, or one that counts the request on a model without a price) or else `budget` (the member's spend is at or above its configured budget), `overage`
-/// (in overage under a policy other than `allow`), `attempted` (this request already tried it), `spent` (no
-/// allowance left in the request's window), and else a line's word (`at_ceiling` or `fable_reserved`) where a line
-/// closes the account to a request that reads the lines. A fast request draws no plan window, so neither `overage`,
-/// `spent` nor a line stands against it. Never empty: a pin released by a move whose destination then answered nothing
-/// carries `released`, the one fact the list above does not evaluate.
+/// while the ledger is degraded, or one that counts the request on a model without a price) or else `budget` (the
+/// member's spend is at or above its configured budget), `overage` (in overage under a policy other than `allow`),
+/// `attempted` (this request already tried it), `spent` (no allowance left in the request's window), and else a line's
+/// word (`at_ceiling` or `fable_reserved`) where a line closes the account to a request that reads the lines. A fast
+/// request draws no plan window, so neither `overage`, `spent` nor a line stands against it. Never empty: a pin
+/// released by a move whose destination then answered nothing carries `released`, the one fact the list above does not
+/// evaluate.
 fn release_reasons(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
