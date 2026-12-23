@@ -109,8 +109,15 @@ capture keeping it as it keeps every other byte of the body.
 
 ## The body edits
 
-The edits run in this order on every leg, on the plain bytes, and each fails closed: a body whose member an edit cannot
-find or walk is refused rather than sent on under the account's credential ([refusal codes](client.md#refusal-codes)).
+The edits run in this order on every leg, on the plain bytes. For a member whose key stands in its raw spelling, each
+edit fails closed: a body whose member the edit cannot find or walk is refused rather than sent on under the account's
+credential ([refusal codes](client.md#refusal-codes)). The cut of `fallback_credit_token` keeps that rule for a key that
+is spelled with an escape too. Three edits send such a body on:
+
+- The insert of `diagnostics` adds a second member beside one whose key is escaped.
+- The edit that detaches the client's `diagnostics` sets the one `previous_message_id` that it finds in the raw spelling
+  to `null`, and leaves an escaped one as sent.
+- The restoration leaves a billing line without a `cch` under an escaped `text` key as sent.
 
 | Edit | Purpose | Request kinds | Account kinds | Switch and its home |
 | --- | --- | --- | --- | --- |
