@@ -255,7 +255,9 @@ fn steps(
     let eligible = walk.eligible_set(&pin_step, &own);
     let directed = walk.directed_of(&pin_step, &own, &eligible, turn);
     walk.probe_answer(&own, &eligible)?;
-    let mut own = walk.bound_request(&pin_step, own, &eligible, &directed)?;
+    let own = walk.bound_request(&pin_step, own, &eligible, &directed)?;
+    let moves = walk.move_pin(&pin_step, own, &eligible, &directed)?;
+    walk.renew_live(&pin_step, &moves, &eligible, &directed)?;
     let directed = directed.to;
     let Walk {
         snapshot,
@@ -280,237 +282,14 @@ fn steps(
         row_size,
         ..
     } = pin_step;
-    // Step 4: the moves, for a portable request with a live pin and for a request bound by web search results or
-    // advisor results alone that step 3 sent on with its pin. A pin on an account past its saved end never reaches
-    // them: step 5 releases it as it releases a cooled account's. A token count follows its pin: it creates no pin
-    // (step 7), so a move it made would leave the session with none. A probe follows its pin too, so a rule that would
-    // move it, a standing mark's among them, waits for the session's next real request. So does a request that carries
-    // no conversation on the pin of a session that holds account state, since the session's next non-portable turn
-    // finds its references on the pin's account alone.
-    let mut migrated = None;
-    let mut shed_from = None;
-    // The row a move takes off its source, whose burn, last prompt and compaction mark the new row carries, the mark
-    // under a request that does not read it.
-    let mut moving: Option<PinRow> = None;
-    let mut selection_set: Vec<&Candidate> = eligible.set.clone();
-    // The fit reads whose runway breaks the strategy's tie: a move's from its rule's gate, a placement's from the
-    // `no_fit` partition, which keeps the reads of the candidates that fit. `choose` reads them for a move or a
-    // failed-over request, never for a fresh session.
+    let own = moves.own();
+    let moving = moves.moved().map(|moved| &moved.row);
+    let rule = moves.moved().and_then(|moved| moved.rule.as_ref());
+    let migrated = rule.map(|(reason, ..)| *reason);
+    let mut selection_set: Vec<&Candidate> = rule.map_or(&eligible.set, |(_, set, _)| set).clone();
+    // The fit reads that the `no_fit` partition keeps of the candidates that fit, empty for a move. `choose` reads them
+    // for a failed-over request, never for a fresh session.
     let mut reads: Vec<(String, FitRead)> = Vec::new();
-    if let Own::Live(LivePin {
-        row: mut current,
-        key: current_key,
-        warmth,
-    }) = own
-    {
-        // The move rules, the booking and the row a move takes off read the session's thinking sums as this selection
-        // writes them, so a compacted request prices no drop of blocks its prompt no longer holds.
-        let as_written = |mut row: PinRow| {
-            zero_written_sums(&mut row, request);
-            row
-        };
-        current = as_written(current);
-        let mut moved_off = false;
-        let ended = subscription_ended(snapshot, &current.account_id, request.now);
-        if request.count || request.probe.is_some() || follows_bound || ended {
-            let reason = if request.count {
-                "count"
-            } else if request.probe.is_some() {
-                "probe"
-            } else if follows_bound {
-                "account_bound"
-            } else {
-                "subscription_ended"
-            };
-            for rule in MigrateReason::ORDER {
-                rec.step(rule.step(), "not_run", vec![Fact::text("reason", reason)]);
-            }
-        } else if let Some((candidate, reason)) = directed {
-            for rule in MigrateReason::ORDER {
-                rec.step(rule.step(), "not_run", vec![Fact::text("reason", reason)]);
-            }
-            if candidate.account_id == current.account_id {
-                // The pin renews in place at step 5, which reads the account's pace as a pinned turn does.
-                rec.slow_down =
-                    slow_down_read(state, snapshot, pool, &current.account_id, request.now);
-            } else {
-                // Handed to the placement as a fired move hands its source, so the new row carries its burn and its
-                // last prompt. No move reason names a credit, so the write reads `created`.
-                state.remove_pin(&current_key);
-                writes.push(StateWrite::DeletePin(current_key.clone()));
-                if let Some(mark) = standing_mark(&current) {
-                    rec.mark_cleared = Some(mark_cleared_of(mark, "moved", None));
-                }
-                moving = Some(current.clone());
-                moved_off = true;
-            }
-        } else {
-            // The account's pace, read and written once ahead of the rules, so the shed rule and the hold read one
-            // figure.
-            let slowed = slow_down_read(state, snapshot, pool, &current.account_id, request.now);
-            let cold = !warm_on(&current, warmth.0, request.now);
-            // The lane the pin carries once this request renews it: a request that leaves the pin alone stamps
-            // none.
-            let fast = if warmth.0 == Warmth::Untouched {
-                lane_is_fast(&current.lane)
-            } else {
-                request.fast
-            };
-            let closed = eligible.closed_of(state, snapshot, pool, request, &current.account_id);
-            let moved = move_of(
-                state,
-                snapshot,
-                affinity,
-                pool,
-                request,
-                &current,
-                &current_key,
-                &eligible.set,
-                window,
-                closed,
-                cold,
-                fast,
-                slowed.as_ref(),
-                rec,
-            );
-            // A round marks the state's rows, the request's own among them, so the row the renewal writes back or
-            // the move takes off the account is read again with its mark.
-            if rec.shed_round.is_some() {
-                if let Some(fresh) = state.pin(&current_key).cloned() {
-                    current = as_written(fresh);
-                }
-            }
-            // Ahead of the move's own writes, so the store holds the marks before the pin write that spends one.
-            if let Some(round) = rec.shed_round.as_ref() {
-                writes.extend(round_write(state, pool, &current, request.now, round));
-            }
-            rec.slow_down = slowed;
-            // A spent window about to reset holds the request on its own account: the hold books and writes
-            // nothing, the relay waits to the later of the reset and the cooldown's end and selects again, and the
-            // pin renews in place then.
-            if let MoveVerdict::Wait {
-                until,
-                window: spent,
-            } = moved
-            {
-                state.pace_held_until(&current_key, until);
-                // The task reads the reset hold of the main agent's pins alone.
-                if request.agent_id == MAIN_AGENT && carries_conversation(request) {
-                    state.stand_reset_hold(
-                        &current_key,
-                        ResetHold {
-                            request_id: request.request_id.clone(),
-                            since: request.now,
-                            until,
-                            window: spent.to_string(),
-                            holds: request.holds.len(),
-                        },
-                    );
-                }
-                let hold = hold_facts(
-                    request,
-                    &current.account_id,
-                    HoldReason::Reset,
-                    Some(until),
-                    None,
-                );
-                return ControlFlow::Break(SelectResult::Held(hold));
-            }
-            // A hold is for a fresh placement: with every destination at its cap the move is not made, the pin
-            // renews in place at step 5 while its account stays eligible (a cooled one is released there and the
-            // request placed afresh), and the next request judges the move again.
-            if let MoveVerdict::Move(reason, set, move_reads) = moved {
-                let cap = pool.failover.in_flight_cap;
-                let loads: Vec<u32> = set
-                    .iter()
-                    .map(|c| state.in_flight().account(&c.account_id))
-                    .collect();
-                // The verdict reads the counts the step prints, so a count that moves mid-selection cannot leave a
-                // record that contradicts its own verdict.
-                let open = loads.iter().any(|n| *n < cap);
-                rec.step(
-                    "cap_filter",
-                    if open { "passed" } else { "dropped" },
-                    set.iter()
-                        .zip(&loads)
-                        .map(|(c, n)| in_flight_fact(*n, cap).about(&c.account_id))
-                        .collect(),
-                );
-                if open {
-                    state.remove_pin(&current_key);
-                    writes.push(StateWrite::DeletePin(current_key.clone()));
-                    // The mark leaves with the row the move takes off the account it was made on.
-                    if let Some(mark) = standing_mark(&current) {
-                        rec.mark_cleared = Some(mark_cleared_of(mark, "moved", None));
-                    }
-                    if reason == MigrateReason::Shed {
-                        shed_from = Some(current.account_id.clone());
-                    }
-                    rec.rule = Some(reason);
-                    rec.source = Some(current.account_id.clone());
-                    rec.destinations = set.iter().map(|c| c.account_id.clone()).collect();
-                    migrated = Some(reason);
-                    selection_set = set;
-                    reads = move_reads;
-                    moving = Some(current.clone());
-                    moved_off = true;
-                }
-            }
-        }
-        own = if moved_off {
-            Own::None
-        } else {
-            Own::Live(LivePin {
-                row: current,
-                key: current_key,
-                warmth,
-            })
-        };
-    }
-
-    // Step 5: a live pin whose account is eligible is renewed; stickiness wins over priority.
-    // A slowed pin waits before it renews. A pin whose account left the set takes the placement path below, whatever
-    // deadline stands on it, and so does a pin on an account that a line refusing the request closes, with
-    // `migrate_when_spent` on. As a request that the upstream refuses at the wall is placed afresh, an open sibling
-    // that the spent rule's gate left out or found at its cap still takes it, and with none open step 6 answers the
-    // line. A request that a fallback credit directs to the pin's account passes the line, so its pin renews in place
-    // as at the wall.
-    if let Some(LivePin {
-        row: current,
-        key: current_key,
-        warmth,
-    }) = own.live()
-    {
-        // Step 1 read the pace before step 4's read could drop its deadline at a passed reset, so the record names the
-        // deadline the pace holds once step 4 has read the account.
-        rec.restamp_slow_down(state, current_key, request.now);
-        let refused = directed.is_none()
-            && eligible
-                .closed_of(state, snapshot, pool, request, &current.account_id)
-                .is_some_and(|closed| fences_bound(closed.line, pool, request));
-        if let Some(candidate) =
-            candidate_in(&eligible.set, &current.account_id).filter(|_| !refused)
-        {
-            if let Some(hold) =
-                renewal_hold(state, snapshot, pool, request, current, current_key, rec)
-            {
-                return ControlFlow::Break(SelectResult::Held(hold));
-            }
-            return ControlFlow::Break(SelectResult::Selected(renew(
-                state,
-                snapshot,
-                pool,
-                current,
-                current_key,
-                candidate,
-                request,
-                *warmth,
-                previous_account.as_deref(),
-                writes,
-                rec,
-            )));
-        }
-    }
 
     // Step 6: a standard request for a model with its own window needs allowance left in it and in both shared windows.
     // A request sent fast draws usage credits and no plan window, so the spent partition passes it whole and hands the
@@ -712,23 +491,23 @@ fn steps(
     // `Own::Stale` above. A row idle past the TTL expired, so its placement reads the agent's record in the arm ahead,
     // or a fresh session's figures once its last use lies past `LAPSED_AGENT_MS`, and a request that creates no pin
     // replaces no row and keeps a fresh session's figures.
-    let replaces_row = creates && matches!(own, Own::Live(_) | Own::Stale(_));
+    let replaces_row = creates && matches!(own, Some(Own::Live(_) | Own::Stale(_)));
     // Built once for the fit below, the placement's rung 4 and the booking, since nothing between them changes a pin.
     // A move and a failover's landing price their own row, and so does a placement over a live pin on an account that
     // the pool still lists, so only a returning agent, a fresh session and a placement over a row that its pool left
     // behind read it.
-    let prior = match (&moving, &request.failed_over, &lapsed) {
-        (None, None, None) if replaces_row && own.live().is_some() => Vec::new(),
+    let prior = match (moving, &request.failed_over, &lapsed) {
+        (None, None, None) if replaces_row && own.and_then(Own::live).is_some() => Vec::new(),
         (None, None, _) => fresh_prior(state, snapshot, pool, request.now),
         _ => Vec::new(),
     };
     // The request's own figures, which the fit, rung 4's gate and the booking read alike. A failover's landing keeps
     // the row its source lost, whatever record the agent left.
-    let figures = match (&moving, &request.failed_over, &lapsed) {
+    let figures = match (moving, &request.failed_over, &lapsed) {
         (Some(row), ..) => Figures::Pin(row),
         (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
         (None, None, Some((kept, _))) => Figures::Lapsed(kept, &prior),
-        (None, None, None) if replaces_row => match own.live() {
+        (None, None, None) if replaces_row => match own.and_then(Own::live) {
             Some(live) => Figures::Replaced(&live.row),
             None => Figures::LeftBehind(&prior),
         },
@@ -897,10 +676,10 @@ fn steps(
     } else {
         // The runway breaks the strategy's tie for a move and a failed-over request alone: a fresh session, held at
         // the cap or not, keeps the strategy's own draw among its ties, which spreads new sessions over them.
-        let tie_reads: &[(String, FitRead)] = if moving.is_some() || request.failed_over.is_some() {
-            &reads
-        } else {
-            &[]
+        let tie_reads: &[(String, FitRead)] = match rule {
+            Some((_, _, move_reads)) => move_reads,
+            None if request.failed_over.is_some() => &reads,
+            None => &[],
         };
         let Some((strategy_choice, tier)) = choose(
             state,
@@ -1049,17 +828,17 @@ fn steps(
         .filter(|account| account != &chosen.account_id);
     // Step 7: a fresh pin with a fresh epoch, for a request that creates one.
     let handed = session.filter(|_| creates).map(|session| {
-        let live = own.live().map(|live| &live.row);
+        let live = own.and_then(Own::live).map(|live| &live.row);
         let epoch = state.fresh_epoch();
         // A failover's landing carries the row its source lost and remembers the source as a shed move does, and a
         // deleted account's landing carries the row alone.
         let failed_over = request.failed_over.as_ref();
-        let moving = moving.as_ref().or(failed_over.map(|f| &f.row));
+        let moving = moving.or(failed_over.map(|f| &f.row));
         // A live row released off its account, one idle past the TTL whose last use lies inside `LAPSED_AGENT_MS`, or
         // one left behind by its pool, is the session's too, so the thinking and the compaction mark it carries follow
         // the session onto the new row, the mark under a request that does not read it.
-        let replaced = moving.or(live).or(match &own {
-            Own::Stale(key) => state.pin(key),
+        let replaced = moving.or(live).or(match own {
+            Some(Own::Stale(key)) => state.pin(key),
             _ => None,
         });
         if request.agent_id == MAIN_AGENT {
@@ -1124,9 +903,10 @@ fn steps(
             session,
             epoch,
             chosen,
-            shed_from
-                .clone()
-                .map(|from| (from, SHED_ROUND.to_string()))
+            moves
+                .moved()
+                .filter(|_| migrated == Some(MigrateReason::Shed))
+                .map(|moved| (moved.row.account_id.clone(), SHED_ROUND.to_string()))
                 .or_else(|| {
                     failed_over
                         // The account the stamp would name is gone.
@@ -1149,9 +929,9 @@ fn steps(
             refresh_stamped: true,
             hashes_stamped: true,
         });
-        let expired = match &own {
-            Own::Stale(key) | Own::Outlived(key) => Some(key.clone()),
-            Own::None | Own::Live(_) => None,
+        let expired = match own {
+            Some(Own::Stale(key) | Own::Outlived(key)) => Some(key.clone()),
+            Some(Own::None | Own::Live(_)) | None => None,
         };
         replace_expired(state, expired, writes);
         state.put_pin(row.clone());
@@ -1239,7 +1019,7 @@ struct LivePin {
 // One value stands per walk, and a box would add an allocation to each selection with a live pin.
 #[allow(clippy::large_enum_variant)]
 enum Own {
-    /// No row stands: none stood, the request takes no pin, or step 4 took the row off its account.
+    /// No row stood, or the request takes no pin.
     None,
     Live(LivePin),
     /// The key of a row that stands until the placement replaces it: idle past the TTL inside `LAPSED_AGENT_MS`, left
@@ -1314,6 +1094,44 @@ struct Directed<'a, 'p> {
     bound_to: Option<&'a Candidate>,
     /// The candidate that the bind, the credit or the judged turn places the request on, with the reason.
     to: Option<(&'a Candidate, &'static str)>,
+}
+
+/// What step 4 leaves of the pin.
+enum Moves<'a> {
+    /// The pin stays, or no live pin reached the rules: the row goes on to step 5 as it stands, a live one with the
+    /// thinking sums as the selection writes them and with the mark of a round that ran.
+    Kept(Own),
+    /// A rule or a directed placement on another account took the row off its account.
+    Moved(Moved<'a>),
+}
+
+impl<'a> Moves<'a> {
+    /// The row that stands under the own key, `None` where a move took it.
+    fn own(&self) -> Option<&Own> {
+        match self {
+            Moves::Kept(own) => Some(own),
+            Moves::Moved(_) => None,
+        }
+    }
+
+    fn moved(&self) -> Option<&Moved<'a>> {
+        match self {
+            Moves::Kept(_) => None,
+            Moves::Moved(moved) => Some(moved),
+        }
+    }
+}
+
+/// A rule that fired, with its destinations and the fit reads of its gate, whose runway breaks the strategy's tie.
+type MoveRule<'a> = (MigrateReason, Vec<&'a Candidate>, Vec<(String, FitRead)>);
+
+struct Moved<'a> {
+    /// The row that the move took off its source, with the thinking sums as the selection writes them. The new row
+    /// carries its burn, last prompt and compaction mark, the mark under a request that does not read it. Under the
+    /// rule `Shed` its account is the source that the new pin remembers.
+    row: PinRow,
+    /// `None` where a directed placement took the row, which leaves the eligible set whole.
+    rule: Option<MoveRule<'a>>,
 }
 
 impl<'a> Walk<'a, '_> {
@@ -1951,6 +1769,260 @@ impl<'a> Walk<'a, '_> {
             }
         }
         ControlFlow::Continue(own)
+    }
+
+    /// Step 4: the moves, for a portable request with a live pin and for a request bound by web search results or
+    /// advisor results alone that step 3 sent on with its pin. A pin on an account past its saved end never reaches
+    /// them: step 5 releases it as it releases a cooled account's. A token count follows its pin: it creates no pin
+    /// (step 7), so a move it made would leave the session with none. A probe follows its pin too, so a rule that
+    /// would move it, a standing mark's among them, waits for the session's next real request. So does a request that
+    /// carries no conversation on the pin of a session that holds account state, since the session's next non-portable
+    /// turn finds its references on the pin's account alone.
+    fn move_pin(
+        &mut self,
+        pin_step: &PinStep,
+        own: Own,
+        eligible: &Eligible<'a>,
+        directed: &Directed<'a, '_>,
+    ) -> ControlFlow<SelectResult, Moves<'a>> {
+        let Own::Live(LivePin {
+            row: mut current,
+            key: current_key,
+            warmth,
+        }) = own
+        else {
+            return ControlFlow::Continue(Moves::Kept(own));
+        };
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            affinity,
+            window,
+            ..
+        } = *self;
+        let state = &mut *self.state;
+        let rec = &mut *self.rec;
+        let writes = &mut *self.writes;
+        // The move rules, the booking and the row a move takes off read the session's thinking sums as this selection
+        // writes them, so a compacted request prices no drop of blocks its prompt no longer holds.
+        let as_written = |mut row: PinRow| {
+            zero_written_sums(&mut row, request);
+            row
+        };
+        current = as_written(current);
+        let ended = subscription_ended(snapshot, &current.account_id, request.now);
+        if request.count || request.probe.is_some() || pin_step.follows_bound || ended {
+            let reason = if request.count {
+                "count"
+            } else if request.probe.is_some() {
+                "probe"
+            } else if pin_step.follows_bound {
+                "account_bound"
+            } else {
+                "subscription_ended"
+            };
+            for rule in MigrateReason::ORDER {
+                rec.step(rule.step(), "not_run", vec![Fact::text("reason", reason)]);
+            }
+        } else if let Some((candidate, reason)) = directed.to {
+            for rule in MigrateReason::ORDER {
+                rec.step(rule.step(), "not_run", vec![Fact::text("reason", reason)]);
+            }
+            if candidate.account_id == current.account_id {
+                // The pin renews in place at step 5, which reads the account's pace as a pinned turn does.
+                rec.slow_down =
+                    slow_down_read(state, snapshot, pool, &current.account_id, request.now);
+            } else {
+                // Handed to the placement as a fired move hands its source, so the new row carries its burn and its
+                // last prompt. No move reason names a credit, so the write reads `created`.
+                state.remove_pin(&current_key);
+                writes.push(StateWrite::DeletePin(current_key));
+                if let Some(mark) = standing_mark(&current) {
+                    rec.mark_cleared = Some(mark_cleared_of(mark, "moved", None));
+                }
+                return ControlFlow::Continue(Moves::Moved(Moved {
+                    row: current,
+                    rule: None,
+                }));
+            }
+        } else {
+            // The account's pace, read and written once ahead of the rules, so the shed rule and the hold read one
+            // figure.
+            let slowed = slow_down_read(state, snapshot, pool, &current.account_id, request.now);
+            let cold = !warm_on(&current, warmth.0, request.now);
+            // The lane the pin carries once this request renews it: a request that leaves the pin alone stamps
+            // none.
+            let fast = if warmth.0 == Warmth::Untouched {
+                lane_is_fast(&current.lane)
+            } else {
+                request.fast
+            };
+            let closed = eligible.closed_of(state, snapshot, pool, request, &current.account_id);
+            let moved = move_of(
+                state,
+                snapshot,
+                affinity,
+                pool,
+                request,
+                &current,
+                &current_key,
+                &eligible.set,
+                window,
+                closed,
+                cold,
+                fast,
+                slowed.as_ref(),
+                rec,
+            );
+            // A round marks the state's rows, the request's own among them, so the row the renewal writes back or
+            // the move takes off the account is read again with its mark.
+            if rec.shed_round.is_some() {
+                if let Some(fresh) = state.pin(&current_key).cloned() {
+                    current = as_written(fresh);
+                }
+            }
+            // Ahead of the move's own writes, so the store holds the marks before the pin write that spends one.
+            if let Some(round) = rec.shed_round.as_ref() {
+                writes.extend(round_write(state, pool, &current, request.now, round));
+            }
+            rec.slow_down = slowed;
+            // A spent window about to reset holds the request on its own account: the hold books and writes
+            // nothing, the relay waits to the later of the reset and the cooldown's end and selects again, and the
+            // pin renews in place then.
+            if let MoveVerdict::Wait {
+                until,
+                window: spent,
+            } = moved
+            {
+                state.pace_held_until(&current_key, until);
+                // The task reads the reset hold of the main agent's pins alone.
+                if request.agent_id == MAIN_AGENT && carries_conversation(request) {
+                    state.stand_reset_hold(
+                        &current_key,
+                        ResetHold {
+                            request_id: request.request_id.clone(),
+                            since: request.now,
+                            until,
+                            window: spent.to_string(),
+                            holds: request.holds.len(),
+                        },
+                    );
+                }
+                let hold = hold_facts(
+                    request,
+                    &current.account_id,
+                    HoldReason::Reset,
+                    Some(until),
+                    None,
+                );
+                return ControlFlow::Break(SelectResult::Held(hold));
+            }
+            // A hold is for a fresh placement: with every destination at its cap the move is not made, the pin
+            // renews in place at step 5 while its account stays eligible (a cooled one is released there and the
+            // request placed afresh), and the next request judges the move again.
+            if let MoveVerdict::Move(reason, set, move_reads) = moved {
+                let cap = pool.failover.in_flight_cap;
+                let loads: Vec<u32> = set
+                    .iter()
+                    .map(|c| state.in_flight().account(&c.account_id))
+                    .collect();
+                // The verdict reads the counts the step prints, so a count that moves mid-selection cannot leave a
+                // record that contradicts its own verdict.
+                let open = loads.iter().any(|n| *n < cap);
+                rec.step(
+                    "cap_filter",
+                    if open { "passed" } else { "dropped" },
+                    set.iter()
+                        .zip(&loads)
+                        .map(|(c, n)| in_flight_fact(*n, cap).about(&c.account_id))
+                        .collect(),
+                );
+                if open {
+                    state.remove_pin(&current_key);
+                    writes.push(StateWrite::DeletePin(current_key));
+                    // The mark leaves with the row the move takes off the account it was made on.
+                    if let Some(mark) = standing_mark(&current) {
+                        rec.mark_cleared = Some(mark_cleared_of(mark, "moved", None));
+                    }
+                    rec.rule = Some(reason);
+                    rec.source = Some(current.account_id.clone());
+                    rec.destinations = set.iter().map(|c| c.account_id.clone()).collect();
+                    return ControlFlow::Continue(Moves::Moved(Moved {
+                        row: current,
+                        rule: Some((reason, set, move_reads)),
+                    }));
+                }
+            }
+        }
+        ControlFlow::Continue(Moves::Kept(Own::Live(LivePin {
+            row: current,
+            key: current_key,
+            warmth,
+        })))
+    }
+
+    /// Step 5: a live pin whose account is eligible is renewed; stickiness wins over priority.
+    /// A slowed pin waits before it renews. A pin whose account left the set takes the placement path of step 6,
+    /// whatever deadline stands on it, and so does a pin on an account that a line refusing the request closes, with
+    /// `migrate_when_spent` on. As a request that the upstream refuses at the wall is placed afresh, an open sibling
+    /// that the spent rule's gate left out or found at its cap still takes it, and with none open step 6 answers the
+    /// line. A request that a fallback credit directs to the pin's account passes the line, so its pin renews in place
+    /// as at the wall.
+    fn renew_live(
+        &mut self,
+        pin_step: &PinStep,
+        moves: &Moves<'a>,
+        eligible: &Eligible<'a>,
+        directed: &Directed<'a, '_>,
+    ) -> ControlFlow<SelectResult> {
+        let Some(LivePin {
+            row: current,
+            key: current_key,
+            warmth,
+        }) = moves.own().and_then(Own::live)
+        else {
+            return ControlFlow::Continue(());
+        };
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            ..
+        } = *self;
+        let state = &mut *self.state;
+        let rec = &mut *self.rec;
+        let writes = &mut *self.writes;
+        // Step 1 read the pace before step 4's read could drop its deadline at a passed reset, so the record names the
+        // deadline the pace holds once step 4 has read the account.
+        rec.restamp_slow_down(state, current_key, request.now);
+        let refused = directed.to.is_none()
+            && eligible
+                .closed_of(state, snapshot, pool, request, &current.account_id)
+                .is_some_and(|closed| fences_bound(closed.line, pool, request));
+        if let Some(candidate) =
+            candidate_in(&eligible.set, &current.account_id).filter(|_| !refused)
+        {
+            if let Some(hold) =
+                renewal_hold(state, snapshot, pool, request, current, current_key, rec)
+            {
+                return ControlFlow::Break(SelectResult::Held(hold));
+            }
+            return ControlFlow::Break(SelectResult::Selected(renew(
+                state,
+                snapshot,
+                pool,
+                current,
+                current_key,
+                candidate,
+                request,
+                *warmth,
+                pin_step.previous_account.as_deref(),
+                writes,
+                rec,
+            )));
+        }
+        ControlFlow::Continue(())
     }
 }
 

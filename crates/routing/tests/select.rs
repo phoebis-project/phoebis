@@ -1807,6 +1807,58 @@ fn a_credit_token_hands_a_live_pin_on_another_account_to_the_issuing_account() {
 }
 
 #[test]
+fn a_credit_token_takes_no_live_pin_off_an_account_past_its_saved_end() {
+    let s = snapshot_with_terms(
+        Pool {
+            members: vec![("a", 0), ("b", 0)],
+            ..Pool::default()
+        },
+        vec![SubscriptionTerm {
+            account_id: "a".into(),
+            since: Some(0),
+            trial_ends_at: None,
+            cancellation: Cancellation::On { ends_at: Some(T) },
+            tier: None,
+            usage_based: false,
+            plan: None,
+            plan_ended_at: None,
+        }],
+    );
+    let mut st = loaded(vec![seeded_pin("s-ended", "a", T)]);
+    let req = credited(
+        request(&s, Some("s-ended"), CREDIT_MODEL, true, &[], T + 1_000),
+        "b",
+        1,
+    );
+    let d = decide(&mut st, &s, &req, &mut rng());
+    assert_eq!(picked(&d.result), "b", "the credit places the request");
+    for rule in [
+        "move:spent",
+        "move:overage",
+        "move:return_to_plan",
+        "move:drain",
+        "move:shed",
+    ] {
+        let step = line(&d.record, rule);
+        assert_eq!(
+            (step.verdict, keyed(step)),
+            (
+                "not_run",
+                vec![("reason", &FactValue::Text("subscription_ended".into()))]
+            ),
+            "{rule}"
+        );
+    }
+    assert!(
+        !d.writes
+            .iter()
+            .any(|w| matches!(w, StateWrite::DeletePin(_))),
+        "the row stays until the placement writes over it: {:?}",
+        d.writes
+    );
+}
+
+#[test]
 fn a_credit_token_naming_an_issuer_created_again_under_its_id_leaves_the_walk_as_it_was() {
     let (s, _) = credit_pool();
     // The snapshot's `b` is incarnation 1, so the entry recorded under 2 names another holder of the id.
