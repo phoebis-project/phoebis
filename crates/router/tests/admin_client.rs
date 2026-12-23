@@ -14,8 +14,8 @@ use phoebis_router::admin_client::{AdminClient, ClientError, Common};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-/// `app::run_until` and `from_flags` read the admin secret from the process environment, so each test holds this across
-/// its set-then-read sequence.
+/// `app::run_until` and `from_flags_with_file` read the admin secret from the process environment, so each test holds
+/// this across its set-then-read sequence.
 static ENV: Mutex<()> = Mutex::new(());
 
 /// How long a boot may take to bind its listeners; generous because it is reached only when the boot never ends.
@@ -51,7 +51,12 @@ fn flags(url: Option<String>, secret_env: Option<&str>) -> Common {
     }
 }
 
-/// `from_flags` with `name` set to `value` for the read.
+/// The client as the subcommands build it.
+fn client_from(common: &Common, config: &Path) -> Result<AdminClient, ClientError> {
+    AdminClient::from_flags_with_file(common, config).map(|(client, _)| client)
+}
+
+/// `client_from` with `name` set to `value` for the read.
 fn client_with(
     common: &Common,
     config: &Path,
@@ -60,7 +65,7 @@ fn client_with(
 ) -> Result<AdminClient, ClientError> {
     let _env = env_lock();
     std::env::set_var(name, value);
-    AdminClient::from_flags(common, config)
+    client_from(common, config)
 }
 
 /// A router started in-process on fresh loopback ports, its registry empty, its upstream the fake.
@@ -225,15 +230,10 @@ async fn the_client_trusts_the_ca_named_by_ca_and_no_other() {
         let mut common = flags(None, None);
         common.ca = ca;
         std::env::set_var("TEST_CLIENT_NAMED_CA", ADMIN_SECRET);
-        AdminClient::from_flags(&common, &running.config).unwrap()
+        client_from(&common, &running.config).unwrap()
     };
     let env = env_lock();
     let named = client(Some(admin_ca));
-    let base = named.base();
-    assert_eq!(
-        (base.scheme_str(), base.host(), base.port_u16()),
-        (Some("https"), Some("127.0.0.1"), Some(running.admin))
-    );
     let answer = answered(named.expect(Method::GET, "/admin/system", None).await);
     drop(env);
     assert_eq!(answer.status, 200);
@@ -286,7 +286,7 @@ async fn a_named_ca_replaces_the_system_roots() {
     // The default roots become the admin pair's CA, so a call that still consulted them would be admitted.
     std::env::set_var("SSL_CERT_FILE", &admin_ca);
     std::env::set_var("TEST_CLIENT_PINNED", ADMIN_SECRET);
-    let roots = AdminClient::from_flags(
+    let roots = client_from(
         &flags(Some(url.clone()), Some("TEST_CLIENT_PINNED")),
         &absent,
     )
@@ -294,7 +294,7 @@ async fn a_named_ca_replaces_the_system_roots() {
     let through_roots = roots.expect(Method::GET, "/admin/system", None).await;
     let mut pin = flags(Some(url.clone()), Some("TEST_CLIENT_PINNED"));
     pin.ca = Some(running.dir.path().join("upstream-ca.pem"));
-    let pinned = AdminClient::from_flags(&pin, &absent).unwrap();
+    let pinned = client_from(&pin, &absent).unwrap();
     let through_pin = pinned.expect(Method::GET, "/admin/system", None).await;
     match previous {
         Some(value) => std::env::set_var("SSL_CERT_FILE", value),

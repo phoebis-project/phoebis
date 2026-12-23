@@ -120,11 +120,8 @@ impl<E: Error + 'static> From<E> for Failure {
 impl AdminClient {
     /// The client from the flags and, unless `--url` and `--secret-env` are both given, the configuration file
     /// through `load_unresolved`. The secret is read from the variable and refused unset with the loader's line.
-    pub fn from_flags(common: &Common, config_path: &Path) -> Result<AdminClient, ClientError> {
-        Self::from_flags_with_file(common, config_path).map(|(client, _)| client)
-    }
-
-    /// `from_flags` with the configuration it read, `None` when `--url` and `--secret-env` stood in for the file.
+    ///
+    /// The configuration comes with the client, `None` when `--url` and `--secret-env` stood in for the file.
     pub fn from_flags_with_file(
         common: &Common,
         config_path: &Path,
@@ -153,10 +150,6 @@ impl AdminClient {
             timeout: Duration::from_secs(common.timeout),
         };
         Ok((client, file))
-    }
-
-    pub fn base(&self) -> &Uri {
-        &self.base
     }
 
     /// The whole call's deadline, which also caps the budget of `status`'s probe.

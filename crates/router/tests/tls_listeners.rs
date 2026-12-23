@@ -340,7 +340,8 @@ fn admin_client(admin_port: u16, config: &Path) -> AdminClient {
         url: Some(format!("http://127.0.0.1:{admin_port}")),
     };
     let _env = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    AdminClient::from_flags(&common, config).unwrap()
+    let (client, _) = AdminClient::from_flags_with_file(&common, config).unwrap();
+    client
 }
 
 /// `POST /admin/tls/reload` through the admin client.

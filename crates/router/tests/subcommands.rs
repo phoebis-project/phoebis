@@ -19,8 +19,8 @@ use serde_json::Value;
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-/// `app::run_until` and `from_flags` read the admin secret from the process environment, so each test holds this across
-/// its set-then-read sequence.
+/// `app::run_until` and `from_flags_with_file` read the admin secret from the process environment, so each test holds
+/// this across its set-then-read sequence.
 static ENV: Mutex<()> = Mutex::new(());
 
 /// How long a boot may take to bind its listeners; generous because it is reached only when the boot never ends.
@@ -47,6 +47,12 @@ fn free_port() -> u16 {
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The admin client as the subcommands build it.
+fn client_from(common: &Common, config: &Path) -> AdminClient {
+    let (client, _) = AdminClient::from_flags_with_file(common, config).unwrap();
+    client
 }
 
 /// A router started in-process on fresh loopback ports, its registry empty, its upstream the fake.
@@ -102,7 +108,7 @@ impl Running {
         };
         let _env = env_lock();
         std::env::set_var(&self.secret_env, ADMIN_SECRET);
-        let client = AdminClient::from_flags(&common, &self.config).unwrap();
+        let client = client_from(&common, &self.config);
         client
             .expect(Method::GET, path, None)
             .await
@@ -433,7 +439,7 @@ async fn serve(hangup: libc::sighandler_t, secret_env: &str) -> Serving {
             timeout: 10,
             url: Some(format!("http://127.0.0.1:{}", files.admin)),
         };
-        AdminClient::from_flags(&common, &files.config).unwrap()
+        client_from(&common, &files.config)
     };
     let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_phoebis"));
     command

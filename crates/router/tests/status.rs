@@ -13,8 +13,8 @@ use phoebis_router::admin_client::{AdminClient, Common};
 use phoebis_router::status;
 use tokio::net::TcpStream;
 
-/// `app::run_until` and `from_flags` read the admin secret from the process environment, so each test holds this across
-/// its set-then-read sequence.
+/// `app::run_until` and `from_flags_with_file` read the admin secret from the process environment, so each test holds
+/// this across its set-then-read sequence.
 static ENV: Mutex<()> = Mutex::new(());
 
 /// How long a boot may take to answer ready; generous because it is reached only when the boot never ends.
@@ -56,6 +56,21 @@ fn free_port() -> u16 {
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The admin client of `status` for the plain listener on `port`, built with no file, its deadline `timeout` seconds.
+fn client_on(port: u16, secret_env: &str, timeout: u64) -> AdminClient {
+    let common = Common {
+        ca: None,
+        json: false,
+        secret_env: Some(secret_env.to_owned()),
+        timeout,
+        url: Some(format!("http://127.0.0.1:{port}")),
+    };
+    let _env = env_lock();
+    std::env::set_var(secret_env, ADMIN_SECRET);
+    let (client, _) = AdminClient::from_flags_with_file(&common, Path::new("absent.yaml")).unwrap();
+    client
 }
 
 /// The three listeners' ports.
@@ -390,21 +405,7 @@ async fn a_listener_that_never_answers_is_asked_once_and_named_in_every_read() {
     // Bound and never accepted: the kernel completes the connection and takes the request, and no answer comes.
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = silent.local_addr().unwrap().port();
-    let client = {
-        let _env = env_lock();
-        std::env::set_var("TEST_STATUS_SILENT", ADMIN_SECRET);
-        AdminClient::from_flags(
-            &Common {
-                ca: None,
-                json: false,
-                secret_env: Some("TEST_STATUS_SILENT".to_owned()),
-                timeout: 2,
-                url: Some(format!("http://127.0.0.1:{port}")),
-            },
-            Path::new("absent.yaml"),
-        )
-        .unwrap()
-    };
+    let client = client_on(port, "TEST_STATUS_SILENT", 2);
 
     let started = tokio::time::Instant::now();
     let reads = status::read(&client, None).await;
@@ -488,21 +489,7 @@ async fn a_refused_secret_or_a_throttled_login_is_asked_once_and_named_in_every_
     ] {
         let body = format!(r#"{{"error":"refused for the test, {status_line}"}}"#);
         let (port, calls) = answering(status_line, body).await;
-        let client = {
-            let _env = env_lock();
-            std::env::set_var("TEST_STATUS_ONCE", ADMIN_SECRET);
-            AdminClient::from_flags(
-                &Common {
-                    ca: None,
-                    json: false,
-                    secret_env: Some("TEST_STATUS_ONCE".to_owned()),
-                    timeout: 10,
-                    url: Some(format!("http://127.0.0.1:{port}")),
-                },
-                Path::new("absent.yaml"),
-            )
-            .unwrap()
-        };
+        let client = client_on(port, "TEST_STATUS_ONCE", 10);
         let reads = status::read(&client, None).await;
         for (name, read) in [
             ("system", &reads.system),
@@ -525,21 +512,7 @@ async fn a_refused_secret_or_a_throttled_login_is_asked_once_and_named_in_every_
 #[tokio::test]
 async fn a_listener_that_answers_something_else_is_named_as_answering() {
     let (port, _calls) = answering("200 OK", "hello".to_owned()).await;
-    let client = {
-        let _env = env_lock();
-        std::env::set_var("TEST_STATUS_STRANGER", ADMIN_SECRET);
-        AdminClient::from_flags(
-            &Common {
-                ca: None,
-                json: false,
-                secret_env: Some("TEST_STATUS_STRANGER".to_owned()),
-                timeout: 10,
-                url: Some(format!("http://127.0.0.1:{port}")),
-            },
-            Path::new("absent.yaml"),
-        )
-        .unwrap()
-    };
+    let client = client_on(port, "TEST_STATUS_STRANGER", 10);
     let reads = status::read(&client, None).await;
     let line = format!("http://127.0.0.1:{port}: answered 200 with a body that is not JSON");
     for (name, read) in [
