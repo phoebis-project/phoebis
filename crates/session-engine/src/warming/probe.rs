@@ -971,14 +971,6 @@ pub(crate) fn idle_ends_at(
     (now - since < ceilings.idle_ms).then(|| since.saturating_add(ceilings.idle_ms))
 }
 
-/// The instant at which the parked limit ends the probes of `agent`, where it is a busy subagent and that end is still
-/// ahead of `now`. The rule holds in an attended session alone, which the caller tests.
-fn busy_ends_at(agent: &Agent, last_request: i64, ceilings: &Ceilings, now: i64) -> Option<i64> {
-    (agent.id != MAIN_AGENT && agent.state == AgentState::Busy)
-        .then(|| last_request + ceilings.parked_ms)
-        .filter(|end| now < *end)
-}
-
 /// The verdict of the ceilings on `agent` at `now` with the instant of `probes_until`: `Verdict::Probe` where the
 /// instant stands, else the word of `ceiling`. The tick hands the instant to the gate, so the verdict and the gate's
 /// hold count from one read of the rules.
@@ -1004,8 +996,7 @@ pub(crate) fn verdict_with_probe_end(
 /// `idle_end`, which the caller reads through `idle_ends_at`, and in an attended session only main has one. A park on a
 /// background command or a subagent is probed for `parked_ms` from its start, or up to its deadline where that comes
 /// first. A park on a scheduled wakeup is probed up to the wake while the wake is at most `horizon_ms` away. A busy
-/// subagent is probed until `last_request`, which `last_request_at` reads, is `parked_ms` old. A silent session reads
-/// the window alone, for every agent: nothing reports its parks any more.
+/// subagent is probed until `last_request`, which `last_request_at` reads, is `parked_ms` old.
 pub(crate) fn probes_until(
     agent: &Agent,
     last_request: i64,
@@ -1014,8 +1005,12 @@ pub(crate) fn probes_until(
     ceilings: &Ceilings,
     now: i64,
 ) -> Option<i64> {
-    let held = agent.park.filter(|_| attended);
-    let background = held
+    // A silent session reads the window alone, for every agent: nothing reports its parks any more.
+    if !attended {
+        return idle_end;
+    }
+    let background = agent
+        .park
         .filter(|held| held.park.kind().background() && now - held.began < ceilings.parked_ms)
         .map(|held| {
             let parked_end = held.began + ceilings.parked_ms;
@@ -1026,10 +1021,13 @@ pub(crate) fn probes_until(
                 .deadline()
                 .map_or(parked_end, |deadline| deadline.min(parked_end))
         });
-    let wake = held
+    let wake = agent
+        .park
         .and_then(|held| held.park.wake_at())
         .filter(|wake| wake - now <= ceilings.horizon_ms);
-    let busy = busy_ends_at(agent, last_request, ceilings, now).filter(|_| attended);
+    let busy = (agent.id != MAIN_AGENT && agent.state == AgentState::Busy)
+        .then(|| last_request + ceilings.parked_ms)
+        .filter(|end| now < *end);
     [idle_end, background, wake, busy]
         .into_iter()
         .flatten()
