@@ -208,27 +208,29 @@ impl Attention {
             .map(|usage| reader::usage_reads(usage, &accounts, &blocks, rows, now))
             .unwrap_or_default();
         let mut state = self.state.lock().expect(STATE_POISONED);
-        reader::conditions(
+        Ok(reader::conditions(
             &mut state,
-            &accounts,
-            &refresh_facts,
-            &reader::ResetFacts {
-                warning_days: self.limit_reset_warning_days,
+            &reader::Reads {
+                accounts: &accounts,
+                blocks: &blocks,
+                feature_ca: self.feature_ca.as_ref(),
+                keepalive: &keepalive,
+                ledger: ledger.as_ref(),
+                ledger_degraded: self.ledger.as_ref().is_some_and(Ledger::degraded),
+                pairs: pairs.as_deref(),
+                polls: &polls,
+                refresh_facts: &refresh_facts,
+                resets: &reader::ResetFacts {
+                    warning_days: self.limit_reset_warning_days,
+                },
+                routing_degraded,
+                serving,
+                snapshot: &snapshot,
+                unpriced: &unpriced,
+                wall_resets: &wall_resets,
             },
-            &snapshot,
-            routing_degraded,
-            serving,
-            self.ledger.as_ref().is_some_and(Ledger::degraded),
-            ledger.as_ref(),
-            &unpriced,
-            pairs.as_deref(),
-            self.feature_ca.as_ref(),
-            &blocks,
-            &polls,
-            &wall_resets,
-            &keepalive,
             now,
-        )
+        ))
     }
 
     /// The bus arm's entry.

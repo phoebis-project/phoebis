@@ -25,7 +25,7 @@ use phoebis_store::{
 };
 use serde_json::json;
 
-use crate::{AttentionError, EngineCap, EngineStanding, FeatureCaFacts, LedgerFacts, PairFacts};
+use crate::{EngineCap, EngineStanding, FeatureCaFacts, LedgerFacts, PairFacts};
 
 /// How long after a run's first 429 the poll backoff condition holds, so a single 429 or a short run never reads 1.
 pub const BACKOFF_ATTENTION_AFTER_MS: i64 = 30 * 60 * 1_000;
@@ -670,46 +670,66 @@ pub(crate) fn usage_reads<'a>(
     (polls, wall_resets)
 }
 
+/// The inputs of one pass of `conditions`.
+pub(crate) struct Reads<'a> {
+    /// The registry's accounts, each with its extras, whose stored limit resets `limit_reset_ending` and the wall's
+    /// `reset` read and whose state instants date the two account states and the `feature_account_unavailable` of an
+    /// account that is not ready.
+    pub accounts: &'a [(AccountRow, AccountExtras)],
+    /// The stored limit resets of `accounts`, parsed.
+    pub blocks: &'a HashMap<&'a str, LimitResets>,
+    /// `None` on a router without the feature listener, and `features.ca` then has no series.
+    pub feature_ca: Option<&'a FeatureCaFacts>,
+    pub keepalive: &'a EngineStanding,
+    /// The parked rows, the fold's routing conditions and, by pool and key, the expiries between turns of the 24 whole
+    /// hours before the current hour and the current hour so far. `None` where no ledger is built, and none of
+    /// `ledger_record_parked`, `meter_drift`, the four routing conditions (`wall_reached`, `destination_spent`,
+    /// `shed_no_runway` and `slowed_long`) and `expired_between_turns` then has a series.
+    pub ledger: Option<&'a LedgerFacts>,
+    pub ledger_degraded: bool,
+    /// `None` where no listener is built, and neither certificate kind then has a series.
+    pub pairs: Option<&'a [PairFacts]>,
+    /// The usage service's poll status by account id, empty where no usage service is built.
+    pub polls: &'a HashMap<&'a str, PollStatus>,
+    pub refresh_facts: &'a HashMap<String, RefreshHistory>,
+    pub resets: &'a ResetFacts,
+    pub routing_degraded: bool,
+    /// Each held pool in which the router read a member eligible, with the `since` that its entry carried. The pass
+    /// clears each whose entry still carries it.
+    pub serving: &'a [(String, i64)],
+    pub snapshot: &'a RegistrySnapshot,
+    /// The ledger's unpriced models, empty where no ledger is built.
+    pub unpriced: &'a [UnpricedModel],
+    /// The wall's `reset` by account id, empty where no usage service is built.
+    pub wall_resets: &'a HashMap<&'a str, serde_json::Value>,
+}
+
 /// Every condition the router can tell about now: a series for every subject the kind applies to, holding or clear, so
 /// a cleared condition reads 0 on the scrape rather than vanishing. The metrics listener and the admin route read this
-/// one function, so a scrape and the dashboard never disagree. The caller reads the registry's `accounts` with their
-/// `refresh_facts` and their extras, the parked rows, the router's `snapshot` and writer flag, the usage service's
-/// `polls` and `wall_resets` and the `serving` pools before it takes the reader's state, and a read that fails fails
-/// the whole answer, since a series answered without its evidence could clear a real alarm. `accounts` pairs each
-/// account with those extras, whose stored limit resets `limit_reset_ending` and the wall's `reset` read and whose
-/// state instants date the two account states and the `feature_account_unavailable` of an account that is not ready,
-/// `blocks` holds those resets parsed, and `resets` carries the warning's days. `serving` names each held pool, with
-/// the `since` that its entry carried, where the router read a member eligible, and the pass clears each whose entry
-/// still carries it. `polls` and `wall_resets` are empty where no usage service is built.
-/// `ledger` carries the parked rows, the fold's routing conditions and, by pool and key, the expiries between turns of
-/// the 24 whole hours before the current hour and the current hour so far. It is `None` where no ledger is built, and
-/// none of `ledger_record_parked`, `meter_drift`, the four routing conditions (`wall_reached`, `destination_spent`,
-/// `shed_no_runway` and `slowed_long`) and `expired_between_turns` then has a series. Where one is built,
-/// `destination_spent` stops holding once a `window_cleared` followed its spent window. `pairs` is `None` where no
-/// listener is built, and neither certificate kind then has a series. `feature_ca` is `None` on a router without the
-/// feature listener, and `features.ca` then has no series. `pairing_expiring` has a series for an OAuth account whose
-/// credential holds a refresh token end and for no other account. `feature_account_unavailable` has a series for each
-/// OAuth account, since a selection names no other. `unpriced` is the ledger's map, empty where no ledger is built.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn conditions(
-    state: &mut ReaderState,
-    accounts: &[(AccountRow, AccountExtras)],
-    refresh_facts: &HashMap<String, RefreshHistory>,
-    resets: &ResetFacts,
-    snapshot: &RegistrySnapshot,
-    routing_degraded: bool,
-    serving: &[(String, i64)],
-    ledger_degraded: bool,
-    ledger: Option<&LedgerFacts>,
-    unpriced: &[UnpricedModel],
-    pairs: Option<&[PairFacts]>,
-    feature_ca: Option<&FeatureCaFacts>,
-    blocks: &HashMap<&str, LimitResets>,
-    polls: &HashMap<&str, PollStatus>,
-    wall_resets: &HashMap<&str, serde_json::Value>,
-    keepalive: &EngineStanding,
-    now: i64,
-) -> Result<Vec<Condition>, AttentionError> {
+/// one function, so a scrape and the dashboard never disagree. The caller makes each read that can wait or fail before
+/// it takes the reader's state, and a read that fails fails the whole answer, since a series answered without its
+/// evidence could clear a real alarm. Where a ledger is built, `destination_spent` stops holding once a
+/// `window_cleared` followed its spent window. `pairing_expiring` has a series for an OAuth account whose credential
+/// holds a refresh token end and for no other account. `feature_account_unavailable` has a series for each OAuth
+/// account, since a selection names no other.
+pub(crate) fn conditions(state: &mut ReaderState, reads: &Reads<'_>, now: i64) -> Vec<Condition> {
+    let Reads {
+        accounts,
+        blocks,
+        feature_ca,
+        keepalive,
+        ledger,
+        ledger_degraded,
+        pairs,
+        polls,
+        refresh_facts,
+        resets,
+        routing_degraded,
+        serving,
+        snapshot,
+        unpriced,
+        wall_resets,
+    } = *reads;
     let pools_of = account_pools(snapshot);
     let selections_of = feature_selections(snapshot);
     let mut out = Vec::new();
@@ -1086,7 +1106,7 @@ pub(crate) fn conditions(
     // A cleared condition and one whose subject this read no longer lists lose their first-seen time, so the next
     // holding read dates it afresh.
     state.state_since.retain(|entry, _| seen.contains(entry));
-    Ok(out)
+    out
 }
 
 /// Since when an unused reset of the block ends within the warning's days, `None` while none does, and the item's
