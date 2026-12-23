@@ -132,7 +132,7 @@ named before any other fault of a condition.
 | --- | --- | --- |
 | `agent_type` | The `x-claude-code-agent-type` hint, absent where the request carries none or its value is not 1 to 256 bytes of ASCII letters, digits and `-./:_` | `absent`, `equals`, `matches` |
 | `body` | The value at a path into the parsed body, the grammar below | `absent`, `equals`, `gt`, `lt`, `matches`, `present` |
-| `client` | The client class read off the user agent, `claude-code/<entrypoint>` or `other` ([Clients](routing.md#clients)) | `equals`, `matches` |
+| `client` | The client class read off the user agent, `claude-code/<entrypoint>` or `other` ([Clients](routing.md#clients)). A condition on `other` matches no request that travels, since the router refuses such a client with `client_not_allowed` ahead of each guardrail | `equals`, `matches` |
 | `header` | The header `name` names, read from each line that the request carries under that name. A line whose value is not UTF-8 is skipped. A UTF-8 value outside visible ASCII reads as its text, except on a request with a chunked body or with a head of more than 64 lines or 64 KiB and on each later request of its connection, where the line is skipped and the relay forwards the request without it. `present` holds where one line stands and `absent` where none does, and `equals` and `matches` hold where one line's value passes | `absent`, `equals`, `matches`, `present` |
 | `kind` | `inference` or `count_tokens` | `equals` |
 | `message` | The text blocks of the entries a selector picks out of `messages`, the selectors below | `matches` |
@@ -142,12 +142,12 @@ named before any other fault of a condition.
 
 `equals` compares bytes, case-sensitive, so a case-insensitive match is `matches` with `(?i)`. `absent` holds where the
 subject reads nothing and `present` where it reads anything. `matches` runs the pattern as an unanchored search, so a
-pattern that means the start of the text anchors itself with `^`. A `header` condition's `name` is lowercased when it is
-saved and must be a header token, 1 to 128 bytes of letters, digits and the punctuation ``!#$%&'*+.^_`|~-``, since a
-name outside that set can never arrive. A `kind` condition compares against one of its two words, which the dialog
-offers as Inference and Count tokens. The agent type, the request class and the user agent take one value: a request
-that carries one of them on more than one line, or with a value that is not visible ASCII, is refused and never travels
-([the required set](client.md#the-required-set)).
+pattern that means the start of the text anchors itself with `^`. A `header` condition's `name` is stored as written and
+matched without regard to case, and it must be a header token, 1 to 128 bytes of letters, digits and the punctuation
+``!#$%&'*+.^_`|~-``, since a name outside that set can never arrive. A `kind` condition compares against one of its two
+words, which the dialog offers as Inference and Count tokens. The agent type, the request class and the user agent take
+one value: a request that carries one of them on more than one line, or with a value that is not visible ASCII, is
+refused and never travels ([the required set](client.md#the-required-set)).
 
 A body path is a member name followed by any number of segments, each a `.` and a member name or an index in brackets:
 `tools`, `max_tokens`, `metadata.user_id`, `system[0].text`, `messages[-1].role`, `tools[*].name`,
