@@ -188,18 +188,8 @@ impl Relay {
                 ctx.answers();
                 self.commit_reports(&ctx, &head, first_event.is_some(), arrived)
                     .await;
-                // Built once and moved into whichever branch below commits: a JSON answer and a streamed one
-                // both reach the caller through `stream()`, so both parse for a message id the same way.
-                let on_message_id = self.message_id_hook(&ctx);
                 // Sent where the answer ends, the only place its usage is known.
                 let renewal = self.renewal(&ctx);
-                let (prefix, held, on_error) = match held {
-                    None => (Bytes::new(), None, None),
-                    Some(Held { bytes, inspect, .. }) => {
-                        let on_error = self.error_hook(&ctx, &head, reading);
-                        (bytes, Some(inspect), Some(on_error))
-                    }
-                };
                 let responded = match (decoded, reader) {
                     (Some(decoded), None) => {
                         let guards = ctx.guards();
@@ -216,7 +206,15 @@ impl Relay {
                     // A body cut at the bound goes out from the prefix the drain read, a held stream from its held
                     // bytes, and the reader produces the rest.
                     (_, reader) => {
-                        let affinity = self.affinity(&ctx);
+                        let affinity = (head.status == 200).then(|| self.affinity(&ctx)).flatten();
+                        let on_message_id = self.message_id_hook(&ctx);
+                        let (prefix, held, on_error) = match held {
+                            None => (Bytes::new(), None, None),
+                            Some(Held { bytes, inspect, .. }) => {
+                                let on_error = self.error_hook(&ctx, &head, reading);
+                                (bytes, Some(inspect), Some(on_error))
+                            }
+                        };
                         let guards = ctx.guards();
                         self.stream(Forward {
                             affinity,

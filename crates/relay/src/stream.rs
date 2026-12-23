@@ -704,7 +704,7 @@ impl Publish {
         let ttfc_ms = self
             .first_content_at
             .map(|at| at - self.outcome.received_at);
-        let usage = (!self.usage.is_empty()).then(|| self.usage.clone());
+        let usage = Some(std::mem::take(&mut self.usage)).filter(|usage| !usage.is_empty());
         if let Some(renewal) = self.renewal.take() {
             renewal.send(
                 (self.clock)(),
@@ -739,8 +739,8 @@ impl Publish {
                 Completion {
                     end: outcome,
                     interruption,
-                    message_id: self.message_id.clone(),
-                    response: self.response.clone(),
+                    message_id: self.message_id,
+                    response: self.response,
                     response_bytes: Some(self.bytes),
                     response_chunks: Some(self.index),
                     skipped_events: skipped,
