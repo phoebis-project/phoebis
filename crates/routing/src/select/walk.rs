@@ -251,14 +251,12 @@ fn steps(
     turn: Option<&JudgedTurn>,
     rng: &mut impl Rng,
 ) -> ControlFlow<SelectResult, SelectResult> {
-    let (pin_step, mut own) = walk.read_pin();
+    let (pin_step, own) = walk.read_pin();
     let eligible = walk.eligible_set(&pin_step, &own);
-    let Directed {
-        bound,
-        bound_to,
-        to: directed,
-    } = walk.directed_of(&pin_step, &own, &eligible, turn);
+    let directed = walk.directed_of(&pin_step, &own, &eligible, turn);
     walk.probe_answer(&own, &eligible)?;
+    let mut own = walk.bound_request(&pin_step, own, &eligible, &directed)?;
+    let directed = directed.to;
     let Walk {
         snapshot,
         pool,
@@ -273,128 +271,6 @@ fn steps(
     let state = &mut *walk.state;
     let rec = &mut *walk.rec;
     let writes = &mut *walk.writes;
-
-    // Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve, but
-    // a request that `spent_fence` refuses for that account's allowance or at a line gets that answer, and a request
-    // bound by web search results or advisor results alone on an account that a line closes goes on with the pin to
-    // step 4. Where that account cannot serve, a request of the hold class gets the account's own answer, and a
-    // request bound by web search results or advisor results alone waits for it only where the wait ends while the pin
-    // still stands, else it goes on as a portable request with that pin does. The client's classifier call holds no
-    // pin, so it goes where the direction read above or the placement sends it.
-    let mut handed_on = false;
-    if let (
-        false,
-        Some(LivePin {
-            row: current,
-            key: current_key,
-            warmth,
-        }),
-    ) = (request.portability.is_portable(), own.live())
-    {
-        if let Some(candidate) = candidate_in(&eligible.set, &current.account_id) {
-            let pinned_close =
-                eligible.closed_of(state, snapshot, pool, request, &current.account_id);
-            // Ahead of the read below, which writes the account's entry, so a refused turn writes no entry of the
-            // account.
-            if let Some(exhaustion) = spent_fence(
-                state,
-                snapshot,
-                pool,
-                request,
-                &current.account_id,
-                window,
-                pinned_close,
-                rec,
-            ) {
-                return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
-            }
-            // A request bound by web search results or advisor results alone on an account that a line closes to it
-            // goes on to the spent rule with its pin, as one whose account cannot serve goes on below, so it can move
-            // at the price of its results. A request that reads no line renews: a fast one handed on would meet the
-            // drain and shed rules, which skip a count, a probe and a bound follower alone.
-            let closed = request.portability == Portability::Release
-                && pool.shedding.migrate_when_spent
-                && pinned_close.is_some();
-            if !closed {
-                // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read
-                // writes the account's entry and can open its slowed span.
-                if !(request.count || request.probe.is_some() || pin_step.follows_bound) {
-                    rec.slow_down =
-                        slow_down_read(state, snapshot, pool, &current.account_id, request.now);
-                }
-                // Step 1 read the pace before the read above could drop its deadline at a passed reset.
-                rec.restamp_slow_down(state, current_key, request.now);
-                if let Some(hold) =
-                    renewal_hold(state, snapshot, pool, request, current, current_key, rec)
-                {
-                    return ControlFlow::Break(SelectResult::Held(hold));
-                }
-                rec.step("bound", "renewed", vec![account_fact(&current.account_id)]);
-                return ControlFlow::Break(SelectResult::Selected(renew(
-                    state,
-                    snapshot,
-                    pool,
-                    current,
-                    current_key,
-                    candidate,
-                    request,
-                    *warmth,
-                    pin_step.previous_account.as_deref(),
-                    writes,
-                    rec,
-                )));
-            }
-            rec.step("bound", "passed", vec![account_fact(&current.account_id)]);
-        } else {
-            let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
-            // An account that the request's candidates no longer hold serves no request of this key when its cooldown
-            // ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the account itself.
-            let end = if pin_step.serves {
-                own.as_ref().and_then(Obstacle::until)
-            } else {
-                None
-            };
-            let expires_at = current.last_used_at.saturating_add(ttl_ms);
-            // A fenced request renews no pin, so a wait that reaches the pin's idle expiry ends in a free placement
-            // anyway. A probe warms the pin that it was sent for, so it never leaves that pin's account.
-            let waits = request.portability == Portability::Hold
-                || request.probe.is_some()
-                || end.is_some_and(|end| end < expires_at);
-            if waits {
-                let exhaustion = fenced(request, &current.account_id, own, rec);
-                return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
-            }
-            let mut facts = vec![account_fact(&current.account_id)];
-            facts.extend(end.map(|end| Fact::int("deadline", end).unit("time")));
-            facts.push(Fact::int("expires_at", expires_at).unit("time"));
-            rec.step("bound", "passed", facts);
-            handed_on = !pin_step.serves;
-        }
-    }
-    // A released pin whose account left the request's pool is handed on as step 1 hands on a portable request's row
-    // that its pool left behind: no move rule runs for an account outside the pool, and the placement replaces the
-    // row. The record keeps `live` on its pin step, since the pin was live when step 1 read it.
-    if handed_on {
-        own = pin_step.own_key.clone().map_or(Own::None, Own::Stale);
-    }
-    // Past the idle expiry or a release at a client error the account that holds the state answers for a bound request
-    // as a live pin's account does above: with its own obstacle outside the eligible set, and with the spent window's
-    // or the line's answer inside it where `spent_fence` refuses the request. The row or the record stays, so the bind
-    // keeps its start at the pin's last use.
-    if let Some(account_id) = bound {
-        let exhaustion = if bound_to.is_none() {
-            let own = own_obstacle(state, snapshot, pool, request, account_id);
-            Some(fenced(request, account_id, own, rec))
-        } else {
-            let closed = eligible.closed_of(state, snapshot, pool, request, account_id);
-            spent_fence(
-                state, snapshot, pool, request, account_id, window, closed, rec,
-            )
-        };
-        if let Some(exhaustion) = exhaustion {
-            return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
-        }
-    }
     let PinStep {
         follows_bound,
         lapsed,
@@ -1933,6 +1809,148 @@ impl<'a> Walk<'a, '_> {
         }
         rec.step("probe", "passed", facts);
         ControlFlow::Continue(())
+    }
+
+    /// Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve, but
+    /// a request that `spent_fence` refuses for that account's allowance or at a line gets that answer, and a request
+    /// bound by web search results or advisor results alone on an account that a line closes goes on with the pin to
+    /// step 4. Where that account cannot serve, a request of the hold class gets the account's own answer, and a
+    /// request bound by web search results or advisor results alone waits for it only where the wait ends while the pin
+    /// still stands, else it goes on as a portable request with that pin does. The client's classifier call holds no
+    /// pin, so it goes where the direction that `directed_of` read or the placement sends it.
+    fn bound_request(
+        &mut self,
+        pin_step: &PinStep,
+        mut own: Own,
+        eligible: &Eligible<'a>,
+        directed: &Directed<'a, '_>,
+    ) -> ControlFlow<SelectResult, Own> {
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            ttl_ms,
+            window,
+            ..
+        } = *self;
+        let state = &mut *self.state;
+        let rec = &mut *self.rec;
+        let writes = &mut *self.writes;
+        let mut handed_on = false;
+        if let (
+            false,
+            Some(LivePin {
+                row: current,
+                key: current_key,
+                warmth,
+            }),
+        ) = (request.portability.is_portable(), own.live())
+        {
+            if let Some(candidate) = candidate_in(&eligible.set, &current.account_id) {
+                let pinned_close =
+                    eligible.closed_of(state, snapshot, pool, request, &current.account_id);
+                // Ahead of the read below, which writes the account's entry, so a refused turn writes no entry of the
+                // account.
+                if let Some(exhaustion) = spent_fence(
+                    state,
+                    snapshot,
+                    pool,
+                    request,
+                    &current.account_id,
+                    window,
+                    pinned_close,
+                    rec,
+                ) {
+                    return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
+                }
+                // A request bound by web search results or advisor results alone on an account that a line closes to it
+                // goes on to the spent rule with its pin, as one whose account cannot serve goes on below, so it can move
+                // at the price of its results. A request that reads no line renews: a fast one handed on would meet the
+                // drain and shed rules, which skip a count, a probe and a bound follower alone.
+                let closed = request.portability == Portability::Release
+                    && pool.shedding.migrate_when_spent
+                    && pinned_close.is_some();
+                if !closed {
+                    // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read
+                    // writes the account's entry and can open its slowed span.
+                    if !(request.count || request.probe.is_some() || pin_step.follows_bound) {
+                        rec.slow_down =
+                            slow_down_read(state, snapshot, pool, &current.account_id, request.now);
+                    }
+                    // Step 1 read the pace before the read above could drop its deadline at a passed reset.
+                    rec.restamp_slow_down(state, current_key, request.now);
+                    if let Some(hold) =
+                        renewal_hold(state, snapshot, pool, request, current, current_key, rec)
+                    {
+                        return ControlFlow::Break(SelectResult::Held(hold));
+                    }
+                    rec.step("bound", "renewed", vec![account_fact(&current.account_id)]);
+                    return ControlFlow::Break(SelectResult::Selected(renew(
+                        state,
+                        snapshot,
+                        pool,
+                        current,
+                        current_key,
+                        candidate,
+                        request,
+                        *warmth,
+                        pin_step.previous_account.as_deref(),
+                        writes,
+                        rec,
+                    )));
+                }
+                rec.step("bound", "passed", vec![account_fact(&current.account_id)]);
+            } else {
+                let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
+                // An account that the request's candidates no longer hold serves no request of this key when its cooldown
+                // ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the account itself.
+                let end = if pin_step.serves {
+                    own.as_ref().and_then(Obstacle::until)
+                } else {
+                    None
+                };
+                let expires_at = current.last_used_at.saturating_add(ttl_ms);
+                // A fenced request renews no pin, so a wait that reaches the pin's idle expiry ends in a free placement
+                // anyway. A probe warms the pin that it was sent for, so it never leaves that pin's account.
+                let waits = request.portability == Portability::Hold
+                    || request.probe.is_some()
+                    || end.is_some_and(|end| end < expires_at);
+                if waits {
+                    let exhaustion = fenced(request, &current.account_id, own, rec);
+                    return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
+                }
+                let mut facts = vec![account_fact(&current.account_id)];
+                facts.extend(end.map(|end| Fact::int("deadline", end).unit("time")));
+                facts.push(Fact::int("expires_at", expires_at).unit("time"));
+                rec.step("bound", "passed", facts);
+                handed_on = !pin_step.serves;
+            }
+        }
+        // A released pin whose account left the request's pool is handed on as step 1 hands on a portable request's row
+        // that its pool left behind: no move rule runs for an account outside the pool, and the placement replaces the
+        // row. The record keeps `live` on its pin step, since the pin was live when step 1 read it.
+        if handed_on {
+            own = pin_step.own_key.clone().map_or(Own::None, Own::Stale);
+        }
+        // Past the idle expiry or a release at a client error the account that holds the state answers for a bound request
+        // as a live pin's account does above: with its own obstacle outside the eligible set, and with the spent window's
+        // or the line's answer inside it where `spent_fence` refuses the request. The row or the record stays, so the bind
+        // keeps its start at the pin's last use.
+        if let Some(account_id) = directed.bound {
+            let exhaustion = if directed.bound_to.is_none() {
+                let own = own_obstacle(state, snapshot, pool, request, account_id);
+                Some(fenced(request, account_id, own, rec))
+            } else {
+                let closed = eligible.closed_of(state, snapshot, pool, request, account_id);
+                spent_fence(
+                    state, snapshot, pool, request, account_id, window, closed, rec,
+                )
+            };
+            if let Some(exhaustion) = exhaustion {
+                return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
+            }
+        }
+        ControlFlow::Continue(own)
     }
 }
 
