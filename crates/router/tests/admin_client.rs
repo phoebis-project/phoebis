@@ -534,7 +534,7 @@ async fn a_stalled_body_ends_the_call_at_the_deadline() {
     let error = refused(client.expect(Method::GET, "/admin/system", None).await);
     let returned = Instant::now();
     let line = error.to_string();
-    assert!(matches!(error, ClientError::Transport { .. }), "{line}");
+    assert!(matches!(error, ClientError::TimedOut { .. }), "{line}");
     assert!(
         line.starts_with(&format!(
             "the admin listener did not answer on http://127.0.0.1:{port}: "

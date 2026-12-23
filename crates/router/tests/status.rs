@@ -383,10 +383,10 @@ async fn the_url_and_the_secret_variable_stand_in_for_the_file_and_skip_the_prob
     running.stop().await;
 }
 
-/// The paused clock advances to the next deadline whenever the runtime waits on nothing else, so the six deadlines
-/// pass at once in wall time while the test clock reads their sum.
+/// The paused clock advances to the next deadline whenever the runtime waits on nothing else, so each deadline that a
+/// read waits out passes at once in wall time and the test clock reads their sum.
 #[tokio::test(start_paused = true)]
-async fn a_route_that_never_answers_ends_each_read_at_the_deadline() {
+async fn a_listener_that_never_answers_is_asked_once_and_named_in_every_read() {
     // Bound and never accepted: the kernel completes the connection and takes the request, and no answer comes.
     let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = silent.local_addr().unwrap().port();
@@ -425,8 +425,8 @@ async fn a_route_that_never_answers_ends_each_read_at_the_deadline() {
     }
     assert!(reads.health.is_none());
     assert!(
-        spent >= Duration::from_secs(12) && spent < Duration::from_secs(13),
-        "six reads at the client's two seconds each: {spent:?}"
+        spent >= Duration::from_secs(2) && spent < Duration::from_secs(3),
+        "six reads wait the client's two seconds once: {spent:?}"
     );
     assert_eq!(status::exit_code(&reads), 1);
     drop(silent);

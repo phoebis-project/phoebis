@@ -80,6 +80,10 @@ the first release, 0.1.0.
   and SIGTERM ([Commands](installation.md#commands)). The releases up to 0.5.3 end at once on it and lose the ledger's
   queued rows and the last save of the session state. A router started with the signal ignored, as under `nohup`,
   keeps running, as before.
+- `phoebis status` waits one `--timeout` on a router that accepts the connection and does not answer, 10 seconds by
+  default ([Commands](installation.md#commands)). The first read that runs into the deadline ends the calls, and each
+  read behind it prints the same line. The releases up to 0.5.3 wait the deadline for each of the six reads, a minute
+  by default.
 
 ## 0.5.3
 

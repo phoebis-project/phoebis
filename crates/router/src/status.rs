@@ -107,7 +107,7 @@ pub async fn read(client: &AdminClient, proxy: Option<(SocketAddr, bool)>) -> Re
     let admin = async {
         let mut reader = Reader {
             client,
-            refused: None,
+            settled: None,
         };
         let system = reader.get("/admin/system").await;
         let attention = reader.get("/admin/attention").await;
@@ -133,16 +133,17 @@ pub async fn read(client: &AdminClient, proxy: Option<(SocketAddr, bool)>) -> Re
 /// The six GETs one after another, each under the client's deadline.
 struct Reader<'a> {
     client: &'a AdminClient,
-    /// The line of a refused secret or a throttled login, once one answers. The admin listener counts every refused
-    /// bearer as a failed login and refuses every login after five in a minute, so the reads after a refusal print
-    /// its line rather than send the bearer again: one run with a stale secret spends one failure, not five.
-    refused: Option<String>,
+    /// The line of the first read that met a refused secret, a throttled login or the client's deadline, which the
+    /// reads after it print rather than call again. The admin listener counts every refused bearer as a failed login
+    /// and refuses every login after five in a minute, so one run with a stale secret spends one failure, not five.
+    /// Behind a deadline, each later read would wait the same deadline again.
+    settled: Option<String>,
 }
 
 impl Reader<'_> {
     /// One GET's answer, or the one line its section prints in its place.
     async fn get(&mut self, path: &str) -> Result<Value, String> {
-        if let Some(line) = &self.refused {
+        if let Some(line) = &self.settled {
             return Err(line.clone());
         }
         match self.client.expect(Method::GET, path, None).await {
@@ -151,9 +152,11 @@ impl Reader<'_> {
                 let line = error.to_string();
                 if matches!(
                     error,
-                    ClientError::Refused401 | ClientError::Refused { status: 429, .. }
+                    ClientError::Refused401
+                        | ClientError::Refused { status: 429, .. }
+                        | ClientError::TimedOut { .. }
                 ) {
-                    self.refused = Some(line.clone());
+                    self.settled = Some(line.clone());
                 }
                 Err(line)
             }

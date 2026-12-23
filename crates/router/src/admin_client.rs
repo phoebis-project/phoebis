@@ -70,6 +70,11 @@ pub enum ClientError {
     /// The listener answered, with a body that is not JSON: something other than the admin API holds the address.
     #[error("{url}: answered {status} with a body that is not JSON")]
     NotJson { url: String, status: u16 },
+    /// The call ran into the client's deadline: the listener accepted it, or the network dropped it, and no answer came.
+    #[error(
+        "the admin listener did not answer on {url}: the call did not finish within {timeout:?}"
+    )]
+    TimedOut { url: String, timeout: Duration },
     #[error("the admin listener did not answer on {url}: {reason}")]
     Transport { url: String, reason: String },
     /// `--url` names more than a listener's base, or no listener.
@@ -177,10 +182,6 @@ impl AdminClient {
             .trim_start_matches('[')
             .trim_end_matches(']');
         let port = self.base.port_u16().unwrap_or(if https { 443 } else { 80 });
-        let transport = |reason: String| ClientError::Transport {
-            url: self.url(),
-            reason,
-        };
 
         // The connection's driver task, kept so the deadline and not the peer decides when the connection ends.
         let mut driver: Option<tokio::task::JoinHandle<hyper::Result<()>>> = None;
@@ -229,12 +230,17 @@ impl AdminClient {
         }
         let (status, bytes) = match outcome {
             Err(_) => {
-                return Err(transport(format!(
-                    "the call did not finish within {:?}",
-                    self.timeout
-                )))
+                return Err(ClientError::TimedOut {
+                    url: self.url(),
+                    timeout: self.timeout,
+                })
             }
-            Ok(Err(Failure(reason))) => return Err(transport(reason)),
+            Ok(Err(Failure(reason))) => {
+                return Err(ClientError::Transport {
+                    url: self.url(),
+                    reason,
+                })
+            }
             Ok(Ok(answer)) => answer,
         };
         let body = if bytes.is_empty() {

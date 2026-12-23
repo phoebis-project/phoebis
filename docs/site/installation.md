@@ -386,8 +386,9 @@ file is the container's.
 `status` probes the proxy listener as `health` does, reads the admin API with each call under the `--timeout` deadline,
 and prints one screen of readiness, pools, accounts and live pins, or one JSON object with `--json`:
 [Is it up?](operations.md#is-it-up) shows the screen, reads it line by line and gives the exit codes. After a refused
-secret or a throttled login the reads that follow print its line without calling again, so a run with a wrong secret
-counts one failed login toward the throttle ([admin](#admin)).
+secret, a throttled login or a call that ran into the deadline, the reads that follow print its line without calling
+again, so a run with a wrong secret counts one failed login toward the throttle ([admin](#admin)), and a run against a
+router that hangs waits one `--timeout`.
 
 The commands that call the admin API, `status` and `tls reload`, send the admin secret as `Authorization: Bearer`, one
 connection per call, and share five flags:
