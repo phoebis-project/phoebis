@@ -411,7 +411,8 @@ struct Narrowed<'a> {
     /// The fit reads that the `no_fit` partition keeps of the candidates that fit, empty for a move, whose reads stay
     /// in `Moved::rule`. `choose` reads them for a failed-over request, never for a fresh session.
     reads: Vec<(String, FitRead)>,
-    /// No candidate that the lines' partitions left stands under its cap.
+    /// No candidate that the lines' partitions left stands under its cap. No cap holds a token count, so this is false
+    /// for one with a candidate left.
     held: bool,
     creates: bool,
     replaces_row: bool,
