@@ -8492,7 +8492,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       'Max idle (s)',
       "The idle window of the main conversation. 0 is the recipe's break-even, and a value above the break-even runs as set.",
       'Max parked (s)',
-      "How long a park on a background command or a subagent is probed. Off is the recipe's break-even.",
+      "How long a park on a background command or a subagent is probed, and how long a busy subagent is probed from its last real request. Off is the recipe's break-even.",
       'Scheduled horizon (s)',
       "A park on a scheduled wakeup is probed while the wake is at most this far away. Off is the recipe's break-even.",
     ]);

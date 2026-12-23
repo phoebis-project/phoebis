@@ -2375,7 +2375,8 @@ function PoolDialog({
                 input={{ min: KEEPALIVE_BOUNDS.maxParkedSeconds.min, max: KEEPALIVE_BOUNDS.maxParkedSeconds.max, value: form.maxParkedSeconds, onNumber: (v) => set('maxParkedSeconds', v), 'aria-label': KEEPALIVE_FIELD_LABELS.maxParkedSeconds, 'aria-invalid': invalid(KEEPALIVE_FIELD_LABELS.maxParkedSeconds) }}
                 hint={
                   <>
-                    How long a park on a background command or a subagent is probed. Off is the recipe&apos;s break-even.
+                    How long a park on a background command or a subagent is probed, and how long a busy subagent is probed
+                    from its last real request. Off is the recipe&apos;s break-even.
                     {resolved && !form.maxParkedOn && <BreakEvenNote lead="Break-even:" range={resolved.breakEvenSeconds} />}
                     {parkedCapped && <BreakEvenNote lead="Capped at the break-even," range={parkedCapped} />}
                   </>
