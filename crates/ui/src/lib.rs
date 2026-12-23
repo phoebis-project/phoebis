@@ -28,7 +28,7 @@ const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const NO_STORE: &str = "no-store";
 
 /// The API reference page's directory: the page at it and at its index, a JSON 404 for anything else under it.
-pub const REFERENCE_PATH: &str = "/api-reference";
+const REFERENCE_PATH: &str = "/api-reference";
 
 /// The comment the placeholder page carries and a built bundle never does, in one file the build script includes too.
 #[path = "../placeholder_mark.rs"]
