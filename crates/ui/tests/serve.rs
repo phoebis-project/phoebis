@@ -41,7 +41,6 @@ async fn send(method: &str, path: &str) -> (StatusCode, axum::http::HeaderMap, S
     (status, headers, body)
 }
 
-/// The path of the first script under `/assets/` that a served page names.
 fn first_script(page: &str) -> Option<&str> {
     page.split('"')
         .find(|value| value.starts_with("/assets/") && value.ends_with(".js"))
