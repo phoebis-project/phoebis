@@ -1956,7 +1956,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const records = await decisionsOf(s);
     const from = iso(Math.min(...s.requests.map((r) => Date.parse(r.at))) - HOUR);
     // Each wait and each selection past the bound holds on the member that the engine's `choose` takes among the
-    // members that the fit ladder keeps (`run` in crates/routing/src/select.rs): the fitting ones ahead of a least-bad
+    // members that the fit ladder keeps (`run` in crates/routing/src/select/walk.rs): the fitting ones ahead of a least-bad
     // one, then the best tier, then under Pace the best score of the pick. A member whose 5-hour reading stands over
     // the pool's ceiling of 0.75 reads least bad, secondary's 0.80 at 14:30Z and nightly's 0.77 at 03:40Z, so each is
     // passed over after overflow, which fits alone in tier 2/1/0. The wait of req_77634945-72b holds on nightly, whose

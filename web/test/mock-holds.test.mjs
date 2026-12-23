@@ -99,7 +99,7 @@ test('a drawn renewal of a compacted turn reads its pin cold and stamps it', asy
 
 // In UTC this minute draws two renewals of one main pin on secondary: an auxiliary call at 17:12:08.956, which leaves
 // the pin untouched, and a main turn behind it at another effort than the call's. The router's `renew`
-// (crates/routing/src/select.rs) moves the refresh and the lane only where it stamps the refresh, so the turn reads
+// (crates/routing/src/select/walk.rs) moves the refresh and the lane only where it stamps the refresh, so the turn reads
 // both as the request before the call wrote them.
 test('a renewal behind an untouched one reads the refresh and the lane of the request before both', async () => {
   const api = new (await storyAt('2026-09-16T07:30:00Z')).MockApi();
