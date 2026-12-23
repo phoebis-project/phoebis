@@ -1285,17 +1285,28 @@ impl Inner {
         );
     }
 
-    // A failed bookkeeping write must not mask why the refresh failed: the class is what the caller acts
-    // on, and the next refresh derives the same state again from the store.
+    // A failed bookkeeping write must not mask why the refresh failed, since the class is what the caller acts on, so
+    // the log alone names it. The row it leaves open costs the account a pairing: each later refresh of the process
+    // reads the attempt as in flight and serves the stored token to its expiry, and the account then answers
+    // quarantined until it is paired again. A restart marks such an account too, since the row stands with no outcome.
     fn resolve(&self, attempt: u64, incarnation: u64, outcome: AttemptOutcome) {
         tracing::debug!(
             outcome = outcome.word(),
             detail = outcome.detail(),
             "refresh attempt resolved"
         );
-        let _ = self
+        match self
             .store
-            .resolve_refresh_attempt(attempt, incarnation, outcome);
+            .resolve_refresh_attempt(attempt, incarnation, outcome)
+        {
+            // The slot moved or the account was deleted while the refresh ran, and a delete removes the open attempts.
+            Ok(_) | Err(StoreError::Stale | StoreError::AttemptNotFound(_)) => {}
+            Err(error) => tracing::warn!(
+                attempt,
+                %error,
+                "a refresh attempt could not be settled in the registry"
+            ),
+        }
     }
 
     /// Asks for re-pairing, unless the slot moved on: a verdict about credentials that a disconnect threw

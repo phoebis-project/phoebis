@@ -24,6 +24,10 @@ the first release, 0.1.0.
   `reauth_required`. The same holds for an answer that the router could not read or could not store. The releases up to
   0.5.3 mark such an account `reauth_required` at the start. A refresh still in flight as the process stopped marks its
   account as before.
+- The log names a registry write that fails as a token refresh settles its attempt, on a full disk for example. The
+  `warn` line `a refresh attempt could not be settled in the registry` holds the attempt's id as `attempt` and the error
+  as `error`. The account then serves its stored token to the token's expiry and needs a new pairing behind it, as in
+  the releases up to 0.5.3, which write no line for the failed write.
 
 ## 0.5.3
 
