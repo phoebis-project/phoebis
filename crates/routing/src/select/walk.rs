@@ -253,16 +253,12 @@ fn steps(
 ) -> ControlFlow<SelectResult, SelectResult> {
     let (pin_step, mut own) = walk.read_pin();
     let eligible = walk.eligible_set(&pin_step, &own);
-    let PinStep {
-        follows_bound,
-        lapsed,
-        lapsed_holder,
-        own_key,
-        pinned_account,
-        previous_account,
-        row_size,
-        serves,
-    } = pin_step;
+    let Directed {
+        bound,
+        bound_to,
+        to: directed,
+    } = walk.directed_of(&pin_step, &own, &eligible, turn);
+    walk.probe_answer(&own, &eligible)?;
     let Walk {
         snapshot,
         pool,
@@ -277,127 +273,6 @@ fn steps(
     let state = &mut *walk.state;
     let rec = &mut *walk.rec;
     let writes = &mut *walk.writes;
-
-    // A request of the hold class whose session's pin expired for idleness or a client error released it stays bound to
-    // the account that holds the state it references, for as long as the idle row or the lapsed agent's record stands,
-    // the pin's last use lies inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no measure shows a second
-    // account resolving a file or a container, so no other is tried. `bound_to` is that account's candidate in the
-    // eligible set. An account outside it fences the request below, and so does one in it that `spent_fence` refuses
-    // for its allowance.
-    let bound = lapsed_holder
-        .as_ref()
-        .filter(|_| request.portability == Portability::Hold)
-        .map(|holder| holder.account_id.as_str());
-    let bound_to = bound.and_then(|account_id| candidate_in(&eligible.set, account_id));
-    let credit_unread = request.count
-        || request.probe.is_some()
-        || follows_bound
-        || !request.portability.is_portable();
-    // A fallback credit token is good on the organization that issued it alone, so the body carrying one goes to that
-    // account ahead of the moves and the strategy, which would place it where the upstream refuses the token. The
-    // client's classifier call goes ahead of the strategy the same way, to the account its judged turn ended on, where
-    // the upstream keeps it free, else to the account that turn's pin stands on now. A request of the hold class reads
-    // no credit and a classifier call holds no session, so neither meets the bind above.
-    let credit = credit_candidate(
-        request,
-        credit_unread,
-        &eligible.set,
-        own.live().map(|live| live.row.account_id.as_str()),
-        state,
-        pool,
-    );
-    let judged = judged_candidate(state, snapshot, pool, request, turn, &eligible.set, window);
-    let directed = bound_to
-        .map(|c| (c, BOUND_REASON))
-        .or(credit.map(|c| (c, CREDIT_REASON)))
-        .or(judged.map(|(c, _)| (c, JUDGED_REASON)));
-    rec.directed = directed.map(|(_, reason)| reason);
-    if let Some(c) = credit {
-        rec.directed_placed(&c.account_id, request.classifier);
-    }
-    if request.classifier {
-        rec.direction = match (credit, judged) {
-            (Some(_), _) => None,
-            (None, Some((_, direction))) => Some(direction),
-            (None, None) => Some(PLACED_DIRECTION),
-        };
-    }
-
-    // A probe warms the pin it was sent for, so it never creates a pin or moves one onto a member no request asked
-    // for: a probe that finds no live pin, or a pinned member that cannot serve while a sibling could take it, answers
-    // that standing and places nothing. The keepalive reads the obstacle's name off the answer.
-    if let Some(holder) = &request.probe {
-        let answered = |rec: &mut Recorder, facts: Vec<Fact>, exhaustion: Exhaustion| {
-            rec.step("probe", "answered", facts);
-            SelectResult::Exhausted(exhaustion)
-        };
-        let Some(LivePin { row: current, .. }) = own.live() else {
-            let obstacle = PinnedObstacle::NoPin;
-            return ControlFlow::Break(answered(
-                rec,
-                vec![Fact::text("obstacle", obstacle.as_str())],
-                Exhaustion::Pinned { obstacle },
-            ));
-        };
-        // The gate read the pin a moment before this selection, so a request that moved it since meets the probe
-        // here: on another holder the probe would write its whole prompt cold.
-        if holder.account_id != current.account_id || holder.incarnation != current.incarnation {
-            let obstacle = PinnedObstacle::PinMoved;
-            return ControlFlow::Break(answered(
-                rec,
-                vec![Fact::text("obstacle", obstacle.as_str())],
-                Exhaustion::Pinned { obstacle },
-            ));
-        }
-        let mut facts = Vec::new();
-        let pinned = eligible
-            .obstacles
-            .iter()
-            .find(|(id, _)| id == &current.account_id);
-        let tried = request.attempted.contains(&current.account_id);
-        if let Some((_, o)) = pinned {
-            facts.push(Fact::text("obstacle", o.name()));
-        }
-        facts.push(Fact::bool("tried", tried));
-        // Every obstacle is named, so one added later fails to build here until it is given its answer to a probe.
-        let standing = match pinned.map(|(_, o)| o) {
-            // The window names the obstacle for the relay, which renders it on the wire as the overage claim.
-            Some(Obstacle::Budget { until, .. }) => {
-                let exhaustion = Exhaustion::Timed {
-                    deadline: *until,
-                    window: BUDGET_WINDOW.into(),
-                };
-                return ControlFlow::Break(answered(rec, facts, exhaustion));
-            }
-            // No wait clears these, so they answer untimed whatever the siblings hold, and the next real request
-            // moves the pin if it must. With the member's spend unknown no deadline dates the answer.
-            Some(Obstacle::BudgetUnknown) => Some(PinnedObstacle::BudgetUnknown),
-            Some(Obstacle::Ended) => Some(PinnedObstacle::SubscriptionEnded),
-            Some(Obstacle::Paused) => Some(PinnedObstacle::Operator),
-            // With no sibling to take the probe no pin could move, so the pool's own exhaustion is the truer answer,
-            // a cooldown's deadline among it.
-            Some(_) if eligible.set.is_empty() => None,
-            // A member this probe tried whose state moved since, as when the attempt's own mark reached the snapshot
-            // before this selection, is still the member the probe tried.
-            Some(Obstacle::Unready) if tried => Some(PinnedObstacle::Attempted),
-            Some(Obstacle::Attempted) => Some(PinnedObstacle::Attempted),
-            Some(Obstacle::Cooldown { until, .. }) => {
-                Some(PinnedObstacle::Cooldown { until: *until })
-            }
-            Some(Obstacle::Credits { .. }) => Some(PinnedObstacle::Credits),
-            Some(Obstacle::Deleted | Obstacle::Unready) => Some(PinnedObstacle::Operator),
-            Some(Obstacle::Overage { until }) => Some(PinnedObstacle::Overage { until: *until }),
-            Some(Obstacle::Spent { until, .. }) => Some(PinnedObstacle::Spent { until: *until }),
-            // A probe passes each line, so no line stands against its pinned member.
-            Some(Obstacle::Line { .. }) => None,
-            None => None,
-        };
-        if let Some(obstacle) = standing {
-            let exhaustion = Exhaustion::Pinned { obstacle };
-            return ControlFlow::Break(answered(rec, facts, exhaustion));
-        }
-        rec.step("probe", "passed", facts);
-    }
 
     // Step 3: a non-portable request is bound to the live pin it holds and renews it where its account can serve, but
     // a request that `spent_fence` refuses for that account's allowance or at a line gets that answer, and a request
@@ -443,7 +318,7 @@ fn steps(
             if !closed {
                 // As at step 4, a count, a probe and a request that follows a bound pin read nothing, since the read
                 // writes the account's entry and can open its slowed span.
-                if !(request.count || request.probe.is_some() || follows_bound) {
+                if !(request.count || request.probe.is_some() || pin_step.follows_bound) {
                     rec.slow_down =
                         slow_down_read(state, snapshot, pool, &current.account_id, request.now);
                 }
@@ -464,7 +339,7 @@ fn steps(
                     candidate,
                     request,
                     *warmth,
-                    previous_account.as_deref(),
+                    pin_step.previous_account.as_deref(),
                     writes,
                     rec,
                 )));
@@ -474,7 +349,7 @@ fn steps(
             let own = own_obstacle(state, snapshot, pool, request, &current.account_id);
             // An account that the request's candidates no longer hold serves no request of this key when its cooldown
             // ends, so its absence is an obstacle with no end, whatever `obstacle_on` reads for the account itself.
-            let end = if serves {
+            let end = if pin_step.serves {
                 own.as_ref().and_then(Obstacle::until)
             } else {
                 None
@@ -493,14 +368,14 @@ fn steps(
             facts.extend(end.map(|end| Fact::int("deadline", end).unit("time")));
             facts.push(Fact::int("expires_at", expires_at).unit("time"));
             rec.step("bound", "passed", facts);
-            handed_on = !serves;
+            handed_on = !pin_step.serves;
         }
     }
     // A released pin whose account left the request's pool is handed on as step 1 hands on a portable request's row
     // that its pool left behind: no move rule runs for an account outside the pool, and the placement replaces the
     // row. The record keeps `live` on its pin step, since the pin was live when step 1 read it.
     if handed_on {
-        own = own_key.clone().map_or(Own::None, Own::Stale);
+        own = pin_step.own_key.clone().map_or(Own::None, Own::Stale);
     }
     // Past the idle expiry or a release at a client error the account that holds the state answers for a bound request
     // as a live pin's account does above: with its own obstacle outside the eligible set, and with the spent window's
@@ -520,6 +395,15 @@ fn steps(
             return ControlFlow::Break(SelectResult::Exhausted(exhaustion));
         }
     }
+    let PinStep {
+        follows_bound,
+        lapsed,
+        own_key,
+        pinned_account,
+        previous_account,
+        row_size,
+        ..
+    } = pin_step;
     // Step 4: the moves, for a portable request with a live pin and for a request bound by web search results or
     // advisor results alone that step 3 sent on with its pin. A pin on an account past its saved end never reaches
     // them: step 5 releases it as it releases a cooled account's. A token count follows its pin: it creates no pin
@@ -1546,6 +1430,16 @@ impl Eligible<'_> {
     }
 }
 
+/// What directs a request ahead of the moves and the strategy.
+struct Directed<'a, 'p> {
+    /// The account that a lapsed pin binds a request of the hold class to.
+    bound: Option<&'p str>,
+    /// The candidate of `bound` in the eligible set.
+    bound_to: Option<&'a Candidate>,
+    /// The candidate that the bind, the credit or the judged turn places the request on, with the reason.
+    to: Option<(&'a Candidate, &'static str)>,
+}
+
 impl<'a> Walk<'a, '_> {
     /// Step 1: the pin, expired when idle past the TTL or when its account can no longer serve the model here. A
     /// non-portable request keeps a pin whose account left the pool, because no other account holds the state the
@@ -1888,6 +1782,157 @@ impl<'a> Walk<'a, '_> {
             standing,
         );
         eligible
+    }
+
+    /// The reads that direct a request ahead of the moves and the strategy.
+    fn directed_of<'p>(
+        &mut self,
+        pin_step: &'p PinStep,
+        own: &Own,
+        eligible: &Eligible<'a>,
+        turn: Option<&JudgedTurn>,
+    ) -> Directed<'a, 'p> {
+        let Walk {
+            snapshot,
+            pool,
+            request,
+            window,
+            ..
+        } = *self;
+        let state = &*self.state;
+        let rec = &mut *self.rec;
+        // A request of the hold class whose session's pin expired for idleness or a client error released it stays
+        // bound to the account that holds the state it references, for as long as the idle row or the lapsed agent's
+        // record stands, the pin's last use lies inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no
+        // measure shows a second account resolving a file or a container, so no other is tried. `bound_to` is that
+        // account's candidate in the eligible set. An account outside it fences the request ahead of step 4, and so
+        // does one in it that `spent_fence` refuses for its allowance.
+        let bound = pin_step
+            .lapsed_holder
+            .as_ref()
+            .filter(|_| request.portability == Portability::Hold)
+            .map(|holder| holder.account_id.as_str());
+        let bound_to = bound.and_then(|account_id| candidate_in(&eligible.set, account_id));
+        let credit_unread = request.count
+            || request.probe.is_some()
+            || pin_step.follows_bound
+            || !request.portability.is_portable();
+        // A fallback credit token is good on the organization that issued it alone, so the body carrying one goes to
+        // that account ahead of the moves and the strategy, which would place it where the upstream refuses the token.
+        // The client's classifier call goes ahead of the strategy the same way, to the account its judged turn ended
+        // on, where the upstream keeps it free, else to the account that turn's pin stands on now. A request of the
+        // hold class reads no credit and a classifier call holds no session, so neither meets the bind above.
+        let credit = credit_candidate(
+            request,
+            credit_unread,
+            &eligible.set,
+            own.live().map(|live| live.row.account_id.as_str()),
+            state,
+            pool,
+        );
+        let judged = judged_candidate(state, snapshot, pool, request, turn, &eligible.set, window);
+        let directed = bound_to
+            .map(|c| (c, BOUND_REASON))
+            .or(credit.map(|c| (c, CREDIT_REASON)))
+            .or(judged.map(|(c, _)| (c, JUDGED_REASON)));
+        rec.directed = directed.map(|(_, reason)| reason);
+        if let Some(c) = credit {
+            rec.directed_placed(&c.account_id, request.classifier);
+        }
+        if request.classifier {
+            rec.direction = match (credit, judged) {
+                (Some(_), _) => None,
+                (None, Some((_, direction))) => Some(direction),
+                (None, None) => Some(PLACED_DIRECTION),
+            };
+        }
+        Directed {
+            bound,
+            bound_to,
+            to: directed,
+        }
+    }
+
+    /// A probe warms the pin it was sent for, so it never creates a pin or moves one onto a member no request asked
+    /// for: a probe that finds no live pin, or a pinned member that cannot serve while a sibling could take it, answers
+    /// that standing and places nothing. The keepalive reads the obstacle's name off the answer.
+    fn probe_answer(&mut self, own: &Own, eligible: &Eligible<'a>) -> ControlFlow<SelectResult> {
+        let request = self.request;
+        let rec = &mut *self.rec;
+        let Some(holder) = &request.probe else {
+            return ControlFlow::Continue(());
+        };
+        let answered = |rec: &mut Recorder, facts: Vec<Fact>, exhaustion: Exhaustion| {
+            rec.step("probe", "answered", facts);
+            SelectResult::Exhausted(exhaustion)
+        };
+        let Some(LivePin { row: current, .. }) = own.live() else {
+            let obstacle = PinnedObstacle::NoPin;
+            return ControlFlow::Break(answered(
+                rec,
+                vec![Fact::text("obstacle", obstacle.as_str())],
+                Exhaustion::Pinned { obstacle },
+            ));
+        };
+        // The gate read the pin a moment before this selection, so a request that moved it since meets the probe
+        // here: on another holder the probe would write its whole prompt cold.
+        if holder.account_id != current.account_id || holder.incarnation != current.incarnation {
+            let obstacle = PinnedObstacle::PinMoved;
+            return ControlFlow::Break(answered(
+                rec,
+                vec![Fact::text("obstacle", obstacle.as_str())],
+                Exhaustion::Pinned { obstacle },
+            ));
+        }
+        let mut facts = Vec::new();
+        let pinned = eligible
+            .obstacles
+            .iter()
+            .find(|(id, _)| id == &current.account_id);
+        let tried = request.attempted.contains(&current.account_id);
+        if let Some((_, o)) = pinned {
+            facts.push(Fact::text("obstacle", o.name()));
+        }
+        facts.push(Fact::bool("tried", tried));
+        // Every obstacle is named, so one added later fails to build here until it is given its answer to a probe.
+        let standing = match pinned.map(|(_, o)| o) {
+            // The window names the obstacle for the relay, which renders it on the wire as the overage claim.
+            Some(Obstacle::Budget { until, .. }) => {
+                let exhaustion = Exhaustion::Timed {
+                    deadline: *until,
+                    window: BUDGET_WINDOW.into(),
+                };
+                return ControlFlow::Break(answered(rec, facts, exhaustion));
+            }
+            // No wait clears these, so they answer untimed whatever the siblings hold, and the next real request
+            // moves the pin if it must. With the member's spend unknown no deadline dates the answer.
+            Some(Obstacle::BudgetUnknown) => Some(PinnedObstacle::BudgetUnknown),
+            Some(Obstacle::Ended) => Some(PinnedObstacle::SubscriptionEnded),
+            Some(Obstacle::Paused) => Some(PinnedObstacle::Operator),
+            // With no sibling to take the probe no pin could move, so the pool's own exhaustion is the truer answer,
+            // a cooldown's deadline among it.
+            Some(_) if eligible.set.is_empty() => None,
+            // A member this probe tried whose state moved since, as when the attempt's own mark reached the snapshot
+            // before this selection, is still the member the probe tried.
+            Some(Obstacle::Unready) if tried => Some(PinnedObstacle::Attempted),
+            Some(Obstacle::Attempted) => Some(PinnedObstacle::Attempted),
+            Some(Obstacle::Cooldown { until, .. }) => {
+                Some(PinnedObstacle::Cooldown { until: *until })
+            }
+            Some(Obstacle::Credits { .. }) => Some(PinnedObstacle::Credits),
+            Some(Obstacle::Deleted | Obstacle::Unready) => Some(PinnedObstacle::Operator),
+            Some(Obstacle::Overage { until }) => Some(PinnedObstacle::Overage { until: *until }),
+            Some(Obstacle::Spent { until, .. }) => Some(PinnedObstacle::Spent { until: *until }),
+            // A probe passes each line, so no line stands against its pinned member.
+            Some(Obstacle::Line { .. }) => None,
+            None => None,
+        };
+        if let Some(obstacle) = standing {
+            let exhaustion = Exhaustion::Pinned { obstacle };
+            return ControlFlow::Break(answered(rec, facts, exhaustion));
+        }
+        rec.step("probe", "passed", facts);
+        ControlFlow::Continue(())
     }
 }
 
