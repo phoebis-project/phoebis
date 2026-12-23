@@ -60,7 +60,7 @@ struct Running {
     stop: tokio::sync::oneshot::Sender<()>,
     server: tokio::task::JoinHandle<anyhow::Result<()>>,
     admin: u16,
-    /// The CA that signed the admin listener's pair, written by `start` only when it was given one.
+    /// The CA that signed the admin listener's pair, written by `configure` only when it was given one.
     admin_ca: Option<PathBuf>,
     config: PathBuf,
     dir: tempfile::TempDir,
