@@ -41,6 +41,12 @@ async fn send(method: &str, path: &str) -> (StatusCode, axum::http::HeaderMap, S
     (status, headers, body)
 }
 
+/// The path of the first script under `/assets/` that a served page names.
+fn first_script(page: &str) -> Option<&str> {
+    page.split('"')
+        .find(|value| value.starts_with("/assets/") && value.ends_with(".js"))
+}
+
 #[tokio::test]
 async fn the_shell_is_served_for_every_app_path_and_never_cached() {
     for path in [
@@ -95,11 +101,9 @@ async fn hashed_assets_are_immutable_and_typed_and_a_missing_asset_is_a_404() {
             assert_eq!(body, r#"{"error":"not found"}"#, "{path}");
         }
     } else {
-        let asset = phoebis_ui::asset_paths()
-            .into_iter()
-            .find(|p| p.starts_with("assets/") && p.ends_with(".js"))
-            .expect("the build embedded a bundle with a script under assets/");
-        let (status, headers, body) = send("GET", &format!("/{asset}")).await;
+        let (_, _, page) = send("GET", "/").await;
+        let script = first_script(&page).expect("the bundle's page names a script under /assets/");
+        let (status, headers, body) = send("GET", script).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             headers["cache-control"],
@@ -111,12 +115,11 @@ async fn hashed_assets_are_immutable_and_typed_and_a_missing_asset_is_a_404() {
             .contains("javascript"));
         assert!(!body.is_empty());
         // A HEAD tells a caller what it would get without sending it: the same headers, the length, no body.
-        let (head_status, head_headers, head_body) = send("HEAD", &format!("/{asset}")).await;
-        let (bytes, _) = phoebis_ui::lookup(&asset).unwrap();
+        let (head_status, head_headers, head_body) = send("HEAD", script).await;
         assert_eq!(head_status, StatusCode::OK);
         assert_eq!(head_headers["cache-control"], headers["cache-control"]);
         assert_eq!(head_headers["content-type"], headers["content-type"]);
-        assert_eq!(head_headers["content-length"], bytes.len().to_string());
+        assert_eq!(head_headers["content-length"], body.len().to_string());
         assert!(head_body.is_empty(), "a HEAD answer carries no body");
         let (status, headers, body) = send("GET", "/theme.js").await;
         assert_eq!(
@@ -135,11 +138,10 @@ async fn hashed_assets_are_immutable_and_typed_and_a_missing_asset_is_a_404() {
             body.contains("prefers-color-scheme"),
             "the favicon follows the browser's scheme"
         );
+        let (status, headers, _) = send("GET", "/favicon-32.png").await;
         assert_eq!(
-            phoebis_ui::lookup("favicon-32.png")
-                .map(|(_, mime)| mime)
-                .as_deref(),
-            Some("image/png"),
+            (status, headers["content-type"].to_str().unwrap()),
+            (StatusCode::OK, "image/png"),
             "the PNG fallback is in the bundle and served as a PNG"
         );
     }
@@ -243,8 +245,8 @@ async fn the_api_reference_page_is_served_at_its_directory_and_nothing_else_unde
 /// `PHOEBIS_UI_EXPECT` pins which shell the build embedded, so a run that removes the bundle or sets
 /// `PHOEBIS_SKIP_UI_BUILD` can assert the outcome rather than accept either one. Without it only the consistency
 /// check runs.
-#[test]
-fn the_placeholder_gives_way_to_a_build_and_a_bundle_survives_the_skip() {
+#[tokio::test]
+async fn the_placeholder_gives_way_to_a_build_and_a_bundle_survives_the_skip() {
     let is_placeholder = phoebis_ui::is_placeholder();
     match std::env::var("PHOEBIS_UI_EXPECT").as_deref() {
         Ok("placeholder") => assert!(
@@ -254,17 +256,19 @@ fn the_placeholder_gives_way_to_a_build_and_a_bundle_survives_the_skip() {
         Ok("bundle") => assert!(!is_placeholder, "a build replaced the placeholder"),
         _ => {}
     }
+    let (_, _, page) = send("GET", "/").await;
     assert_eq!(
         is_placeholder,
-        phoebis_ui::asset_paths()
-            .iter()
-            .all(|p| !p.starts_with("assets/")),
-        "a placeholder has no hashed assets and a bundle has some"
+        first_script(&page).is_none(),
+        "a placeholder names no hashed script and a bundle names one"
     );
 }
 
-#[test]
-fn a_path_never_escapes_the_bundle() {
-    assert!(phoebis_ui::lookup("../Cargo.toml").is_none());
-    assert!(phoebis_ui::lookup("assets/../../Cargo.toml").is_none());
+#[tokio::test]
+async fn a_path_never_escapes_the_bundle() {
+    for path in ["/../Cargo.toml", "/assets/../../Cargo.toml"] {
+        let (status, _, body) = send("GET", path).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(body, r#"{"error":"not found"}"#, "{path}");
+    }
 }

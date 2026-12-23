@@ -46,13 +46,9 @@ pub fn is_placeholder() -> bool {
         .is_some_and(|f| std::str::from_utf8(&f.data).is_ok_and(|s| s.contains(PLACEHOLDER_MARK)))
 }
 
-pub fn asset_paths() -> Vec<String> {
-    Assets::iter().map(|p| p.to_string()).collect()
-}
-
 /// The embedded file at a request path, or `None`. The derive refuses a path that leaves the folder, so `..`
 /// never reads past the bundle.
-pub fn lookup(path: &str) -> Option<(Vec<u8>, String)> {
+fn lookup(path: &str) -> Option<(Vec<u8>, String)> {
     let path = path.trim_start_matches('/');
     if path.is_empty() || path.split('/').any(|seg| seg == "..") {
         return None;
