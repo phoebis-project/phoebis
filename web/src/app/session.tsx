@@ -193,7 +193,6 @@ function Brand() {
   );
 }
 
-/** `children` stand between the notice and the refusal of the last login. */
 function LoginForm({ autoFocus, children, notice, onLoggedIn }: { autoFocus?: boolean; children?: ReactNode; notice: string | null; onLoggedIn: (s: SessionInfo) => void }) {
   const [secret, setSecret] = useState('');
   const [stay, setStay] = useState(false);
