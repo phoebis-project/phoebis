@@ -193,7 +193,6 @@ impl Relay {
                 let on_message_id = self.message_id_hook(&ctx);
                 // Sent where the answer ends, the only place its usage is known.
                 let renewal = self.renewal(&ctx);
-                let affinity = self.affinity(&ctx);
                 let (prefix, held, on_error) = match held {
                     None => (Bytes::new(), None, None),
                     Some(Held { bytes, inspect, .. }) => {
@@ -210,7 +209,6 @@ impl Relay {
                             decoded,
                             outcome,
                             renewal,
-                            affinity,
                             guards,
                         )
                         .await
@@ -218,6 +216,7 @@ impl Relay {
                     // A body cut at the bound goes out from the prefix the drain read, a held stream from its held
                     // bytes, and the reader produces the rest.
                     (_, reader) => {
+                        let affinity = self.affinity(&ctx);
                         let guards = ctx.guards();
                         self.stream(Forward {
                             affinity,
@@ -319,7 +318,6 @@ impl Relay {
                     &head,
                     decoded.expect("a head whose reader is gone was drained whole"),
                     outcome,
-                    None,
                     None,
                     Guards::default(),
                 )

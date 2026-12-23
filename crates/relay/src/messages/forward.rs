@@ -20,7 +20,6 @@ use super::{with_outcome, Relay, RelayOutcome, LOG_TARGET};
 use crate::classify::filed_error_type;
 use crate::headers::starts_with_ignoring_case;
 use crate::hold::{Inspect, INSPECT_BUFFER};
-use crate::observe::answer_from_json;
 use crate::sse::SkippingParser;
 use crate::stream::{
     relay_body, AffinityFacts, BodyRead, Checkin, HeldText, OnError, OnMessageId, Publish, Relayed,
@@ -223,10 +222,9 @@ impl Relay {
         with_outcome(built(builder, body), outcome)
     }
 
-    /// `decoded` is the drained body as `respond` decoded it. `renewal` is sent once the answer's usage is read,
-    /// beside the completion. `guards` are the request's counts, which a report the full mailbox makes wait holds on
-    /// its task until it is queued.
-    #[allow(clippy::too_many_arguments)]
+    /// `decoded` is the drained body as `respond` decoded it, a rejection each time, since `respond` drains no other
+    /// answer. `renewal` is sent ahead of the completion. `guards` are the request's counts, which a report the full
+    /// mailbox makes wait holds on its task until it is queued.
     pub(super) async fn forward_buffered(
         &self,
         trace: &Trace,
@@ -234,7 +232,6 @@ impl Relay {
         decoded: Result<Bytes, TransportError>,
         outcome: RelayOutcome,
         renewal: Option<Renewal>,
-        affinity: Option<AffinityFacts>,
         mut guards: Guards,
     ) -> Response {
         // A buffered answer is never an event stream, so its status alone says whether it is a rate limit.
@@ -262,40 +259,18 @@ impl Relay {
             body: payload.clone(),
             phase: None,
         });
-        // Only the error statuses `respond` drains (400, 401, 403, 404, 429) reach here, a 200 being read by the body
-        // task, and the 200 arm guards a caller that would buffer one, whose usage still counts.
-        let answer = (head.status == 200)
-            .then(|| answer_from_json(&payload, &[], outcome.diagnostics_named));
-        let (usage, facts) = match answer {
-            Some(answer) => (Some(answer.usage), answer.response),
-            None => (None, ResponseFacts::default()),
-        };
         let mut waiting = Waiting::default();
         if let Some(renewal) = renewal {
             renewal.send(
                 (self.clock)(),
                 head.status,
-                usage.as_ref(),
-                &facts,
+                None,
+                &ResponseFacts::default(),
                 true,
                 &mut waiting,
             );
         }
-        let usage_sent = match affinity {
-            // A drained error names no answer.
-            Some(affinity) => affinity.send(
-                (self.clock)(),
-                head.status,
-                usage.as_ref(),
-                &facts,
-                None,
-                &mut waiting,
-            ),
-            None => false,
-        };
-        // A committed usage releases the request's booking itself, and a buffered answer without one is a rejection
-        // the relay forwards.
-        guards.ended((!usage_sent).then_some(REFUSED));
+        guards.ended(Some(REFUSED));
         let _guards = self.after_answer(waiting, guards);
         let response = built(builder, Body::from(payload.clone()));
         // Not built through `self.answer`: that helper carries no relayed chunks for every other caller, but
@@ -304,8 +279,8 @@ impl Relay {
             .complete(
                 &outcome,
                 response.status().as_u16(),
-                usage,
-                facts,
+                None,
+                ResponseFacts::default(),
                 None,
                 Some(payload.len() as u64),
                 Some(1),
