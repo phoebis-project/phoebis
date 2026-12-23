@@ -21,11 +21,11 @@ const storyAt = async (at) => {
 // exhaustion that its pool's members name where the hold ran out (`exhaustion_code` and `exhaustion_class` in
 // crates/relay/src/exhaustion.rs, `exhaustion_status` in crates/routing/src/select.rs): untimed at the first minute and
 // timed at the second. The relay sets a request's hold deadline at its first hold (`hold_deadline` in
-// crates/relay/src/messages.rs), 60 s on in both pools. The first turn's hold of 868 ms started at its arrival,
-// 18:44:49.297, and its attempt ended at 18:44:50.872, so its last wait runs 58,425 ms to the deadline. The second turn
-// held nothing ahead of its attempts, so its last wait runs the whole bound from its last attempt's end, 15:24:40.604.
-// Each column after the answer: the row's id, its duration, its hold, and its exhausted record's instant with the ms of
-// its last hold.
+// crates/relay/src/messages/attempts.rs), 60 s on in both pools. The first turn's hold of 868 ms started at its
+// arrival, 18:44:49.297, and its attempt ended at 18:44:50.872, so its last wait runs 58,425 ms to the deadline. The
+// second turn held nothing ahead of its attempts, so its last wait runs the whole bound from its last attempt's end,
+// 15:24:40.604. Each column after the answer: the row's id, its duration, its hold, and its exhausted record's instant
+// with the ms of its last hold.
 const CLOCKS = [
   [
     '2026-09-28T21:35:00Z',
