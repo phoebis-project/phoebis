@@ -471,7 +471,10 @@ export interface PoolKeepalive {
    * runs as set.
    */
   maxIdleSeconds: number;
-  /** How long a park on a background command or a subagent is probed. Null is the recipe's break-even. */
+  /**
+   * How long a park on a background command or a subagent is probed, and how long a busy subagent is probed from its
+   * last real request. Null is the recipe's break-even.
+   */
   maxParkedSeconds: number | null;
   /**
    * A park on a scheduled wakeup is probed while the wake is at most this far away. Null is the recipe's break-even.
