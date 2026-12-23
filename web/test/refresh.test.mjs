@@ -783,6 +783,26 @@ test('a read for changed deps that the ended session refused runs once more behi
     assert.deepEqual([reads.slice(2), queue.container.querySelector('.table').textContent], [['/admin/requests/b'], 'rows of b']);
   }));
 
+test("a poll's refresh that fails behind the login queues its failure, after a 401 that ended the session", async () => {
+  const clock = frozen();
+  await withToastQueue(async () => {
+    const Poll = () => {
+      useAsync(() => call('GET', '/admin/keys'), [], { refreshMs: 30_000 });
+      return null;
+    };
+    globalThis.fetch = async () => new Response('{}', { status: 200 });
+    const queue = await toastQueue(h(Poll));
+    globalThis.fetch = async () => new Response(NO_SESSION, { status: 401 });
+    act(() => clock.tick(30_000));
+    await settled();
+    assert.ok(queue.container.querySelector('dialog.login[open]'), "the poll's 401 draws the login");
+    globalThis.fetch = async () => new Response(LOCKED, { status: 503 });
+    api.login = async () => ({ persistent: false, sessionId: 'next' });
+    await queue.logIn('admin');
+    assert.deepEqual(queue.messages(), ['/admin/keys failed: ledger locked']);
+  });
+});
+
 test('the login over a kept view takes no Escape, and a close that the browser forces opens it again', () =>
   withToastQueue(async (queue) => {
     await queue.failed('/admin/keys', 401, NO_SESSION);

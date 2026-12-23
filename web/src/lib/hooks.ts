@@ -92,9 +92,12 @@ export function streakLanded(streak: Streak): void {
   streak.failing = false;
 }
 
-/** Notes a failed read's route, and marks the streak failing where `failing` holds. */
+/**
+ * Notes a failed read's route, and marks the streak failing where `failing` holds. A 401 marks none, since the login it
+ * draws takes the place of a toast, and the first failure behind that login has to raise one.
+ */
 export function streakFailed(streak: Streak, err: unknown, failing = true): void {
-  if (failing) streak.failing = true;
+  if (failing && !isUnauthorized(err)) streak.failing = true;
   if (err instanceof ApiError && err.path !== null) streak.paths.add(err.path);
 }
 
