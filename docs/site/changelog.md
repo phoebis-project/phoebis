@@ -3,6 +3,15 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- A pin that ends with the rejection of its session's first request ([Moves](routing.md#moves)) is released also where
+  the caller leaves while the queues of the routing loop and of the ledger are both full. The routing log shows the
+  release under the reason `client_error`, and the session's next request is placed afresh. In that state the releases
+  up to 0.5.5 lose the release with the caller and keep the pin until the session is idle past the pool's affinity TTL.
+  A rejection renews a pin that served before in that state too, where those releases lose the renewal and leave the
+  pin's last use at the selection of the rejected request.
+
 ## 0.5.5
 
 - `GET /admin/settings` answers no member `access`, and neither does the `settings` object of `phoebis status --json`

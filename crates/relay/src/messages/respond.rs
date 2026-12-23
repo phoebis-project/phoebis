@@ -851,7 +851,8 @@ impl Relay {
     /// The router's own answer when an account's authentication failure is the request's last word: the
     /// untimed exhaustion body, so the client sees no account and no reason. `release` is the fresh pin this
     /// request created, sent before the answer as the forwarded error would have sent it while the router's
-    /// mailbox has room; on a full one it waits on a tracked task after the answer, holding the request's guards.
+    /// mailbox has room. On a full one it waits on a tracked task, which holds the request's guards and which a
+    /// client that leaves does not end.
     async fn authentication_exhausted(
         &self,
         ctx: &mut Responding<'_>,
@@ -863,6 +864,7 @@ impl Relay {
             release.release(&mut waiting);
         }
         ctx.ending(EXHAUSTED);
+        let _guards = self.after_answer(waiting, ctx.guards());
         let mut failure = exhaustion_failure(&Exhaustion::Untimed, (self.clock)());
         // A probe bound to its account never reaches the selector's exhaustion, so its own answer names the mark,
         // which refuses the probe alone.
@@ -870,11 +872,8 @@ impl Relay {
             outcome.obstacle = Some(ProbeObstacle::ReauthRequired);
             failure.class = FailureClass::Rejected;
         }
-        let response = self
-            .answer_failure(ctx.admitted.trace, failure, outcome)
-            .await;
-        self.after_answer(waiting, ctx.guards());
-        response
+        self.answer_failure(ctx.admitted.trace, failure, outcome)
+            .await
     }
 
     /// The report a pinned answer sends at its end: a renewal, or the release of a pin this request created and

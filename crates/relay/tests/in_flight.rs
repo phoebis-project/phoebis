@@ -885,21 +885,10 @@ async fn a_committed_stream_holds_its_account_ticket_until_its_end() {
     up.shutdown().await;
 }
 
-#[tokio::test]
-async fn a_client_reads_a_committed_responses_end_while_its_report_waits_on_a_full_mailbox() {
-    let up = FakeUpstream::start(messages(held_stream())).await;
-    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
-    let resp = h
-        .app
-        .clone()
-        .oneshot(request_for(KEY, MODEL, "s1"))
-        .await
-        .unwrap();
-    assert_eq!(resp.status().as_u16(), 200, "the client holds the head");
-    assert_eq!(in_flight(&h, "a"), 1);
-    // Parked once the selection is answered: nothing between the head and the body's end asks the loop.
-    let park = h.router.park_loop().await;
-    let fill: Vec<_> = (0..phoebis_routing::COMMANDS)
+/// Fills the parked router's mailbox with cooldown reports, each on a task of its own that ends once the loop took
+/// its report.
+async fn fill_mailbox(h: &Harness) -> Vec<tokio::task::JoinHandle<Option<u64>>> {
+    let fill = (0..phoebis_routing::COMMANDS)
         .map(|_| {
             let router = h.router.clone();
             tokio::spawn(async move {
@@ -933,6 +922,24 @@ async fn a_client_reads_a_committed_responses_end_while_its_report_waits_on_a_fu
         (h.router.queued() == phoebis_routing::COMMANDS).then_some(())
     })
     .await;
+    fill
+}
+
+#[tokio::test]
+async fn a_client_reads_a_committed_responses_end_while_its_report_waits_on_a_full_mailbox() {
+    let up = FakeUpstream::start(messages(held_stream())).await;
+    let h = harness(&up, &[oauth("a", A, 0)], PoolSpec::default()).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, MODEL, "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200, "the client holds the head");
+    assert_eq!(in_flight(&h, "a"), 1);
+    // Parked once the selection is answered: nothing between the head and the body's end asks the loop.
+    let park = h.router.park_loop().await;
+    let fill = fill_mailbox(&h).await;
     up.release();
     let body = drain(resp).await;
     assert!(String::from_utf8_lossy(&body).contains("message_stop"));
@@ -1273,6 +1280,19 @@ async fn a_forwarded_rejection_publishes_one_completion_and_no_client_gone_after
     up.shutdown().await;
 }
 
+/// Publishes `count` chunks that belong to no request, which take as many slots of an empty durable queue.
+fn fill_bus(bus: &Bus, count: usize) {
+    for index in 0..count as u32 {
+        bus.publish(Event::ResponseChunk(phoebis_bus::ResponseChunk {
+            request_id: "filler".into(),
+            attempt: 1,
+            index,
+            body: Bytes::new(),
+            phase: None,
+        }));
+    }
+}
+
 #[tokio::test]
 async fn a_client_that_leaves_while_the_completion_waits_for_the_ledger_lands_one_completion() {
     let up = FakeUpstream::start(messages(Respond::Gated(Box::new(rejection_400())))).await;
@@ -1294,15 +1314,7 @@ async fn a_client_that_leaves_while_the_completion_waits_for_the_ledger_lands_on
     while sub.events.try_recv().is_ok() {}
     // One slot stays free, which the head takes: the rejection's chunk then finds the queue full and is counted as a
     // drop, and the completion that follows it with no await between waits for room.
-    for index in 0..phoebis_bus::QUEUE_DEPTH as u32 - 1 {
-        bus.publish(Event::ResponseChunk(phoebis_bus::ResponseChunk {
-            request_id: "filler".into(),
-            attempt: 1,
-            index,
-            body: Bytes::new(),
-            phase: None,
-        }));
-    }
+    fill_bus(&bus, phoebis_bus::QUEUE_DEPTH - 1);
     up.release();
     wait_for(Duration::from_secs(5), || {
         (sub.stats.dropped.load(Ordering::SeqCst) == 1).then_some(())
@@ -1324,6 +1336,155 @@ async fn a_client_that_leaves_while_the_completion_waits_for_the_ledger_lands_on
         "the rejection's own completion lands from its task, once"
     );
     stays_for(HELD_FOR, || no_completion_queued(&mut sub, &request_id)).await;
+    up.shutdown().await;
+}
+
+/// A feed of the completions alone. A best-effort slot takes its copy ahead of the wait for a durable one, so the feed
+/// yields a completion as soon as the full durable queue makes it wait.
+fn completion_feed(bus: &Bus) -> phoebis_bus::Subscriber {
+    bus.subscribe_filtered("completions", Delivery::BestEffort, |event| {
+        matches!(event, Event::RequestComplete(_))
+    })
+}
+
+/// Drops the caller of `request` while its completion waits, lets the router's loop run again and waits until the
+/// router holds no pin.
+async fn leaves_no_pin_behind(
+    h: &Harness,
+    request: tokio::task::JoinHandle<axum::http::Response<Body>>,
+    mut completions: phoebis_bus::Subscriber,
+    park: phoebis_routing::LoopPark,
+    fill: Vec<tokio::task::JoinHandle<Option<u64>>>,
+) {
+    wait_for(Duration::from_secs(5), || {
+        completions.events.try_recv().ok()
+    })
+    .await;
+    request.abort();
+    assert!(request.await.unwrap_err().is_cancelled());
+    drop(park);
+    for report in fill {
+        report.await.unwrap();
+    }
+    wait_for_async(Duration::from_secs(5), || async {
+        h.router.pins().await.unwrap().is_empty().then_some(())
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_caller_that_leaves_while_the_completion_waits_still_releases_the_pin_of_its_rejected_request(
+) {
+    let up = FakeUpstream::start(messages(Respond::Gated(Box::new(rejection_400())))).await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let completions = completion_feed(&bus);
+    let h = harness_with_bus_limits(
+        &up,
+        &[oauth("a", A, 0)],
+        PoolSpec::default(),
+        bus.clone(),
+        default_limits(),
+    )
+    .await;
+    let request = sent(&h, request_for(KEY, MODEL, "s1"));
+    wait_for(Duration::from_secs(5), || (posts(&up) == 1).then_some(())).await;
+    assert_eq!(h.router.pins().await.unwrap().len(), 1);
+    let park = h.router.park_loop().await;
+    let fill = fill_mailbox(&h).await;
+    while sub.events.try_recv().is_ok() {}
+    // The head takes the slot that stays free, so the completion waits.
+    fill_bus(&bus, phoebis_bus::QUEUE_DEPTH - 1);
+    up.release();
+    leaves_no_pin_behind(&h, request, completions, park, fill).await;
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_caller_that_leaves_while_the_completion_waits_still_releases_the_pin_of_its_failed_authentication(
+) {
+    let up = FakeUpstream::start(vec![
+        Rule {
+            path_prefix: "/v1/messages".into(),
+            respond: expired(),
+        },
+        Rule {
+            path_prefix: "/v1/oauth/token".into(),
+            respond: Respond::Json {
+                status: 503,
+                headers: vec![],
+                body: b"{}".to_vec(),
+            },
+        },
+    ])
+    .await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let completions = completion_feed(&bus);
+    let h = harness_with_bus_limits(
+        &up,
+        &[oauth("a", A, 0)],
+        PoolSpec::default(),
+        bus.clone(),
+        default_limits(),
+    )
+    .await;
+    let request = sent(&h, non_portable_request(KEY, "s1"));
+    // The refused refresh holds the request, its head published, until the clock moves.
+    wait_for(Duration::from_secs(5), || h.manager.backoff("a")).await;
+    assert_eq!(h.router.pins().await.unwrap().len(), 1);
+    let park = h.router.park_loop().await;
+    let fill = fill_mailbox(&h).await;
+    while sub.events.try_recv().is_ok() {}
+    fill_bus(&bus, phoebis_bus::QUEUE_DEPTH);
+    step_to_backoff(&h, &up, "a").await;
+    leaves_no_pin_behind(&h, request, completions, park, fill).await;
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_rejection_holds_its_account_ticket_until_its_answer_where_its_release_lands_first() {
+    let up = FakeUpstream::start(messages(Respond::Gated(Box::new(rejection_400())))).await;
+    let bus = Bus::new();
+    let mut sub = bus.subscribe("test", Delivery::Durable);
+    let mut completions = completion_feed(&bus);
+    let h = harness_with_bus_limits(
+        &up,
+        &[oauth("a", A, 0)],
+        PoolSpec::default(),
+        bus.clone(),
+        default_limits(),
+    )
+    .await;
+    let request = sent(&h, request_for(KEY, MODEL, "s1"));
+    wait_for(Duration::from_secs(5), || (posts(&up) == 1).then_some(())).await;
+    assert_eq!(h.router.pins().await.unwrap().len(), 1);
+    let park = h.router.park_loop().await;
+    let fill = fill_mailbox(&h).await;
+    while sub.events.try_recv().is_ok() {}
+    // The head takes the slot that stays free, so the completion waits.
+    fill_bus(&bus, phoebis_bus::QUEUE_DEPTH - 1);
+    up.release();
+    wait_for(Duration::from_secs(5), || {
+        completions.events.try_recv().ok()
+    })
+    .await;
+    drop(park);
+    for report in fill {
+        report.await.unwrap();
+    }
+    wait_for_async(Duration::from_secs(5), || async {
+        h.router.pins().await.unwrap().is_empty().then_some(())
+    })
+    .await;
+    // The release has left its task, and the completion still waits.
+    stays_for(HELD_FOR, || in_flight(&h, "a") == 1).await;
+    drain_until_complete(&mut sub).await;
+    assert_eq!(answered(request).await.status().as_u16(), 400);
+    wait_for(Duration::from_secs(5), || {
+        (in_flight(&h, "a") == 0).then_some(())
+    })
+    .await;
     up.shutdown().await;
 }
 

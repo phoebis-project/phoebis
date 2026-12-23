@@ -1,5 +1,7 @@
 //! The ways an upstream answer goes to the caller, streamed or whole.
 
+use std::sync::Arc;
+
 use axum::body::Body;
 use axum::http::response::Builder;
 use axum::http::{HeaderName, HeaderValue, StatusCode};
@@ -61,16 +63,22 @@ pub(crate) fn upstream_code(status: u16, body: Option<&[u8]>) -> Option<String> 
 }
 
 impl Relay {
-    /// Runs the reports a full mailbox left waiting on a task the shutdown waits on, holding the request's guards
+    /// Runs the reports a full mailbox left waiting on a task the shutdown waits on, which holds the request's guards
     /// until they are queued: the client's answer never waits on the router, and the account tickets still bound
-    /// the reports a parked loop can hold.
-    pub(super) fn after_answer(&self, waiting: Waiting, guards: Guards) {
+    /// the reports a parked loop can hold. Called ahead of the completion's wait, since a client that leaves during
+    /// it drops the handler with each report the handler still holds. The calling function holds the returned guards
+    /// to its end, so they drop at the later of that end and the queueing of the last report, and a request whose
+    /// reports are queued during the completion's wait still counts against its account.
+    pub(super) fn after_answer(&self, waiting: Waiting, guards: Guards) -> Arc<Guards> {
+        let guards = Arc::new(guards);
         if !waiting.is_empty() {
+            let held = guards.clone();
             self.bodies.spawn(async move {
                 waiting.land().await;
-                drop(guards);
+                drop(held);
             });
         }
+        guards
     }
 
     /// The answer to an upstream response that fails at `stage`, ahead of its first byte to the client.
@@ -217,7 +225,7 @@ impl Relay {
 
     /// `decoded` is the drained body as `respond` decoded it. `renewal` is sent once the answer's usage is read,
     /// beside the completion. `guards` are the request's counts, which a report the full mailbox makes wait holds on
-    /// its task after the answer.
+    /// its task until it is queued.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn forward_buffered(
         &self,
@@ -288,6 +296,7 @@ impl Relay {
         // A committed usage releases the request's booking itself, and a buffered answer without one is a rejection
         // the relay forwards.
         guards.ended((!usage_sent).then_some(REFUSED));
+        let _guards = self.after_answer(waiting, guards);
         let response = built(builder, Body::from(payload.clone()));
         // Not built through `self.answer`: that helper carries no relayed chunks for every other caller, but
         // this path published one above, and a bus that drops it must be detectable rather than uncounted.
@@ -309,7 +318,6 @@ impl Relay {
                 (self.clock)(),
             )
             .await;
-        self.after_answer(waiting, guards);
         with_outcome(response, outcome)
     }
 }

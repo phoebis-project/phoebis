@@ -80,8 +80,10 @@ pub(crate) struct HeldText {
 
 /// The reports an answer could not hand the router at once, in the order it made them. Each report takes a mailbox
 /// slot where it is made while the router keeps up, so an affinity number is filed and a cooldown is in force before
-/// the client reads the answer's end; from the first report a full mailbox refuses, that one and every later one wait
-/// here, and the body task awaits them after the client's answer, holding the request's guards until they are queued.
+/// the client reads the answer's end. From the first report a full mailbox refuses, that one and every later one wait
+/// here. The body task awaits a stream's waiting reports after the client's answer, and the task of
+/// `Relay::after_answer` awaits those of an answer the relay holds whole, each holding the request's guards until they
+/// are queued. A drop discards what waits.
 #[derive(Default)]
 pub(crate) struct Waiting(Vec<BoxFuture<'static, ()>>);
 
