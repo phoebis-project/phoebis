@@ -78,9 +78,9 @@ prints `{config path} is valid` first. On a fresh install its registry line read
 `registry at {config.storage.path} does not exist yet, and the first start creates it`, and the rest of its lines are
 on [Commands](installation.md#commands).
 
-`phoebis` with no subcommand serves the three listeners until Ctrl-C or SIGTERM, and logs `listening` with the
-`proxy`, `admin` and `metrics` URLs and the `profile` once every listener is bound. Without the secret in its
-environment the router refuses to start with `environment variable {name} is unset or empty`
+`phoebis` with no subcommand serves the three listeners until Ctrl-C, SIGTERM or a hangup, such as a closed terminal,
+and logs `listening` with the `proxy`, `admin` and `metrics` URLs and the `profile` once every listener is bound.
+Without the secret in its environment the router refuses to start with `environment variable {name} is unset or empty`
 ([Environment variables](installation.md#environment-variables)). Leave the router running and use a second shell for
 what follows.
 

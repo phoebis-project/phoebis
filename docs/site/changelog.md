@@ -76,6 +76,10 @@ the first release, 0.1.0.
 - The first start of a build that walks the retained requests before it opens the listeners names the walk in the log
   when it starts and, where a request moved, gives the count of the moved requests when it ends, and `phoebis status`
   gets no answer until then ([Upgrades and renewals](operations.md#upgrades)).
+- A hangup, such as a closed terminal or a dropped SSH connection, stops the router through the same drain as Ctrl-C
+  and SIGTERM ([Commands](installation.md#commands)). The releases up to 0.5.3 end at once on it and lose the ledger's
+  queued rows and the last save of the session state. A router started with the signal ignored, as under `nohup`,
+  keeps running, as before.
 
 ## 0.5.3
 

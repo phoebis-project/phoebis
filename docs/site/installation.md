@@ -230,7 +230,7 @@ subscription cost model dropped at `/var/lib/phoebis/subscription_costs.yaml` th
 
 | Command | Effect |
 | --- | --- |
-| `phoebis --config ./config.yaml` | Serves the proxy, the admin and the metrics listener, and with a `features` block the feature listener, until Ctrl-C or SIGTERM, then stops within 35 seconds. |
+| `phoebis --config ./config.yaml` | Serves the proxy, the admin and the metrics listener, and with a `features` block the feature listener, until Ctrl-C, SIGTERM or a hangup, then stops within 35 seconds. |
 | `phoebis init --config ./config.yaml` | Writes the bootstrap file, the storage key and the admin secret, once. |
 | `phoebis recover-key --config ./config.yaml` | Discards the registry's secrets after a lost key and seals a new canary, or seals the canary of a registry that has none when the key opens its rows: exit 0 once the accounts are marked or the canary is sealed ([The storage key](operations.md#the-storage-key)). |
 | `phoebis check-config --config ./config.yaml` | Validates the file, key file, canary, schemas, certificate pairs and, with a `features` block, the feature CA's two files. |
@@ -302,10 +302,12 @@ spaces)`.
 An unreadable, mismatched, expired or not-yet-valid certificate pair fails the check with exit 1 and the line the start
 prints, naming the key and the path ([TLS on the listeners](#tls-on-the-listeners)).
 
-On shutdown, Ctrl-C or SIGTERM, the router stops under one budget of 35 seconds, which its phases share in the order
-[Upgrades and renewals](operations.md#upgrades) gives, with up to 30 of them for the drain of in-flight requests. A
-credential refresh still in flight is waited for up to its own 30-second timeout or what is left of the budget,
-whichever is shorter, so a token the upstream already rotated is stored rather than lost to the next start's quarantine.
+On shutdown, by Ctrl-C, SIGTERM or a hangup such as a closed terminal, the router stops under one budget of 35 seconds,
+which its phases share in the order [Upgrades and renewals](operations.md#upgrades) gives, with up to 30 of them for the
+drain of in-flight requests. A credential refresh still in flight is waited for up to its own 30-second timeout or what
+is left of the budget, whichever is shorter, so a token the upstream already rotated is stored rather than lost to the
+next start's quarantine. A router started with the hangup signal ignored, as under `nohup`, keeps running through a
+hangup.
 
 `health` loads the file without resolving its secrets, so it needs the file and not the secret's environment. It
 connects to `proxy.listen`, or to the loopback address of the same family when the listener is bound on every interface,

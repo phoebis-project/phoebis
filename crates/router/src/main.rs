@@ -17,6 +17,7 @@ use phoebis_router::status::{self, Listeners, StatusArgs};
 use phoebis_router::tls::PublicListener;
 use phoebis_router::tls_reload::{self, TlsReloadArgs};
 use phoebis_router::{app, init, tls};
+use tokio::signal::unix::{signal, Signal, SignalKind};
 
 #[derive(Parser)]
 #[command(
@@ -303,43 +304,73 @@ fn main() -> anyhow::Result<()> {
                 .enable_all()
                 .build()?;
             let deadline = phoebis_router::app::ShutdownDeadline::default();
-            let served = runtime.block_on(phoebis_router::app::run_until(config, async {
-                    let ctrl_c = tokio::signal::ctrl_c();
-                    let mut terminate =
-                        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
-                            Ok(signal) => signal,
-                            Err(error) => {
-                                tracing::error!(%error, "no SIGTERM handler, so a service manager's stop will not drain");
-                                match ctrl_c.await {
-                                    Ok(()) => return,
-                                    Err(error) => {
-                                        tracing::error!(
-                                            %error,
-                                            "no interrupt handler, so stop this process by other means"
-                                        );
-                                        return std::future::pending::<()>().await;
-                                    }
-                                }
-                            }
-                        };
-                    tokio::select! {
-                        result = ctrl_c => {
-                            if let Err(error) = result {
-                                // A handler that could not be installed is not a request to stop, so the process
-                                // keeps serving and says why no interrupt will reach it.
-                                tracing::error!(%error, "no interrupt handler, so stop this process by other means");
-                                std::future::pending::<()>().await;
-                            }
-                        }
-                        _ = terminate.recv() => {}
-                    }
-                }, &deadline));
+            // Ahead of the start, whose fetches can take a while: a hangup inside it waits here for the stop future and
+            // drains, where the signal's default action would end the process.
+            let hangup = (!hangup_ignored()).then(|| {
+                let _context = runtime.enter();
+                signal(SignalKind::hangup())
+            });
+            let served = runtime.block_on(phoebis_router::app::run_until(
+                config,
+                stop_signal(hangup),
+                &deadline,
+            ));
             // A writer the budget cut still runs on a blocking thread, which a plain drop of the runtime would wait
             // for without a bound.
             runtime.shutdown_timeout(deadline.remaining_at(std::time::Instant::now()));
             served
         }
     }
+}
+
+/// Resolves at the first signal that asks the router to stop. A handler that could not be installed is not a request to
+/// stop, so its arm says why the signal will not drain and the router keeps serving. `hangup` is `None` for a process
+/// that ignores the signal, and its failed install is logged here because the log opens with the start.
+async fn stop_signal(hangup: Option<std::io::Result<Signal>>) {
+    let interrupted = async {
+        if let Err(error) = tokio::signal::ctrl_c().await {
+            tracing::error!(%error, "no interrupt handler, so stop this process by other means");
+            std::future::pending::<()>().await;
+        }
+    };
+    let terminated = async {
+        match signal(SignalKind::terminate()) {
+            Ok(mut terminate) => {
+                terminate.recv().await;
+            }
+            Err(error) => {
+                tracing::error!(%error, "no SIGTERM handler, so a service manager's stop will not drain");
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+    let hung_up = async {
+        match hangup {
+            Some(Ok(mut hangup)) => {
+                hangup.recv().await;
+            }
+            Some(Err(error)) => {
+                tracing::error!(%error, "no SIGHUP handler, so a closed terminal will not drain");
+                std::future::pending::<()>().await;
+            }
+            None => std::future::pending::<()>().await,
+        }
+    };
+    tokio::select! {
+        () = interrupted => {}
+        () = terminated => {}
+        () = hung_up => {}
+    }
+}
+
+/// Whether the process inherited SIGHUP as ignored, as `nohup` starts a program. A handler would then end a router that
+/// the operator asked to outlive the terminal.
+fn hangup_ignored() -> bool {
+    let mut inherited = std::mem::MaybeUninit::<libc::sigaction>::uninit();
+    // SAFETY: a null action changes nothing, and `inherited` is a valid place for the `sigaction` that the call fills.
+    let read = unsafe { libc::sigaction(libc::SIGHUP, std::ptr::null(), inherited.as_mut_ptr()) };
+    // SAFETY: the call filled `inherited` where it returned 0.
+    read == 0 && unsafe { inherited.assume_init() }.sa_sigaction == libc::SIG_IGN
 }
 
 /// `phoebis backup`. It never returns: it exits with the run's answer as the other commands do.

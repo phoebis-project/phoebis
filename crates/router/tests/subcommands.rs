@@ -1,6 +1,7 @@
 //! `tls reload` from the outside: the binary against a router started in-process on loopback with an admin pair,
 //! trusting the pair's CA through `--ca`, with `--json` and with a refused secret. `status.rs` and `admin_client.rs`
-//! drive the shared flags over plain HTTP and without the file.
+//! drive the shared flags over plain HTTP and without the file. The binary with no subcommand serves here too, for the
+//! signals that end it.
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -24,6 +25,9 @@ static ENV: Mutex<()> = Mutex::new(());
 
 /// How long a boot may take to bind its listeners; generous because it is reached only when the boot never ends.
 const SETTLE: Duration = Duration::from_secs(30);
+
+/// The router's shutdown budget, which `docs/site/installation.md` gives.
+const SHUTDOWN_BUDGET: Duration = Duration::from_secs(35);
 
 const ADMIN_SECRET: &str = "admin-secret-subcommands-001";
 
@@ -107,10 +111,18 @@ impl Running {
     }
 }
 
-/// Starts the router with `admin_pair`, when given, as `admin.tls` and its CA written to `admin-ca.pem`, and the admin
-/// secret read from `secret_env`. It returns once the admin listener accepts, and a start that ends first fails the
-/// test with its own error rather than at the settle deadline.
-async fn start(admin_pair: Option<&GeneratedPair>, secret_env: &str) -> Running {
+/// A bootstrap file on fresh loopback ports with the files that it names, its upstream the fake.
+struct Configured {
+    admin: u16,
+    admin_ca: Option<PathBuf>,
+    config: PathBuf,
+    dir: tempfile::TempDir,
+    up: FakeUpstream,
+}
+
+/// Writes the bootstrap file with `admin_pair`, when given, as `admin.tls` and its CA written to `admin-ca.pem`, and
+/// the admin secret read from `secret_env`.
+async fn configure(admin_pair: Option<&GeneratedPair>, secret_env: &str) -> Configured {
     let up = FakeUpstream::start(vec![]).await;
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("upstream-ca.pem"), up.ca_pem()).unwrap();
@@ -160,6 +172,25 @@ upstream:
     );
     let config = dir.path().join("config.yaml");
     std::fs::write(&config, yaml).unwrap();
+    Configured {
+        admin,
+        admin_ca,
+        config,
+        dir,
+        up,
+    }
+}
+
+/// Starts the router on the file of `configure`. It returns once the admin listener accepts, and a start that ends
+/// first fails the test with its own error rather than at the settle deadline.
+async fn start(admin_pair: Option<&GeneratedPair>, secret_env: &str) -> Running {
+    let Configured {
+        admin,
+        admin_ca,
+        config,
+        dir,
+        up,
+    } = configure(admin_pair, secret_env).await;
     let loaded = {
         let _env = env_lock();
         std::env::set_var(secret_env, ADMIN_SECRET);
@@ -362,4 +393,103 @@ async fn tls_reload_with_a_refused_secret_exits_1_and_prints_no_secret() {
     assert_eq!(stderr, "the admin secret was refused\n");
     assert_no_secret(&refused, &[WRONG, ADMIN_SECRET]);
     running.stop().await;
+}
+
+/// The binary serving in a process of its own, which a drop kills.
+struct Serving {
+    child: tokio::process::Child,
+    client: AdminClient,
+    _files: Configured,
+}
+
+impl Serving {
+    fn signal(&self, signal: libc::c_int) {
+        let pid = self.child.id().expect("the router still runs");
+        // SAFETY: `kill` takes no pointer, and the child is not reaped yet, so the pid is its own.
+        let sent = unsafe { libc::kill(pid as libc::pid_t, signal) };
+        assert_eq!(sent, 0, "{}", std::io::Error::last_os_error());
+    }
+
+    async fn exit_code(&mut self) -> Option<i32> {
+        tokio::time::timeout(SHUTDOWN_BUDGET, self.child.wait())
+            .await
+            .expect("the router outlived its shutdown budget")
+            .unwrap()
+            .code()
+    }
+}
+
+/// Serves with the binary, which inherits `hangup` as its disposition of SIGHUP whatever the test runner's own is. It
+/// returns once the admin listener accepts.
+async fn serve(hangup: libc::sighandler_t, secret_env: &str) -> Serving {
+    let files = configure(None, secret_env).await;
+    let client = {
+        let _env = env_lock();
+        std::env::set_var(secret_env, ADMIN_SECRET);
+        let common = Common {
+            ca: None,
+            json: false,
+            secret_env: Some(secret_env.to_owned()),
+            timeout: 10,
+            url: Some(format!("http://127.0.0.1:{}", files.admin)),
+        };
+        AdminClient::from_flags(&common, &files.config).unwrap()
+    };
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_phoebis"));
+    command
+        .env_remove("PHOEBIS_CONFIG")
+        .env(secret_env, ADMIN_SECRET)
+        .arg("--config")
+        .arg(&files.config)
+        .stdin(Stdio::null())
+        // The drain's lines are what a closed output meets.
+        .env("RUST_LOG", "info")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    // SAFETY: the closure calls `signal` alone, which is async-signal-safe, between the fork and the exec.
+    unsafe {
+        command.pre_exec(move || match libc::signal(libc::SIGHUP, hangup) {
+            libc::SIG_ERR => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        });
+    }
+    let mut child = command.spawn().unwrap();
+    tokio::select! {
+        ended = child.wait() => panic!("the router ended before it listened: {ended:?}"),
+        _ = fake_upstream::wait_for_async(SETTLE, || async {
+            TcpStream::connect(("127.0.0.1", files.admin)).await.ok()
+        }) => {}
+    }
+    Serving {
+        child,
+        client,
+        _files: files,
+    }
+}
+
+#[tokio::test]
+async fn a_hangup_drains_the_router() {
+    let mut serving = serve(libc::SIG_DFL, "TEST_SUB_HANGUP").await;
+    // A closed terminal takes both streams with it, so each line of the drain meets a failed write.
+    drop((serving.child.stdout.take(), serving.child.stderr.take()));
+    serving.signal(libc::SIGHUP);
+    assert_eq!(serving.exit_code().await, Some(0));
+}
+
+#[tokio::test]
+async fn a_hangup_that_was_ignored_at_the_start_leaves_the_router_serving() {
+    let mut serving = serve(libc::SIG_IGN, "TEST_SUB_HANGUP_IGNORED").await;
+    serving.signal(libc::SIGHUP);
+    // A window rather than one request, which a router that drains could still answer ahead of closing its listener.
+    fake_upstream::stays_for_async(Duration::from_secs(1), || async {
+        serving
+            .client
+            .expect(Method::GET, "/admin/system", None)
+            .await
+            .is_ok()
+    })
+    .await;
+    serving.signal(libc::SIGTERM);
+    assert_eq!(serving.exit_code().await, Some(0));
 }

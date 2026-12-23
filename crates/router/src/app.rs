@@ -1250,8 +1250,13 @@ fn split_authority(authority: &str) -> Option<(&str, u16)> {
 fn init_tracing() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
+    let log = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        // A closed terminal takes stdout and stderr. The report of a failed write goes to stderr through `eprintln!`,
+        // which panics there and would cut the drain.
+        .log_internal_errors(false);
     // Two runs in one process, as the tests do it, must not take the process down over the second one.
-    let _ = tracing_subscriber::fmt().with_env_filter(filter).try_init();
+    let _ = log.try_init();
 }
 
 #[cfg(test)]
