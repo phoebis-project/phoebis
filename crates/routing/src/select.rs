@@ -1129,7 +1129,9 @@ fn budget_unknown(
 
 /// Whether the member's budget counts the request, as far as the selection can tell: on a paid source, sent fast, on
 /// an account in overage, or sent on in extra usage past a spent window. The last is a test of its own because the
-/// poll's overage evidence reads the two shared windows alone, so `in_overage` misses a spent model week.
+/// poll's overage evidence reads the two shared windows alone, so `in_overage` misses a spent model week. With
+/// `migrate_when_spent` off it reads the wall alone, since a line there binds no pinned request, which goes on past a
+/// spent window that stands at the ceiling line too.
 fn budget_counts(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -1140,11 +1142,16 @@ fn budget_counts(
     fallback_ms: i64,
 ) -> bool {
     let window = window_for(priced.model);
+    let draw = if pool.shedding.migrate_when_spent {
+        priced.draw
+    } else {
+        Draw::Wall
+    };
     paid_source(snapshot, account_id)
         || priced.draw == Draw::Credits
         || state.in_overage(account_id, now, fallback_ms)
         || (!holds_allowance(state, snapshot, account_id, window, now)
-            && overage_funds(state, snapshot, pool, account_id, window, priced.draw, now))
+            && overage_funds(state, snapshot, pool, account_id, window, draw, now))
 }
 
 /// The prompt size a pin's burn is divided by and its move rewrites: the pin's own prompt, else the request's own body
