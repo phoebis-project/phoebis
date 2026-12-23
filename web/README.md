@@ -94,9 +94,9 @@ the fixture that lacks one), and back it in `MockApi` from a story row that spre
   probe and recipe state, with the reason a held probe is not scheduled. An agent still waiting on the first stream
   event of its own request is armed with no time yet, and its next probe reads "on first stream event". A session whose
   companion went silent keeps its recipes and is probed under the pool's idle window. Once that runs out the router
-  discards the prompts and the row reads "no recipe". A session also reads "no recipe" where its pool keeps no caches
-  warm, its key permits no warming, its companion switched the warming off, or no agent left a prompt to replay, and the
-  expanded row says which cause holds.
+  discards the prompts and the row reads "no recipe". A session also reads "no recipe" where no companion registered it,
+  its pool keeps no caches warm, its key permits no warming, its companion switched the warming off, or no agent left a
+  prompt to replay, and the expanded row says which cause holds.
 - Each session row carries an overflow menu that opens analytics and the request log filtered to that session, and the
   routing log on that session around its last activity. Analytics reads the session from a `session` query parameter
   and shows it as a removable chip. A session with no ledgered request offers the analytics and request log items
