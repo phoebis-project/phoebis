@@ -632,6 +632,30 @@ pub(crate) struct Trace {
     pub shutdown_mark: Option<ShutdownMark>,
 }
 
+/// What admission read of one request, the input of `Trace::observed`.
+struct Observed<'a> {
+    auto_mode: Option<AutoMode>,
+    body: Bytes,
+    body_capture_hours: u32,
+    cache_marker: bool,
+    chains: &'a Chains,
+    client: ClientFacts,
+    fallback_digest: Option<CreditDigest>,
+    guardrail_id: Option<String>,
+    guardrails: Vec<GuardrailMatch>,
+    headers: &'a HeaderMap,
+    identity: Option<&'a RequestIdentity>,
+    /// Marks a body past the read, which is plaintext whatever coding the caller's `content-encoding` named, so that
+    /// line is not published beside it.
+    inflated: bool,
+    keeps_body: bool,
+    key: Option<&'a ApiKeyRow>,
+    presented_retired: bool,
+    rotation_at: Option<i64>,
+    shape: RequestShape,
+    stream: bool,
+}
+
 impl Trace {
     pub(crate) fn bus_attached(&self) -> bool {
         self.bus.is_some()
@@ -739,34 +763,31 @@ impl Trace {
     }
 
     /// Published exactly once per request by the handler, as soon as it knows as much of the identity as the
-    /// request will ever yield. A refusal before the key was read publishes with nothing but the id. `inflated`
-    /// marks a body past the read, which is plaintext whatever coding the caller's `content-encoding` named, so
-    /// that line is not published beside it.
-    #[allow(clippy::too_many_arguments)]
-    async fn observed(
-        &self,
-        key: Option<&ApiKeyRow>,
-        keeps_body: bool,
-        identity: Option<&RequestIdentity>,
-        headers: &HeaderMap,
-        inflated: bool,
-        body: Bytes,
-        stream: bool,
-        body_capture_hours: u32,
-        shape: RequestShape,
-        chains: &Chains,
-        client: ClientFacts,
-        auto_mode: Option<AutoMode>,
-        presented_retired: bool,
-        rotation_at: Option<i64>,
-        guardrail_id: Option<String>,
-        guardrails: Vec<GuardrailMatch>,
-        fallback_digest: Option<CreditDigest>,
-        cache_marker: bool,
-    ) {
+    /// request will ever yield. A refusal before the key was read publishes with nothing but the id.
+    async fn observed(&self, facts: Observed<'_>) {
         if self.bus.is_none() {
             return;
         }
+        let Observed {
+            auto_mode,
+            body,
+            body_capture_hours,
+            cache_marker,
+            chains,
+            client,
+            fallback_digest,
+            guardrail_id,
+            guardrails,
+            headers,
+            identity,
+            inflated,
+            keeps_body,
+            key,
+            presented_retired,
+            rotation_at,
+            shape,
+            stream,
+        } = facts;
         let body_len = body.len() as u64;
         let body = if keeps_body { body } else { Bytes::new() };
         let landed = self.hand_fact(Event::RequestObserved(RequestObserved {
@@ -1765,26 +1786,26 @@ impl Relay {
             Err(error) => {
                 drop(tree);
                 trace
-                    .observed(
-                        Some(&key),
-                        keeps_body,
-                        None,
-                        &parts.headers,
-                        true,
-                        raw.clone(),
-                        stream,
-                        capture_hours,
-                        facts.shape.clone(),
-                        &Chains::default(),
-                        client_facts(&parts.headers, &hints, None, Some(&facts)),
+                    .observed(Observed {
                         auto_mode,
-                        retired,
-                        key.rotated_at,
-                        None,
-                        Vec::new(),
-                        facts.credit_digest,
-                        marker,
-                    )
+                        body: raw.clone(),
+                        body_capture_hours: capture_hours,
+                        cache_marker: marker,
+                        chains: &Chains::default(),
+                        client: client_facts(&parts.headers, &hints, None, Some(&facts)),
+                        fallback_digest: facts.credit_digest,
+                        guardrail_id: None,
+                        guardrails: Vec::new(),
+                        headers: &parts.headers,
+                        identity: None,
+                        inflated: true,
+                        keeps_body,
+                        key: Some(&key),
+                        presented_retired: retired,
+                        rotation_at: key.rotated_at,
+                        shape: facts.shape.clone(),
+                        stream,
+                    })
                     .await;
                 return self
                     .refused(
@@ -1868,26 +1889,26 @@ impl Relay {
         let client = client_facts(&parts.headers, &hints, Some(&identity), Some(&facts));
         let classifier = client.classifier.is_some();
         trace
-            .observed(
-                Some(&key),
-                keeps_body,
-                Some(&identity),
-                &parts.headers,
-                true,
-                raw.clone(),
-                stream,
-                capture_hours,
-                facts.shape.clone(),
-                &facts.chains,
-                client,
+            .observed(Observed {
                 auto_mode,
-                retired,
-                key.rotated_at,
-                guardrail_id.clone(),
+                body: raw.clone(),
+                body_capture_hours: capture_hours,
+                cache_marker: marker,
+                chains: &facts.chains,
+                client,
+                fallback_digest: facts.credit_digest,
+                guardrail_id: guardrail_id.clone(),
                 guardrails,
-                facts.credit_digest,
-                marker,
-            )
+                headers: &parts.headers,
+                identity: Some(&identity),
+                inflated: true,
+                keeps_body,
+                key: Some(&key),
+                presented_retired: retired,
+                rotation_at: key.rotated_at,
+                shape: facts.shape.clone(),
+                stream,
+            })
             .await;
         if let Some(id) = guardrail_id {
             // The routes refuse a name that carries one of the client's phrases, but a stored row can predate that
@@ -4131,26 +4152,26 @@ impl Relay {
     ) -> Response {
         self.ledger_standing(trace, false);
         trace
-            .observed(
-                key,
-                capture_hours > 0,
-                None,
+            .observed(Observed {
+                auto_mode: None,
+                body: Bytes::new(),
+                body_capture_hours: capture_hours,
+                cache_marker: false,
+                chains: &Chains::default(),
+                client: client_facts(headers, &ClientHints::read(headers), None, None),
+                fallback_digest: None,
+                guardrail_id: None,
+                guardrails: Vec::new(),
                 headers,
-                false,
-                Bytes::new(),
-                false,
-                capture_hours,
-                RequestShape::default(),
-                &Chains::default(),
-                client_facts(headers, &ClientHints::read(headers), None, None),
-                None,
+                identity: None,
+                inflated: false,
+                keeps_body: capture_hours > 0,
+                key,
                 presented_retired,
-                key.and_then(|k| k.rotated_at),
-                None,
-                Vec::new(),
-                None,
-                false,
-            )
+                rotation_at: key.and_then(|k| k.rotated_at),
+                shape: RequestShape::default(),
+                stream: false,
+            })
             .await;
         self.refused(trace, 0, failure, key, None, client_version)
             .await
