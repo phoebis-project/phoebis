@@ -23,10 +23,11 @@ use phoebis_ledger::{
     RollupSelect, EXPIRED_BETWEEN_TURNS,
 };
 use phoebis_oauth::{PollOutcome, UsageError, UsageService, UsageSnapshot};
+use phoebis_routing::{Generations, Report};
 use phoebis_store::{
     AccountKind, AccountRow, AccountState, AccountUpdate, ApiKeyRow, AttemptOutcome, Cancellation,
-    FeatureOverride, KeyFeatureAccounts, MemberWrite, NewBundle, PoolRow, Secret, StateCause,
-    StorageKey, Store,
+    CooldownRow, CooldownScope, FeatureOverride, KeyFeatureAccounts, MemberWrite, NewBundle,
+    PoolRow, Secret, StateCause, StorageKey, Store,
 };
 use serde_json::json;
 use tower::ServiceExt;
@@ -2438,6 +2439,72 @@ async fn a_degraded_ledger_holds_writer_degraded_from_the_first_read_that_saw_it
         Some(NOW + 1_000),
         "a later read keeps the date of the first read that saw it"
     );
+}
+
+/// Reports a cooldown of `business` under a model scope of its own per `index`, so each call queues a write of a
+/// distinct row.
+async fn cool_model(rig: &Rig, index: usize) {
+    rig.router
+        .report(Report::Cooldown {
+            account_id: "business".into(),
+            row: CooldownRow {
+                account_id: "business".into(),
+                scope: CooldownScope::Model(format!("fill-{index}")),
+                until: NOW + 3_600_000,
+                set_at: NOW,
+                reason: "rate_limit".into(),
+                window: "five_hour".into(),
+                source_request_id: None,
+                incarnation: 1,
+                spend_share: None,
+            },
+            refused_share: None,
+            pin: None,
+            generations: Generations {
+                incarnation: 1,
+                lifecycle: 1,
+                credential: 1,
+            },
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_degraded_routing_writer_holds_writer_degraded_under_its_own_series() {
+    let rig = rig().await;
+    let (attention, _arm) = rig.attention(None);
+    let hold = rig.store.debug_hold_next_routing_write();
+    cool_model(&rig, 0).await;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !hold.is_parked() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("the routing writer never reached the hold");
+    // The parked writer takes no batch, so the reports fill its channel and the next one finds it full.
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let mut index = 1;
+        while !rig.router.writer_status().degraded {
+            cool_model(&rig, index).await;
+            index += 1;
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the routing writer never read degraded");
+    let conditions = read(&attention, NOW).await;
+    assert!(
+        holds(&conditions, Kind::WriterDegraded, "routing"),
+        "the routing writer's flag reaches its series"
+    );
+    assert!(
+        !find(&conditions, Kind::WriterDegraded, "ledger")
+            .unwrap()
+            .holds,
+        "the ledger has its own series"
+    );
+    hold.release();
 }
 
 /// Listener pairs whose first read waits until the case lets it go, and which read empty from then on.
