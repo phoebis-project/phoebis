@@ -536,7 +536,9 @@ The `tls` key is optional on every address. Without it the listener serves plain
 `Secure`, which costs nothing behind an SSH tunnel and sends the admin secret at login and the session cookie on every
 call in the clear on a network address. A certificate pair terminates TLS on the listener on any address and the cookie
 carries `Secure`. A front that terminates TLS forwards to a loopback listener over plain HTTP and passes `Host` through
-unchanged beside `X-Forwarded-Proto: https`, and the cookie is then issued with `Secure` as well.
+unchanged beside `X-Forwarded-Proto: https`, and the cookie is then issued with `Secure` as well. On a host with other
+local users, a certificate pair in `admin.tls` covers a process that binds the admin port while the router is down,
+because the client then refuses a listener that does not hold the pair.
 
 The Origin check is the cookie's. A browser attaches `Origin` to every cross-site write, so on a mutation that presents
 a cookie or no credential, a presented `Origin` must name the request's own `Host`, with the `https://` scheme where
