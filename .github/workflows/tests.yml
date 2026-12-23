@@ -99,8 +99,8 @@ jobs:
   tests:
     name: Tests
     needs: [reference, rust, web]
-    # Branch protection requires a job's check, not a workflow's: this job is the one check `main` requires, and
-    # it reports whatever the three jobs did, a canceled or skipped one included.
+    # The one check to read ahead of a push or a merge: it reports what the three jobs did, a canceled or skipped one
+    # included.
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
