@@ -630,9 +630,10 @@ export function tickCanceled(form: SubscriptionEndForm, canceled: boolean): Subs
   return { ...form, canceled: true };
 }
 
-/** Why the account route would refuse the pair, or null. */
+/** Why the form cannot be saved, or null. */
 export function subscriptionEndRefusal(form: SubscriptionEndForm): string | null {
   if (form.canceled && form.endsAt === '') return 'A canceled plan needs the date it ends.';
+  if (form.canceled && Number.isNaN(Date.parse(form.endsAt))) return 'A canceled plan needs an end that is a valid date.';
   if (!form.canceled && form.endsAt !== '') return 'An end is saved only with Canceled ticked.';
   return null;
 }

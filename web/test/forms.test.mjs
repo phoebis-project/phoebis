@@ -238,6 +238,7 @@ test('ticking canceled leaves the end as typed, unticking clears it, and the for
   assert.equal(d.subscriptionEndRefusal(typed), null);
   assert.equal(d.subscriptionEndRefusal({ canceled: false, endsAt: '' }), null);
   assert.equal(d.subscriptionEndRefusal({ canceled: true, endsAt: '' }), 'A canceled plan needs the date it ends.', 'a ticked box whose date was cleared');
+  assert.equal(d.subscriptionEndRefusal({ canceled: true, endsAt: '20270-01-31T00:00' }), 'A canceled plan needs an end that is a valid date.', 'a year of five digits names no instant');
   assert.equal(d.subscriptionEndRefusal({ canceled: false, endsAt: '2026-10-05T12:00' }), 'An end is saved only with Canceled ticked.');
   assert.deepEqual(d.accountPatchOf(typed), { canceled: true, subscriptionEndsAt: new Date('2026-10-05T12:00').toISOString() });
   assert.deepEqual(d.accountPatchOf({ canceled: false, endsAt: '' }), { canceled: false, subscriptionEndsAt: null });

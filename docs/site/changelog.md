@@ -15,6 +15,9 @@ the first release, 0.1.0.
 - A session that ends while a view of the console is open draws the login over the view, and the login returns to the
   view with an open form as it was ([The shell](console.md#the-shell)), where the releases up to 0.5.4 replace the view
   with the login screen and lose what was typed.
+- The editor of an account's subscription end refuses a date that names no instant, such as one with a year of five
+  digits, with a sentence beside the field ([Accounts](console.md#accounts)), where Save does nothing and names no
+  cause in the releases up to 0.5.4.
 
 ## 0.5.4
 
