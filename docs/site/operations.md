@@ -2,8 +2,8 @@
 
 The router keeps its state in two SQLite files and one key file. This page covers backing them up and restoring them,
 what the storage key protects and how a lost one is recovered, reading a running router with `phoebis status`,
-upgrading the binary or the container, renewing a certificate pair, and what a drift refusal is and what ends it. The
-build and the tests are on [Development](development.md).
+shrinking the ledger's file, upgrading the binary or the container, renewing a certificate pair, and what a drift
+refusal is and what ends it. The build and the tests are on [Development](development.md).
 
 ## Backup
 
@@ -364,6 +364,31 @@ exits 0. `pool_exhausted` joins the attention lines once a request of the pool h
 members all cooled with no request since shows none, and a script that asks whether requests can be served reads each
 member's eligibility under `pools` too. Under the container, `docker compose exec phoebis phoebis status` runs it in
 the running container, which inherits the container's environment and so the admin secret.
+
+## Shrinking the ledger
+
+The ledger's file keeps its size when the hourly [purge](statistics.md#retention) deletes rows, and later rows fill the
+freed space. After a cut of `stats.retention_days` or `stats.rollup_retention_days`, SQLite's `VACUUM` gives that space
+back to the disk, once the purge has deleted the rows. The path is the one that `stats.ledger_path` names:
+
+```sh
+sudo systemctl stop phoebis
+sudo -u phoebis sqlite3 -bail /var/lib/phoebis/ledger.sqlite 'VACUUM;'
+sudo systemctl start phoebis
+```
+
+The router stays stopped for the whole run, since the statement takes the file for itself. `sudo -u phoebis` keeps the
+service user as the owner of the file and of the `-wal` and `-shm` files beside it.
+
+`VACUUM` writes a second copy of what the file keeps before it replaces the file's content, so it needs free disk space
+of [up to twice the file's size](https://www.sqlite.org/lang_vacuum.html). One part of it is a temporary file, at most
+as large as the ledger, in the directory that `SQLITE_TMPDIR` or `TMPDIR` names, or else in `/var/tmp`
+([SQLite's search order](https://www.sqlite.org/tempfiles.html)). The other part is the `-wal` file beside the ledger,
+through which the copy goes back.
+
+Under the container the image ships no `sqlite3`, so the statement runs as uid 65532 between `docker compose stop` and
+`docker compose up -d`, either from the host against `ledger.sqlite` on the `phoebis-data` volume or from a one-off
+container that carries `sqlite3` and mounts that volume.
 
 ## Upgrades and renewals { #upgrades }
 

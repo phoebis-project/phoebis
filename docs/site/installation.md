@@ -758,6 +758,9 @@ Defaults whole.
 | `rollup_retention_days` | `365` | covers the hourly rollups and the account rollups: 0 for forever, else a number of days of at least `retention_days` |
 | `subscription_costs_path` | `./subscription_costs.yaml` | a path, and a missing file is fine |
 
+The ledger's file keeps its size after a purge and fills the freed space with later rows.
+[Shrinking the ledger](operations.md#shrinking-the-ledger) gives that space back to the disk.
+
 Refused with:
 
 - `api_prices_path`: `loading the price table from {path}` with the rule under it, `pricing table: {rule}`, for a
