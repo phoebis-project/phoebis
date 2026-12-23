@@ -509,8 +509,8 @@ impl Store {
         if !delete_and_bury(&tx, "accounts", Tombstones::Account, id)? {
             return Err(StoreError::AccountNotFound(id.to_string()));
         }
-        // An open attempt is the deleted holder's, and left standing it would block the next holder's first
-        // refresh or quarantine it at the next start. A settled one stays as history under its incarnation.
+        // An open attempt is the deleted holder's, and one in flight left standing would block the next holder's
+        // first refresh or quarantine it at the next start. A settled one stays as history under its incarnation.
         tx.execute(
             &format!("DELETE FROM refresh_attempts WHERE account_id = ?1 AND ({PENDING_WHERE})"),
             params![id],

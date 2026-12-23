@@ -896,7 +896,7 @@ impl Store {
         )?;
 
         // Whatever else was still open for this account was waiting on the bundle this commit replaces, so
-        // it has its answer. Leaving one open would block every later refresh of the new credential and
+        // it has its answer. One in flight left open would block every later refresh of the new credential and
         // quarantine the account at the next start.
         let superseded = AttemptOutcome::Superseded;
         tx.execute(
