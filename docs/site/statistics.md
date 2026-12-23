@@ -125,7 +125,8 @@ announcement, a later announcement booking on from the end already booked. A coo
 one model on it books no time. A cooldown cleared early gives back the time after the clear and leaves no time behind:
 an hour that held nothing but the returned time leaves the account's rollups. An open cooldown counts up to the moment
 of the read: the Analytics view reads the account rollups up to the current hour and leaves out the part of that hour
-the cooldown booked past the read.
+the cooldown booked past the read. An overage episode of the account counts once it has ended, each part in the hour it
+falls in, and an hour that a release up to 0.5.3 booked keeps its sum.
 
 A model an upstream rejected leaves two events in the log: `model_rejected` names the refusing account and the
 spelling the request carried, `model_permitted` the account that served the same request afterwards. The

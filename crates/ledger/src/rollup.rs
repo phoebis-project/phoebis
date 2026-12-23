@@ -1104,8 +1104,8 @@ pub struct AccountRollupRow {
     pub utilization_5h_max: Option<f64>,
     pub utilization_7d_max: Option<f64>,
     pub utilization_7d_oi_max: Option<f64>,
-    /// Seconds of overage that ended in this hour: the whole span lands where it ended, so a range total is
-    /// right and one hour's value can exceed 3,600.
+    /// The seconds of the hour in which the account stood in overage, booked at the end of the episode. An hour that a
+    /// release up to 0.5.3 booked holds the whole of each episode that ended in it, which can pass 3,600.
     pub overage_seconds: u64,
     /// Seconds the account stood under its own cooldown, booked to the hour each part elapses in. A cooldown of another
     /// scope, the fast lane's or a model's, books none, and an hour that an earlier build booked under one keeps that
@@ -1477,6 +1477,23 @@ pub(crate) fn migration_reason(detail: &serde_json::Value) -> &str {
     detail["reason"].as_str().unwrap_or("unknown")
 }
 
+/// The hours that the span `[from_ms, to_ms)` touches, each with the whole seconds of the span inside it. An hour that
+/// holds less than a second of the span is left out.
+fn hour_parts(from_ms: i64, to_ms: i64) -> impl Iterator<Item = (i64, u64)> {
+    let mut cursor = from_ms;
+    std::iter::from_fn(move || {
+        if cursor >= to_ms {
+            return None;
+        }
+        let hour = hour_of(cursor);
+        let end = to_ms.min(hour_end(hour) * 1_000);
+        let seconds = ((end - cursor) / 1_000) as u64;
+        cursor = end;
+        Some((hour, seconds))
+    })
+    .filter(|(_, seconds)| *seconds > 0)
+}
+
 pub fn fold_event(tx: &Transaction<'_>, event: &EventRecord) -> Result<(), LedgerError> {
     // Decoded in the arms that read it, so a kind that reads no detail parses none.
     let detail = || detail_json(event.detail.as_deref());
@@ -1554,23 +1571,16 @@ pub fn fold_event(tx: &Transaction<'_>, event: &EventRecord) -> Result<(), Ledge
             // stays against the time each scope holds.
             let booked = until.min(event.at.saturating_add(COOLDOWN_BOOKING_HORIZON_MS));
             let from = latest.unwrap_or(event.at).max(event.at);
-            let mut cursor = from;
-            while cursor < booked {
-                let bucket = hour_of(cursor);
-                let end = booked.min(hour_end(bucket) * 1_000);
-                let seconds = ((end - cursor) / 1_000) as u64;
-                if seconds > 0 {
-                    fold_account(
-                        tx,
-                        &AccountRollupRow {
-                            hour: bucket,
-                            cooldown_seconds: seconds,
-                            ..row(account)
-                        },
-                    )?;
-                    add_segment(tx, account, scope, bucket, seconds)?;
-                }
-                cursor = end;
+            for (bucket, seconds) in hour_parts(from, booked) {
+                fold_account(
+                    tx,
+                    &AccountRollupRow {
+                        hour: bucket,
+                        cooldown_seconds: seconds,
+                        ..row(account)
+                    },
+                )?;
+                add_segment(tx, account, scope, bucket, seconds)?;
             }
             write_span(tx, account, scope, own.unwrap_or(booked).max(booked))
         }
@@ -1603,17 +1613,20 @@ pub fn fold_event(tx: &Transaction<'_>, event: &EventRecord) -> Result<(), Ledge
             Ok(())
         }
         (OVERAGE_ENDED, Some(account)) => {
-            let seconds = detail()["since"]
-                .as_i64()
-                .map(|since| (event.at - since).max(0) / 1_000)
-                .unwrap_or(0) as u64;
-            fold_account(
-                tx,
-                &AccountRollupRow {
-                    overage_seconds: seconds,
-                    ..row(account)
-                },
-            )
+            let Some(since) = detail()["since"].as_i64() else {
+                return Ok(());
+            };
+            for (bucket, seconds) in hour_parts(since, event.at) {
+                fold_account(
+                    tx,
+                    &AccountRollupRow {
+                        hour: bucket,
+                        overage_seconds: seconds,
+                        ..row(account)
+                    },
+                )?;
+            }
+            Ok(())
         }
         _ => Ok(()),
     }
@@ -3934,6 +3947,25 @@ mod tests {
     }
 
     #[test]
+    fn an_overage_episode_books_each_hour_its_part() {
+        let by_hour: Vec<(i64, u64)> = folded_rows(&[EventRecord {
+            at: 8_100_000,
+            kind: OVERAGE_ENDED.into(),
+            account_id: Some("a".into()),
+            detail: Some(serde_json::json!({ "since": 1_800_000 }).to_string()),
+            ..Default::default()
+        }])
+        .into_iter()
+        .map(|r| (r.hour, r.overage_seconds))
+        .collect();
+        assert_eq!(
+            by_hour,
+            [(0, 1_800), (3_600, 3_600), (7_200, 900)],
+            "an episode from 0:30 to 2:15"
+        );
+    }
+
+    #[test]
     fn a_clear_takes_back_only_the_time_that_no_other_scope_covers() {
         // An earlier build accounted the model's span to the end that the account's announcement had booked, and booked
         // no second for it.
@@ -4062,6 +4094,13 @@ mod tests {
     const HOUR: i64 = 3_600_000;
 
     fn folded_by_hour(events: &[EventRecord]) -> BTreeMap<i64, u64> {
+        folded_rows(events)
+            .into_iter()
+            .map(|r| (r.hour, r.cooldown_seconds))
+            .collect()
+    }
+
+    fn folded_rows(events: &[EventRecord]) -> Vec<AccountRollupRow> {
         let (db, _dir) = crate::db::open_temp();
         db.write(|c| {
             let tx = c.transaction()?;
@@ -4074,9 +4113,6 @@ mod tests {
         .unwrap();
         db.read_blocking(|c| read_account_rollups(c, 0, i64::MAX))
             .unwrap()
-            .into_iter()
-            .map(|r| (r.hour, r.cooldown_seconds))
-            .collect()
     }
 
     #[test]

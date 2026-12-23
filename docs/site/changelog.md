@@ -36,6 +36,11 @@ the first release, 0.1.0.
   plan quota. The releases up to 0.5.3 serve such a request, and its spend never reaches the budget. An operator with a
   file at `stats.api_prices_path` adds the model's row to that file, and one on the shipped list upgrades to a release
   that prices the model.
+- An overage episode counts in the hours that it spans, once it has ended ([The ledger](statistics.md#the-ledger)). The
+  column Time in overage of the Analytics view's table Accounts in range and the member `overage_seconds` of
+  `GET /admin/analytics/accounts` read each part in its hour. The releases up to 0.5.3 book the whole episode to the
+  hour in which it ended, so a range that holds the end can show more time in overage than it spans, and a range inside
+  the episode shows none. An hour that such a release booked keeps its sum.
 
 ## 0.5.3
 

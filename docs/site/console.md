@@ -1492,7 +1492,9 @@ windows the router reads, 5-hour, 7-day and 7-day Fable. Pace reads "The lead ov
 below behind, from the quota samples, before the router's burn projection", each account's hover adding its Pace score,
 the remaining share over the hours from the sample's instant to the earlier of the window's reset and the account's end.
 The table Accounts in range lists Peak 5h, Peak 7d, Peak Fable, Time in overage, Time in cooldown, Pins created,
-Migrated in and Migrated out. Time in cooldown counts the time an account stood under its own cooldown, the Scope "Whole
+Migrated in and Migrated out. Time in overage counts an episode once it has ended, each part in its hour, and an hour
+that a release up to 0.5.3 booked keeps its sum.
+Time in cooldown counts the time an account stood under its own cooldown, the Scope "Whole
 account", and a cleared cooldown up to its clear, and the clear leaves no time behind. A cooldown of another Scope,
 "Fast mode", "Fast mode credits" or a model, adds nothing, since the account still serves each other request, and an
 hour that an earlier build booked under such a cooldown keeps that time, up to the cooldown's clear, until the rollup
