@@ -33,7 +33,6 @@ use axum::routing::{get, head, post};
 use axum::{Json, Router};
 use bytes::Bytes;
 use phoebis_bus::{AutoMode, Bus, DiagnosticsSource, GuardrailMatch, Kind, Outcome};
-use phoebis_cch::Stamp;
 use phoebis_oauth::{Clock, CredentialManager};
 use phoebis_routing::{
     CohortHold, Holder, JudgedCharge, PinnedObstacle, Portability, Presented, RouterHandle,
@@ -44,7 +43,7 @@ use phoebis_transport::pool::Pool;
 use serde_json::json;
 use tokio_util::task::TaskTracker;
 
-use crate::body::{RepeatedMember, VersionCheck};
+use crate::body::RepeatedMember;
 use crate::budget::{BodyBudget, BodyReads};
 use crate::casing::OriginalHead;
 use crate::catalog::CatalogService;
@@ -54,14 +53,13 @@ use crate::errors::{
     no_store_answer, relay_failure, CLIENT_GONE_CODE, METHOD_NOT_ALLOWED, NOT_FOUND,
     ROUTER_SHUTDOWN_CODE,
 };
-use crate::facts::{AttributionLine, BodyFacts, ClientHints};
-use crate::identity::{identify, restores_prev_req, PendingReports, RequestIdentity};
+use crate::facts::{BodyFacts, ClientHints};
+use crate::identity::{identify, PendingReports, RequestIdentity};
 use crate::memory::{MemoryKey, SessionMemory, MEMORY_CAP, MEMORY_IDLE_MS};
 use crate::observe::wants_stream;
 use crate::stream::TurnClass;
 use crate::{CacheTtlPolicy, DriftKind, Markerless, UpstreamGzip};
 
-use answer::LocalRefusal;
 use attempts::{Selecting, ATTEMPT_DEADLINE_MARGIN};
 pub(crate) use credential::report_landed;
 use credential::SecretEntry;
@@ -69,9 +67,7 @@ pub(crate) use forward::{built, copied_head, upstream_code, with_line};
 use guards::Heads;
 pub(crate) use guards::{Guards, CANCELED, REFUSED, TRANSPORT_ERROR};
 pub(crate) use read::read_outcome;
-use stamp::{
-    from_build, PrevReqSource, RestoreContext, FIRST_PARTY_REQUEST_CLASS_FROM, TOOL_PROVENANCE_FROM,
-};
+use stamp::RestoreContext;
 use trace::{client_facts, Observed};
 pub(crate) use trace::{publish_as, publish_from_drop, Trace};
 
@@ -910,119 +906,25 @@ impl Relay {
                 )
                 .await;
         }
-        // A separate field from `restore`: every client inference request of a conversation gets one, because the
-        // diagnostics member the option forces names the previous answer in that conversation whoever sent it.
-        // Keyed on the client's own session id, which the contract guarantees of an inference request. The key is an
-        // inference's alone. A probe is no turn of its conversation, so it reads nothing under the key and leaves the
-        // entry as its turn left it, and its answer is never remembered: the id that the probe was given belongs to
-        // the turn it replayed, and recording it would make the next real turn name a probe. A count_tokens request
-        // has no slot for either, so it is neither read nor remembered. Dispatch reads the key to look up the
-        // previous request id per account, and the response half writes the upstream's `request-id` and message id
-        // back under it. What lands on the billing line stays gated on `restore` being `Some`.
-        let memory_key = match trace.kind {
-            Kind::Inference => identity.session_id.as_deref().map(|session| {
-                MemoryKey::for_session(&key.id, key.created_at, session, &identity.agent_id)
-            }),
-            _ => None,
-        };
-        // The one store read of the request path, ahead of the entry's write: a miss after a restart or an
-        // eviction is filled from tier 2 here, on the blocking pool, so no worker blocks on SQLite for it, and the
-        // write lands on the restored entry, so the leg's lookup of the previous request id finds it.
-        if let Some(key) = memory_key.as_ref() {
-            self.memory.restore(key, received_at).await;
-        }
-        // Claude Code's inference requests and their probes alone: a probe replays its turn's head and body, so it is
-        // read by the same rules and leaves with what the upstream saw on the turn. A token count has no line to
-        // fill, and a body without the block is relayed as sent and gets no client request id either. The contract
-        // admitted the version, so it lands in the line as the client spelled it.
-        let restore = match client_version.as_deref() {
-            Some(version)
-                if matches!(trace.kind, Kind::Inference | Kind::Probe)
-                    && facts.line == AttributionLine::Present =>
-            {
-                // An inference looks the value up per account in the failover loop. A probe takes the value that its
-                // marker carries and reads no session memory, since the answer of its turn recorded the turn's own
-                // request id on the account, and the class rule is not read for it, since the turn's leg applied the
-                // rule before it wrote the value.
-                let prev_req = match &probe {
-                    Some(probe) => probe
-                        .prev_req
-                        .clone()
-                        .map_or(PrevReqSource::Off, PrevReqSource::Kept),
-                    None if restores_prev_req(hints.request_class.as_deref(), &parts.headers) => {
-                        PrevReqSource::Memory
-                    }
-                    None => PrevReqSource::Off,
-                };
-                if let Some(key) = memory_key.as_ref() {
-                    self.memory
-                        .touch(key, hints.prompt_id.as_deref(), received_at);
-                }
-                // The recorded first-party heads show both items on a request of the class `main` alone, and the
-                // other classes pair the header with values that the request does not give.
-                let main = class == TurnClass::Main;
-                Some(RestoreContext {
-                    cli_version: version.to_string(),
-                    request_class_header: main
-                        && from_build(version, FIRST_PARTY_REQUEST_CLASS_FROM),
-                    tool_provenance_beta: main && from_build(version, TOOL_PROVENANCE_FROM),
-                    prompt_units: facts.prompt_units.clone(),
-                    prompt_id: hints.prompt_id.clone(),
-                    prev_req,
-                })
+        let (memory_key, restore) = self
+            .restoration(&request, &facts, probe.as_ref(), class)
+            .await;
+        let judged = self.judge_drift(&request, &members, &raw, &facts, restore.as_ref());
+        let client_hash = match judged {
+            Ok(client_hash) => client_hash,
+            Err(refusal) => {
+                return self
+                    .refused(
+                        &trace,
+                        0,
+                        refusal,
+                        Some(&key),
+                        Some(&identity),
+                        client_version.as_deref(),
+                    )
+                    .await;
             }
-            _ => None,
         };
-        // The stamp and the suffix depend on the body, the client's version and the prompt units alone, so both are
-        // judged once here, after the key's client and model checks and before any account is selected; a leg never
-        // meets them, and the refusal's row keeps the model, the session and the agent. The hash goes first, so a
-        // stamp only the decoded walk reaches is refused before the suffix's stamp gate reads past it. Only a
-        // stamped line is judged for its suffix; a reduced-shape line has its missing fields restored instead.
-        let (stamped, client_hash, drifted) = match crate::body::stamp_of(&members) {
-            Ok(stamp) => (
-                !matches!(stamp, Stamp::None),
-                stamp.is_client_hash(),
-                crate::body::drift_of(&raw, stamp),
-            ),
-            Err(error) => (false, false, Err(error)),
-        };
-        let drifted = drifted.map(|hash| {
-            hash.or_else(|| {
-                let context = restore.as_ref().filter(|_| stamped)?;
-                crate::body::version_drift(
-                    facts.cc_version.as_deref(),
-                    VersionCheck {
-                        client_version: &context.cli_version,
-                        prompt_units: &context.prompt_units,
-                    },
-                )
-            })
-        });
-        let stamp = match drifted {
-            Ok(None) => None,
-            Ok(Some(kind)) => Some(self.drift_refusal(
-                kind,
-                facts.resumed,
-                &parts.headers,
-                &trace,
-                &key,
-                &identity,
-                client_version.as_deref(),
-            )),
-            Err(error) => Some(LocalRefusal::from(relay_failure(&error))),
-        };
-        if let Some(refusal) = stamp {
-            return self
-                .refused(
-                    &trace,
-                    0,
-                    refusal,
-                    Some(&key),
-                    Some(&identity),
-                    client_version.as_deref(),
-                )
-                .await;
-        }
         // The pool's switch alone; a request with no pool reads off. A `count_tokens` request never gets it, since
         // its public schema has no slot for the beta or the member to land in.
         let cache_diagnostics_on = pool.is_some_and(|p| p.cache_diagnostics);
