@@ -8,7 +8,6 @@ version.workspace = true
 [dependencies]
 axum = { workspace = true }
 base64 = { workspace = true }
-bytes = { workspace = true }
 indexmap = { workspace = true }
 jiff = { workspace = true }
 phoebis-attention = { path = "../attention" }
@@ -22,18 +21,17 @@ phoebis-routing = { path = "../routing" }
 phoebis-session-engine = { path = "../session-engine" }
 phoebis-store = { path = "../store" }
 phoebis-transport = { path = "../transport" }
-rand = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 subtle = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
-url = { workspace = true }
 utoipa = { workspace = true }
 utoipa-axum = { workspace = true }
 
 [dev-dependencies]
+bytes = { workspace = true }
 fake-upstream = { path = "../../tests/fake_upstream" }
 http-body-util = { workspace = true }
 jsonschema = { workspace = true }

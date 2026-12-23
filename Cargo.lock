@@ -1773,7 +1773,6 @@ dependencies = [
  "phoebis-session-engine",
  "phoebis-store",
  "phoebis-transport",
- "rand",
  "rusqlite",
  "serde",
  "serde_json",
@@ -1784,7 +1783,6 @@ dependencies = [
  "tower",
  "tracing",
  "tracing-subscriber",
- "url",
  "utoipa",
  "utoipa-axum",
 ]
