@@ -1075,7 +1075,7 @@ impl Inner {
             Err(error) if transport_before_write(&error) => {
                 self.resolve(
                     attempt,
-                    account.incarnation,
+                    &account,
                     RefreshCause::Transport.failed(Some(&error)),
                 );
                 self.arm_backoff(&account.id, TRANSIENT_BACKOFF_MS, Armed::Refused);
@@ -1124,7 +1124,7 @@ impl Inner {
             // hidden behind a 5xx is found later through invalid_grant, which ends in re-pairing either way,
             // and the minute of backoff bounds how fast the dead token can be spent in the meantime.
             let detail = cause.detail(None);
-            self.resolve(attempt, account.incarnation, cause.failed(None));
+            self.resolve(attempt, &account, cause.failed(None));
             let asked = retry_after_ms(&head, (self.clock)(), MAX_NOT_BEFORE_MS);
             self.arm_backoff(
                 &account.id,
@@ -1182,11 +1182,7 @@ impl Inner {
             // disconnected or replaced; a generation race between two commits reads the same to a refresh,
             // since either way the bundle this refresh held no longer names the account's current state.
             Err(StoreError::Stale | StoreError::Disconnected) => {
-                self.resolve(
-                    attempt,
-                    account.incarnation,
-                    RefreshCause::StaleLifecycle.failed(None),
-                );
+                self.resolve(attempt, &account, RefreshCause::StaleLifecycle.failed(None));
                 Err(RefreshFailure::Disconnected)
             }
             // The rotation happened upstream and could not be stored, so the stored refresh token is likely
@@ -1212,7 +1208,7 @@ impl Inner {
         cause: RefreshCause,
         error: Option<&dyn Display>,
     ) -> RefreshFailure {
-        self.resolve(attempt, account.incarnation, cause.failed(error));
+        self.resolve(attempt, account, cause.failed(error));
         let mark = self.mark_reauth(
             &account.id,
             StateCause::RefreshFailed,
@@ -1231,7 +1227,7 @@ impl Inner {
         cause: RefreshCause,
         error: Option<&dyn Display>,
     ) -> Result<AccessToken, RefreshFailure> {
-        self.resolve(attempt, account.incarnation, cause.uncertain(error));
+        self.resolve(attempt, account, cause.uncertain(error));
         self.arm_backoff(&account.id, SERVER_ERROR_BACKOFF_MS, Armed::Uncertain);
         self.stored_or(account, bundle, RefreshFailure::Quarantined)
     }
@@ -1289,7 +1285,7 @@ impl Inner {
     // the log alone names it. The row it leaves open costs the account a pairing: each later refresh of the process
     // reads the attempt as in flight and serves the stored token to its expiry, and the account then answers
     // quarantined until it is paired again. A restart marks such an account too, since the row stands with no outcome.
-    fn resolve(&self, attempt: u64, incarnation: u64, outcome: AttemptOutcome) {
+    fn resolve(&self, attempt: u64, account: &AccountRow, outcome: AttemptOutcome) {
         tracing::debug!(
             outcome = outcome.word(),
             detail = outcome.detail(),
@@ -1297,11 +1293,12 @@ impl Inner {
         );
         match self
             .store
-            .resolve_refresh_attempt(attempt, incarnation, outcome)
+            .resolve_refresh_attempt(attempt, account.incarnation, outcome)
         {
             // The slot moved or the account was deleted while the refresh ran, and a delete removes the open attempts.
             Ok(_) | Err(StoreError::Stale | StoreError::AttemptNotFound(_)) => {}
             Err(error) => tracing::warn!(
+                account = %account.id,
                 attempt,
                 %error,
                 "a refresh attempt could not be settled in the registry"

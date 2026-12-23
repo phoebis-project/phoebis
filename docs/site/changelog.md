@@ -25,9 +25,9 @@ the first release, 0.1.0.
   0.5.3 mark such an account `reauth_required` at the start. A refresh still in flight as the process stopped marks its
   account as before.
 - The log names a registry write that fails as a token refresh settles its attempt, on a full disk for example. The
-  `warn` line `a refresh attempt could not be settled in the registry` holds the attempt's id as `attempt` and the error
-  as `error`. The account then serves its stored token to the token's expiry and needs a new pairing behind it, as in
-  the releases up to 0.5.3, which write no line for the failed write.
+  `warn` line `a refresh attempt could not be settled in the registry` holds the account's id as `account`, the
+  attempt's id as `attempt` and the error as `error`. The account then serves its stored token to the token's expiry and
+  needs a new pairing behind it, as in the releases up to 0.5.3, which write no line for the failed write.
 - A pool member with a budget no longer takes a request that its budget would count at zero dollars because the price
   list lacks the model ([Pools](routing.md#pools)). That holds for any request on an API key or a usage-based seat, for
   a fast request, for one on an account in overage and for one sent on in extra usage past a spent allowance. The member
