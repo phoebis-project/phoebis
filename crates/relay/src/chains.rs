@@ -114,9 +114,10 @@ impl Chains {
     }
 
     /// Each marked static boundary with the lifetime of its marker in `ttls`, the walk of the body as sent: the tools
-    /// boundary takes `ttls.tools`, and a marked system boundary the lifetime of the marker at its own place. Where the
-    /// two reads count the tools markers apart, or their system markers do not stand one for one at the same places,
-    /// each marked boundary takes five minutes.
+    /// boundary takes `ttls.tools`, and a marked system boundary the lifetime of the marker at its own place. The
+    /// system marks and `ttls.system` both ascend by place, so one pass reads them in step, and it passes over the
+    /// place of a marked attribution line, which has no boundary. Where the two reads count the tools markers apart,
+    /// or their system markers do not stand one for one at the same places, each marked boundary takes five minutes.
     pub(crate) fn static_hold_ttls(&self, ttls: &MarkerTtls) -> Vec<(usize, i64)> {
         let read = (ttls
             .system
@@ -125,14 +126,13 @@ impl Chains {
             .eq(self.system_marker_places.iter().copied())
             && ttls.tool_markers == self.tool_markers)
             .then(|| {
+                let mut system = ttls.system.iter();
                 self.static_marks
                     .iter()
                     .map(|&(at, place)| {
                         let ttl = match place {
                             None => ttls.tools,
-                            Some(place) => ttls
-                                .system
-                                .iter()
+                            Some(place) => system
                                 .find(|&&(marked, _)| marked == place)
                                 .map(|&(_, ttl)| ttl),
                         };
