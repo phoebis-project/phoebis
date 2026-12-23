@@ -27,7 +27,7 @@ use crate::exhaustion::pool_moved_failure;
 use crate::headers::{outbound_headers, CredentialKind};
 use crate::memory::{uuid_v4, Injected, Previous};
 use crate::stream::Checkin;
-use crate::{edit_body, BodyEdits, CacheTtl, NativeEdit, RelayError, TtlBranch, UpstreamGzip};
+use crate::{edit_body, CacheTtl, NativeEdit, RelayError, TtlBranch, UpstreamGzip};
 
 /// One leg's edited body and the build's reports on it, which each pass of the leg reads.
 struct LegBody {
@@ -116,7 +116,6 @@ impl LegBuild<'_> {
         // landing between two requests for the same spelling must not make the second look like a fresh one.
         let folded_model = &admitted.identity.folded_model;
         let mut edited = admitted.raw.to_vec();
-        let mut body_injected = Vec::new();
         let mut inject_betas: Vec<Injected> = Vec::new();
         let writes_cost_money = pays_for_writes(account.kind, usage_based, selection.in_overage);
         // Priced per attempt: a migrated attempt reads its destination's overage, and a same-account
@@ -149,12 +148,6 @@ impl LegBuild<'_> {
                 t
             }
         });
-        // A marker-less body that went as sent claims no TTL, whether because it is a count, because the
-        // toggle left it alone or because its class is auxiliary: no beta for it, none dropped for it, and
-        // none reported. A body that already carried a marker claims the rewrite's TTL even where the marker
-        // already read that way, so a leg does not lose its report to a rewrite that had nothing left to
-        // change. A beta naming an hour the body does not carry would be the relay's to answer for on a 400.
-        let claims_its_ttl = |edits: &BodyEdits| edits.cache_ttl_marked || edits.cache_ttl_edited;
         // Isolated per account, so a failover never carries one account's previous request id, or the
         // previous message id a diagnostics member names, into another account's memory.
         let previous = memory_key
@@ -233,13 +226,17 @@ impl LegBuild<'_> {
                 "set the client's previous message id to null"
             );
         }
-        if !claims_its_ttl(&edits) {
+        // A marker-less body that went as sent claims no TTL, whether because it is a count, because the
+        // toggle left it alone or because its class is auxiliary: no beta for it, none dropped for it, and
+        // none reported. A body that already carried a marker claims the rewrite's TTL even where the marker
+        // already read that way, so a leg does not lose its report to a rewrite that had nothing left to
+        // change. A beta naming an hour the body does not carry would be the relay's to answer for on a 400.
+        if !(edits.cache_ttl_marked || edits.cache_ttl_edited) {
             ttl = None;
         }
         // The edit leaves the value out of a line that holds the client's own field and off an account that
         // refused the field.
         let prev_req = prev_req.filter(|_| edits.restored.contains(&Injected::PrevReq));
-        body_injected.extend(edits.restored);
         // Each recorded first-party head with the token is an OAuth one, so an API-key leg leaves without it.
         if account.kind == AccountKind::Oauth
             && !skip.contains(&Injected::ToolProvenanceBeta)
@@ -261,7 +258,7 @@ impl LegBuild<'_> {
         }
         Ok(LegBody {
             body: Bytes::from(edited),
-            restored: body_injected,
+            restored: edits.restored,
             betas: inject_betas,
             ttl,
             prev_req,
@@ -398,24 +395,24 @@ impl Relay {
         // resolved the key's current pool, so a key moved between the two would dispatch under one pool's policy
         // on another's member. Refused with the router's own 503 and a one-second retry: the next request admits
         // under the new pool.
-        if admitted.pool_id.as_deref() != Some(selection.pool_id.as_str()) {
-            tracing::warn!(
-                target: LOG_TARGET,
-                key = %admitted.key.id,
-                admitted_pool = ?admitted.pool_id,
-                selected_pool = %selection.pool_id,
-                obstacle = "pool_moved",
-                "the key moved between pools after admission, so the request is refused"
-            );
-            let mut outcome = admitted.outcome("", 0, attempt, false, None, None);
-            outcome.obstacle = Some(ProbeObstacle::PoolMoved);
-            ending(end_guard, REFUSED);
-            return Some(
-                self.answer_failure(admitted.trace, pool_moved_failure(), outcome)
-                    .await,
-            );
+        if admitted.pool_id.as_deref() == Some(selection.pool_id.as_str()) {
+            return None;
         }
-        None
+        tracing::warn!(
+            target: LOG_TARGET,
+            key = %admitted.key.id,
+            admitted_pool = ?admitted.pool_id,
+            selected_pool = %selection.pool_id,
+            obstacle = "pool_moved",
+            "the key moved between pools after admission, so the request is refused"
+        );
+        let mut outcome = admitted.outcome("", 0, attempt, false, None, None);
+        outcome.obstacle = Some(ProbeObstacle::PoolMoved);
+        ending(end_guard, REFUSED);
+        Some(
+            self.answer_failure(admitted.trace, pool_moved_failure(), outcome)
+                .await,
+        )
     }
 
     /// Whether the leg cuts the body's fallback credit token.
@@ -500,10 +497,7 @@ impl Relay {
         };
         // Stable across a same-account replay: an OAuth refresh replaces the token, never the account identity
         // it names, so this is read once rather than in `LegBuild::build`.
-        let account_uuid = match admitted.trace.kind {
-            Kind::CountTokens => None,
-            Kind::Inference | Kind::Probe => credential.account_uuid.clone(),
-        };
+        let account_uuid = credential.account_uuid.clone();
         let uuid_edit = uuid_edit(admitted.trace.kind, account, account_uuid.as_deref());
         let memory_key = admitted.memory_key.as_ref();
         // A failover leg may follow a long first one; the key may have been evicted and saved meanwhile, and
@@ -549,6 +543,17 @@ impl Relay {
             }
         };
         let mut wire_body = on_the_wire(&built.body);
+        // The outcome of a pass that ends with no upstream head for the client.
+        let unanswered = |attempt: u8, written: bool, ttl: Option<CacheTtl>| {
+            admitted.outcome(
+                &account.id,
+                0,
+                attempt,
+                written,
+                pin_epoch,
+                cache_ttl_ms(ttl),
+            )
+        };
         let authority = dispatch::UPSTREAM_AUTHORITY;
         let pool_key = PoolKey {
             account_id: account.id.clone(),
@@ -644,11 +649,9 @@ impl Relay {
                 headers: head.headers,
                 body: wire_body.clone(),
             };
-            let dispatched = match dispatch::attempt(self, &request, &pool_key, fresh, cancel).await
-            {
-                Err(failure) => Err(failure),
-                Ok(sent) => Ok(self
-                    .respond(
+            let next = match dispatch::attempt(self, &request, &pool_key, fresh, cancel).await {
+                Ok(sent) => {
+                    self.respond(
                         responding,
                         sent,
                         Checkin {
@@ -656,9 +659,8 @@ impl Relay {
                             key: pool_key.clone(),
                         },
                     )
-                    .await),
-            };
-            let dispatched = match dispatched {
+                    .await
+                }
                 Err(AttemptFailure::Unsent { detail, connect }) if !retried => {
                     tracing::debug!(
                         target: LOG_TARGET,
@@ -673,26 +675,18 @@ impl Relay {
                             .await
                             .is_none()
                     {
-                        Err(AttemptFailure::Canceled)
-                    } else {
-                        fresh = true;
-                        retried = true;
-                        continue;
+                        let outcome = unanswered(*attempt, false, built.ttl);
+                        return Leg::Respond(
+                            self.answer_failure(admitted.trace, ACCOUNT_CANCELED, outcome)
+                                .await,
+                        );
                     }
+                    fresh = true;
+                    retried = true;
+                    continue;
                 }
-                dispatched => dispatched,
-            };
-            let next = match dispatched {
-                Ok(next) => next,
                 Err(AttemptFailure::Canceled) => {
-                    let outcome = admitted.outcome(
-                        &account.id,
-                        0,
-                        *attempt,
-                        false,
-                        pin_epoch,
-                        cache_ttl_ms(built.ttl),
-                    );
+                    let outcome = unanswered(*attempt, false, built.ttl);
                     return Leg::Respond(
                         self.answer_failure(admitted.trace, ACCOUNT_CANCELED, outcome)
                             .await,
@@ -715,14 +709,7 @@ impl Relay {
                         "the upstream did not answer"
                     );
                     ending(end_guard, TRANSPORT_ERROR);
-                    let outcome = admitted.outcome(
-                        &account.id,
-                        0,
-                        *attempt,
-                        written,
-                        pin_epoch,
-                        cache_ttl_ms(built.ttl),
-                    );
+                    let outcome = unanswered(*attempt, written, built.ttl);
                     return Leg::Respond(
                         self.answer_failure(admitted.trace, UPSTREAM_UNREACHABLE, outcome)
                             .await,
@@ -756,14 +743,7 @@ impl Relay {
                         .await
                         .is_none()
                     {
-                        let outcome = admitted.outcome(
-                            &account.id,
-                            0,
-                            *attempt,
-                            true,
-                            pin_epoch,
-                            cache_ttl_ms(built.ttl),
-                        );
+                        let outcome = unanswered(*attempt, true, built.ttl);
                         return Leg::Respond(
                             self.answer_failure(admitted.trace, ACCOUNT_CANCELED, outcome)
                                 .await,
@@ -799,7 +779,6 @@ impl Relay {
                     // strip to one round per leg.
                     stripped = items;
                     fresh = false;
-                    continue;
                 }
             }
         }

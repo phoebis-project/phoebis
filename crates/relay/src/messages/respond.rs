@@ -13,7 +13,7 @@ use phoebis_routing::{
     AccountTicket, AffinityReport, Exhaustion, Generations, JudgedCharge, Report, Selection,
 };
 use phoebis_store::{AccountRow, AccountState, StateCause};
-use phoebis_transport::decode::{decoder, encoding, Decoder, Encoding};
+use phoebis_transport::decode::{decoder, encoding, Encoding};
 use phoebis_transport::pool::Conn;
 use phoebis_transport::response::{framing, keep_alive, BodyReader, ResponseHead};
 use phoebis_transport::TransportError;
@@ -318,9 +318,6 @@ impl Relay {
                     .await,
             );
         }
-        // Every failover row the table produces answers 400, 401, 403, 404, or 429, all of which
-        // `Relay::drain` drained, so the defaults below are the empty body of a head that carried none. A row
-        // added for a status outside that set would forward nothing instead of its own body.
         let Some(reader) = reader else {
             // The answer the client gets is the upstream's rejection, and the guards stay with this pass.
             ctx.ending(REFUSED);
@@ -328,7 +325,7 @@ impl Relay {
                 self.forward_buffered(
                     ctx.admitted.trace,
                     &head,
-                    decoded.unwrap_or(Ok(Bytes::new())),
+                    decoded.expect("a head whose reader is gone was drained whole"),
                     outcome,
                     None,
                     None,
@@ -497,7 +494,7 @@ impl Relay {
                 injected: ctx.injected,
                 can_strip: ctx.stripped.is_empty(),
                 wire_model: &ctx.admitted.identity.folded_model,
-                model_rejection_ms: self.limits.model_rejection.as_millis() as i64,
+                model_rejection_ms: phoebis_routing::saturating_ms(self.limits.model_rejection),
                 fast: ctx.admitted.fast,
                 reading,
                 shared_windows: ctx.selection.shared_windows,
@@ -728,7 +725,7 @@ impl Relay {
         generations: Generations,
     ) -> OnError {
         let fallback_ms = ctx.admitted.fallback_ms;
-        let model_rejection_ms = self.limits.model_rejection.as_millis() as i64;
+        let model_rejection_ms = phoebis_routing::saturating_ms(self.limits.model_rejection);
         let fast = ctx.admitted.fast;
         let shared_windows = ctx.selection.shared_windows;
         // Two spellings captured for two purposes that diverge once a resolution lands: the
@@ -1221,41 +1218,25 @@ fn latches(trace: &Trace) -> bool {
     trace.kind == Kind::Inference
 }
 
-/// Decoded in pieces under the same bound as the inspection copy, so a small compressed rejection cannot
-/// expand without limit in memory.
-fn decode_all(decoder: &mut dyn Decoder, raw: &[u8]) -> Result<Vec<u8>, TransportError> {
-    let mut out = Vec::new();
-    for piece in raw.chunks(DECODE_PIECE) {
-        decoder.feed_into(&mut out, piece, MAX_BUFFERED_BODY)?;
-    }
-    decoder.finish_into(&mut out, MAX_BUFFERED_BODY)?;
-    Ok(out)
-}
-
 /// The drained body decoded once: the classification table reads it as JSON, and a body drained whole is what
 /// `forward_buffered` sends. An error is a payload that does not decode or does not fit. `cut` is a body the drain
 /// stopped reading at the bound: its coded stream ends early and its text may run past the bound, so this is what
 /// decoded up to there, as far as the bound, for the classification alone, since the forward sends the raw prefix
 /// through its own decoder.
 fn decode_drained(head: &ResponseHead, raw: &Bytes, cut: bool) -> Result<Bytes, TransportError> {
-    Ok(match encoding(head)? {
-        Encoding::Identity => raw.clone(),
-        coding if cut => Bytes::from(inspectable_prefix(decoder(coding).as_mut(), raw)),
-        coding => Bytes::from(decode_all(decoder(coding).as_mut(), raw)?),
-    })
-}
-
-/// What a cut coded body decodes to, piece by piece until a piece fails or the bound is reached, with no finish:
-/// the coded stream's end was never read, so a finish would refuse the whole copy for a trailer it cannot have.
-fn inspectable_prefix(decoder: &mut dyn Decoder, raw: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for piece in raw.chunks(DECODE_PIECE) {
-        if decoder
-            .feed_into(&mut out, piece, MAX_BUFFERED_BODY)
-            .is_err()
-        {
-            break;
-        }
+    let coding = encoding(head)?;
+    if matches!(coding, Encoding::Identity) {
+        return Ok(raw.clone());
     }
-    out
+    let mut decoder = decoder(coding);
+    let mut out = Vec::new();
+    let fed = raw
+        .chunks(DECODE_PIECE)
+        .try_for_each(|piece| decoder.feed_into(&mut out, piece, MAX_BUFFERED_BODY));
+    // The end of a cut stream was never read, so a finish would refuse the whole copy for a trailer it cannot have.
+    if !cut {
+        fed?;
+        decoder.finish_into(&mut out, MAX_BUFFERED_BODY)?;
+    }
+    Ok(Bytes::from(out))
 }

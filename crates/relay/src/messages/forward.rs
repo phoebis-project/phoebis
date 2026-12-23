@@ -73,6 +73,24 @@ impl Relay {
         }
     }
 
+    /// The answer to an upstream response that fails at `stage`, ahead of its first byte to the client.
+    async fn unforwardable(
+        &self,
+        trace: &Trace,
+        guards: &mut Guards,
+        error: &TransportError,
+        outcome: RelayOutcome,
+        stage: &'static str,
+    ) -> Response {
+        tracing::warn!(
+            target: LOG_TARGET,
+            %error,
+            "the upstream response cannot be {stage}",
+        );
+        guards.ended(Some(TRANSPORT_ERROR));
+        self.unreadable(trace, error, outcome).await
+    }
+
     pub(super) async fn stream(&self, forward: Forward<'_>) -> Response {
         let Forward {
             affinity,
@@ -94,13 +112,9 @@ impl Relay {
         let (builder, coding) = match forward_head(head, rate_limit_event) {
             Ok(parts) => parts,
             Err(error) => {
-                tracing::warn!(
-                    target: LOG_TARGET,
-                    %error,
-                    "the upstream response cannot be forwarded",
-                );
-                guards.ended(Some(TRANSPORT_ERROR));
-                return self.unreadable(trace, &error, outcome).await;
+                return self
+                    .unforwardable(trace, &mut guards, &error, outcome, "forwarded")
+                    .await;
             }
         };
         let decoder = (!matches!(coding, Encoding::Identity)).then(|| decoder(coding));
@@ -219,25 +233,17 @@ impl Relay {
         let builder = match forward_head(head, false) {
             Ok((builder, _)) => builder,
             Err(error) => {
-                tracing::warn!(
-                    target: LOG_TARGET,
-                    %error,
-                    "the upstream response cannot be forwarded",
-                );
-                guards.ended(Some(TRANSPORT_ERROR));
-                return self.unreadable(trace, &error, outcome).await;
+                return self
+                    .unforwardable(trace, &mut guards, &error, outcome, "forwarded")
+                    .await;
             }
         };
         let payload = match decoded {
             Ok(payload) => payload,
             Err(error) => {
-                tracing::warn!(
-                    target: LOG_TARGET,
-                    %error,
-                    "the upstream response cannot be decoded",
-                );
-                guards.ended(Some(TRANSPORT_ERROR));
-                return self.unreadable(trace, &error, outcome).await;
+                return self
+                    .unforwardable(trace, &mut guards, &error, outcome, "decoded")
+                    .await;
             }
         };
         // The chunk is the decoded body the caller receives, since a consumer of a chunk was promised text.

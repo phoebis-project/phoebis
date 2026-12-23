@@ -62,7 +62,7 @@ pub use serve::{
 };
 pub use sse::SseEvent;
 
-pub(crate) use body::{edit_body, BodyEdits, BodyMember, Markerless, NativeEdit};
+pub(crate) use body::{edit_body, BodyMember, Markerless, NativeEdit};
 pub(crate) use identity::{ContractItem, HeaderFault};
 
 #[cfg(feature = "debug-hooks")]
