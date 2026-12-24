@@ -332,22 +332,16 @@ pub(crate) struct AffinityFacts {
 impl AffinityFacts {
     /// Sends `Report::Usage` for an answer whose usage is not empty, then converts into `AffinityReport`
     /// (`cache_touched` and `prefix_tokens` from the usage's three cache fields, false and 0 without them) and
-    /// sends `Report::Affinity` through `waiting`, filing the sequence it took in `pending` once it has one; a
-    /// committed answer only (`status == 200`), since a rejection continues no conversation and consumes no window.
+    /// sends `Report::Affinity` through `waiting`, filing the sequence it took in `pending` once it has one.
     /// Answers whether the usage went out, which is what releases the request's booking.
     pub(crate) fn send(
         mut self,
         now: i64,
-        status: u16,
         usage: Option<&Usage>,
         response: &ResponseFacts,
         message_id: Option<String>,
         waiting: &mut Waiting,
     ) -> bool {
-        // A rejection continues no conversation, so it leaves no link to resolve a later request by.
-        if status != 200 {
-            return false;
-        }
         let mut usage_sent = false;
         if let Some(counted) = usage.filter(|u| !u.is_empty()) {
             // The report names the executor's model alone, so no burn takes an advisor's tokens.
@@ -718,7 +712,6 @@ impl Publish {
         let usage_sent = match self.affinity.take() {
             Some(affinity) => affinity.send(
                 (self.clock)(),
-                self.status,
                 usage.as_ref(),
                 &self.response,
                 self.message_id.clone(),

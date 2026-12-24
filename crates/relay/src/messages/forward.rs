@@ -158,8 +158,7 @@ impl Relay {
         let publish = (trace.bus_attached()
             || on_message_id.is_some()
             || head.status == 200
-            || renewal.is_some()
-            || affinity.is_some())
+            || renewal.is_some())
         .then(|| {
             // A copy that stopped following the stream, and a body no hold read, are read afresh.
             let (parser, held) = match handover {
