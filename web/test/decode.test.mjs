@@ -2555,7 +2555,7 @@ test("a session row reads main's effort and every agent line with all its member
   // dollars beside it.
   const sent = [
     agentLine('7b2e', 'claude-haiku-4-5', { effort: 'low', lifecycle: 'idle', warm: false }),
-    agentLine('4f0c', 'claude-sonnet-5', { account_id: 'direct', burn: 0.074, burn_at: 1_791_721_200_000, burn_equivalent: null, burn_unit: 'usd', burn_usd: null, burn_window: null, effort: 'high', last_input_tokens: 31_000 }),
+    agentLine('4f0c', 'claude-sonnet-5', { account_id: 'direct', burn: 0.074, burn_equivalent: null, burn_unit: 'usd', burn_usd: null, burn_window: null, effort: 'high', last_input_tokens: 31_000 }),
   ];
   const s = d.decodeSession({ ...row, agent_contexts: sent, effort: 'high' });
   assert.equal(s.effort, 'high');
