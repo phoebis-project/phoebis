@@ -420,14 +420,14 @@ end editor (its checkbox label reading Canceled in
 the type of the Ends label beside it), the hint a confirmed pairing draws in the Usage card while the first reading is
 in flight (in the mock pass, after the view's shot, read whole with its closing period against the note of the story's
 API-key account annex in type, ink, line height, margin and place), the focus behind a control's own action on the
-Accounts page (mock pass, after the view's shot, each control pressed by Enter: on the pairing dialog's Cancel behind
-the refused confirm of `legacy`'s re-pair, with Disconnect drawn in Confirm's place, and on the head's button behind a
-pause of `primary` that lands, which then reads Resume), the catalog popup and its columns (Model and Name the fills),
-the Keys table's columns (Name, Models and Status the fills) and the badges of its fill cells (each ending inside its
-cell and cutting its own label with the ellipsis), the key dialog's claude.ai features group (mock pass: on the story's
-`laptop`, the Artifacts and Connectors selects against the Expiry select in box and type, reading `contract (contract)`
-and `Inherit (reserve)`), the Keys bar's pool chip against its
-status chip (26 px, on an address that holds both), the lifetime cost card on the story (mock pass, on a load of its
+Accounts page (mock pass, after the view's shot, each control pressed by Enter: off the pairing dialog's Confirm behind
+a submit of `legacy`'s re-pair that lands, on its Cancel behind the refused confirm that follows, with Disconnect drawn
+in Confirm's place, and on the head's button behind a pause of `primary` that lands, which then reads Resume), the
+catalog popup and its columns (Model and Name the fills), the Keys table's columns (Name, Models and Status the fills)
+and the badges of its fill cells (each ending inside its cell and cutting its own label with the ellipsis), the key
+dialog's claude.ai features group (mock pass: on the story's `laptop`, the Artifacts and Connectors selects against the
+Expiry select in box and type, reading `contract (contract)` and `Inherit (reserve)`), the Keys bar's pool chip against
+its status chip (26 px, on an address that holds both), the lifetime cost card on the story (mock pass, on a load of its
 own: each key whose requests priced nothing reads a dash beside its billed dollars under the unpriced title, the first
 one's figure in the type and ink of a neighbor's that reads a number and its track as wide), the Sessions lead and its
 disclosure at 1280 by 800 and 1440 by 900 (the head under the bar's bottom, its height closed and open, the button on

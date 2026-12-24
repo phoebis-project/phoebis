@@ -11522,11 +11522,13 @@ async function firstReadingHint(theme) {
 }
 
 /**
- * Where the focus stands behind two writes of the Accounts page, each sent by Enter. The confirm of legacy's re-pair,
- * which the mock refuses since its credential is sealed under another key, puts the focus on the dialog's Cancel with
- * Disconnect drawn in Confirm's place, so a second Enter deletes no credential. A pause of primary that lands puts it
- * on the head's button that opened the confirmation, which reads Resume by then. Both write to the story, so the walk
- * runs behind the view's shot and loads the bare view again at its end.
+ * Where the focus stands behind three writes of the Accounts page, each sent by Enter. The submit of legacy's re-pair
+ * lands and leaves the focus off the Confirm drawn in its place, so a held Enter confirms no identity that the
+ * operator has not read. The confirm behind it, which the mock refuses since the credential is sealed under another
+ * key, puts the focus on the dialog's Cancel with Disconnect drawn in Confirm's place, so a second Enter deletes no
+ * credential. A pause of primary that lands puts it on the head's button that opened the confirmation, which reads
+ * Resume by then. The walk writes to the story, so it runs behind the view's shot and loads the bare view again at its
+ * end.
  */
 async function accountsPressedFocus(theme) {
   const say = (what) => failures.push(`${theme} /accounts focus: ${what}`);
@@ -11544,8 +11546,8 @@ async function accountsPressedFocus(theme) {
     const authorize = (await dialog.locator('.pairing__url').textContent()) ?? '';
     const state = new URLSearchParams(authorize.split('?')[1] ?? '').get('state');
     await dialog.locator('input[placeholder^="http://localhost"]').fill(`http://localhost:54545/callback?code=abc123&state=${state}`);
-    await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
-    await advance(1_000);
+    await enter(dialog.getByRole('button', { name: 'Submit', exact: true }));
+    read.submitted = await focusedControl();
     await enter(dialog.getByRole('button', { name: 'Confirm', exact: true }));
     read.sealed = { disconnect: await dialog.locator('.dialog__foot').getByRole('button', { name: 'Disconnect', exact: true }).count(), focus: await focusedControl() };
     await loadAtOrigin('/accounts/primary', '.detail__head');
@@ -11558,6 +11560,7 @@ async function accountsPressedFocus(theme) {
     await loadAtOrigin('/accounts', '.detail__head');
   }
   measurements.push(`${theme} /accounts focus behind a control's own action ${JSON.stringify(read)}`);
+  if (read.submitted === 'Confirm in the dialog') say("the landed submit of legacy's re-pair left the focus on Confirm, where a held Enter confirms the pairing");
   if (read.sealed !== undefined && (read.sealed.disconnect !== 1 || read.sealed.focus !== 'Cancel in the dialog')) say(`the refused confirm of legacy's re-pair drew ${read.sealed.disconnect} Disconnect and left the focus on ${read.sealed.focus}, not on Cancel beside one Disconnect`);
   if (read.paused !== undefined && read.paused !== 'Resume') say(`the pause of primary left the focus on ${read.paused}, not on the head's Resume`);
 }
