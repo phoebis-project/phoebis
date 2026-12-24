@@ -225,7 +225,7 @@ export function RoutingLogPage() {
             </table>
           </div>
           <footer className="pager">
-            <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} />
+            <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} waiting={nextCursor === null && log.stale && log.error === null} />
           </footer>
         </Card>
       </div>

@@ -205,7 +205,7 @@ export function FeatureCallsTable({
           </table>
         </div>
         <footer className="pager">
-          <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={reset} onNext={goNext} onPrevious={previous} />
+          <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={reset} onNext={goNext} onPrevious={previous} waiting={nextCursor === null && calls.stale && calls.error === null} />
         </footer>
       </Card>
     </>

@@ -568,7 +568,7 @@ export function RequestsPage() {
                       ))}
                     </Select>
                   </label>
-                  <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} />
+                  <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} waiting={nextCursor === null && requests.stale && requests.error === null} />
                 </footer>
               </Card>
             </div>

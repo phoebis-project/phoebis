@@ -3389,7 +3389,7 @@ textarea.input {
   border-radius: var(--radius-xs);
 }
 
-.pager__nav button:hover:not(:disabled) {
+.pager__nav button:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--surface-2);
 }
 

@@ -59,6 +59,7 @@ button {
   cursor: pointer;
 }
 
+.pager__nav button[aria-disabled='true'],
 button.btn[aria-disabled='true'],
 button.pill[aria-disabled='true'],
 button:disabled {

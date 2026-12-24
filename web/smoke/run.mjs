@@ -17502,23 +17502,26 @@ await forView('/requests', async () => {
     // The expected words are a full page: `rows` in `REQUESTS_CODEC` (`web/src/lib/address.ts`) defaults to 25, and
     // `REQUESTS` in `web/src/mock/requests.ts` holds more requests than that in the default 24 hours.
     const page = await mount('/requests', { now: CLOCK_ORIGIN });
-    const nextDisabled = () => page.container.querySelector('button[aria-label="Next page"]')?.disabled ?? null;
+    const readNext = () => {
+      const button = page.container.querySelector('button[aria-label="Next page"]');
+      return { aria: button?.getAttribute('aria-disabled') ?? null, disabled: button?.disabled ?? null };
+    };
     const atRest = countText(page);
     const held = deferNextCall('listRequests');
     await page.navigate('/requests?kind=inference');
     await page.settle();
-    const loading = { count: countText(page), nextDisabled: nextDisabled() };
+    const loading = { count: countText(page), next: readNext() };
     held.release();
     await page.settle();
     held.restore();
     // The held query on the same frozen clock, so it answers what the released read answered.
     const answer = await api.listRequests(held.calls[0]?.[0]);
-    const answered = { cursor: answer.nextCursor, nextDisabled: nextDisabled() };
+    const answered = { cursor: answer.nextCursor, next: readNext() };
     page.unmount();
     results.push({
-      name: "/requests the pager's Next is disabled while a changed filter's list loads, and enabled once that list answers a next cursor",
-      ok: loading.nextDisabled === true && answered.cursor !== null && answered.nextDisabled === false,
-      missing: [`Next disabled ${loading.nextDisabled} while the list loads`, `Next disabled ${answered.nextDisabled} once it answers the cursor ${answered.cursor}`],
+      name: "/requests the pager's Next reads as unavailable while a changed filter's list loads, and enabled once that list answers a next cursor",
+      ok: loading.next.aria === 'true' && loading.next.disabled === false && answered.cursor !== null && answered.next.aria === null && answered.next.disabled === false,
+      missing: [`Next ${JSON.stringify(loading.next)} while the list loads`, `Next ${JSON.stringify(answered.next)} once it answers the cursor ${answered.cursor}`],
     });
     results.push({
       name: "/requests the count reads the drawn rows with more available while a changed filter's list loads, as at rest",
@@ -18722,23 +18725,26 @@ await forView('/routing-log', async () => {
     // The expected words are a full page: `PAGE_SIZE` in `web/src/pages/RoutingLogPage.tsx` is 25, and `SUMMARIES` and
     // `ROUTING_EVENTS` in `web/src/mock/routingLog.ts` hold more rows than that in the default hour.
     const page = await mount('/routing-log', { now: CLOCK_ORIGIN });
-    const nextDisabled = () => pagerButton(page, 'Next page')?.disabled ?? null;
+    const readNext = () => {
+      const button = pagerButton(page, 'Next page');
+      return { aria: button?.getAttribute('aria-disabled') ?? null, disabled: button?.disabled ?? null };
+    };
     const atRest = barCount(page);
     const held = deferNextCall('listRoutingLog');
     await page.navigate('/routing-log?accounts=primary');
     await page.settle();
-    const loading = { count: barCount(page), nextDisabled: nextDisabled() };
+    const loading = { count: barCount(page), next: readNext() };
     held.release();
     await page.settle();
     held.restore();
     // The held query on the same frozen clock, so it answers what the released read answered.
     const answer = await api.listRoutingLog(held.calls[0]?.[0]);
-    const answered = { cursor: answer.nextCursor, nextDisabled: nextDisabled() };
+    const answered = { cursor: answer.nextCursor, next: readNext() };
     page.unmount();
     results.push({
-      name: "/routing-log the pager's Next is disabled while a changed filter's list loads, and enabled once that list answers a next cursor",
-      ok: loading.nextDisabled === true && answered.cursor !== null && answered.nextDisabled === false,
-      missing: [`Next disabled ${loading.nextDisabled} while the list loads`, `Next disabled ${answered.nextDisabled} once it answers the cursor ${answered.cursor}`],
+      name: "/routing-log the pager's Next reads as unavailable while a changed filter's list loads, and enabled once that list answers a next cursor",
+      ok: loading.next.aria === 'true' && loading.next.disabled === false && answered.cursor !== null && answered.next.aria === null && answered.next.disabled === false,
+      missing: [`Next ${JSON.stringify(loading.next)} while the list loads`, `Next ${JSON.stringify(answered.next)} once it answers the cursor ${answered.cursor}`],
     });
     results.push({
       name: "/routing-log the count reads the drawn rows with more available while a changed filter's list loads, as at rest",

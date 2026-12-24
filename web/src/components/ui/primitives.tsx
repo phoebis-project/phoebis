@@ -143,7 +143,7 @@ type InputProps = InputHTMLAttributes<HTMLInputElement>;
  * since the browser takes the focus off a disabled control. A press that comes meanwhile would send the action a second
  * time, on a submit button through the click's default action, so the click is dropped with that action.
  */
-const heldWhile = (busy: boolean, onClick: MouseEventHandler<HTMLButtonElement> | undefined) =>
+export const heldWhile = (busy: boolean, onClick: MouseEventHandler<HTMLButtonElement> | undefined) =>
   busy ? { 'aria-disabled': true, onClick: (e: ReactMouseEvent<HTMLButtonElement>) => e.preventDefault() } : { onClick };
 
 /** The one button primitive, forwarding its ref so a popover can anchor on it and return focus to it. */
