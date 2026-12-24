@@ -1476,8 +1476,8 @@ const chooseOf = (kept: RecordCandidate[], spec: Spec, pool: PoolSeed): RecordCa
 /**
  * The account a held spec on the strategy's pick waits on: the member that `choose` takes among the members the ladder
  * and the wind-down partition keep, read as `build` reads the record, or none where the walk keeps no member. The spec
- * names an in-flight count for each member, so the read and the record built off it draw none. It runs ahead of the
- * day's selections, so its line standings read no close that they noted.
+ * names an in-flight count for each member that the pool lists, so the read and the record built off it draw none for
+ * those. It runs ahead of the day's selections, so its line standings read no close that they noted.
  */
 function heldPickOf(spec: Spec, pool: PoolSeed): string | undefined {
   const candidates = candidatesOf(spec, pool);
