@@ -200,6 +200,12 @@ function timeTo(pieces: readonly BurnPiece[], room: number): number | null {
 }
 
 /**
+ * An account's own burn an hour on `window`. The 5-hour window reads the demand, the burn over the account's speed, so
+ * a slowed account's holds lend it no room. It reads the burn itself where no slow-down stands.
+ */
+export const ownRateOf = (window: string, demand: number | null, burn: number | null | undefined): number => (window === 'five_hour' && demand !== null ? demand : (burn ?? 0));
+
+/**
  * Each runway is the time until the prediction with the rewrite, rising at the sum of `burns` as the peak band weighs
  * them up to the horizon of `span`, reaches its line: zero where it stands there already and unbounded with no burn, as
  * the router's `time_to` reads it.
@@ -212,12 +218,12 @@ export function windowFitOf(reading: { reserved: number | null; utilization: num
 }
 
 /**
- * A window's two runways off its fit read at `at`, to the ceiling and to 1.0, each short where it ends before the
- * window's `horizon`, past its reset where it ends after the window's `reset`, as the router's `passes_reset` reads it,
- * and none where it is unbounded.
+ * A window's two runways off the fit that `windowFitOf` read over the same span, to the ceiling and to 1.0, each short
+ * where it ends before the span's horizon, past its reset where it ends after the window's `reset`, as the router's
+ * `passes_reset` reads it, and none where it is unbounded.
  */
-export function runwaysOf(read: WindowFit, window: string, horizon: string, reset: string | null, at: number): { ceiling: Runway | null; wall: Runway | null } {
-  const span = Date.parse(horizon) - at;
+export function runwaysOf(read: WindowFit, { at, horizon, window }: WindowSpan, reset: string | null): { ceiling: Runway | null; wall: Runway | null } {
+  const span = horizon - at;
   const resetSpan = reset === null ? null : Date.parse(reset) - at;
   const of = (ms: number | null): Runway | null => (ms === null ? null : { pastReset: resetSpan !== null && ms > resetSpan, runway: ms, short: ms < span, window });
   return { ceiling: of(read.runwayMs), wall: of(read.wallRunwayMs) };

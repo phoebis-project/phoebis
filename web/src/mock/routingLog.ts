@@ -15,12 +15,12 @@ import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { ACCOUNTS, LEGACY_FIVE_HOUR_SPENT_AT, LEGACY_LAPSED_AT, SHARED_WINDOWS, SUNSET_WEEK_RESETS_IN, accountById, lastReadingOf, rankTier } from './accounts';
 import { promptOf } from './catalog';
-import { LADDER, LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, horizonOf, isLineWord, lineBinds, predictedOf, rungOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
+import { LADDER, LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, horizonOf, isLineWord, lineBinds, ownRateOf, predictedOf, rungOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
 import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS, burnRegimeOf } from './operations';
-import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, keyIdsOf, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, portableOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, takesPin, walkedPaceOf, weekWindowOf } from './requests';
+import { DELETED_ACCOUNTS, KEYS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, keyIdsOf, poolById, storyAccountOf, type PoolSeed } from './pools';
+import { ACCOUNT_BOUND_CALL_ID, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, drawsPlanWindow, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, portableOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, takesPin, walkedPaceOf, weekWindowOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf } from './rewrite';
 import { createRng, type Rng } from './rng';
@@ -703,7 +703,7 @@ function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCei
   if (endsAt !== null && endsAt - at <= pool.windDownMinutes * MINUTE) return read([fact('end', endsAt, 'time')], 'ending');
   if (c.kind === 'api_key') return (c.windows.worst_bucket?.utilization ?? 0) < 1 ? read([], 'fits') : read([], 'least_bad', [], [{ pastReset: false, runway: 0, short: false, window: null }]);
   const rewrite = rewriteOf(tokens, model);
-  const burnRegime = burnRegimeOf(keyIdsOf([...keyById.values()], pool.id), c.accountId);
+  const burnRegime = burnRegimeOf(keyIdsOf(KEYS, pool.id), c.accountId);
   const pinRegime = regimeFor(client);
   const projections: WalkFact[] = [];
   const rewrites: WalkFact[] = [];
@@ -722,15 +722,14 @@ function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCei
     projections.push(fact(`projection_${w}`, x.projection, 'percent'));
     rewrites.push(fact(`rewrite_${w}`, rewrite[w] ?? 0, 'percent'));
     reserved.push(fact(`reserved_${w}`, x.reserved, 'percent'));
-    // The 5-hour window reads the demand, the burn over the account's speed, so a slowed account's holds lend it no
-    // room. It reads the burn itself where no slow-down stands.
     const burns = [
-      { rate: w === 'five_hour' && x.demand !== null ? x.demand : (c.burn[w] ?? 0), regime: burnRegime },
+      { rate: ownRateOf(w, x.demand, c.burn[w]), regime: burnRegime },
       { rate: pinBurn[w] ?? 0, regime: pinRegime },
     ];
-    const window = windowFitOf(x, ceilingOn(pool, w), rewrite[w] ?? 0, burns, { at, horizon: Date.parse(x.horizon), window: w });
+    const span = { at, horizon: Date.parse(x.horizon), window: w };
+    const window = windowFitOf(x, ceilingOn(pool, w), rewrite[w] ?? 0, burns, span);
     lands = lands && window.lands;
-    const { ceiling, wall } = runwaysOf(window, w, x.horizon, x.reset, at);
+    const { ceiling, wall } = runwaysOf(window, span, x.reset);
     if (wall !== null) walls.push(wall);
     if (ceiling === null) continue;
     every = every && !ceiling.short;
@@ -761,14 +760,10 @@ const holdsAllowance = (c: RecordCandidate, model: string) => {
   return drawnWindows(model).every((w) => (c.windows[w]?.utilization ?? 0) < 1);
 };
 
-/**
- * Whether the decision reads the lines, as the router's `Draw::of` names it: a request sent fast draws usage credits
- * and no plan window, and a token count, a keepalive probe and a marked classifier call read the wall alone. An earlier
- * build wrote no line.
- */
+/** Whether the decision reads the lines, as `drawsPlanWindow` says of its request. An earlier build wrote no line. */
 const readsLines = (spec: Pick<Spec, 'request' | 'seq'>): boolean => {
   const r = spec.request;
-  return r.kind === 'inference' && r.shape.requestedSpeed !== 'fast' && r.classifier === null && !earlierBuild(spec);
+  return drawsPlanWindow(r.kind, r.shape.requestedSpeed === 'fast', r.classifier) && !earlierBuild(spec);
 };
 
 /**
@@ -1637,7 +1632,7 @@ function bookingOf(accountId: string, rewrite: Record<string, number>, burn: Rec
 function reservationOf(spec: Spec, chosen: RecordCandidate | undefined): { reservation: NonNullable<RecordOutcome['reservation']>; step: WalkStep } | null {
   const r = spec.request;
   const account = chosen === undefined ? undefined : accountById.get(chosen.accountId);
-  if ((spec.kind !== 'placed' && spec.kind !== 'moved') || chosen === undefined || account === undefined || isPaidSource(account) || r.kind !== 'inference' || r.shape.requestedSpeed === 'fast' || r.classifier !== null) return null;
+  if ((spec.kind !== 'placed' && spec.kind !== 'moved') || chosen === undefined || account === undefined || isPaidSource(account) || !drawsPlanWindow(r.kind, r.shape.requestedSpeed === 'fast', r.classifier)) return null;
   const id = chosen.accountId;
   const rewrite = rewriteOf(spec.kind === 'moved' ? (spec.pinFigures?.tokens ?? bodyTokensOf(r)) : bodyTokensOf(r), r.canonicalModel);
   const brought = spec.kind === 'moved' && spec.pinFigures ? spec.pinFigures.burn : priorOf(spec);
@@ -1986,7 +1981,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   if (spec.kind !== 'moved' && walksPlacement(spec)) readPlacementFits(spec, candidates, pool);
   const portable = portableOf(r);
   const pinKey = pinKeyOf(r);
-  const pinning = pool.affinityTtlSeconds > 0 && r.sessionId !== null && (typeof spec.pin === 'object' || spec.pin === 'none');
+  const pinning = typeof spec.pin === 'object' || spec.pin === 'none';
   const { pin, pinReason, steps: pinSteps } = pinStepOf(spec, pool, pinKey);
   const walk: WalkStep[] = [...pinSteps];
   if (spec.kind === 'refused') {
@@ -2338,14 +2333,11 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // The builder names the exhaustion off the members' obstacles, which a block among them dates or explains.
     specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], cohortHold: holdsSoFar(holds), holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + passed.length });
   };
-  // A probe that found no live pin sent nothing: the selector answers the pinned obstacle `no_pin` at its selection.
-  if (NO_PIN_DRAWS.has(r.id)) {
-    specs.push({ ...base, accountId: null, at, attempt: 1, exhaustion: { deadline: null, kind: 'pinned', obstacle: 'no_pin', reason: null, window: null }, kind: 'exhausted', pin: noPin, seq: 1 });
-    return specs;
-  }
   if (r.attempts.length === 0) {
+    // A probe that found no live pin sent nothing: the selector answers the pinned obstacle `no_pin` at its selection.
+    const exhaustion: Spec['exhaustion'] = NO_PIN_DRAWS.has(r.id) ? { deadline: null, kind: 'pinned', obstacle: 'no_pin', reason: null, window: null } : null;
     if (ranOutBeforeAttempts(r)) ranOut(1, 1, at, []);
-    else specs.push({ ...base, accountId: null, at, attempt: 1, kind: 'exhausted', pin: noPin, seq: 1 });
+    else specs.push({ ...base, accountId: null, at, attempt: 1, exhaustion, kind: 'exhausted', pin: noPin, seq: 1 });
     return specs;
   }
   let seq = 0;

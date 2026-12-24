@@ -64,6 +64,14 @@ export const drawnWindows = (model: string): string[] => [...SHARED_WINDOWS, ...
  * the model at the lines in it, and the pick prices a pin's rewrite in it.
  */
 export const weekWindowOf = (model: string): string => modelWeeks(TABLES, model)[0] ?? 'seven_day';
+/**
+ * Whether a request draws the plan windows and reads the lines, the `Draw::Lines` of the router: an inference that is
+ * neither sent fast, which draws usage credits, nor a marked classifier call, which reads the wall alone, as a token
+ * count and a keepalive probe do.
+ */
+export function drawsPlanWindow(kind: RequestKind, fast: boolean, classifier: string | null): boolean {
+  return kind === 'inference' && !fast && classifier === null;
+}
 
 /** The account tier an attempt lands under: the subscription's, none for an API key account. */
 const accountTier = (accountId: string): string | null => accountById.get(accountId)?.subscription?.rateLimitTier ?? null;
@@ -767,7 +775,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // record agree on the members that a line closes. The drawn account is the exception where the attempt lands on
     // another member, since the record then reads it by the walk back, as for a count (`countOrder`).
     const recordReadings = (id: string) => readingsByKey(id === drawnId && upstreamStatus !== 429 ? drawnReadings : oauthWindows(id, cursor, () => SERVED_FACTOR));
-    const open = (id: string) => lanePool === undefined || requestKind !== 'inference' || fast || openOn(lanePool, weekWindowOf(model), recordReadings(id));
+    const open = (id: string) => lanePool === undefined || !drawsPlanWindow(requestKind, fast, REQUEST_SAMPLE.classifier) || openOn(lanePool, weekWindowOf(model), recordReadings(id));
     const takers = [drawnId, ...lane.accountIds].filter(untried);
     const pastLines = takers.length === 0 ? undefined : (takers.find(open) ?? members.find((id) => untried(id) && open(id)) ?? takers[0]);
     const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnReadings)[0] : pastLines;
@@ -2957,7 +2965,7 @@ function traceRequests() {
       const strategy = pool?.strategy ?? 'pace';
       const first = i === 0 && moved === undefined;
       // A request renews the pin its first selection finds live on the account it went to, and only then.
-      if (first && (pool?.affinityTtlSeconds ?? 0) > 0 && LIVE_PIN.get(r.id)?.accountId === a.accountId) {
+      if (first && LIVE_PIN.get(r.id)?.accountId === a.accountId) {
         return { ...a, selection: { cacheRead, cohortHold: null, moved: null, placement: null, renewed: true, skipped: [], strategy, tier: null } };
       }
       // Over half of the other first attempts are the strategy's pick, placed on no further draw.
