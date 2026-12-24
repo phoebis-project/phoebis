@@ -227,7 +227,7 @@ export function RoutingLogPage() {
           <footer className="pager">
             {/* Off a page that a poll stood in for, the failure of the list's read stands until the page read lands, so
                 `loading` tells the wait there. */}
-            <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} waiting={nextCursor === null && log.stale && (log.error === null || log.loading)} />
+            <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} waiting={log.stale && (log.error === null || log.loading)} />
           </footer>
         </Card>
       </div>
