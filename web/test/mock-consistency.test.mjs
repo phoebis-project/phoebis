@@ -4822,6 +4822,14 @@ test("the hour a full day back counts toward the accounts' and pools' day totals
   }
 });
 
+// Catches a renewal counted behind a 200 alone, under which the turn reads the 529's selection and an idle age of
+// 338,998 ms: req_6790008b-b03 went to primary at 05:45:39.804Z and was answered 529 after 283 ms, and the router
+// renews the pin at the end of a 529 that it commits.
+test("a turn behind a committed 529 reads its pin's last use at the 529's end", async () => {
+  const record = await (await firstHour).api.getDecision('req_1d67a0c9-802', 1);
+  assert.deepEqual([record?.pin?.found, record?.pin?.lastUsedAt, record?.pin?.idleMs], ['live', '2026-09-16T05:45:40.087Z', 338_715]);
+});
+
 // An evening instant, whose drawn day holds a laptop turn that found its pin live on nightly in overage. It loads
 // behind the first hour's load, since two loads at once would each restore the other's pinned clock.
 const evening = (loading = firstHour.then(() => storyAt('2026-09-16T18:10:00Z')));

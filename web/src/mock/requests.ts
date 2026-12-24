@@ -2328,13 +2328,16 @@ const RELEASING_STATUSES: readonly (number | null)[] = [400, 401, 403, 404];
 const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean => servingAttempt(r)?.upstreamStatus === 200 && r.status !== 200;
 /**
  * Whether the relay reports a renewal at the end of a request's last attempt, where `renews` says the pin stood before
- * the request: where the request is no token count and that attempt answered 200, or answered a releasing client error
- * on a pin it did not place. A count sends no report, and neither does a request that the relay answered itself
- * (`answeredByRelay`), since each call of `Relay::unreadable` returns ahead of `Renewal::send`.
+ * the request: where it committed that attempt's answer, whatever the status, a 529 and a 502 among them. It commits no
+ * answer for an attempt with no upstream status and for one that fails over (`failsOver`). A releasing client error on
+ * a pin the request placed releases that pin instead. A token count sends no report, and neither does a request that
+ * the relay answered itself (`answeredByRelay`), since each call of `Relay::unreadable` returns ahead of
+ * `Renewal::send`.
  */
 const reportsRenewal = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): boolean => {
   const last = r.attempts[r.attempts.length - 1];
-  return r.kind !== 'count_tokens' && !answeredByRelay(r) && (last.upstreamStatus === 200 || (renews && RELEASING_STATUSES.includes(last.upstreamStatus)));
+  if (r.kind === 'count_tokens' || answeredByRelay(r) || last.upstreamStatus === null || failsOver(last)) return false;
+  return renews || !RELEASING_STATUSES.includes(last.upstreamStatus);
 };
 /**
  * The end of a request's last attempt where the relay reports a renewal there (`reportsRenewal`), with `renews` as that
@@ -2346,7 +2349,7 @@ export const renewalEndOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>
 };
 /**
  * The instant a request leaves its pin's last use at, where `renews` says the pin stood before the request: the end of
- * its last attempt where the relay reports a renewal there (`renewalEndOf`), since the router stamps the pin again
+ * its committed answer where the relay reports a renewal there (`renewalEndOf`), since the router stamps the pin again
  * with that report, and the start of its last attempt otherwise, the selection's own stamp.
  */
 export const pinStampOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): number =>
@@ -2454,10 +2457,11 @@ interface LivePin {
  * Walks the requests that take a pin (`takesPin`) and hold an attempt, oldest first, handing `visit` the pin each one's
  * first selection found live, where the pin's stamp (`pinStampOf`) left it within the pool's affinity window, with the
  * selection's read of the row (`pinReadAt`) and the account of a row it found at all. A sweep past the window takes the
- * row. A request leaves its pin on its last attempt's account unless that answer cooled the account, which releases the
- * pin, or answered a releasing client error on a pin it placed. A token count that takes a pin renews a live one and
- * creates none, and a renewal keeps the later of its stamp and the one before it. The pin moves after the visit, so an
- * attempt the visit moves takes the pin along, and a request the visit leaves with no attempt leaves it alone.
+ * row. A request leaves its pin on its last attempt's account, whatever status the relay committed, unless that answer
+ * cooled the account, which releases the pin, or was a releasing client error on a pin the request placed. A token
+ * count that takes a pin renews a live one and creates none, and a renewal keeps the later of its stamp and the one
+ * before it. The pin moves after the visit, so an attempt the visit moves takes the pin along, and a request the visit
+ * leaves with no attempt leaves it alone.
  */
 function walkLivePins(visit: (r: RequestLog, live: LivePin | undefined, read: PinRead, rowOn: string | undefined) => void) {
   const pins = new Map<string, LivePin & { at: number }>();

@@ -1505,13 +1505,15 @@ interface PinState {
   /** The pool of the key that wrote the row, whose sweeps a dated stamp reads. */
   poolId: string;
   /**
-   * The answer of a probe that renewed the row. The router's renewal report of an answered probe stamps the refresh
-   * then, so a request that starts ahead of the answer reads the refresh before the probe.
+   * Where a probe renewed the row, the end of its committed answer. The router's renewal report of the probe stamps the
+   * refresh then, whatever the answer's status, so a request that starts ahead of that end reads the refresh before the
+   * probe.
    */
   probeAnsweredAt?: number;
   /**
-   * The renewal reports of the row's epoch, each at the end of its request's last attempt (`renewalEndOf`). The router
-   * stamps the row's last use at each report, so a report that ends after a later selection's own stands (`lastUseOf`).
+   * The renewal reports of the row's epoch, each at the end of its request's committed answer (`renewalEndOf`). The
+   * router stamps the row's last use at each report, so a report that ends after a later selection's own stands
+   * (`lastUseOf`).
    */
   reports: number[];
   /** The source a shed move or a failover's landing left, which a renewal keeps and any other write clears. */
@@ -1890,7 +1892,6 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
   // stamp, and every other write clears it.
   const source = spec.from ?? '';
   const shed = action === 'renewed' ? (prior?.shed ?? null) : spec.failover ? { at: spec.at, from: source, reason: spec.failover } : spec.kind === 'moved' && spec.rule === 'shed' ? { at: spec.at, from: source, reason: 'round' } : null;
-  const dispatched = dispatchedAttempt(spec);
   // A renewal's stamp never moves back, where it arrives while an earlier request of its pin still streams. A write
   // whose request the relay ended before any attempt stamps its selection.
   const own = r.attempts.length > 0 ? pinStampOf(r, action === 'renewed') : spec.at;
@@ -1898,8 +1899,8 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
   const endedAt = renewalEndOf(r, action === 'renewed');
   const reports = [...(kept?.reports ?? []), ...(endedAt === undefined ? [] : [endedAt])];
   // The router's `renew` moves the lane and the refresh only where its verdict stamps the refresh, and the renewal
-  // report of an answered probe stamps the refresh at the answer, on the row's lane.
-  const probeAnsweredAt = r.kind === 'probe' && dispatched?.upstreamStatus === 200 ? answerAt(r, dispatched) : undefined;
+  // report of a probe's committed answer stamps the refresh at that answer's end, on the row's lane.
+  const probeAnsweredAt = r.kind === 'probe' ? endedAt : undefined;
   const refresh =
     kept === undefined || stamps.refresh
       ? { lane: laneOf(r), lastRefreshAt: spec.at }
