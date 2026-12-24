@@ -1196,22 +1196,22 @@ await forView('/', async () => {
   const parkedHeld = await parked();
   results.push({
     name: "/ a replay under the held writer reads the route's refusal in the slot beside the button, in no toast, and the parked badge stays",
-    ok: slot() === 'the ledger writer is held, try again' && toasts === 0 && parkedHeld && button()?.disabled === false,
+    ok: slot() === 'the ledger writer is held, try again' && toasts === 0 && parkedHeld && button()?.disabled === false && button()?.hasAttribute('aria-disabled') === false,
     missing: [`slot ${JSON.stringify(slot())}`, `toasts ${toasts}`, `parked ${parkedHeld}`, button()?.outerHTML.slice(0, 160) ?? 'no button'],
   });
   // The answer is held until the check releases it, so the button is read while the replay runs, whatever the timing.
   const answer = deferNextCall('replayParked');
   button()?.click();
   await dash.settle(100);
-  const running = [answer.calls.length, button()?.disabled];
+  const running = [answer.calls.length, button()?.getAttribute('aria-disabled')];
   answer.release();
   answer.restore();
   await dash.settle(700);
   const parkedAfter = await parked();
   results.push({
     name: '/ a replay reads its counts in the slot, and the read after it takes the parked badge and the button off the line',
-    ok: running[0] === 1 && running[1] === true && slot() === 'Landed 1, 0 still parked' && !parkedAfter && button() === undefined,
-    missing: [`calls ${running[0]}, disabled while it runs ${running[1]}`, `slot ${JSON.stringify(slot())}`, `parked ${parkedAfter}`, button()?.outerHTML.slice(0, 160) ?? 'no button'],
+    ok: running[0] === 1 && running[1] === 'true' && slot() === 'Landed 1, 0 still parked' && !parkedAfter && button() === undefined,
+    missing: [`calls ${running[0]}, aria-disabled while it runs ${running[1]}`, `slot ${JSON.stringify(slot())}`, `parked ${parkedAfter}`, button()?.outerHTML.slice(0, 160) ?? 'no button'],
   });
   // The replay landed the story's record for good, and the checks below read it on the jobs card, so the story takes
   // it back.
@@ -2807,8 +2807,8 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
   });
 }
 {
-  // A claim on its way holds its dialog: Escape and a click on the backdrop leave it open with Use reset disabled, and
-  // the same request closes it after the answer. nightly's one reset is usable, so its dialog opens on the
+  // A claim on its way holds its dialog: Escape and a click on the backdrop leave it open with Use reset unavailable,
+  // and the same request closes it after the answer. nightly's one reset is usable, so its dialog opens on the
   // confirmation, and a use of it answers a cooldown 25 minutes after the mock's load (`RESET_ANSWERS` in
   // `web/src/mock/resets.ts`), which the run's UTC zone prints as its own hour and minute.
   resetButtonOf('nightly')?.click();
@@ -2821,7 +2821,7 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
   const escaped = resetDialogs().length;
   await outsideOf(m, resetDialogs()[0]);
   const backdrop = resetDialogs().length;
-  const out = { disabled: use()?.disabled ?? null, text: use()?.textContent?.trim() ?? 'no button' };
+  const out = { aria: use()?.getAttribute('aria-disabled') ?? null, text: use()?.textContent?.trim() ?? 'no button' };
   held.release();
   await m.settle(800);
   held.restore();
@@ -2829,8 +2829,8 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
   await escapeOn(m);
   const closed = resetDialogs().length;
   results.push({
-    name: '/quota the dialog waits for its claim: Escape and the backdrop leave it open with Use reset disabled until the answer, and Escape closes it after (seed nightly)',
-    ok: escaped === 1 && backdrop === 1 && out.disabled === true && out.text === 'Using…' && /^Refused: nightly is on a cooldown until \d{2}:\d{2}, so the reset was not used\.$/.test(callout) && closed === 0,
+    name: '/quota the dialog waits for its claim: Escape and the backdrop leave it open with Use reset unavailable until the answer, and Escape closes it after (seed nightly)',
+    ok: escaped === 1 && backdrop === 1 && out.aria === 'true' && out.text === 'Using…' && /^Refused: nightly is on a cooldown until \d{2}:\d{2}, so the reset was not used\.$/.test(callout) && closed === 0,
     missing: [`${escaped} open after Escape, ${backdrop} after the backdrop`, JSON.stringify(out), callout, `${closed} open after the answer's Escape`],
   });
 }
@@ -2848,6 +2848,7 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
     notUsed: (dialog?.textContent ?? '').includes('not used'),
     open: resetDialogs().length,
     use: dialog?.querySelector('.dialog__foot .btn--primary')?.disabled ?? null,
+    waits: dialog?.querySelector('.dialog__foot .btn--primary')?.hasAttribute('aria-disabled') ?? null,
   };
   await escapeOn(m);
   results.push({
@@ -2857,7 +2858,8 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
       read.callout.includes('Not confirmed: the upstream gave no usable answer (upstream: HTTP 503), so the reset may have been used.') &&
       read.callout.includes('secondary holds 1 of 1 now.') &&
       !read.notUsed &&
-      read.use === false,
+      read.use === false &&
+      read.waits === false,
     missing: [JSON.stringify(read)],
   });
 }
@@ -2902,7 +2904,7 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
   resetDialogs()[0]?.querySelector('.reset-dialog__row button[data-grant="rg-primary-2"]')?.click();
   await m.settle(100);
   const button = () => resetDialogs()[0]?.querySelector('.dialog__foot .btn--primary') ?? null;
-  const read = () => ({ callout: resetDialogs()[0]?.querySelector('.callout--critical')?.textContent?.trim() ?? 'no callout', disabled: button()?.disabled ?? null, open: resetDialogs().length });
+  const read = () => ({ aria: button()?.getAttribute('aria-disabled') ?? null, callout: resetDialogs()[0]?.querySelector('.callout--critical')?.textContent?.trim() ?? 'no callout', disabled: button()?.disabled ?? null, open: resetDialogs().length });
   button()?.click();
   await m.settle(800);
   const first = read();
@@ -2913,7 +2915,7 @@ const resetButtonOf = (label) => resetCardOf(label)?.querySelector('.qcard__use'
   const refused = 'Refused: primary stands at no limit this reset clears, so it was not used.';
   results.push({
     name: "/quota a second click on a refused grant sends the answer's own token (seed primary)",
-    ok: first.open === 1 && first.callout === refused && first.disabled === false && second.open === 1 && second.callout === refused,
+    ok: first.open === 1 && first.callout === refused && first.disabled === false && first.aria === null && second.open === 1 && second.callout === refused,
     missing: [JSON.stringify({ first, second })],
   });
 }
@@ -8836,7 +8838,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     api.updateKey = (...args) => gate.then(() => refuse(...args));
     footButton(moveDlg, 'Move key')?.click();
     await m.settle(100);
-    const inFlight = footButton(moveDlg, 'Move key')?.disabled;
+    const inFlight = footButton(moveDlg, 'Move key')?.getAttribute('aria-disabled');
     // Every close path while the move is out. A dialog that closed anyway is opened on the next key, the one the late
     // answer would then write into.
     const cancelHeld = footButton(moveDlg, 'Cancel')?.disabled;
@@ -8857,10 +8859,10 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
     });
     const alert = moveDlg?.querySelector('[role="alert"]');
     const rejections = problems.slice(before).filter((p) => p.startsWith('[unhandledRejection]'));
-    results.push({ name: '/pools Move key is disabled while the move is in flight', ok: inFlight === true, missing: [String(inFlight)] });
+    results.push({ name: '/pools Move key reads as unavailable while the move is in flight', ok: inFlight === 'true', missing: [String(inFlight)] });
     results.push({
       name: '/pools a refused move keeps the Move dialog open with the refusal',
-      ok: moveDlg?.hasAttribute('open') === true && (moveDlg?.textContent ?? '').includes('Move key laptop') && alert?.textContent === 'the pool is disabled' && footButton(moveDlg, 'Move key')?.disabled === false && rejections.length === 0 && laptopRow() !== undefined,
+      ok: moveDlg?.hasAttribute('open') === true && (moveDlg?.textContent ?? '').includes('Move key laptop') && alert?.textContent === 'the pool is disabled' && footButton(moveDlg, 'Move key')?.disabled === false && footButton(moveDlg, 'Move key')?.hasAttribute('aria-disabled') === false && rejections.length === 0 && laptopRow() !== undefined,
       missing: [moveDlg?.hasAttribute('open') ? 'open' : 'closed', alert?.textContent ?? 'no alert', ...rejections.map((p) => p.slice(0, 120))],
     });
     footButton(moveDlg, 'Cancel')?.click();

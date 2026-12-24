@@ -45,7 +45,7 @@ export function CatalogDialog({ accountId, label, now, onClose, open }: { accoun
         <Button
           size="sm"
           icon={<IconRefresh size={13} />}
-          disabled={read.loading}
+          busy={read.loading}
           onClick={() => {
             refreshNext.current = true;
             void read.reload();

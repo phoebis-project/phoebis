@@ -16,6 +16,9 @@ the first release, 0.1.0.
   ([The edits toward the client](relay.md#the-edits-toward-the-client)). The releases up to 0.5.5 write
   `the upstream response cannot be forwarded` for it. The line's field `error` names the coding and the client gets the
   `502` `upstream_undecodable`, both as before. A log filter or an alert that matches the old text takes the new one.
+- A control of the console keeps the keyboard focus while its own action runs, reads as unavailable to assistive
+  technology through `aria-disabled` and takes no second press ([The shell](console.md#the-shell)), where the releases
+  up to 0.5.5 disable it, so that the focus falls to the page behind a refused save and behind the login over the view.
 
 ## 0.5.5
 

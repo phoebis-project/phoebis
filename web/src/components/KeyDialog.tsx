@@ -493,7 +493,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || refusals.length > 0} onClick={() => void submit()}>
+          <Button variant="primary" busy={busy} disabled={refusals.length > 0} onClick={() => void submit()}>
             {busy ? (existing ? 'Saving…' : 'Creating…') : existing ? 'Save' : 'Create'}
           </Button>
         </>

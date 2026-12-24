@@ -2512,7 +2512,7 @@ function PoolDialog({
             <Button variant="ghost" onClick={() => onClose(attempted)}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={!valid || busy} onClick={() => void submit()}>
+            <Button variant="primary" busy={busy} disabled={!valid} onClick={() => void submit()}>
               {busy ? 'Saving…' : pool ? 'Save pool' : 'Create pool'}
             </Button>
           </>
@@ -2551,7 +2551,7 @@ function PoolDialog({
             <Button variant="ghost" disabled={moveBusy} onClick={() => setMoving(null)}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={!moveTo || moveBusy} onClick={() => void moveKey()}>
+            <Button variant="primary" busy={moveBusy} disabled={!moveTo} onClick={() => void moveKey()}>
               Move key
             </Button>
           </>

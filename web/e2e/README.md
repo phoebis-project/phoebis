@@ -216,8 +216,11 @@ hour's full time on its title), the Quota cards' one height (the head's and the 
 card, and in a 375 by 800 window the same figures recorded and nothing compared), the reset dialog's walk (mock pass: on
 the story's `primary`, Back returns to the dialog's first page with the focus on the first row's Use reset, the close
 through Cancel leaves the focus on the card's Use reset, and so does the close of a second opening whose click left the
-focus on the card, and the walk sends no claim), the cards leaving out the plan-ended account the list shows (mock pass:
-no card naming it, their count on the bar, the first card against its neighbor on its row, and a window the account does
+focus on the card, and the walk sends no claim), the focus behind a control's own action on the Quota page (mock pass,
+after the view's shot, each control pressed by Enter: on Refresh all once its read landed, and on the reset dialog's Use
+reset behind a use of `primary`'s second reset that the mock refuses and, once the list read behind it landed, behind a
+use of `secondary`'s that the mock throws), the cards leaving out the plan-ended account the list shows (mock pass: no
+card naming it, their count on the bar, the first card against its neighbor on its row, and a window the account does
 not carry kept as a row, its words in the muted ink in the reset label's place, in the type size of a live row's label
 and to its right edge, beside a chip naming the window alone with the words on its title), every Quota card's meters at
 least 120 px wide, its window cells inside its padding, its chip column as wide as its widest chip and its reset column
@@ -416,11 +419,14 @@ sideways, the count of projected windows, the wrap's two widths and the width of
 end editor (its checkbox label reading Canceled in
 the type of the Ends label beside it), the hint a confirmed pairing draws in the Usage card while the first reading is
 in flight (in the mock pass, after the view's shot, read whole with its closing period against the note of the story's
-API-key account annex in type, ink, line height, margin and place), the catalog popup and its columns (Model and Name
-the fills), the Keys table's columns (Name, Models and Status the fills) and the badges of its fill cells (each ending
-inside its cell and cutting its own label with the ellipsis), the key dialog's claude.ai features group (mock pass: on
-the story's `laptop`, the Artifacts and Connectors selects against the Expiry select in box and type, reading `contract
-(contract)` and `Inherit (reserve)`), the Keys bar's pool chip against its
+API-key account annex in type, ink, line height, margin and place), the focus behind a control's own action on the
+Accounts page (mock pass, after the view's shot, each control pressed by Enter: on the pairing dialog's Cancel behind
+the refused confirm of `legacy`'s re-pair, with Disconnect drawn in Confirm's place, and on the head's button behind a
+pause of `primary` that lands, which then reads Resume), the catalog popup and its columns (Model and Name the fills),
+the Keys table's columns (Name, Models and Status the fills) and the badges of its fill cells (each ending inside its
+cell and cutting its own label with the ellipsis), the key dialog's claude.ai features group (mock pass: on the story's
+`laptop`, the Artifacts and Connectors selects against the Expiry select in box and type, reading `contract (contract)`
+and `Inherit (reserve)`), the Keys bar's pool chip against its
 status chip (26 px, on an address that holds both), the lifetime cost card on the story (mock pass, on a load of its
 own: each key whose requests priced nothing reads a dash beside its billed dollars under the unpriced title, the first
 one's figure in the type and ink of a neighbor's that reads a number and its track as wide), the Sessions lead and its

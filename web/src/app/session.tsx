@@ -241,7 +241,7 @@ function LoginForm({ autoFocus, children, notice, onLoggedIn }: { autoFocus?: bo
           {error}
         </p>
       )}
-      <Button type="submit" variant="primary" disabled={!secret || busy}>
+      <Button type="submit" variant="primary" busy={busy} disabled={!secret}>
         {busy ? 'Logging in…' : 'Log in'}
       </Button>
     </form>

@@ -1,4 +1,4 @@
-import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type MouseEventHandler, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useRouteError } from 'react-router-dom';
 import type { ToastItem } from '@/app/session';
@@ -129,6 +129,8 @@ export function BadgeLink({ tone = 'neutral', children, title, to }: { children:
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+  /** The button's own action is out, where `disabled` is for a condition that is no wait. */
+  busy?: boolean;
   icon?: ReactNode;
   size?: 'md' | 'sm';
   variant?: 'danger' | 'ghost' | 'primary' | 'secondary';
@@ -136,10 +138,18 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 type InputProps = InputHTMLAttributes<HTMLInputElement>;
 
+/**
+ * The attributes of a control while its own action is out. `aria-disabled` takes the place of the native `disabled`,
+ * since the browser takes the focus off a disabled control. A press that comes meanwhile would send the action a second
+ * time, on a submit button through the click's default action, so the click is dropped with that action.
+ */
+const heldWhile = (busy: boolean, onClick: MouseEventHandler<HTMLButtonElement> | undefined) =>
+  busy ? { 'aria-disabled': true, onClick: (e: ReactMouseEvent<HTMLButtonElement>) => e.preventDefault() } : { onClick };
+
 /** The one button primitive, forwarding its ref so a popover can anchor on it and return focus to it. */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = 'secondary', size = 'md', icon, children, className = '', ...rest }, ref) {
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = 'secondary', size = 'md', icon, children, className = '', busy = false, onClick, ...rest }, ref) {
   return (
-    <button ref={ref} type="button" className={`btn btn--${variant} btn--${size} ${className}`} {...rest}>
+    <button ref={ref} type="button" className={`btn btn--${variant} btn--${size} ${className}`} {...rest} {...heldWhile(busy, onClick)}>
       {icon && <span className="btn__icon">{icon}</span>}
       {children}
     </button>
@@ -162,9 +172,9 @@ export function RowActions({ count, index, name, noun, onMove, onRemove }: { cou
 }
 
 /** A caller that passes `active` is a toggle and reads as pressed or not, and a one-shot action passes none. */
-export function Pill({ children, active, onClick, disabled, title, icon }: { active?: boolean; children: ReactNode; disabled?: boolean; icon?: ReactNode; onClick?: () => void; title?: string }) {
+export function Pill({ children, active, onClick, busy = false, title, icon }: { active?: boolean; busy?: boolean; children: ReactNode; icon?: ReactNode; onClick?: () => void; title?: string }) {
   return (
-    <button type="button" className={`pill ${active ? 'is-active' : ''}`} onClick={onClick} disabled={disabled} title={title} aria-pressed={typeof active === 'boolean' ? active : undefined}>
+    <button type="button" className={`pill ${active ? 'is-active' : ''}`} title={title} aria-pressed={typeof active === 'boolean' ? active : undefined} {...heldWhile(busy, onClick)}>
       {icon}
       {children}
     </button>

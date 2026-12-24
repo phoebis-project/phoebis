@@ -102,7 +102,7 @@ export function QuotaPage() {
           update={update}
         >
           <SortControl keys={QUOTA_SORT_KEYS} onChange={update} value={filters} />
-          <Pill onClick={() => void refreshAll()} disabled={refreshing} title={refreshHint} icon={<IconRefresh size={13} className={refreshing ? 'spin' : ''} />}>
+          <Pill onClick={() => void refreshAll()} busy={refreshing} title={refreshHint} icon={<IconRefresh size={13} className={refreshing ? 'spin' : ''} />}>
             Refresh all
           </Pill>
         </FilterBar>
@@ -237,7 +237,7 @@ function QuotaCard({ account, snapshot, now, refreshing, refreshHint, onRefreshe
               {snapshot?.error}
               {snapshot?.heldUntil && <>, next attempt {fmtMinute(snapshot.heldUntil)}</>}
             </p>
-            <Pill onClick={() => void onRefresh()} disabled={busy} icon={<IconRefresh size={13} className={busy ? 'spin' : ''} />}>
+            <Pill onClick={() => void onRefresh()} busy={busy} icon={<IconRefresh size={13} className={busy ? 'spin' : ''} />}>
               Retry
             </Pill>
           </div>
@@ -312,11 +312,10 @@ function QuotaCard({ account, snapshot, now, refreshing, refreshHint, onRefreshe
           <Button
             size="sm"
             className="qcard__use"
+            busy={readingResets}
             disabled={chip.usable === null}
-            aria-disabled={readingResets || undefined}
             title={chip.usable ? (usableClears === null ? undefined : `Clears ${usableClears} on ${account.label}`) : upperFirst(chip.state)}
             onClick={(e) => {
-              if (readingResets) return;
               // Focused before the read, so the dialog records this button as its opener in every browser.
               e.currentTarget.focus();
               void openResets();
@@ -326,7 +325,7 @@ function QuotaCard({ account, snapshot, now, refreshing, refreshHint, onRefreshe
           </Button>
         )}
         {(chip || opening) && <ResetDialog account={account} chip={resetWindow} now={now} onAnswered={onRefreshed} onClose={closeResets} opening={opening} />}
-        <Pill onClick={() => void onRefresh()} disabled={busy} title={refreshHint} icon={<IconRefresh size={13} className={busy ? 'spin' : ''} />}>
+        <Pill onClick={() => void onRefresh()} busy={busy} title={refreshHint} icon={<IconRefresh size={13} className={busy ? 'spin' : ''} />}>
           Refresh
         </Pill>
       </footer>

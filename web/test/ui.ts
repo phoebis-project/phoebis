@@ -5,7 +5,7 @@ export { createRoot } from 'react-dom/client';
 export { createMemoryRouter, MemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
 export { api } from '@/api';
 export { ApiError, call, currentContext, setHooks } from '@/api/http';
-export { SessionProvider, useRun, useSession, useToastQueue } from '@/app/session';
+export { LoginScreen, SessionProvider, useRun, useSession, useToastQueue } from '@/app/session';
 export { AppSettingsProvider } from '@/app/settings';
 export { useFollow, usePaging } from '@/app/useFollow';
 export { AddFilter, PATTERN_GRAMMAR } from '@/components/AddFilter';
@@ -35,4 +35,5 @@ export { useAsync, useAttention, useCommittedText, useNow, useQueryFilters, useR
 export { AccountsPage } from '@/pages/AccountsPage';
 export { MeterPage } from '@/pages/MeterPage';
 export { PoolsPage } from '@/pages/PoolsPage';
+export { QuotaPage } from '@/pages/QuotaPage';
 export { fakeClock } from '../smoke/clock';

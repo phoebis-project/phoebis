@@ -171,7 +171,7 @@ export function AttentionLine({ error, items, loadedAt, now, refresh }: { error:
       {(parked || slot !== null) && (
         <span className="attention-line__tail">
           {parked && (
-            <Pill onClick={() => void replay()} disabled={replaying}>
+            <Pill onClick={() => void replay()} busy={replaying}>
               Replay parked records
             </Pill>
           )}

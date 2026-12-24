@@ -5320,6 +5320,67 @@ async function quotaResetDialog(theme) {
   await atRest();
 }
 
+/** The control that holds the focus, by its words, with `in the dialog` behind them where an open dialog holds it. */
+const focusedControl = () =>
+  page.evaluate(() => {
+    const active = document.activeElement;
+    if (active === null || active === document.body) return 'the body';
+    return `${(active.textContent ?? '').trim()}${active.closest('dialog[open]') === null ? '' : ' in the dialog'}`;
+  });
+
+/**
+ * A control of the Quota page keeps the focus while its own action is out, each pressed by Enter: the Refresh all pill
+ * behind its read, and the reset dialog's Use reset behind two answers that leave its grant usable. The first is the
+ * mock's refusal of primary's second reset, which waits behind the first one, so the walk uses that one ahead of it.
+ * The second is the claim on secondary's reset that the mock throws, where the button stands unavailable until the list
+ * read behind the claim lands. The uses move the story's figures, so the walk runs behind the view's shot and loads the
+ * bare view again at its end.
+ */
+async function quotaPressedFocus(theme) {
+  const say = (what) => failures.push(`${theme} /quota focus: ${what}`);
+  const dialog = page.locator('dialog[open].reset-dialog');
+  const use = dialog.locator('.dialog__foot').getByRole('button', { name: 'Use reset', exact: true });
+  const open = async (label) => {
+    await page.locator('.qcard').filter({ has: page.locator('.qcard__name', { hasText: new RegExp(`^${label}$`) }) }).locator('.qcard__use').click();
+    await advance(600);
+    await dialog.waitFor({ state: 'visible', timeout: 5_000 });
+  };
+  const pick = async (grant) => {
+    await dialog.locator(`button[data-grant="${grant}"]`).click();
+    await advance(CLOCK_STEP_MS);
+  };
+  const press = async (control) => {
+    await control.focus();
+    await page.keyboard.press('Enter');
+    await advance(1_000);
+    return focusedControl();
+  };
+  const read = {};
+  try {
+    read.refreshAll = await press(page.getByRole('button', { name: 'Refresh all', exact: true }));
+    await open('primary');
+    await pick('rg-primary-1');
+    await use.click();
+    await advance(1_000);
+    await dialog.waitFor({ state: 'detached', timeout: 5_000 });
+    await open('primary');
+    await pick('rg-primary-2');
+    read.refused = await press(use);
+    await dialog.locator('.dialog__foot').getByRole('button', { name: 'Cancel', exact: true }).click();
+    await dialog.waitFor({ state: 'detached', timeout: 5_000 });
+    await open('secondary');
+    read.thrown = await press(use);
+  } catch (e) {
+    say(`the walk stopped: ${e.message.split('\n')[0]}`);
+  } finally {
+    await loadAtOrigin('/quota', '.quota-section#accounts');
+  }
+  measurements.push(`${theme} /quota focus behind a control's own action ${JSON.stringify(read)}`);
+  if (read.refreshAll !== undefined && read.refreshAll !== 'Refresh all') say(`Refresh all left the focus on ${read.refreshAll}, not on itself`);
+  if (read.refused !== undefined && read.refused !== 'Use reset in the dialog') say(`a refused use of primary's rg-primary-2 left the focus on ${read.refused}, not on Use reset`);
+  if (read.thrown !== undefined && read.thrown !== 'Use reset in the dialog') say(`a use of secondary's rg-secondary-1 with no answer left the focus on ${read.thrown}, not on Use reset`);
+}
+
 /** The card grid's floor (`.quota-grid`), the measured figure its comment carries. */
 const QUOTA_FLOOR = 433;
 /** The reset column's bound (`--qwin-reset` on `.qcard__windows`), past the widest single part of a live label. */
@@ -11461,6 +11522,47 @@ async function firstReadingHint(theme) {
 }
 
 /**
+ * Where the focus stands behind two writes of the Accounts page, each sent by Enter. The confirm of legacy's re-pair,
+ * which the mock refuses since its credential is sealed under another key, puts the focus on the dialog's Cancel with
+ * Disconnect drawn in Confirm's place, so a second Enter deletes no credential. A pause of primary that lands puts it
+ * on the head's button that opened the confirmation, which reads Resume by then. Both write to the story, so the walk
+ * runs behind the view's shot and loads the bare view again at its end.
+ */
+async function accountsPressedFocus(theme) {
+  const say = (what) => failures.push(`${theme} /accounts focus: ${what}`);
+  const dialog = page.locator('dialog[open]');
+  const enter = async (control) => {
+    await control.focus();
+    await page.keyboard.press('Enter');
+    await advance(1_000);
+  };
+  const read = {};
+  try {
+    await loadAtOrigin('/accounts/legacy', '.detail__head');
+    await page.locator('.detail__actions').getByRole('button', { name: 'Re-pair', exact: true }).click();
+    await advance(1_000);
+    const authorize = (await dialog.locator('.pairing__url').textContent()) ?? '';
+    const state = new URLSearchParams(authorize.split('?')[1] ?? '').get('state');
+    await dialog.locator('input[placeholder^="http://localhost"]').fill(`http://localhost:54545/callback?code=abc123&state=${state}`);
+    await dialog.getByRole('button', { name: 'Submit', exact: true }).click();
+    await advance(1_000);
+    await enter(dialog.getByRole('button', { name: 'Confirm', exact: true }));
+    read.sealed = { disconnect: await dialog.locator('.dialog__foot').getByRole('button', { name: 'Disconnect', exact: true }).count(), focus: await focusedControl() };
+    await loadAtOrigin('/accounts/primary', '.detail__head');
+    await enter(page.locator('.detail__actions').getByRole('button', { name: 'Pause', exact: true }));
+    await enter(dialog.getByRole('button', { name: 'Pause', exact: true }));
+    read.paused = await focusedControl();
+  } catch (e) {
+    say(`the walk stopped: ${e.message.split('\n')[0]}`);
+  } finally {
+    await loadAtOrigin('/accounts', '.detail__head');
+  }
+  measurements.push(`${theme} /accounts focus behind a control's own action ${JSON.stringify(read)}`);
+  if (read.sealed !== undefined && (read.sealed.disconnect !== 1 || read.sealed.focus !== 'Cancel in the dialog')) say(`the refused confirm of legacy's re-pair drew ${read.sealed.disconnect} Disconnect and left the focus on ${read.sealed.focus}, not on Cancel beside one Disconnect`);
+  if (read.paused !== undefined && read.paused !== 'Resume') say(`the pause of primary left the focus on ${read.paused}, not on the head's Resume`);
+}
+
+/**
  * The account page's catalog popup: the Effort levels column closes the table, its heading the box of the Output
  * tokens heading beside it and its cells the type of the Name cells, the other plain text column; no row's levels
  * wrap and the table fits the dialog without scrolling. The mock pass writes the open popup's shot beside the
@@ -14669,6 +14771,8 @@ try {
       if (view.path === '/accounts' && mock) await slowedUsageBar(theme);
       if (view.path === '/accounts' && mock) await approvedUltraUsageCard(theme);
       if (view.path === '/accounts' && mock) await allowancePricedWeek(theme);
+      if (view.path === '/accounts' && mock) await accountsPressedFocus(theme);
+      if (view.path === '/quota' && mock) await quotaPressedFocus(theme);
       if (CARD_VIEWS.includes(view.path)) await barRow(theme, view.path);
     }
   }

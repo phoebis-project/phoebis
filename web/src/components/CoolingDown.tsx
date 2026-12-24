@@ -68,7 +68,7 @@ export function CoolingDown({ busy = false, now, onClear, rows, showAccount = fa
                         </td>
                         {onClear && (
                           <td className="right col-fit">
-                            <Button size="sm" disabled={busy} onClick={() => onClear(r)}>
+                            <Button size="sm" busy={busy} onClick={() => onClear(r)}>
                               Clear
                             </Button>
                           </td>

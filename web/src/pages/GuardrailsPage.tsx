@@ -631,7 +631,7 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
           </Select>
         </Field>
         <div>
-          <Button onClick={() => void runTest()} disabled={testing || subjectId === '' || conditionsHeld} title={conditionsHeld ? 'The conditions need fixing first' : undefined}>
+          <Button onClick={() => void runTest()} busy={testing} disabled={subjectId === '' || conditionsHeld} title={conditionsHeld ? 'The conditions need fixing first' : undefined}>
             {testing ? 'Running…' : 'Run test'}
           </Button>
         </div>
@@ -698,7 +698,7 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={busy || refusals.length > 0} onClick={() => void submit()}>
+          <Button variant="primary" busy={busy} disabled={refusals.length > 0} onClick={() => void submit()}>
             {busy ? (existing ? 'Saving…' : 'Creating…') : existing ? 'Save guardrail' : 'Create guardrail'}
           </Button>
         </>

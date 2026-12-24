@@ -43,7 +43,10 @@ rewrites the path or drops Set-Cookie, cookies blocked for this site, or a Secur
 the router answers the session read with neither a session nor a 401, the screen reads `The router did not answer
 ({status}).`, the status left out when no answer came at all or none within a minute, beside a "Retry" button that reads
 the session again. A session that ends while a view is open draws the login over the view with `Your session ended, so
-log in again.`, and the login returns to the view as you left it, an open form with what you typed included.
+log in again.`, and the login returns to the view as you left it, an open form with what you typed included. A control
+that waits for its own action, such as Save or Refresh, keeps the keyboard focus until the answer lands, reads as
+unavailable through `aria-disabled` and takes no second press, so the focus stands on it behind a refused save and
+behind the login over the view.
 
 The sidebar reads the brand "Phoebis Router" over the views in this order: Dashboard, Quota, Accounts, Pools, Keys,
 Guardrails, Requests, Analytics, Sessions, Settings. Under them a group headed "Diagnostics" holds Routing log and

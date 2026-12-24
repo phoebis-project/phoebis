@@ -460,7 +460,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
               <span className="row">
                 {/* Held while a save runs: its answer closes the editor, which would drop anything typed meanwhile. */}
                 <Input value={draft} onChange={(e) => setDraft(e.target.value)} style={{ width: 200 }} autoFocus disabled={busy} />
-                <Button size="sm" variant="primary" disabled={busy || draft.trim() === ''} onClick={() => void save()}>
+                <Button size="sm" variant="primary" busy={busy} disabled={draft.trim() === ''} onClick={() => void save()}>
                   Save
                 </Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={cancelLabel}>
@@ -515,13 +515,13 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
         </div>
         <div className="detail__actions">
           {isOauth ? (
-            <Button variant={account.status === 'unpaired' || account.status === 'reauth_required' ? 'primary' : undefined} disabled={busy} onClick={() => onPair(Boolean(account.credential.refreshTokenExpiresAt))}>
+            <Button variant={account.status === 'unpaired' || account.status === 'reauth_required' ? 'primary' : undefined} busy={busy} onClick={() => onPair(Boolean(account.credential.refreshTokenExpiresAt))}>
               {account.credential.refreshTokenExpiresAt ? 'Re-pair' : 'Pair'}
             </Button>
           ) : (
             <Button
               variant="primary"
-              disabled={busy}
+              busy={busy}
               onClick={() =>
                 act(
                   'Verify account',
@@ -539,7 +539,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
             </Button>
           )}
           <Button
-            disabled={busy}
+            busy={busy}
             onClick={() => {
               // A resume gives back what the pause took and stops nothing, so it asks no confirmation.
               if (paused) void run(() => api.resumeAccount(account.id), 'Resumed');
@@ -558,7 +558,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
           <Button onClick={() => setCatalogOpen(true)}>Catalog</Button>
           {account.status === 'funding_required' && (
             <Button
-              disabled={busy}
+              busy={busy}
               onClick={() =>
                 act(
                   'Clear funding flag',
@@ -574,7 +574,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
           )}
           <Button
             variant="danger"
-            disabled={busy}
+            busy={busy}
             onClick={() =>
               act(
                 'Disconnect account',
@@ -588,7 +588,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
           >
             Disconnect
           </Button>
-          <Button variant="danger" disabled={busy} onClick={() => setDeleting(true)}>
+          <Button variant="danger" busy={busy} onClick={() => setDeleting(true)}>
             Delete account
           </Button>
         </div>
@@ -663,7 +663,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
               {endRefusal && <Refusal>{endRefusal}</Refusal>}
               {endRefused && staleCallout(endRefused, cancelEnd)}
               <span className="row">
-                <Button size="sm" variant="primary" disabled={busy || endRefusal !== null} onClick={() => void saveEnd(endForm)}>
+                <Button size="sm" variant="primary" busy={busy} disabled={endRefusal !== null} onClick={() => void saveEnd(endForm)}>
                   Save
                 </Button>
                 <Button size="sm" variant="ghost" disabled={busy} onClick={cancelEnd}>
@@ -1103,7 +1103,7 @@ function AddAccountDialog({ open, existingIds, onClose, onDone }: { existingIds:
   const taken = !unnamed && existingIds.has(id);
   const malformed = !unnamed && !ID_SHAPE.test(id);
   const unsaved = label.trim() !== '' || (customId ?? '') !== '' || secret !== '';
-  const held = busy || !label.trim() || unnamed || taken || malformed || (kind === 'api_key' && !secret);
+  const held = !label.trim() || unnamed || taken || malformed || (kind === 'api_key' && !secret);
 
   // An OAuth account is written by the pairing's confirm. The start runs here rather than in the pairing dialog so a
   // refused start leaves the typed draft in reach, with the route's sentence under it.
@@ -1137,7 +1137,7 @@ function AddAccountDialog({ open, existingIds, onClose, onDone }: { existingIds:
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={held} onClick={() => void proceed()}>
+          <Button variant="primary" busy={busy} disabled={held} onClick={() => void proceed()}>
             {kind === 'oauth' ? 'Start pairing' : 'Add API key'}
           </Button>
         </>
@@ -1209,6 +1209,11 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
   // A credential sealed under another storage key refuses every confirm until a disconnect deletes it, so the footer
   // offers Disconnect in Confirm's place.
   const [sealed, setSealed] = useState(false);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  // Confirm leaves with the focus as Disconnect takes its place, so the answer that deletes nothing takes the focus.
+  useEffect(() => {
+    if (sealed) cancelButton.current?.focus();
+  }, [sealed]);
   const now = useNow(1_000, open);
   const restart = (next: PairingSession | null) => {
     setSession(next);
@@ -1326,19 +1331,21 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
       unsaved={callback.trim() !== '' || preview !== null}
       footer={
         <>
-          <Button variant="ghost" onClick={dismiss}>
+          <Button ref={cancelButton} variant="ghost" onClick={dismiss}>
             Cancel
           </Button>
           {step === 1 ? (
-            <Button variant="primary" disabled={!session || !callback.trim() || busy || expired} onClick={() => void submit()}>
+            <Button variant="primary" busy={busy} disabled={!session || !callback.trim() || expired} onClick={() => void submit()}>
               {busy ? 'Checking…' : 'Submit'}
             </Button>
           ) : sealed ? (
-            <Button variant="danger" disabled={busy} onClick={() => void disconnect()}>
+            // Keyed apart: Confirm's node holds the focus, and on it the danger button would take an Enter that comes
+            // ahead of the move to Cancel.
+            <Button key="disconnect" variant="danger" busy={busy} onClick={() => void disconnect()}>
               Disconnect
             </Button>
           ) : (
-            <Button variant="primary" disabled={busy} onClick={() => void confirm()}>
+            <Button variant="primary" busy={busy} onClick={() => void confirm()}>
               {busy ? 'Saving…' : 'Confirm'}
             </Button>
           )}
