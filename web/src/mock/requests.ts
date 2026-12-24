@@ -722,11 +722,14 @@ const messageResponse = (message: boolean, geo: string, speed: string, stopReaso
 /**
  * The attempts of one request: none when no account of the lane could serve it at its time (the router answers it
  * exhausted without an upstream call), and fewer than drawn when the lane ran out of accounts it had not tried or an
- * answer ended it. `whole` says the request answered as drawn: every drawn attempt made, and none added after a 429.
- * `drawnHead` is where the draws end when secondary is barred from a fast request's earlier attempts alone and every
- * drawn attempt runs. The usage draw is sized by it, so every row keeps the draws the stream gives it.
+ * answer ended it. An inference attempt drawn on an account that a line closes goes to one that the lines leave open,
+ * where the lane or else its pool holds one the request has not tried. `whole` says the request answered as drawn:
+ * every drawn attempt made, and none added after a 429. `drawnHead` is where the draws end when secondary is barred
+ * from a fast request's earlier attempts alone and every drawn attempt runs. The usage draw is sized by it, so every
+ * row keeps the draws the stream gives it.
  */
-function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWanted: number, model: string, fast: boolean, count: boolean): { attempts: Attempt[]; chainFrom: number; drawnHead: string | undefined; whole: boolean } {
+function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWanted: number, model: string, fast: boolean, requestKind: RequestKind): { attempts: Attempt[]; chainFrom: number; drawnHead: string | undefined; whole: boolean } {
+  const count = requestKind === 'count_tokens';
   const attempts: Attempt[] = [];
   const trail: string[] = [];
   const drawnTrail: string[] = [];
@@ -744,8 +747,10 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     if (idx >= 0 && pool.length > 1) pool.splice(idx, 1);
     // The stream draws as it always has, so a request handed off an account keeps every later draw where it was: an
     // account it tried already, or one that could not serve then, hands the attempt to the lane's first account that
-    // could and was not tried, and with none left the request ends at the attempt before. A token count goes where the
-    // engine's order puts it among the members of the lane's pool that could take it.
+    // could and was not tried, and with none left the request ends at the attempt before. An inference that reads the
+    // lines passes over an account that a line closes, since the engine's partition drops it while a member stands
+    // open: it takes the lane's first open account, else the pool's first open member, else the closed account. A token
+    // count goes where the engine's order puts it among the members of the lane's pool that could take it.
     const upstreamStatus = last ? finalStatus : rng.weighted([{ value: 429, weight: 6 }, { value: 529, weight: 2 }, { value: 502, weight: 1 }]);
     const outcome: AttemptOutcome = upstreamStatus === 200 ? 'succeeded' : upstreamStatus === 429 ? 'rate_limited' : 'upstream_error';
     // Drawn ahead of the hand-off, since a token count's order reads the drawn account's windows. The lines up to the
@@ -758,7 +763,13 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // account by its own windows, and by the walk back behind a 429. The record reads the drawn account the same way
     // where the count lands on it, and by the walk back where the count lands on another member (`countOrder`).
     const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
-    const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnReadings)[0] : untried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && untried(id));
+    // The lines read the windows that the attempt's record will read, so the attempt and its record agree on the members
+    // that a line closes.
+    const recordReadings = (id: string) => readingsByKey(id === drawnId && upstreamStatus !== 429 ? drawnReadings : oauthWindows(id, cursor, () => SERVED_FACTOR));
+    const open = (id: string) => lanePool === undefined || requestKind !== 'inference' || fast || openOn(lanePool, weekWindowOf(model), recordReadings(id));
+    const takers = [drawnId, ...lane.accountIds].filter(untried);
+    const pastLines = takers.length === 0 ? undefined : (takers.find(open) ?? members.find((id) => untried(id) && open(id)) ?? takers[0]);
+    const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnReadings)[0] : pastLines;
     if (handedTo === undefined) ended = true;
     // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
     const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
@@ -886,7 +897,7 @@ function buildRequests(): RequestLog[] {
     const drawn = rng.weighted(lane.models);
     const finalStatus = kind === 'probe' ? (rng.chance(0.97) ? 200 : 502) : rng.weighted([{ value: 200, weight: 88 }, { value: 429, weight: 5 }, { value: 529, weight: 3 }, { value: 502, weight: 2 }]);
     const attemptsWanted = finalStatus === 200 ? (lane.poolId === 'all' && rng.chance(0.14) ? rng.int(2, 3) : 1) : rng.int(1, 3);
-    const { attempts: tried, chainFrom, drawnHead, whole } = buildAttempts(lane, atMs, finalStatus, attemptsWanted, drawn, fastTurn(lane.keyId, drawn, kind), kind === 'count_tokens');
+    const { attempts: tried, chainFrom, drawnHead, whole } = buildAttempts(lane, atMs, finalStatus, attemptsWanted, drawn, fastTurn(lane.keyId, drawn, kind), kind);
     // A request no account could serve still draws its answer below, so every later row keeps its draws.
     const head = tried[tried.length - 1] as Attempt | undefined;
     // A token count keeps the model it asks about on secondary, so each of its selections reads the one model that the

@@ -2731,8 +2731,10 @@ function storySpecs(): Spec[] {
     at('req_a8f3c6d0-e17', 1, 1, t(12, 52, 20), 'refused', null, { pin: 'not_looked_up', refusal: blockOf('req_a8f3c6d0-e17') }),
     at('req_51d0e2b8-7a0', 1, 1, t(14, 16, 40), 'exhausted', null, { exhaustion: { deadline: iso(startOfDay(t(14, 16, 40)) + DAY), kind: 'timed', obstacle: null, reason: null, window: 'overage' }, pin: 'pinning_off' }),
     // The router placed the laptop turn of the day before on secondary, and the relay rejected it there as it built
-    // the body, so the placement sent no attempt and its completion reads no answer.
-    at(UNAVAILABLE_TURN_ID, 1, 1, storyAt(UNAVAILABLE_TURN_ID, 'the laptop turn of the day before that the relay rejected as it built the body'), 'placed', 'secondary'),
+    // the body, so the placement sent no attempt and its completion reads no answer. Its siblings sit at their caps:
+    // on a load at the full hour secondary falls short of the ceiling, and a free sibling that fits would take the turn
+    // on the ladder ahead of it.
+    at(UNAVAILABLE_TURN_ID, 1, 1, storyAt(UNAVAILABLE_TURN_ID, 'the laptop turn of the day before that the relay rejected as it built the body'), 'placed', 'secondary', { inFlight: { ...overflowFull, ...secondaryOnly } }),
     // The keepalive's probes of the session that failed over to primary renew its pin and walk past no rule.
     at('req_6d0b3f85-a14', 1, 1, t(14, 11, 40), 'renewed', 'primary', { pin: live(569_000) }),
     at('req_e4a92c17-b60', 1, 1, t(14, 20, 40), 'renewed', 'primary', { pin: live(540_000) }),

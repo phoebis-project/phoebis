@@ -2698,6 +2698,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       // which outscores nightly, and overflow, which fits, so nightly stands alone on the rung.
       assert.deepEqual(facts.filter((f) => ['at_cap', 'no_fit', 'ladder'].includes(f.key)).map((f) => [f.key, f.value]), [['at_cap', 3], ['no_fit', 0], ['ladder', 'least_bad']]);
     });
+
+    // Catches a story placement whose free siblings the ladder prefers: the turn that the relay rejected as it built the
+    // body stands on secondary, which lands its rewrite alone, where primary and overflow fit.
+    test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-16T12:00:00Z', async () => assertKept(await noon));
   }
 
   const rowOf = (records, id, accountId) => {
@@ -2755,23 +2759,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     }
   });
 
-  test(`the member a placement, a move or a hold names is one the partitions kept, at ${at}`, async () => {
-    const s = await story;
-    const records = await decisionsOf(s);
-    let seen = 0;
-    for (const r of records) {
-      const partitions = r.walk.find((w) => w.step === 'partitions');
-      if (!partitions || !['held', 'moved', 'placed'].includes(r.outcome.kind)) continue;
-      // A cohort hold waits on its cohort's account, which the engine takes from the set ahead of the partitions.
-      if (r.outcome.kind === 'held' && r.outcome.hold?.cohort !== null) continue;
-      const id = `${r.requestId}/${r.seq}`;
-      const named = r.candidates.find((c) => c.accountId === r.outcome.accountId);
-      assert.ok(named !== undefined, `${id}: ${r.outcome.accountId} is no candidate`);
-      seen += 1;
-      assert.equal(keptOf(r).includes(named), true, `${id}: ${r.outcome.kind} on ${named.accountId} over ${partitions.facts.map((f) => `${f.key} ${f.value}`).join(', ')}`);
-    }
-    assert.ok(seen > 10);
-  });
+  test(`the member a placement, a move or a hold names is one the partitions kept, at ${at}`, async () => assertKept(await story));
 
   test(`the story's pick lines write the draw the engine writes: the strategy's ties under Pace and Priority, the ones the runway kept where it narrowed them and whether a draw was left, and under round robin the turn with no draw, at ${at}`, async () => {
     const records = await decisionsOf(await story);
@@ -4641,6 +4629,24 @@ test("a session's placements count no seeded creation of a pin that a subagent h
   assert.equal(row?.placements, 0, 'the placements the route counts');
 });
 
+/** Asserts that each placement, move and hold names an account among the members that its partitions kept. */
+async function assertKept(s) {
+  const records = await decisionsOf(s);
+  let seen = 0;
+  for (const r of records) {
+    const partitions = r.walk.find((w) => w.step === 'partitions');
+    if (!partitions || !['held', 'moved', 'placed'].includes(r.outcome.kind)) continue;
+    // A cohort hold waits on its cohort's account, which the engine takes from the set ahead of the partitions.
+    if (r.outcome.kind === 'held' && r.outcome.hold?.cohort !== null) continue;
+    const id = `${r.requestId}/${r.seq}`;
+    const named = r.candidates.find((c) => c.accountId === r.outcome.accountId);
+    assert.ok(named !== undefined, `${id}: ${r.outcome.accountId} is no candidate`);
+    seen += 1;
+    assert.equal(keptOf(r).includes(named), true, `${id}: ${r.outcome.kind} on ${named.accountId} over ${partitions.facts.map((f) => `${f.key} ${f.value}`).join(', ')}`);
+  }
+  assert.ok(seen > 10);
+}
+
 /**
  * Asserts that each decision record of the token count `id` names its outcome's account among the members its
  * partitions kept and among the ties of its pick, and that no kept member stands in a better tier: the ladder's rung,
@@ -4670,6 +4676,10 @@ const countAhead = (loading = loading.then(() => storyAt('2026-09-16T01:30:00Z')
 test("a token count that starts ahead of nightly's first head behind its spend cap raise lands among the ties of its pick in the best tier, at 2026-09-16T01:30:00Z", async () => {
   await assertCountAmongTies(await countAhead, 'req_4ecd7706-b39');
 });
+
+// Catches a drawn attempt handed to an account that a line closes: the second attempt of the inference req_cb8afa9c-aad
+// draws primary at the Fable line, with nightly tried and overflow, a member outside the key's lane, open.
+test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-16T01:30:00Z', async () => assertKept(await countAhead));
 
 // Catches a count ranked by tier and score alone, which stands on nightly at 0.77 against the 5-hour ceiling of 0.75,
 // and a record that reads no fit for a drawn count.
