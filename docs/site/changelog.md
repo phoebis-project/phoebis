@@ -6,11 +6,11 @@ the first release, 0.1.0.
 ## Unreleased
 
 - A pin that ends with the rejection of its session's first request ([Moves](routing.md#moves)) is released also where
-  the caller leaves while the queues of the routing loop and of the ledger are both full. The routing log shows the
-  release under the reason `client_error`, and the session's next request is placed afresh. In that state the releases
-  up to 0.5.5 lose the release with the caller and keep the pin until the session is idle past the pool's affinity TTL.
-  A rejection renews a pin that served before in that state too, where those releases lose the renewal and leave the
-  pin's last use at the selection of the rejected request.
+  the caller leaves while the routing loop's queue is full and the completion waits for the ledger's queue. The routing
+  log shows the release under the reason `client_error`, and the session's next request is placed afresh. In that state
+  the releases up to 0.5.5 lose the release with the caller and keep the pin until the session is idle past the pool's
+  affinity TTL. A rejection renews a pin that served before in that state too, where those releases lose the renewal and
+  leave the pin's last use at the selection of the rejected request.
 - The `warn` line for an upstream rejection in a content coding that the router cannot decode reads
   `the upstream response cannot be decoded` where the router had read the whole rejection before it answered
   ([The edits toward the client](relay.md#the-edits-toward-the-client)). The releases up to 0.5.5 write
