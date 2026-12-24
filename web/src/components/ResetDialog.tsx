@@ -84,8 +84,8 @@ export function ResetDialog({
   // The answer's own member stands until a list read lands a fresh row.
   const after = answered === null ? null : account !== answered.row ? account.limitResets : (answered.use?.limitResets ?? null);
   // A claim that threw carries no member, so its grant reads unusable until the list read behind it lands. That span
-  // counts as the button's wait, since a native `disabled` there would take the focus off a grant the read can answer
-  // usable.
+  // counts as the button's wait, since a native `disabled` there would take the focus off a button whose grant that
+  // read can answer usable.
   const awaited = answered !== null && answered.use === null && account === answered.row;
   const block = after ?? opening?.limitResets ?? null;
   const label = account.label;
