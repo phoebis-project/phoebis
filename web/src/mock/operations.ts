@@ -9,12 +9,12 @@ import { compareRequests } from '@/lib/requests';
 import { windowKeyId } from '@/lib/windows';
 import { accountById, burnUnitOf, lastReadingOf, sharedWindowsOf } from './accounts';
 import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './catalog';
-import { ceilingOn, windowFitOf } from './fit';
+import { ceilingOn, horizonOf, windowFitOf } from './fit';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, keyById, poolById, slowedFiguresOf } from './pools';
 import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, drawnWindows, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
 import { createRng } from './rng';
-import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, tablesFor } from './samples';
+import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
 import { HOUR, MINUTE, NOW, ago, ahead, iso, startOfHour } from './time';
 
 const rng = createRng(2_024);
@@ -432,18 +432,20 @@ const servedBeside = (
 /**
  * A pinned row's runway as the router's `standing_runway` (crates/routing/src/task.rs) reads it, over the model of the
  * row's display pin: per window the model draws, the time until the account's held reading reaches the pool's ceiling
- * on the window at the reading's own burn. That burn already holds each pin on the account, so each pin that draws the
- * same windows on one account reads one runway. A runway of 0 binds as it stands, and a longer one where it ends ahead
- * of the earlier of the window's reset and the account's end that lie ahead, as the router's `runway` reads it. The row
- * reads the shortest runway that binds, unbounded where none binds, and no projection where the account holds no
- * reading of the windows, a paid source among them, or where the row names no model, no pool or no account. The router
- * reads 0 ahead of this where `standing_line_window` names a line: a pin at the ceiling line reads 0 through its
- * window's own runway here, and no pinned row of the story stands at the Fable line.
+ * on the window at the reading's own burn, which the peak band weighs under `burnRegime`, the regime of the clients
+ * that burn it. That burn already holds each pin on the account, so each pin that draws the same windows on one
+ * account reads one runway. A runway of 0 binds as it stands, and a longer one where it ends ahead of the earlier of
+ * the window's reset and the account's end that lie ahead, as the router's `runway` reads it. The row reads the
+ * shortest runway that binds, unbounded where none binds, and no projection where the account holds no reading of the
+ * windows, a paid source among them, or where the row names no model, no pool or no account. The router reads 0 ahead
+ * of this where `standing_line_window` names a line: a pin at the ceiling line reads 0 through its window's own runway
+ * here, and no pinned row of the story stands at the Fable line.
  */
 export function standingRunwayOf(
   model: string | null,
   pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'> | undefined,
   account: Account | undefined,
+  burnRegime: string | null,
   now: number,
 ): Pick<Session, 'runwayBounded' | 'runwayMs'> {
   if (model === null || pool === undefined || account === undefined || isPaidSource(account)) return NO_RUNWAY;
@@ -452,7 +454,8 @@ export function standingRunwayOf(
   const runways = drawnWindows(model).flatMap((window) => {
     const reading = held.find((w) => w.id === windowKeyId(window));
     if (reading === undefined || reading.utilization === null) return [];
-    const { runwayMs } = windowFitOf({ reserved: null, utilization: reading.utilization }, ceilingOn(pool, window), 0, reading.burn ?? 0);
+    const horizon = horizonOf(window, reading.resetsAt, end, now).at;
+    const { runwayMs } = windowFitOf({ reserved: null, utilization: reading.utilization }, ceilingOn(pool, window), 0, [{ rate: reading.burn ?? 0, regime: burnRegime }], { at: now, horizon, window });
     const walls = [reading.resetsAt === null ? null : Date.parse(reading.resetsAt), end].filter((at): at is number => at !== null && at > now);
     const binds = runwayMs !== null && now + runwayMs < Math.min(...walls);
     return [binds ? runwayMs : null];
@@ -1618,6 +1621,16 @@ const pinsUnder = (keyIds: ReadonlySet<string>) => [...PINS.values()].flatMap((p
  * key that moved pools counts its pins on the member cells of the pool that holds it now.
  */
 export const memberPins = (keyIds: ReadonlySet<string>, accountId: string): number => underKeys(PINS.get(accountId) ?? new Map(), keyIds).length;
+/**
+ * The regime that prices the burn on an account in a pool, the one that the client of the first pin under the pool's
+ * keys on it names, and null, the base, with no such pin. One pin serves, since the pins under a pool's keys on a plan
+ * account of the story name one regime at each load. A key that changes its pool can bring a pin of a second regime,
+ * and the first pin decides there too, since no suite and no browser pass reads a runway behind such a change.
+ */
+export const burnRegimeOf = (keyIds: ReadonlySet<string>, accountId: string | null): string | null => {
+  const [pin] = underKeys(PINS.get(accountId) ?? new Map(), keyIds);
+  return pin === undefined ? null : regimeFor(CLIENTS[pin.keyId] ?? null);
+};
 /**
  * Every pin under a pool's current keys, one per key, session, agent and model as the route counts them, on a member's
  * account or not. A pin on an account that left the pool counts here and in no member's figure.

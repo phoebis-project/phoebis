@@ -15,17 +15,17 @@ import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { ACCOUNTS, LEGACY_FIVE_HOUR_SPENT_AT, LEGACY_LAPSED_AT, SHARED_WINDOWS, SUNSET_WEEK_RESETS_IN, accountById, lastReadingOf, rankTier } from './accounts';
 import { promptOf } from './catalog';
-import { LADDER, LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, isLineWord, lineBinds, predictedOf, rungOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
+import { LADDER, LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, horizonOf, isLineWord, lineBinds, predictedOf, rungOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
 import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
-import { RECIPES, SESSIONS } from './operations';
-import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
+import { RECIPES, SESSIONS, burnRegimeOf } from './operations';
+import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, keyIdsOf, poolById, storyAccountOf, type PoolSeed } from './pools';
 import { ACCOUNT_BOUND_CALL_ID, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, portableOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, takesPin, walkedPaceOf, weekWindowOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf } from './rewrite';
 import { createRng, type Rng } from './rng';
 import { round } from './round';
-import { TABLES } from './samples';
+import { TABLES, regimeFor } from './samples';
 import { DAY, HOUR, MINUTE, NOW, RESEARCH_BUDGET_AT, clock, iso, startOfDay } from './time';
 
 /** Why a move rule fired, as the trace's `moved` names it. A failover's reasons move the pin from the task instead. */
@@ -391,21 +391,6 @@ const burnsOf = (spec: Spec, accountId: string): Record<string, number> => {
   return spec.at <= CURRENT_SESSION_LANDED_AT ? { ...row, ...fable, five_hour: PRIMARY_EARLIER_BURN } : { ...row, ...fable };
 };
 
-/**
- * The instant a window's projection runs to, and what set it, as the router's `horizon_of` reads them: the 5-hour
- * window's reset, or five hours out where no reset is read, and the earlier of five hours out and the reset on a weekly
- * window, each no later than the account's end. A reset or an end discards the quota left at it, so either bounds the
- * horizon at the wall, a tie with the five-hour bound included, and the five-hour bound alone at the span.
- */
-function horizonOf(name: string, resetsAt: string | null, end: number | null, at: number): { at: number; bound: 'span' | 'wall' } {
-  const reset = resetsAt === null ? null : Date.parse(resetsAt);
-  const span = at + FIVE_HOURS;
-  const byReset = reset !== null && (name === 'five_hour' || reset <= span);
-  const horizon = byReset ? reset : span;
-  const byEnd = end !== null && end <= horizon;
-  return { at: Math.max(at, byEnd ? end : horizon), bound: byReset || byEnd ? 'wall' : 'span' };
-}
-
 /** A candidate's plan window off one reading, with its lead and its projection as the router reads them. */
 function planWindowOf(
   name: string,
@@ -694,16 +679,17 @@ function runwayTiesOf<T>(ties: T[], read: (c: T) => boolean, runway: (c: T) => n
 /**
  * The router's fit of a pin on a candidate, over the plan windows the model draws: each window's runway is the time
  * until the prediction with the pin's rewrite, rising at the account's burn (its demand on the 5-hour window) and the
- * pin's, reaches the window's own ceiling, zero where the rewrite alone does and unbounded with no burn. `fits` reaches
- * the horizon on every window, `rewrite_only` lands the rewrite but falls short on one, and `least_bad` is the rest, as
- * is a window a move cannot read. An account inside the pool's wind-down before its end reads `ending`, and an API-key
- * account fits while its worst bucket has room. The runway to 1.0 reads every window with a projection, whether the
- * rewrite lands there or not. Each runway the ranks read binds on the shortest window short of its horizon, else the
- * shortest of all, a window past its reset included, and a row and the fit table state the same pick over the windows
- * whose runway ends by their reset, none where each one passes it. An API key whose full bucket refuses the request at
- * this instant reads zero to 1.0 on no window, the pair its row states too.
+ * pin's, reaches the window's own ceiling, zero where the rewrite alone does and unbounded with no burn. The peak band
+ * weighs the account's burn under the regime of its pins in the pool (`burnRegimeOf`) and the pin's under the regime of
+ * `client`, the request's. `fits` reaches the horizon on every window, `rewrite_only` lands the rewrite but falls short
+ * on one, and `least_bad` is the rest, as is a window a move cannot read. An account inside the pool's wind-down before
+ * its end reads `ending`, and an API-key account fits while its worst bucket has room. The runway to 1.0 reads every
+ * window with a projection, whether the rewrite lands there or not. Each runway the ranks read binds on the shortest
+ * window short of its horizon, else the shortest of all, a window past its reset included, and a row and the fit table
+ * state the same pick over the windows whose runway ends by their reset, none where each one passes it. An API key
+ * whose full bucket refuses the request at this instant reads zero to 1.0 on no window, the pair its row states too.
  */
-function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCeiling' | 'weeklyCeiling' | 'windDownMinutes'>, model: string, tokens: number, pinBurn: Record<string, number>, move: boolean): FitRead {
+function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCeiling' | 'id' | 'weeklyCeiling' | 'windDownMinutes'>, model: string, client: string | null, tokens: number, pinBurn: Record<string, number>, move: boolean): FitRead {
   const read = (facts: WalkFact[], verdict: string, bounded: Runway[] = [], walls: Runway[] = [], shown = shownOf(bounded)): FitRead => ({
     facts: [...facts, fact('verdict', verdict)].map((f) => ({ ...f, accountId: c.accountId })),
     runwayMs: bindingOf(bounded)?.runway ?? null,
@@ -716,6 +702,8 @@ function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCei
   if (endsAt !== null && endsAt - at <= pool.windDownMinutes * MINUTE) return read([fact('end', endsAt, 'time')], 'ending');
   if (c.kind === 'api_key') return (c.windows.worst_bucket?.utilization ?? 0) < 1 ? read([], 'fits') : read([], 'least_bad', [], [{ pastReset: false, runway: 0, short: false, window: null }]);
   const rewrite = rewriteOf(tokens, model);
+  const burnRegime = burnRegimeOf(keyIdsOf([...keyById.values()], pool.id), c.accountId);
+  const pinRegime = regimeFor(client);
   const projections: WalkFact[] = [];
   const rewrites: WalkFact[] = [];
   const reserved: WalkFact[] = [];
@@ -735,8 +723,11 @@ function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCei
     reserved.push(fact(`reserved_${w}`, x.reserved, 'percent'));
     // The 5-hour window reads the demand, the burn over the account's speed, so a slowed account's holds lend it no
     // room. It reads the burn itself where no slow-down stands.
-    const burn = (w === 'five_hour' && x.demand !== null ? x.demand : (c.burn[w] ?? 0)) + (pinBurn[w] ?? 0);
-    const window = windowFitOf(x, ceilingOn(pool, w), rewrite[w] ?? 0, burn);
+    const burns = [
+      { rate: w === 'five_hour' && x.demand !== null ? x.demand : (c.burn[w] ?? 0), regime: burnRegime },
+      { rate: pinBurn[w] ?? 0, regime: pinRegime },
+    ];
+    const window = windowFitOf(x, ceilingOn(pool, w), rewrite[w] ?? 0, burns, { at, horizon: Date.parse(x.horizon), window: w });
     lands = lands && window.lands;
     const { ceiling, wall } = runwaysOf(window, w, x.horizon, x.reset, at);
     if (wall !== null) walls.push(wall);
@@ -932,7 +923,7 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   const pinBurn = spec.pinFigures?.burn ?? priorOf(spec);
   const gate = (reached: RecordCandidate[], fitsOnly: boolean): { answered: RecordCandidate[]; step: WalkStep } => {
     const reads = reached.map((c) => {
-      const read = fitOf(c, at, pool, r.canonicalModel, tokens, pinBurn, true);
+      const read = fitOf(c, at, pool, r.canonicalModel, r.client, tokens, pinBurn, true);
       c.fit = read.verdict;
       c.runwayMs = read.shown?.runway ?? null;
       c.binding = read.shown?.window ?? null;
@@ -1367,7 +1358,7 @@ const FRESH_FITS = new WeakMap<RecordCandidate, FitRead>();
 const freshFitOf = (spec: Spec, c: RecordCandidate, pool: PoolSeed): FitRead => {
   const known = FRESH_FITS.get(c);
   if (known) return known;
-  const read = fitOf(c, spec.at, pool, spec.request.canonicalModel, bodyTokensOf(spec.request), priorOf(spec), false);
+  const read = fitOf(c, spec.at, pool, spec.request.canonicalModel, spec.request.client, bodyTokensOf(spec.request), priorOf(spec), false);
   FRESH_FITS.set(c, read);
   return read;
 };
@@ -2898,12 +2889,15 @@ function storySpecs(): Spec[] {
     // resets at 10:29.
     at('req_5c7e2a9d-b14', 1, 1, t(9, 11, 24), 'placed', 'studio'),
     at('req_a3d8f1b6-c25', 1, 1, t(9, 12), 'renewed', 'studio', { pin: live(36_000) }),
+    // The annex stands at its cap as the morning session is placed at 10:11, so studio stays the engine's pick at a
+    // load where the peak band opens between the placement and the reset at 10:29, since a fresh session does not fit
+    // studio there.
+    at('req_3d7b9e2f-a41', 1, 1, t(10, 11), 'placed', 'studio', { inFlight: { annex: 16 } }),
     // The morning session's first turn after its placement sets its pin's dispatch, and the next one, 24 s later,
     // gives the pin its cycle: at 0.40 it waits 36 s, and the renewal after the wait reads 0.35 and runs no round,
     // since the stretch reads under the threshold. Its turns after the reset read 1, and the second, past the wait,
     // ends the span. The first turn after the hold comes past the pool's burn average, a pause that folds nothing, and
     // the next folds its gap into the cycle.
-    at('req_3d7b9e2f-a41', 1, 1, t(10, 11), 'placed', 'studio'),
     at('req_2b9e4c7f-d36', 1, 1, t(10, 11, 36), 'renewed', 'studio', { pin: live(36_000) }),
     at('req_8e1c4a6d-b52', 1, 1, t(10, 12), 'held', 'studio', {
       hold: { cohort: null, place: 'slow_down', until: t(10, 12, 36) },
@@ -2923,11 +2917,12 @@ function storySpecs(): Spec[] {
       pinPace: { cycleMs: foldCycle(foldCycle(morningPace, t(10, 38, 20) - t(10, 12, 36)), t(10, 40, 36) - t(10, 38, 20)).cycleMs, slowDownUntil: null },
     }),
     // Studio's open span: a session placed at 13:47:24 opens it at its first turn after the placement, under the
-    // threshold at 0.73, and the sessions placed after it are the round's other four pins.
-    at('req_b1e7c4a9-a69', 1, 1, t(13, 47, 24), 'placed', 'studio'),
+    // threshold at 0.73, and the sessions placed after it are the round's other four pins. The annex stands at its cap
+    // from 13:47:24 to 13:59:05, so studio stays the engine's pick for the four sessions the stretch's round reads at
+    // 14:05. A fresh session no longer fits the slowed studio, and at a load where the peak band opens before the reset
+    // at 15:29 it does not fit studio ahead of the slow-down either.
+    at('req_b1e7c4a9-a69', 1, 1, t(13, 47, 24), 'placed', 'studio', { inFlight: { annex: 16 } }),
     at('req_4f2a8d6e-b7a', 1, 1, t(13, 48), 'renewed', 'studio', { pin: live(36_000) }),
-    // The annex stands at its cap from 13:50:30 to 13:59:05, so the slowed studio, which a fresh session no longer
-    // fits, stays the engine's pick for the four sessions the stretch's round reads at 14:05.
     at('req_6b3e8d1a-c73', 1, 1, t(13, 50, 30), 'placed', 'studio', { inFlight: { annex: 16 } }),
     at('req_2f9a6c4e-d84', 1, 1, t(13, 53, 10), 'placed', 'studio', { inFlight: { annex: 16 } }),
     at('req_c5d8e2b7-e95', 1, 1, t(13, 58, 40), 'placed', 'studio', { inFlight: { annex: 16 } }),
@@ -3172,7 +3167,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
     const siblings = record.candidates.filter((c) => c.obstacle === null && c.accountId !== accountId && c.inFlight < c.inFlightCap && holdsAllowance(c, p.model));
     const reads = siblings.map((c) => {
       const base = bookings.get(c.accountId) ?? c;
-      return { base, fit: fitOf(base, at, pool, p.model, tokens, { [window]: p.burn ?? 0 }, true) };
+      return { base, fit: fitOf(base, at, pool, p.model, CLIENTS[p.keyId] ?? null, tokens, { [window]: p.burn ?? 0 }, true) };
     });
     const fitting = reads.filter((x) => x.fit.verdict === 'fits');
     const ranked = [...fitting].sort((x, y) => compareTiers(x.base.tier, y.base.tier) || (pool.strategy === 'pace' ? scoreOf(y.base) - scoreOf(x.base) : 0));

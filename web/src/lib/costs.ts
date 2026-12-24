@@ -185,7 +185,9 @@ export const inBand = (costs: Pick<SubscriptionCosts, 'peak'>, at: number): bool
   return (!weekdays || !weekend) && fromHour <= hour && hour < toHour;
 };
 
-const factorOf = (costs: SubscriptionCosts, window: string, inside: boolean): number => {
+/** The peak band's weight on a share of `window`: one over the capacity factor of the shared window that it prices on
+ *  inside the band, and 1 outside it and for a window that prices nothing. */
+export const factorOf = (costs: SubscriptionCosts, window: string, inside: boolean): number => {
   const w = pricedWindow(costs, window);
   if (w === null || !inside) return 1;
   return 1 / costs.peak.capacityFactor[factorKey(w.priced)];

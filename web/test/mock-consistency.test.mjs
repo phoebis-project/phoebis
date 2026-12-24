@@ -327,9 +327,29 @@ test('a window lands under its ceiling and stands on it', async () => {
   // of 0.0625 lands at 0.8125: (0.875 - 0.8125) / 0.125 is half an hour to the ceiling, 1,800,000 ms, and
   // (1 - 0.8125) / 0.125 an hour and a half to 1.0, 5,400,000 ms. A rewrite of 0.125 reaches 0.875, the ceiling itself,
   // so it does not land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to 1.0.
+  // The burn is the interactive clients', whose 5-hour window the peak band does not weigh, so its close at 18:00 cuts
+  // neither runway.
   const reading = { reserved: 0.25, utilization: 0.5 };
-  assert.deepEqual(d.windowFitOf(reading, 0.875, 0.0625, 0.125), { lands: true, runwayMs: 1_800_000, spent: false, wallRunwayMs: 5_400_000 });
-  assert.deepEqual(d.windowFitOf(reading, 0.875, 0.125, 0.125), { lands: false, runwayMs: 0, spent: false, wallRunwayMs: 3_600_000 });
+  const burns = [{ rate: 0.125, regime: 'interactive' }];
+  const span = { at: Date.parse('2026-09-16T17:30:00Z'), horizon: Date.parse('2026-09-16T18:30:00Z'), window: 'five_hour' };
+  assert.deepEqual(d.windowFitOf(reading, 0.875, 0.0625, burns, span), { lands: true, runwayMs: 1_800_000, spent: false, wallRunwayMs: 5_400_000 });
+  assert.deepEqual(d.windowFitOf(reading, 0.875, 0.125, burns, span), { lands: false, runwayMs: 0, spent: false, wallRunwayMs: 3_600_000 });
+});
+
+// Catches a cut at an edge of the band behind the horizon, by the first two reads, and a rate that the band's opening
+// leaves alone or scales as its close does, by the third. The band runs from 12:00 to 18:00 on this Wednesday, and a
+// share of the 5-hour window burned inside it by a client that no regime names weighs 1 / 0.7 of one outside it. The
+// reading has 0.375 left to its ceiling. At 0.125 an hour from 17:30 half an hour adds 0.0625, and the 0.3125 left take
+// 3.5714 hours at 0.0875 an hour, 14,657,143 ms in all. With the horizon ahead of the close the rate stands, and 0.375
+// take three hours, 10,800,000 ms. At 0.07 an hour from 11:30 half an hour adds 0.035, and the 0.34 left take 3.4 hours
+// at 0.1 an hour, 14,040,000 ms in all.
+test('a base burn is cut at the edge of the peak band that lies ahead of the horizon', async () => {
+  const d = await import('./dist/api.js');
+  const runwayMs = (rate, at, horizon) =>
+    d.windowFitOf({ reserved: null, utilization: 0.5 }, 0.875, 0, [{ rate, regime: null }], { at: Date.parse(at), horizon: Date.parse(horizon), window: 'five_hour' }).runwayMs;
+  assert.equal(runwayMs(0.125, '2026-09-16T17:30:00Z', '2026-09-16T18:30:00Z'), 14_657_143, 'the band closes ahead of the horizon');
+  assert.equal(runwayMs(0.125, '2026-09-16T17:30:00Z', '2026-09-16T17:45:00Z'), 10_800_000, 'the band closes behind the horizon');
+  assert.equal(runwayMs(0.07, '2026-09-16T11:30:00Z', '2026-09-16T13:00:00Z'), 14_040_000, 'the band opens ahead of the horizon');
 });
 
 test("the burn answer keeps an unregistered account's plan row in its share and plan dollars, and answers a group only where a row holds a token, priced or not", async () => {
@@ -4572,6 +4592,12 @@ test("a pin reads ended where the mod released its agent and live where the sess
   assert.deepEqual(finished?.agentContexts.map((c) => [c.agentId, c.ended]), [['main', false], ['5d0e', true], ['a7f3', true]]);
 });
 
+/** The runway that the sessions route answers on the pinned row whose session id starts with `prefix`. */
+const runwayOf = (sessions, prefix) => {
+  const row = sessions.find((x) => x.pinned && x.sessionId.startsWith(prefix));
+  return row && [row.runwayBounded, row.runwayMs];
+};
+
 // Catches a runway read from the row's index or from the row's own burn, under which two pins of one account read two
 // runways, one that reads no ceiling or the pools of the module's load, and one read from the 5-hour window's demand.
 // Primary holds its 5-hour window at 0.62, burning 0.224 an hour and resetting at 16:44, and its 7-day window at 0.73,
@@ -4583,10 +4609,6 @@ test("a pin reads ended where the mod released its agent and live where the sess
 // 15:29.
 test("a pinned row's runway reads its account's held windows against the ceilings of its key's pool", async () => {
   const s = await pinned;
-  const runwayOf = (sessions, prefix) => {
-    const row = sessions.find((x) => x.pinned && x.sessionId.startsWith(prefix));
-    return row && [row.runwayBounded, row.runwayMs];
-  };
   assert.deepEqual([runwayOf(s.sessions, 'fa23a6da'), runwayOf(s.sessions, '4ef130f1')], [[true, 2_089_286], [true, 2_089_286]], "desktop's two Fable pins on primary");
   assert.deepEqual(runwayOf(s.sessions, '0d588de5'), [true, 2_089_286], "desktop's Sonnet 4.5 pin on primary");
   // A fresh mock, so the edit leaves the story the other cases read as it was.
@@ -4666,6 +4688,17 @@ const countFailsOver = (loading = loading.then(() => storyAt('2026-09-16T17:30:0
 
 test("each attempt of a token count that fails over ahead of nightly's first head behind its spend cap raise lands on a member its ladder kept, among the ties of its pick in the best tier, at 2026-09-16T17:30:00Z", async () => {
   await assertCountAmongTies(await countFailsOver, 'req_4339029f-272');
+});
+
+// Catches one rate across the band's close at 18:00, under which studio's 0.063 to its ceiling take 3,527,216 ms at
+// 0.0643 an hour and end ahead of its reset at 18:29, and a band put on the burn of interactive clients, under which
+// primary's runway is 2,213,265 ms. Studio's pins are the notebook's, whose client no regime names, so its burn falls
+// to 0.7 of its rate at the close and the runway passes the reset. Primary's are the CLI's, whose 5-hour window the
+// band does not weigh, so its runway is (0.75 - 0.62) / 0.224 hours across the close.
+test("a pinned row's runway cuts a base burn at the band's close and leaves an interactive one whole", async () => {
+  const s = await countFailsOver;
+  assert.deepEqual(runwayOf(s.sessions, '5f8a3c1e'), [false, null], "the notebook's pin on studio");
+  assert.deepEqual(runwayOf(s.sessions, '0d588de5'), [true, 2_089_286], "desktop's pin on primary");
 });
 
 // Catches a count that counts a creation that a helper's request placed, and one that adds the seeded pin's creation

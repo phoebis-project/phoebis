@@ -28,8 +28,8 @@ import { RECONCILIATIONS, breakdownOf, burnOf, passesRequestMembers, placementsO
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
-import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf } from './operations';
-import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, resolvedFor, servedFigures, type KeyRow, type PoolRow, type ServedFigures } from './pools';
+import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf } from './operations';
+import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type KeyRow, type PoolRow, type ServedFigures } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
@@ -480,8 +480,6 @@ const writtenMember = (m: PoolInput['members'][number], account: Account | undef
   return { ...member, eligible: eligible(member) };
 };
 
-const keyIdsOf = (keys: readonly Pick<ApiKey, 'id' | 'poolId'>[], poolId: string): Set<string> => new Set(keys.filter((k) => k.poolId === poolId).map((k) => k.id));
-
 /**
  * A pool's pins are every pin under the keys it holds at the read, so a pool created again under a deleted one's id
  * reads none of the old keys' pins. A pin on a member that left the pool counts here and in no member's cell.
@@ -752,7 +750,7 @@ export class MockApi implements Api {
     const cohort = largestCohort(ids);
     // A member's pins are read under the keys the pool holds at the read, as its figure is, so a key that moved here
     // counts its pins on the member cells too.
-    const members = p.members.map((m) => ({ ...m, activePins: memberPins(ids, m.accountId), ...servedFigures(this.accounts.find((a) => a.id === m.accountId), NOW, p) }));
+    const members = p.members.map((m) => ({ ...m, activePins: memberPins(ids, m.accountId), ...servedFigures(this.accounts.find((a) => a.id === m.accountId), NOW, p, burnRegimeOf(ids, m.accountId)) }));
     // The route answers `exhausted` for an enabled pool with no member, whatever status the pool was saved with.
     return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), keys, members, status: p.status !== 'disabled' && p.members.length === 0 ? 'exhausted' : p.status, warnings: poolWarnings(p, cohort) };
   }
@@ -1603,7 +1601,9 @@ export class MockApi implements Api {
       listed.map((row) => {
         if (!row.pinned) return row;
         const poolId = keys.find((k) => k.id === row.keyId)?.poolId;
-        return { ...row, ...standingRunwayOf(row.model, pools.find((p) => p.id === poolId), accounts.find((a) => a.id === row.accountId), NOW) };
+        const pool = pools.find((p) => p.id === poolId);
+        const burnRegime = pool === undefined ? null : burnRegimeOf(keyIdsOf(keys, pool.id), row.accountId);
+        return { ...row, ...standingRunwayOf(row.model, pool, accounts.find((a) => a.id === row.accountId), burnRegime, NOW) };
       }),
     );
   }

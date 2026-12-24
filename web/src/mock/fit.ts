@@ -1,9 +1,10 @@
-// The window test that the routing log's records and the pools route's members share. It stands below both modules,
-// since the routing log imports the pools.
+// The window test that the pools route's members, the routing log's records and the sessions route's pinned rows share.
+// It stands below their modules, since the operations, which hold the rows' runway, import the pools and the routing
+// log imports both.
 import type { Pool } from '@/api/types';
-import { pricedWindow } from '@/lib/costs';
+import { factorOf, inBand, pricedWindow, withRegime } from '@/lib/costs';
 import { TABLES } from './samples';
-import { HOUR } from './time';
+import { HOUR, startOfHour } from './time';
 
 /**
  * A fresh session's burn per hour: the pool's warm pins' median as the story's hour reads it. The drawn day's
@@ -113,7 +114,7 @@ export interface Runway {
   window: string | null;
 }
 
-/** One plan window's reading for a request with `rewrite` and `burn` on it: whether the rewrite lands under the
+/** One plan window's reading for a request with `rewrite` and `burns` on it: whether the rewrite lands under the
  *  window's ceiling, the runway to the ceiling, the runway to 1.0, and whether the window holds no allowance. */
 interface WindowFit {
   lands: boolean;
@@ -122,16 +123,91 @@ interface WindowFit {
   wallRunwayMs: number | null;
 }
 
+/**
+ * The instant a window's projection runs to, and what set it, as the router's `horizon_of` reads them: the 5-hour
+ * window's reset, or five hours out where no reset is read, and the earlier of five hours out and the reset on a weekly
+ * window, each no later than the account's end. A reset or an end discards the quota left at it, so either bounds the
+ * horizon at the wall, a tie with the five-hour bound included, and the five-hour bound alone at the span.
+ */
+export function horizonOf(name: string, resetsAt: string | null, end: number | null, at: number): { at: number; bound: 'span' | 'wall' } {
+  const reset = resetsAt === null ? null : Date.parse(resetsAt);
+  const span = at + 5 * HOUR;
+  const byReset = reset !== null && (name === 'five_hour' || reset <= span);
+  const horizon = byReset ? reset : span;
+  const byEnd = end !== null && end <= horizon;
+  return { at: Math.max(at, byEnd ? end : horizon), bound: byReset || byEnd ? 'wall' : 'span' };
+}
+
 /** A window's prediction: its reading with the bookings on it. */
 export const predictedOf = (reading: { reserved: number | null; utilization: number }): number => reading.utilization + (reading.reserved ?? 0);
 
+/** A burn on a window: the share an hour that it takes at the instant of the read, and the regime of the clients that
+ *  burn it, null for the base. */
+interface WindowBurn {
+  rate: number;
+  regime: string | null;
+}
+
+/** The instant of a read and the horizon of the window that it reads, with the window's wire key. */
+interface WindowSpan {
+  at: number;
+  horizon: number;
+  window: string;
+}
+
+/** The rate of a window's burns, summed, from an instant to the next piece's, and on without end in the last piece. */
+interface BurnPiece {
+  from: number;
+  rate: number;
+}
+
 /**
- * Each runway is the time until the prediction with the rewrite, rising at `burn`, reaches its line: zero where it
- * stands there already and unbounded with no burn, as the router's `time_to` reads it.
+ * The sum of `burns` over the span, cut at each edge of the peak band ahead of the horizon, as the router's
+ * `band_segments` cuts it. A burn keeps its rate where the band stands as it does at the read. On the other side of an
+ * edge it goes on at its rate times the band's weight for its regime inside the band, or over that weight outside it.
+ * The band opens and closes on the hour, so the walk reads the whole hours alone.
  */
-export function windowFitOf(reading: { reserved: number | null; utilization: number }, ceiling: number, rewrite: number, burn: number): WindowFit {
+function piecesOf(burns: readonly WindowBurn[], { at, horizon, window }: WindowSpan): BurnPiece[] {
+  const weighed = burns.map(({ rate, regime }) => ({ rate, weight: factorOf(withRegime(TABLES, regime), window, true) }));
+  const rate = weighed.reduce((sum, burn) => sum + burn.rate, 0);
+  const pieces = [{ from: at, rate }];
+  if (weighed.every((burn) => burn.weight === 1)) return pieces;
+  const insideAtRead = inBand(TABLES, at) === true;
+  const across = weighed.reduce((sum, burn) => sum + (insideAtRead ? burn.rate / burn.weight : burn.rate * burn.weight), 0);
+  let inside = insideAtRead;
+  for (let hour = startOfHour(at) + HOUR; hour < horizon; hour += HOUR) {
+    if ((inBand(TABLES, hour) === true) === inside) continue;
+    inside = !inside;
+    pieces.push({ from: hour, rate: inside === insideAtRead ? rate : across });
+  }
+  return pieces;
+}
+
+/**
+ * The milliseconds from the first piece's start until the pieces add up to `room`, null where the last one burns
+ * nothing, as the router's `Banded::time_to` solves them. Like the router it rounds once, on the time ahead of the
+ * piece and the time inside it together.
+ */
+function timeTo(pieces: readonly BurnPiece[], room: number): number | null {
+  let left = room;
+  for (const [i, { from, rate }] of pieces.entries()) {
+    const next = pieces.at(i + 1);
+    const adds = next === undefined ? Number.POSITIVE_INFINITY : (rate * (next.from - from)) / HOUR;
+    if (rate > 0 && adds >= left) return Math.round(from - pieces[0].from + (left / rate) * HOUR);
+    left -= adds;
+  }
+  return null;
+}
+
+/**
+ * Each runway is the time until the prediction with the rewrite, rising at the sum of `burns` as the peak band weighs
+ * them up to the horizon of `span`, reaches its line: zero where it stands there already and unbounded with no burn, as
+ * the router's `time_to` reads it.
+ */
+export function windowFitOf(reading: { reserved: number | null; utilization: number }, ceiling: number, rewrite: number, burns: readonly WindowBurn[], span: WindowSpan): WindowFit {
   const predicted = predictedOf(reading);
-  const runwayTo = (line: number) => (predicted + rewrite >= line ? 0 : burn <= 0 ? null : Math.round(((line - predicted - rewrite) / burn) * HOUR));
+  const pieces = piecesOf(burns, span);
+  const runwayTo = (line: number) => (predicted + rewrite >= line ? 0 : timeTo(pieces, line - predicted - rewrite));
   return { lands: predicted + rewrite < ceiling, runwayMs: runwayTo(ceiling), spent: reading.utilization >= 1, wallRunwayMs: runwayTo(1) };
 }
 
