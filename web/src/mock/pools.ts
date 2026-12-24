@@ -95,8 +95,17 @@ function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCe
   return { fit, regime, runwayMs: bindingOf(fit === 'least_bad' ? walls : bounded)?.runway ?? null };
 }
 
-type ServedFigures = Pick<PoolMember, 'burn' | 'fableLine' | 'fableReservation' | 'factor' | 'line' | 'paceScore' | 'regimeFits' | 'speed'>;
+export type ServedFigures = Pick<PoolMember, 'burn' | 'fableLine' | 'fableReservation' | 'factor' | 'line' | 'paceScore' | 'regimeFits' | 'speed'>;
 const NO_FIGURES: ServedFigures = { burn: null, fableLine: null, fableReservation: null, factor: null, line: null, paceScore: null, regimeFits: null, speed: null };
+
+/**
+ * The factor of the account's slow-down where the member's pool has the switch on, with the realized speed while the
+ * entry holds a span, as the pools route's member and the sessions route's row answer the two.
+ */
+export function slowedFiguresOf(account: Account, pool: Pick<Pool, 'slowDown'>): Pick<ServedFigures, 'factor' | 'speed'> {
+  const slowed = pool.slowDown ? account.slowDown : null;
+  return { factor: slowed?.factor ?? null, speed: slowed !== null && slowed.since !== null ? slowed.speed : null };
+}
 
 /**
  * A member's eight figures as the pools route serves them: the 7-day window's burn, the figure of its Fable line, the
@@ -105,16 +114,14 @@ const NO_FIGURES: ServedFigures = { burn: null, fableLine: null, fableReservatio
  * reservation held whatever the member's tier, since the route reads the score with no tier, the figure of the line on
  * a member open to the request of a pool that protects the Fable allowance and the forecast on each other) and the
  * remaining worst bucket for an API-key member, which burns no plan window, the Fable reservation that score holds
- * back, null where none applies, the factor of the account's slow-down where the member's pool has the switch on, with
- * the realized speed while the entry holds a span, as the pools route's member and the sessions route's row answer it,
- * the word of `lineWordOf` as `line`, null for a paid source, and `regimeFits`, one call of `memberFitOf` for each
- * regime of the cost model in force, the base first and the named ones by name. A member the router has not loaded
- * reads none of the eight.
+ * back, null where none applies, the factor and the speed of `slowedFiguresOf`, the word of `lineWordOf` as `line`,
+ * null for a paid source, and `regimeFits`, one call of `memberFitOf` for each regime of the cost model in force, the
+ * base first and the named ones by name. A member whose account the registry lacks and a member the router has not
+ * loaded read none of the eight.
  */
-export function servedFigures(accountId: string, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>): ServedFigures {
-  const account = accountById.get(accountId);
+export function servedFigures(account: Account | undefined, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>): ServedFigures {
   // The route answers every member the router has loaded a score, a paid source and an untouched one among them.
-  if (account === undefined || UNLOADED_MEMBERS.has(accountId)) return NO_FIGURES;
+  if (account === undefined || UNLOADED_MEMBERS.has(account.id)) return NO_FIGURES;
   const inside = inBand(TABLES, now) === true;
   const ending = windingDown(pool, endOf(account, now), now);
   // The router reads the readings it holds, which the answer withholds on a row that needs its pairing or a re-auth.
@@ -124,7 +131,7 @@ export function servedFigures(accountId: string, now: number, pool: Pick<Pool, '
   const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(heldAccount, now, pool, regime, withRegime(TABLES, regime), inside, ending, line));
   const week = held.windows.find((w) => w.id === '7d');
   const fable = held.fableWindow;
-  const bucket = lookup(WORST_BUCKET, accountId);
+  const bucket = lookup(WORST_BUCKET, account.id);
   // Open to a request of a model with no week of its own: allowance left in both shared windows and no line. Each
   // regime's fit reads a spent shared window alike, so the base regime's serves.
   const spent = regimeFits[0].fit === 'spent';
@@ -141,10 +148,7 @@ export function servedFigures(accountId: string, now: number, pool: Pick<Pool, '
   });
   if (account.kind === 'api_key') return { ...NO_FIGURES, paceScore: pace.score, regimeFits };
   const fableLine = fable === null || fable.utilization === null ? null : fableFigureOf(fable.utilization);
-  const slowed = pool.slowDown ? account.slowDown : null;
-  const factor = slowed?.factor ?? null;
-  const speed = slowed !== null && slowed.since !== null ? slowed.speed : null;
-  return { burn: week?.burn ?? null, fableLine, fableReservation: pace.fableReservation, factor, line, paceScore: pace.score, regimeFits, speed };
+  return { burn: week?.burn ?? null, fableLine, fableReservation: pace.fableReservation, line, paceScore: pace.score, regimeFits, ...slowedFiguresOf(account, pool) };
 }
 
 type BudgetedSeed = Pick<PoolMember, 'budgetDailyUsd' | 'budgetMonthlyUsd' | 'spends'>;

@@ -11,7 +11,7 @@ import { accountById, burnUnitOf, lastReadingOf, sharedWindowsOf } from './accou
 import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './catalog';
 import { ceilingOn, windowFitOf } from './fit';
 import { FIXTURES } from './generated/fixtures';
-import { affinityTtlMsOf, keyById, poolById, servedFigures } from './pools';
+import { affinityTtlMsOf, keyById, poolById, slowedFiguresOf } from './pools';
 import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, drawnWindows, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, tablesFor } from './samples';
@@ -1189,7 +1189,7 @@ const SLOWED_PINS: { agents: { agentId: string; model: string }[]; burn: number;
   { agents: [{ agentId: 'main', model: 'claude-sonnet-5-5' }], burn: 0.0113, burnUsd: 0.28, cycleMs: null, sessionId: OPENING_SESSION_IDS[1] },
   { agents: [{ agentId: 'main', model: 'claude-sonnet-5-5' }], burn: 0.0102, burnUsd: 0.25, cycleMs: null, sessionId: ACCOUNT_BOUND_SESSION_ID },
 ];
-const studioSlowed = servedFigures('studio', NOW, poolById.get('work')!);
+const studioSlowed = slowedFiguresOf(accountById.get('studio')!, poolById.get('work')!);
 /**
  * The mark studio's stretch round set on the two sessions it marked, the round of 14:05 that the 5-hour window fired.
  * Neither session sent a request since, so the mark stands.

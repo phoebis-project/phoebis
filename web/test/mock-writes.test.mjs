@@ -783,6 +783,15 @@ test("behind the drop's instant each window of a used reset's account reads the 
   }
 });
 
+test("a used reset shows in the pool's figures at the next answer, with no pool saved", async () => {
+  const api = await signedIn();
+  await api.useLimitReset('primary', 'rg-primary-1');
+  const primary = (await api.listPools()).find((p) => p.id === 'all').members.find((m) => m.accountId === 'primary');
+  // The grant clears primary's Fable week, which the story reads half used, so the line's figure is the week factor of
+  // 0.5 times the whole week.
+  assert.equal(primary.fableLine, 0.5);
+});
+
 test("the first poll behind a rate-limited account's confirm lands a run of one 429 and a hold of two minutes from its attempt and writes the backoff's start", async () => {
   // The case holds the clock the mock reads at a fixed instant and steps it past the first poll's few seconds, so the
   // list read that lands the poll attempts it at 12:00:02.200. Secondary's usage endpoint answers it 429, and the

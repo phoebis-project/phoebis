@@ -29,7 +29,7 @@ import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpirin
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf } from './operations';
-import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, resolvedFor, servedFigures, type KeyRow, type PoolRow } from './pools';
+import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, resolvedFor, servedFigures, type KeyRow, type PoolRow, type ServedFigures } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
@@ -468,13 +468,15 @@ const reportsPlan = (a: Pick<Account, 'subscription'>): boolean => a.subscriptio
  */
 const holdsReading = (a: Account): boolean => readWindows(a).length > 0 || ledger().quotaHistory.some((h) => h.accountId === a.id && h.samples.length > 0);
 
+/** A member as the mock stores it. Each answer reads its pins and its figures afresh. */
+type StoredMember = Omit<PoolMember, 'activePins' | keyof ServedFigures>;
+
 /**
- * A written member as the route answers it: the kind, the burn, the Pace score, the speed and the fit read off the
- * account under the saved pool's settings, its line's word among them, and no spend, since the mock keeps no ledger to
- * price one from. A member sent without a budget field has no budget over that period.
+ * A written member as the mock stores it: the kind read off the account, and no spend, since the mock keeps no ledger
+ * to price one from. A member sent without a budget field has no budget over that period.
  */
-const writtenMember = (m: PoolInput['members'][number], account: Account | undefined, pool: Pick<PoolInput, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>, eligible: (member: Omit<PoolMember, 'activePins' | 'eligible'>) => MemberEligibility): Omit<PoolMember, 'activePins'> => {
-  const member = { accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd ?? null, budgetMonthlyUsd: m.budgetMonthlyUsd ?? null, budgetUntil: null, kind: account?.kind ?? 'oauth', priority: m.priority, spends: [], ...servedFigures(m.accountId, Date.now(), pool) };
+const writtenMember = (m: PoolInput['members'][number], account: Account | undefined, eligible: (member: Omit<StoredMember, 'eligible'>) => MemberEligibility): StoredMember => {
+  const member = { accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd ?? null, budgetMonthlyUsd: m.budgetMonthlyUsd ?? null, budgetUntil: null, kind: account?.kind ?? 'oauth', priority: m.priority, spends: [] };
   return { ...member, eligible: eligible(member) };
 };
 
@@ -613,7 +615,7 @@ function dropsAfterReset(a: Account, after: Pick<Account, 'fableWindow' | 'windo
   });
 }
 
-type StoredPool = PoolRow<Omit<PoolMember, 'activePins'>>;
+type StoredPool = PoolRow<StoredMember>;
 
 export class MockApi implements Api {
   private accounts = ACCOUNTS.map((a) => ({ ...a }));
@@ -646,7 +648,7 @@ export class MockApi implements Api {
     revision: stampToken(1, p.updatedAt),
     members: p.members.map((m) => {
       const account = this.accounts.find((a) => a.id === m.accountId);
-      return { ...m, budgetUntil: budgetUntilOf(m, Date.now()), eligible: eligibilityOf(account, p.overagePolicy, m, Date.now()), kind: account?.kind ?? 'oauth', ...servedFigures(m.accountId, Date.now(), p) };
+      return { ...m, budgetUntil: budgetUntilOf(m, Date.now()), eligible: eligibilityOf(account, p.overagePolicy, m, Date.now()), kind: account?.kind ?? 'oauth' };
     }),
   }));
   /** The story's limit reset blocks, each use's answer folded in as the router's store folds it. */
@@ -739,8 +741,10 @@ export class MockApi implements Api {
   }
 
   /**
-   * The pool as the route answers it, with its keys listed from the key registry at the time of the read, and its
-   * warnings the route's checks on the saved settings and the largest cohort among the pins under its keys.
+   * The pool as the route answers it, with its keys listed from the key registry at the time of the read, each member's
+   * figures worked out off its account's row as it stands, and its warnings the route's checks on the saved settings
+   * and the largest cohort among the pins under its keys. The figures are read at `NOW`, the instant at which the
+   * sessions route reads a pin's runway.
    */
   private poolView(p: StoredPool): Pool {
     const keys = this.keys.filter((k) => k.poolId === p.id).map((k) => ({ enabled: k.enabled, id: k.id, label: k.name, prefix: k.prefix }));
@@ -748,7 +752,7 @@ export class MockApi implements Api {
     const cohort = largestCohort(ids);
     // A member's pins are read under the keys the pool holds at the read, as its figure is, so a key that moved here
     // counts its pins on the member cells too.
-    const members = p.members.map((m) => ({ ...m, activePins: memberPins(ids, m.accountId) }));
+    const members = p.members.map((m) => ({ ...m, activePins: memberPins(ids, m.accountId), ...servedFigures(this.accounts.find((a) => a.id === m.accountId), NOW, p) }));
     // The route answers `exhausted` for an enabled pool with no member, whatever status the pool was saved with.
     return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), keys, members, status: p.status !== 'disabled' && p.members.length === 0 ? 'exhausted' : p.status, warnings: poolWarnings(p, cohort) };
   }
@@ -1158,7 +1162,7 @@ export class MockApi implements Api {
       keepaliveResolved: this.resolvedOf(input),
       members: input.members.map((m) => {
         const account = this.accounts.find((a) => a.id === m.accountId);
-        return writtenMember(m, account, input, (member) => eligibilityOf(account, input.overagePolicy, member, Date.now()));
+        return writtenMember(m, account, (member) => eligibilityOf(account, input.overagePolicy, member, Date.now()));
       }),
       // The route starts a pool with no list when the body leaves it out, whatever the sample row holds.
       modelRules: input.modelRules ?? [],
@@ -1879,7 +1883,7 @@ export class MockApi implements Api {
       members: input.members.map((m) => {
         const account = this.accounts.find((a) => a.id === m.accountId);
         const kept = verdict.get(m.accountId) ?? 'eligible';
-        return writtenMember(m, account, input, (member) => (kept === 'budget' ? eligibilityOf(account, input.overagePolicy, member, Date.now()) : kept));
+        return writtenMember(m, account, (member) => (kept === 'budget' ? eligibilityOf(account, input.overagePolicy, member, Date.now()) : kept));
       }),
       ...restamp(current),
     };
