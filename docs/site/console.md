@@ -46,8 +46,10 @@ the session again. A session that ends while a view is open draws the login over
 log in again.`, and the login returns to the view as you left it, an open form with what you typed included. A control
 that waits for its own action, such as Save or Refresh, keeps the keyboard focus until the answer lands, reads as
 unavailable through `aria-disabled` and takes no second press, so the focus stands on it behind a refused save and
-behind the login over the view. The exception is Next under a paged table, which is disabled behind a page read that
-fails, one that the login interrupts included, so the focus is not on it there.
+behind the login over the view. The exceptions are Next under a paged table, which is disabled behind a page read that
+fails, one that the login interrupts included, and Confirm of the pairing dialog, which gives its place to Disconnect
+where the router refuses it over a credential sealed under another storage key. The focus is not on Next there, and in
+the dialog it moves to Cancel.
 
 The sidebar reads the brand "Phoebis Router" over the views in this order: Dashboard, Quota, Accounts, Pools, Keys,
 Guardrails, Requests, Analytics, Sessions, Settings. Under them a group headed "Diagnostics" holds Routing log and
