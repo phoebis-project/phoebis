@@ -20,7 +20,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS } from './operations';
 import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf, weekWindowOf } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, portableOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, takesPin, walkedPaceOf, weekWindowOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf } from './rewrite';
 import { createRng, type Rng } from './rng';
@@ -1991,8 +1991,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   const inPlace = inPlaceOf(spec);
   if (!spec.story && (spec.kind === 'placed' || spec.kind === 'moved')) fillDrawnRivals(spec, candidates, pool);
   if (spec.kind !== 'moved' && walksPlacement(spec)) readPlacementFits(spec, candidates, pool);
-  // A turn that names state its account holds is no portable request, whatever its client.
-  const portable = r.client !== 'other' && !ACCOUNT_BOUND_TURN_IDS.has(r.id);
+  const portable = portableOf(r);
   const pinKey = pinKeyOf(r);
   const pinning = pool.affinityTtlSeconds > 0 && r.sessionId !== null && (typeof spec.pin === 'object' || spec.pin === 'none');
   const { pin, pinReason, steps: pinSteps } = pinStepOf(spec, pool, pinKey);
@@ -2287,7 +2286,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
   const pool = poolById.get(r.poolId ?? '');
   // A classifier call holds no pin of its own, so it creates, renews and moves none and its word names why.
   const classifier = r.classifier !== null;
-  const pinning = !classifier && (pool?.affinityTtlSeconds ?? 0) > 0 && r.sessionId !== null;
+  const pinning = takesPin(r);
   const noPin: Spec['pin'] = classifier ? 'classifier' : pinning ? 'none' : 'pinning_off';
   const at = Date.parse(r.at);
   // The engine holds a request only with every member at its cap, whether it waits on its cohort's account or on the
@@ -2688,8 +2687,9 @@ function storySpecs(): Spec[] {
     at('req_b72e9d05-c14', 1, 1, t(14, 1, 30), 'placed', 'secondary', { inFlight: secondaryOnly }),
     at('req_c90d3f61-a28', 1, 1, t(14, 1, 35), 'placed', 'secondary', { inFlight: secondaryOnly }),
     at('req_d4e8a7b2-916', 1, 1, t(14, 1, 40), 'placed', 'secondary', { inFlight: secondaryOnly }),
-    // A token count follows its subagent's pin without walking the rules, to secondary before its window is spent.
-    at('req_3b8e51f4-0a9', 1, 1, t(14, 1, 50), 'renewed', 'secondary', { pin: live(20_000) }),
+    // A token count marks no cache breakpoint, so in a pool that pins when cached it reads no pin, and the longest
+    // runway places it on primary.
+    at('req_3b8e51f4-0a9', 1, 1, t(14, 1, 50), 'placed', 'primary', { pin: 'pinning_off' }),
     at('req_1d9c3e55-0b2', 1, 1, t(14, 2, 10), 'renewed', 'secondary', { pin: live(120_000) }),
     at('req_1d9c3e55-0b2', 2, 2, t(14, 2, 11), 'placed', 'primary', {
       attempted: ['secondary'],

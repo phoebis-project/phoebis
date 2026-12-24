@@ -367,6 +367,19 @@ function ownMarkerOf(r: Pick<RequestLog, 'classifier' | 'kind' | 'poolId' | 'ses
   return r.kind === 'inference' && (r.classifier !== null || (affinityTtlMsOf(r.poolId) > 0 && r.sessionId !== null));
 }
 
+/** Whether a request can run on any account: a Claude Code client sent it, and it names no state that one holds. */
+export const portableOf = (r: Pick<RequestLog, 'client' | 'id'>): boolean => r.client !== 'other' && !ACCOUNT_BOUND_TURN_IDS.has(r.id);
+
+/**
+ * Whether a request takes a pin, by the rule of the router's `run` (`crates/routing/src/select/walk.rs`): no classifier
+ * call, with a session, on a pool with an affinity window. A portable request with no marker writes no cache that a pin
+ * would keep, so it takes one under `always` alone.
+ */
+export function takesPin(r: Pick<RequestLog, 'cacheMarker' | 'classifier' | 'client' | 'id' | 'poolId' | 'sessionId'>): boolean {
+  if (r.classifier !== null || r.sessionId === null || affinityTtlMsOf(r.poolId) === 0) return false;
+  return poolById.get(r.poolId ?? '')?.affinityMode === 'always' || r.cacheMarker === true || !portableOf(r);
+}
+
 /** Whether a request's class refreshes its pin's entry: a conversation class, or none sent. */
 const refreshingClass = (c: string | null): boolean => c === null || classLegendOf(c) === 'conversation';
 
@@ -924,6 +937,8 @@ function buildRequests(): RequestLog[] {
       id,
       at: iso(atMs),
       autoMode,
+      // The pin walks read the marker ahead of `traceRequests`, which adds the policy's once it drew the class.
+      cacheMarker: ownMarker,
       keyGeneration: keyGenerationOf(keyById.get(lane.keyId)!),
       keyId: lane.keyId,
       poolId: lane.poolId,
@@ -1459,7 +1474,7 @@ export const ACCOUNT_BOUND_SESSION_ID = '2c7e9a41-5b83-4f16-a0d4-8e1b3f6c9d52';
  * which no member of the mock's request rows can carry: the placement of `ACCOUNT_BOUND_SESSION_ID` on studio, whose
  * pin the router writes with the flag. The session sends no later turn, so nothing clears it.
  */
-export const ACCOUNT_BOUND_TURN_IDS: ReadonlySet<string> = new Set(['req_7c4a1e86-d39']);
+const ACCOUNT_BOUND_TURN_IDS: ReadonlySet<string> = new Set(['req_7c4a1e86-d39']);
 /** That session's auxiliary call, which follows the bound pin, so its selection runs no move rule. */
 export const ACCOUNT_BOUND_CALL_ID = 'req_3a9f5d12-b84';
 /** The desktop session the mod ended on nightly, whose row writes its agents' figures out. */
@@ -1756,9 +1771,9 @@ function storySeeds(): StorySeed[] {
     answered('primary', t(14, 11, 44), 8_300, { agentId: 'main', handWritten: true, id: 'req_b2bed817-a58', keyId: 'desktop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'd7167642', usage: { cacheRead: 30_900, cacheWrite1h: 21_400, input: 1_900, output: 1_480 } }),
     // The model takes no inference geography parameter, so its answer reports the geography as not available.
     answered('primary', t(14, 9, 41), 4_800, { agentId: 'main', geo: 'not_available', handWritten: true, id: 'req_ef099b34-453', keyId: 'laptop', model: HAIKU, requestClass: 'main', session: '4ef130f1', usage: { cacheWrite5m: 31_000, input: 9_800, output: 2_100 } }),
-    // A token count follows its subagent's pin to secondary before its window is spent, so it never meets the cooldown
-    // the 429 at 14:07:50 starts.
-    answered('secondary', t(14, 1, 50), 300, { agentId: 'e90b', bodyTokens: 41_000, handWritten: true, id: 'req_3b8e51f4-0a9', keyId: 'desktop', kind: 'count_tokens', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b' }),
+    // A token count marks no cache breakpoint, so in a pool that pins when cached it takes no pin, though its
+    // subagent's stands live on secondary, and the longest runway places it on primary.
+    answered('primary', t(14, 1, 50), 300, { agentId: 'e90b', bodyTokens: 41_000, handWritten: true, id: 'req_3b8e51f4-0a9', keyId: 'desktop', kind: 'count_tokens', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b' }),
     // The keepalive's probe follows its pin to secondary, whose 429 cools the account, and the router then answers the
     // probe its pinned member's cooldown.
     {
@@ -2436,22 +2451,21 @@ interface LivePin {
 }
 
 /**
- * Walks the requests oldest first, handing `visit` the pin each one's first selection found live, where the pin's
- * stamp (`pinStampOf`) left it within the pool's affinity window, with the selection's read of the row (`pinReadAt`)
- * and the account of a row it found at all. A sweep past the window takes the row. A request leaves its pin on its
- * last attempt's account unless that answer cooled the account, which releases the pin, or answered a releasing client
- * error on a pin it placed. A token count renews a live pin and creates none, and a renewal keeps the later of its
- * stamp and the one before it. The pin moves after the visit, so an attempt the visit moves takes the pin along, and a
- * request the visit leaves with no attempt leaves it alone.
+ * Walks the requests that take a pin (`takesPin`) and hold an attempt, oldest first, handing `visit` the pin each one's
+ * first selection found live, where the pin's stamp (`pinStampOf`) left it within the pool's affinity window, with the
+ * selection's read of the row (`pinReadAt`) and the account of a row it found at all. A sweep past the window takes the
+ * row. A request leaves its pin on its last attempt's account unless that answer cooled the account, which releases the
+ * pin, or answered a releasing client error on a pin it placed. A token count that takes a pin renews a live one and
+ * creates none, and a renewal keeps the later of its stamp and the one before it. The pin moves after the visit, so an
+ * attempt the visit moves takes the pin along, and a request the visit leaves with no attempt leaves it alone.
  */
 function walkLivePins(visit: (r: RequestLog, live: LivePin | undefined, read: PinRead, rowOn: string | undefined) => void) {
   const pins = new Map<string, LivePin & { at: number }>();
   for (const r of byArrival()) {
-    const ttl = affinityTtlMsOf(r.poolId);
     const first = r.attempts[0] as Attempt | undefined;
-    if (ttl === 0 || r.sessionId === null || first === undefined) continue;
+    if (first === undefined || !takesPin(r)) continue;
     const key = pinKeyOf(r);
-    const { read, row: held } = readPinRow(pins, key, ttl, Date.parse(first.startedAt));
+    const { read, row: held } = readPinRow(pins, key, affinityTtlMsOf(r.poolId), Date.parse(first.startedAt));
     const live = read === 'live' ? held : undefined;
     visit(r, live && { accountId: live.accountId, createdAt: live.createdAt }, read, held?.accountId);
     const last = r.attempts[r.attempts.length - 1] as Attempt | undefined;
@@ -2519,11 +2533,11 @@ function firstNightlyHead(): number | undefined {
 /**
  * The drawn requests moved onto the pin their first selection found live on another account, and the seated turns
  * (`SEATED`), by id. The router renews a live pin on an account that can take the request ahead of any placement, where
- * step 4 moves the pin nowhere, so the request's one attempt lands there with the answer it drew. A request whose
- * answer cooled its account keeps its draw, since that cooldown and the failover after it belong to the drawn account.
- * A drawn probe warms the pin it was sent for, so it stands on its live pin's account whatever it drew, and one whose
- * session holds no live pin sends nothing. The move runs ahead of nightly's overage instant and the live pins below,
- * which read the moved attempts.
+ * step 4 moves the pin nowhere, so the request's one attempt lands there with the answer it drew. A request that takes
+ * no pin keeps its draw, and so does one whose answer cooled its account, since that cooldown and the failover after it
+ * belong to the drawn account. A drawn probe warms the pin it was sent for, so it stands on its live pin's account
+ * whatever it drew, and one whose session holds no live pin sends nothing. The move runs ahead of nightly's overage
+ * instant and the live pins below, which read the moved attempts.
  */
 export const RENEWED_ON_PIN: ReadonlySet<string> = (() => {
   const renewed = new Set<string>();
@@ -2558,21 +2572,22 @@ export const RENEWED_ON_PIN: ReadonlySet<string> = (() => {
 
 // A drawn token count that starts behind nightly's spend cap raise and ahead of the first head on nightly behind it
 // reads nightly outside its overage, as the router does, where its draw read the raise. A count of one attempt that set
-// no cooldown and found no live pin moves to the first account of the engine's order at its start, as a renewal moves a
-// head. The pass runs ahead of nightly's overage instant, which reads the moved attempts.
+// no cooldown moves to the first account of the engine's order at its start, as a renewal moves a head. The pass runs
+// ahead of nightly's overage instant, which reads the moved attempts.
 {
   let firstHead = firstNightlyHead() ?? Number.POSITIVE_INFINITY;
-  walkLivePins((r, live) => {
-    const head = r.attempts[0];
+  for (const r of byArrival()) {
+    const head = r.attempts[0] as Attempt | undefined;
+    if (head === undefined) continue;
     const at = Date.parse(head.startedAt);
-    if (!drawnRow(r) || r.kind !== 'count_tokens' || live !== undefined || r.attempts.length > 1 || head.cooldownSet !== null || at < NIGHTLY_CAP_RAISED || at >= firstHead) return;
+    if (!drawnRow(r) || r.kind !== 'count_tokens' || r.attempts.length > 1 || head.cooldownSet !== null || at < NIGHTLY_CAP_RAISED || at >= firstHead) continue;
     const lane = LANES.find((l) => l.keyId === r.keyId)!;
     const lanePool = poolById.get(lane.poolId);
     const fast = fastTurn(r.keyId, r.canonicalModel, r.kind);
     const members = (lanePool?.members ?? []).map((m) => m.accountId);
     // The head set no cooldown, so it answered no 429 and the record reads its own windows.
     const to = countOrder(members.filter((id) => servable(lanePool, id, at, r.canonicalModel, fast)), lane.poolId, at, r.canonicalModel, head.accountId, false, head.windows)[0];
-    if (to === head.accountId) return;
+    if (to === head.accountId) continue;
     r.attempts = [onAccount(head, to, at)];
     r.accountId = to;
     // Where the count stands on its drawn account, this order reads the windows that the draw read and differs from it
@@ -2580,7 +2595,7 @@ export const RENEWED_ON_PIN: ReadonlySet<string> = (() => {
     // handed the count to another member, this order reads the drawn account by the walk back where the draw read its
     // own windows (`countOrder`), so a move could land off nightly, which no count of the day makes.
     firstHead = at;
-  });
+  }
 }
 
 /**
@@ -3202,12 +3217,13 @@ function phaseRequests() {
  * arrivals. Each pin key (key, session, agent and canonical model) holds the router's row: its account, its stamp
  * (`pinStampOf`), its last refresh, whether only auxiliary requests used it and the size of its last usage report. A
  * request's first selection reads the row as `pinReadAt` does, and a row a sweep has taken is gone, so a pool that pins
- * nothing holds none. A first attempt takes its previous size as the selection hands it on: the row's size, live or
- * idle past the window, where the attempt lands on the row's account, a token count's renewal among them, and none on a
- * turn or a probe under the compacted header, on a row whose last report was empty or absent, off that account and on a
- * request with no row. A probe's usage is the keepalive's cost and renews no size, and a token count stores no report.
- * A failover's leg finds no row of its own, since the failover took it, so it takes no size, and a resend in place goes
- * out under the decision of the attempt it repeats, its size and the account it left included.
+ * nothing holds none. A request that takes no pin (`takesPin`) finds no row and writes none, whatever stands under its
+ * key. A first attempt takes its previous size as the selection hands it on: the row's size, live or idle past the
+ * window, where the attempt lands on the row's account, the renewal of a token count that takes a pin among them, and
+ * none on a turn or a probe under the compacted header, on a row whose last report was empty or absent, off that
+ * account and on a request with no row. A probe's usage is the keepalive's cost and renews no size, and a token count
+ * stores no report. A failover's leg finds no row of its own, since the failover took it, so it takes no size, and a
+ * resend in place goes out under the decision of the attempt it repeats, its size and the account it left included.
  *
  * An attempt that takes a size takes beside it whether the row's entry was past its lifetime at the selection: at or
  * past the row's last refresh, or its last use for a row only auxiliary requests used, plus the session's cache TTL
@@ -3224,11 +3240,11 @@ function phaseRequests() {
  *
  * The account a first attempt leaves is its agent's newest landing under the key and session, whatever the model, while
  * the sweeps have not taken it: a placement, a renewal and a probe's renewal stamp the pin they land on. An auxiliary
- * call reads its own pin's account, and its pins answer no other request. A token count creates no pin: one that finds
- * its pin live stamps it and becomes the agent's newest landing. A releasing client error releases the pin its
- * placement created, while a renewal that answered one keeps its pin, its landing and its stamp. A failover's leg of a
- * row with a session leaves the account of the leg before it, since the router gives a request that takes no pin no
- * failover entry.
+ * call reads its own pin's account, and its pins answer no other request. A request that takes no pin files no landing.
+ * A token count creates no pin: one that takes a pin and finds it live stamps it and becomes the agent's newest
+ * landing. A releasing client error releases the pin its placement created, while a renewal that answered one keeps its
+ * pin, its landing and its stamp. A failover's leg of a row with a session leaves the account of the leg before it,
+ * since the router gives a request that takes no pin no failover entry.
  *
  * A body's member names the message its agent's last answer carried, a fork's its parent's while it has none of its
  * own, so an agent's first answered turn that is no fork names none. A turn that the relay answered itself
@@ -3252,7 +3268,9 @@ function walkSessionTurns() {
     const ttl = r.sessionId === null ? 0 : affinityTtlMsOf(r.poolId);
     const first = r.attempts[0] as Attempt | undefined;
     const selectedAt = Date.parse(first?.startedAt ?? r.at);
-    const { read, row } = readPinRow(rows, pin, ttl, selectedAt);
+    const held = readPinRow(rows, pin, ttl, selectedAt);
+    const pinning = takesPin(r);
+    const { read, row } = pinning ? held : { read: 'none' as const, row: undefined };
     const landing = `${r.keyId}|${r.sessionId}|${r.agentId}`;
     const auxiliary = r.requestClass === 'auxiliary';
     const agent = `${r.sessionId}|${r.agentId}`;
@@ -3265,10 +3283,10 @@ function walkSessionTurns() {
     // A pin only auxiliary requests used is kept warm by them, so its last use is the measure, as the router's `warm`
     // reads its row.
     const warmUntil = row === undefined ? null : (row.auxiliaryOnly ? row.at : row.refreshedAt) + pinCacheTtlOf(r.sessionId);
-    // The routing task reads the mark ahead of the clear that the agent's own request makes, and a probe and a
-    // classifier call are no return.
-    const ended = row?.ended === true;
-    if (row !== undefined && r.kind !== 'probe' && r.classifier === null) row.ended = false;
+    // The routing task (`crates/routing/src/task.rs`) reads the mark ahead of the clear that the agent's own request
+    // makes, one that takes no pin among them, and a probe and a classifier call are no return.
+    const ended = held.row?.ended === true;
+    if (held.row !== undefined && r.kind !== 'probe' && r.classifier === null) held.row.ended = false;
     let releasedHere = false;
     let left: string | undefined;
     r.attempts.forEach((a, i) => {
@@ -3305,7 +3323,7 @@ function walkSessionTurns() {
     });
     if (releasedHere) releasedAtRequest.add(r.id);
     const last = r.attempts[r.attempts.length - 1] as Attempt | undefined;
-    if (r.sessionId !== null && last !== undefined) {
+    if (pinning && last !== undefined) {
       const renews = row !== undefined && read === 'live' && row.accountId === last.accountId;
       const stamp = pinStampOf(r, renews);
       const end = pinEndOf(r, last, renews);
@@ -3337,7 +3355,7 @@ function walkSessionTurns() {
     }
     const serving = servingAttempt(r);
     if (turn && serving?.upstreamStatus === 200 && !answeredByRelay(r)) answered.set(agent, serving.accountId);
-    const written = rows.get(pin);
+    const written = pinning ? rows.get(pin) : undefined;
     if (written !== undefined && serving !== null && written.accountId === serving.accountId && r.kind !== 'probe' && r.storedTokens.input !== null) written.size = promptOf(r.usage);
   }
 }

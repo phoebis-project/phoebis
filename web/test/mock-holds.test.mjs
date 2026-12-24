@@ -144,6 +144,19 @@ test('a turn behind two overlapping requests of its pin reads the later of their
   assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-16T00:18:34.029Z', 425_992]);
 });
 
+// Catches a walk of the session's turns that hands a token count the row under its key. In UTC this minute draws the
+// subagent turn `req_0f4d6604-3f6`, which leaves its pin on primary at 17:59:18.712 with a size of 124,004 tokens, and
+// 549,604 ms later, inside the pool's window of 600,000 ms, the count `req_f1edc173-50d` under the same key. The count
+// carries no marker and `all` pins when cached, so the router's `run` (crates/routing/src/select/walk.rs) gives it no
+// session to pin under and hands it no row, though it lands on the pin's account.
+test('a token count that reads no pin is handed no size of the row under its key', async () => {
+  const api = new (await storyAt('2026-09-16T20:30:00Z')).MockApi();
+  const [turn, count] = (await Promise.all(['req_0f4d6604-3f6', 'req_f1edc173-50d'].map((id) => api.getRequest(id)))).map((detail) => detail?.request);
+  const keyOf = (r) => [r?.keyId, r?.sessionId, r?.agentId, r?.canonicalModel];
+  assert.deepEqual([count?.kind, keyOf(count), turn?.accountId], ['count_tokens', keyOf(turn), 'primary'], "the minute draws the count under the turn's key");
+  assert.deepEqual(count.attempts.map((a) => [a.accountId, a.previousInputTokens]), [['primary', null]]);
+});
+
 // The routing log's story holds one subagent request on its cohort's account and places it there once a slot frees,
 // at whichever clock the mock loads.
 for (const [at] of CLOCKS) {

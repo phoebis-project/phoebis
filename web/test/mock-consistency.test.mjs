@@ -1855,6 +1855,15 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok(seen > 0, 'the story holds a renewal whose move rule fired');
   });
 
+  test(`a portable request with no marker in a pool that pins when cached reads no pin, renews none and writes none, at ${at}`, async () => {
+    const s = await story;
+    // The router's `run` (crates/routing/src/select/walk.rs) gives such a request a pin under `always` alone.
+    const unpinned = (await decisionsOf(s)).filter((r) => r.outcome.kind !== 'refused' && r.settings.affinityMode === 'when_cached' && r.request.flags.portable && !r.request.flags.marker);
+    assert.ok(unpinned.length > 0, 'the story holds such a request');
+    const off = unpinned.filter((r) => r.pinReason !== 'pinning_off' || r.outcome.kind === 'renewed' || r.outcome.pinWritten !== null);
+    assert.deepEqual(off.map((r) => `${r.requestId}/${r.seq} ${r.outcome.kind} under ${r.pinReason} writes ${r.outcome.pinWritten?.action ?? 'none'}`), []);
+  });
+
   test(`a drawn renewal reads its warmth and its stamps from its class, at ${at}`, async () => {
     const s = await story;
     // The router's `REFRESHING_CLASSES` (crates/routing/src/select.rs). `warmth_of` leaves the pin of each other class
