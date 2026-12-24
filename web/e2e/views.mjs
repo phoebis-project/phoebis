@@ -11523,12 +11523,13 @@ async function firstReadingHint(theme) {
 
 /**
  * Where the focus stands behind three writes of the Accounts page, each sent by Enter. The submit of legacy's re-pair
- * lands and leaves the focus off the Confirm drawn in its place, so a held Enter confirms no identity that the
- * operator has not read. The confirm behind it, which the mock refuses since the credential is sealed under another
- * key, puts the focus on the dialog's Cancel with Disconnect drawn in Confirm's place, so a second Enter deletes no
- * credential. A pause of primary that lands puts it on the head's button that opened the confirmation, which reads
- * Resume by then. The walk writes to the story, so it runs behind the view's shot and loads the bare view again at its
- * end.
+ * lands and leaves the focus off the Confirm drawn in its place, so a second press of Enter that comes as the answer
+ * lands confirms no identity that the operator has not read. The confirm behind it, which the mock refuses since the
+ * credential is sealed under another key, puts the focus on the dialog's Cancel with Disconnect drawn in Confirm's
+ * place, so a second Enter deletes no credential. A repeat of the Enter held since that confirm leaves the dialog open
+ * with the focus on Cancel, so the refusal stays on the screen. A pause of primary that lands puts the focus on the
+ * head's button that opened the confirmation, which reads Resume by then. The walk writes to the story, so it runs
+ * behind the view's shot and loads the bare view again at its end.
  */
 async function accountsPressedFocus(theme) {
   const say = (what) => failures.push(`${theme} /accounts focus: ${what}`);
@@ -11548,8 +11549,15 @@ async function accountsPressedFocus(theme) {
     await dialog.locator('input[placeholder^="http://localhost"]').fill(`http://localhost:54545/callback?code=abc123&state=${state}`);
     await enter(dialog.getByRole('button', { name: 'Submit', exact: true }));
     read.submitted = await focusedControl();
-    await enter(dialog.getByRole('button', { name: 'Confirm', exact: true }));
+    await dialog.getByRole('button', { name: 'Confirm', exact: true }).focus();
+    await page.keyboard.down('Enter');
+    await advance(1_000);
     read.sealed = { disconnect: await dialog.locator('.dialog__foot').getByRole('button', { name: 'Disconnect', exact: true }).count(), focus: await focusedControl() };
+    // Playwright sends a second keydown of a key that is still down as a repeat.
+    await page.keyboard.down('Enter');
+    await advance(1_000);
+    read.held = await focusedControl();
+    await page.keyboard.up('Enter');
     await loadAtOrigin('/accounts/primary', '.detail__head');
     await enter(page.locator('.detail__actions').getByRole('button', { name: 'Pause', exact: true }));
     await enter(dialog.getByRole('button', { name: 'Pause', exact: true }));
@@ -11560,8 +11568,9 @@ async function accountsPressedFocus(theme) {
     await loadAtOrigin('/accounts', '.detail__head');
   }
   measurements.push(`${theme} /accounts focus behind a control's own action ${JSON.stringify(read)}`);
-  if (read.submitted === 'Confirm in the dialog') say("the landed submit of legacy's re-pair left the focus on Confirm, where a held Enter confirms the pairing");
+  if (read.submitted === 'Confirm in the dialog') say("the landed submit of legacy's re-pair left the focus on Confirm, where a second press of Enter confirms the pairing");
   if (read.sealed !== undefined && (read.sealed.disconnect !== 1 || read.sealed.focus !== 'Cancel in the dialog')) say(`the refused confirm of legacy's re-pair drew ${read.sealed.disconnect} Disconnect and left the focus on ${read.sealed.focus}, not on Cancel beside one Disconnect`);
+  if (read.held !== undefined && read.held !== 'Cancel in the dialog') say(`a repeat of the Enter held on Confirm of legacy's re-pair left the focus on ${read.held}, not on Cancel in the open dialog`);
   if (read.paused !== undefined && read.paused !== 'Resume') say(`the pause of primary left the focus on ${read.paused}, not on the head's Resume`);
 }
 

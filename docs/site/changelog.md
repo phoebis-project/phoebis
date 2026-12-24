@@ -19,6 +19,8 @@ the first release, 0.1.0.
 - A control of the console keeps the keyboard focus while its own action runs, reads as unavailable to assistive
   technology through `aria-disabled` and takes no second press ([The shell](console.md#the-shell)), where the releases
   up to 0.5.5 disable it, so that the focus falls to the page behind a refused save and behind the login over the view.
+  Enter held down acts once on such a control, and once on a button such as a row's move up, where those releases move
+  the row on while the key is down.
 
 ## 0.5.5
 

@@ -49,7 +49,8 @@ unavailable through `aria-disabled` and takes no second press, so the focus stan
 behind the login over the view. The exceptions are Next under a paged table, which is disabled behind a page read that
 fails, one that the login interrupts included, and Confirm of the pairing dialog, which gives its place to Disconnect
 where the router refuses it over a credential sealed under another storage key. The focus is not on Next there, and in
-the dialog it moves to Cancel.
+the dialog it moves to Cancel. Enter held down acts once on a control of this kind, and once on a button such as a
+row's move up, so each further action takes a press of its own.
 
 The sidebar reads the brand "Phoebis Router" over the views in this order: Dashboard, Quota, Accounts, Pools, Keys,
 Guardrails, Requests, Analytics, Sessions, Settings. Under them a group headed "Diagnostics" holds Routing log and

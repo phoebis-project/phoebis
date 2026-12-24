@@ -422,7 +422,8 @@ in flight (in the mock pass, after the view's shot, read whole with its closing 
 API-key account annex in type, ink, line height, margin and place), the focus behind a control's own action on the
 Accounts page (mock pass, after the view's shot, each control pressed by Enter: off the pairing dialog's Confirm behind
 a submit of `legacy`'s re-pair that lands, on its Cancel behind the refused confirm that follows, with Disconnect drawn
-in Confirm's place, and on the head's button behind a pause of `primary` that lands, which then reads Resume), the
+in Confirm's place, on Cancel still behind a repeat of the Enter held since that confirm, and on the head's button
+behind a pause of `primary` that lands, which then reads Resume), the
 catalog popup and its columns (Model and Name the fills), the Keys table's columns (Name, Models and Status the fills)
 and the badges of its fill cells (each ending inside its cell and cutting its own label with the ellipsis), the key
 dialog's claude.ai features group (mock pass: on the story's `laptop`, the Artifacts and Connectors selects against the

@@ -1345,8 +1345,8 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
               Disconnect
             </Button>
           ) : (
-            // Keyed apart: Submit's node holds the focus, and on it a held Enter would confirm an identity that the
-            // operator has not read.
+            // Keyed apart: Submit's node holds the focus, and on it a second press of Enter that comes as the answer
+            // lands would confirm an identity that the operator has not read.
             <Button key="confirm" variant="primary" busy={busy} onClick={() => void confirm()}>
               {busy ? 'Saving…' : 'Confirm'}
             </Button>

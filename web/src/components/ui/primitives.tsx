@@ -138,13 +138,19 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 type InputProps = InputHTMLAttributes<HTMLInputElement>;
 
+const dropRepeatedEnter = (e: KeyboardEvent<HTMLButtonElement>) => {
+  if (e.repeat && e.key === 'Enter') e.preventDefault();
+};
+
 /**
- * The attributes of a control while its own action is out. `aria-disabled` takes the place of the native `disabled`,
- * since the browser takes the focus off a disabled control. A press that comes meanwhile would send the action a second
- * time, on a submit button through the click's default action, so the click is dropped with that action.
+ * The attributes of a control that keeps the focus while its own action is out. `aria-disabled` takes the place of the
+ * native `disabled`, since the browser takes the focus off a disabled control. A press that comes meanwhile would send
+ * the action a second time, on a submit button through the click's default action, so the click is dropped with that
+ * action. An Enter held past the answer would press whichever control has the focus by then, which can be one that
+ * waits for nothing, so a repeated Enter presses nothing in either state.
  */
 export const heldWhile = (busy: boolean, onClick: MouseEventHandler<HTMLButtonElement> | undefined) =>
-  busy ? { 'aria-disabled': true, onClick: (e: ReactMouseEvent<HTMLButtonElement>) => e.preventDefault() } : { onClick };
+  busy ? { 'aria-disabled': true, onClick: (e: ReactMouseEvent<HTMLButtonElement>) => e.preventDefault(), onKeyDown: dropRepeatedEnter } : { onClick, onKeyDown: dropRepeatedEnter };
 
 /** The one button primitive, forwarding its ref so a popover can anchor on it and return focus to it. */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button({ variant = 'secondary', size = 'md', icon, children, className = '', busy = false, onClick, ...rest }, ref) {
