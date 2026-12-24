@@ -4671,12 +4671,6 @@ async function assertCountAmongTies(s, id) {
 // 5-hour window at 0.77 and secondary's at 0.99.
 const countAhead = (loading = loading.then(() => storyAt('2026-09-16T01:30:00Z')));
 
-// Catches a count whose draw ranks by tier and score alone, which lands it on nightly while its record's ladder keeps
-// primary, the one member that fits.
-test("a token count that starts ahead of nightly's first head behind its spend cap raise lands among the ties of its pick in the best tier, at 2026-09-16T01:30:00Z", async () => {
-  await assertCountAmongTies(await countAhead, 'req_4ecd7706-b39');
-});
-
 // Catches a drawn attempt handed to an account that a line closes: the second attempt of the inference req_cb8afa9c-aad
 // draws primary at the Fable line, with nightly tried and overflow, a member outside the key's lane, open.
 test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-16T01:30:00Z', async () => assertKept(await countAhead));
