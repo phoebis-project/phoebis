@@ -4705,6 +4705,17 @@ test("a pinned row's runway cuts a base burn at the band's close and leaves an i
   assert.deepEqual(runwayOf(s.sessions, '0d588de5'), [true, 2_089_286], "desktop's pin on primary");
 });
 
+// Catches a fit that weighs a member's own burn under the regime of the entry, which reads 2,085,714 ms, and one that
+// weighs a fresh session's prior under the regime of the pins, which reads 2,000,000 ms. Primary's 5-hour window stands
+// 0.13 under all's ceiling. Its own burn is the CLI's, whole at 0.224 an hour, and the base entry's prior of 0.01 falls
+// to 0.7 of its rate at the close. So the half hour to the close takes 0.117, and the 0.013 left last 202,597 ms at
+// 0.231 an hour.
+test("a member's base entry cuts the prior at the band's close and leaves the burn of interactive pins whole", async () => {
+  const s = await countFailsOver;
+  const primary = s.pools.find((p) => p.id === 'all').members.find((m) => m.accountId === 'primary');
+  assert.equal(primary.regimeFits.find((f) => f.regime === null).runwayMs, 2_002_597);
+});
+
 // Catches a count that counts a creation that a helper's request placed, and one that adds the seeded pin's creation
 // beside such a creation. The notebook session 6d2f8b40 (its row of `sessionSpec` in web/src/mock/operations.ts) holds
 // a seeded pin of main whose creation the log does not hold, so the count adds that creation. A creation of main in the
