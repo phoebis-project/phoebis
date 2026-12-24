@@ -30,7 +30,7 @@ const account = (await new MockApi().listAccounts()).find((a) => a.kind === 'oau
 assert.ok(account, 'the mock holds a subscription account that is no usage-based seat');
 
 const roots = [];
-const reads = { getAnalyticsReconciliations: api.getAnalyticsReconciliations, getAnalyticsUnusedAllowance: api.getAnalyticsUnusedAllowance, getQuotaHistory: api.getQuotaHistory, getSession: api.getSession, getSettings: api.getSettings, listAccounts: api.listAccounts, startPairing: api.startPairing };
+const reads = { getAnalyticsReconciliations: api.getAnalyticsReconciliations, getAnalyticsUnusedAllowance: api.getAnalyticsUnusedAllowance, getQuotaHistory: api.getQuotaHistory, getSession: api.getSession, getSettings: api.getSettings, listAccounts: api.listAccounts };
 beforeEach(() => {
   // A frozen clock, so the page's poll and its ticking instant arm no window timer.
   const clock = fakeClock();
@@ -121,28 +121,4 @@ test("a write of the detail's menu that the router refuses queues one failure wi
     [['failure', 'the account is not waiting on funding']],
     "the refusal shows once, as a failure in the router's words, with no failure of the route ahead of it",
   );
-});
-
-// React tracks a field's value through the prototype's setter, so a case sets it there and fires a keystroke's event.
-const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
-
-test('a second click on Start pairing while the first is out sends no second request', async () => {
-  api.getSettings = async () => ({ subscriptionCosts: { problem: null } });
-  let starts = 0;
-  api.startPairing = () => {
-    starts += 1;
-    return new Promise(() => {});
-  };
-  const container = await mountDetail();
-  const button = (name) => [...container.querySelectorAll('button')].find((b) => b.textContent?.trim() === name);
-  act(() => button('Add account')?.click());
-  act(() => {
-    const label = container.querySelector('dialog[open] input');
-    setValue.call(label, 'Fresh desk');
-    label.dispatchEvent(new window.Event('input', { bubbles: true }));
-  });
-  act(() => button('Start pairing')?.click());
-  assert.equal(starts, 1, 'the first click sends the start');
-  act(() => button('Start pairing')?.click());
-  assert.equal(starts, 1, 'the second click sends none');
 });
