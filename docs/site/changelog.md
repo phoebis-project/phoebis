@@ -3,7 +3,7 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
-## Unreleased
+## 0.5.6
 
 - A pin that ends with the rejection of its session's first request ([Moves](routing.md#moves)) is released also where
   the caller leaves while the routing loop's queue is full and the completion waits for the ledger's queue. The routing
