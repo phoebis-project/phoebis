@@ -722,11 +722,11 @@ const messageResponse = (message: boolean, geo: string, speed: string, stopReaso
 /**
  * The attempts of one request: none when no account of the lane could serve it at its time (the router answers it
  * exhausted without an upstream call), and fewer than drawn when the lane ran out of accounts it had not tried or an
- * answer ended it. An inference attempt drawn on an account that a line closes goes to one that the lines leave open,
- * where the lane or else its pool holds one the request has not tried. `whole` says the request answered as drawn:
- * every drawn attempt made, and none added after a 429. `drawnHead` is where the draws end when secondary is barred
- * from a fast request's earlier attempts alone and every drawn attempt runs. The usage draw is sized by it, so every
- * row keeps the draws the stream gives it.
+ * answer ended it. An attempt of an inference that reads the lines, drawn on an account that a line closes, goes to one
+ * that the lines leave open, where the lane or else its pool holds one the request has not tried. `whole` says the
+ * request answered as drawn: every drawn attempt made, and none added after a 429. `drawnHead` is where the draws end
+ * when secondary is barred from a fast request's earlier attempts alone and every drawn attempt runs. The usage draw is
+ * sized by it, so every row keeps the draws the stream gives it.
  */
 function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWanted: number, model: string, fast: boolean, requestKind: RequestKind): { attempts: Attempt[]; chainFrom: number; drawnHead: string | undefined; whole: boolean } {
   const count = requestKind === 'count_tokens';
