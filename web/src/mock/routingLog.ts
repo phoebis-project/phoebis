@@ -8,6 +8,7 @@ import { modelWeeks } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { servingAttempt } from '@/lib/dimensions';
 import { placementHit } from '@/lib/format';
+import { fnv1a } from '@/lib/hash';
 import { recipeFiler } from '@/lib/keepalive';
 import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
 import { compareRows, movedFrom } from '@/lib/routingLog';
@@ -22,7 +23,7 @@ import { DELETED_ACCOUNTS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsO
 import { ACCOUNT_BOUND_CALL_ID, ACCOUNT_BOUND_TURN_IDS, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, walkedPaceOf, weekWindowOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf } from './rewrite';
-import { createRng } from './rng';
+import { createRng, type Rng } from './rng';
 import { round } from './round';
 import { TABLES } from './samples';
 import { DAY, HOUR, MINUTE, NOW, RESEARCH_BUDGET_AT, clock, iso, startOfDay } from './time';
@@ -56,16 +57,22 @@ const rewriteOf = (tokens: number, model: string): Record<string, number> =>
  */
 const bodyTokensOf = (r: RequestLog) => (r.kind === 'count_tokens' ? (COUNTED_BODY_TOKENS.get(r.id) ?? 0) : promptOf(r.usage));
 
-// The in-flight counts draw from a stream of their own, so no other draw of the story moves.
-const inFlightRng = createRng(5_303);
-// A boundary's hash is drawn once from the mock's own stream and keyed by the boundary, so one boundary carries one
-// hash on every member and in every request of its session, stable across reloads.
-const hashRng = createRng(6_607);
+// The in-flight counts and the idle ages of a request's decisions come from a stream of the request's own, created at
+// its first use, so its draws move no other request's.
+const inFlightStreams = new Map<string, Rng>();
+const inFlightRngOf = (id: string): Rng => {
+  const stream = inFlightStreams.get(id) ?? createRng(fnv1a(`${id}/in-flight`));
+  inFlightStreams.set(id, stream);
+  return stream;
+};
+// The boundary seeds the digits of its own hash, so it carries one hash on every member and in every request of its
+// session, stable across reloads and whatever the requests ahead of it.
 const hashes = new Map<string, string>();
 const hashOf = (boundary: string): string => {
   let hash = hashes.get(boundary);
   if (hash === undefined) {
-    hash = Array.from({ length: 64 }, () => Math.floor(hashRng.next() * 16).toString(16)).join('');
+    const digits = createRng(fnv1a(boundary));
+    hash = Array.from({ length: 64 }, () => Math.floor(digits.next() * 16).toString(16)).join('');
     hashes.set(boundary, hash);
   }
   return hash;
@@ -100,12 +107,6 @@ interface Spec {
    * carries its hold in `heldBefore`, since its completion and its row read the hold that it followed.
    */
   cohortHold?: CohortHold;
-  /**
-   * The selections whose in-flight draws the decision takes, set for a drawn probe that sent nothing, whose one answer
-   * takes the draws of every selection it drew, and at none for the held record of a member that a run-out's answer
-   * passes over. Unset, the count is one, and none for a probe's pinned answer after its leg.
-   */
-  drawnSelections?: number;
   /** An exhaustion the story names, which the builder gives the status the router answers it with. */
   exhaustion?: Omit<Exhaustion, 'status'> | null;
   /** The pin event reason of a failover placement, which moves the pin from the task rather than by a rule. */
@@ -562,9 +563,6 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
   const fast = r.shape.requestedSpeed === 'fast';
   const at = spec.at;
   const members = membersAt(pool, at);
-  const selections = spec.drawnSelections ?? (pinnedAnswerOf(spec) ? 0 : 1);
-  // A probe that sent nothing takes the draws of each selection its attempts drew, past the one its answer reads.
-  for (let k = 1; k < selections; k += 1) members.forEach(() => inFlightRng.int(0, 5));
   return members.map(({ account: a, member: m }) => {
     const overage = inOverageAt(a.id, at);
     const windows: RecordCandidate['windows'] = {};
@@ -600,12 +598,6 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
     const budget = budgetsAt(pool, a.id, at);
     const sub = a.subscription;
     const endsAt = sub?.endsAt ? Date.parse(sub.endsAt) : null;
-    // Drawn for every member, so a count the story sets moves no later draw. A drawn count stands under the cap, so a
-    // member reads full only where the story's own pins or the marks of `fillDrawnRivals` hold it there. A row outside
-    // the seeded streams draws none, and neither does a probe's pinned answer after its leg, which reads the counts its
-    // leg's decision drew (`buildDecisions`), so the decisions after it keep their draws.
-    const drawn = UNSEEDED_IDS.has(r.id) || selections === 0 ? 0 : inFlightRng.int(0, 5);
-    const drawnInFlight = Math.min(drawn, pool.inFlightCap - 1);
     const obstacle = obstacleOf(a, pool, at, r.canonicalModel, fast, spec.attempted);
     const paid = isPaidSource(a);
     return {
@@ -622,7 +614,9 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
       enabled: enabledAt(a, at),
       factor: entry?.factor ?? null,
       fit: null,
-      inFlight: spec.inFlight?.[a.id] ?? drawnInFlight,
+      // A drawn count stands under the cap, so a member reads full only where its decision's own counts or the marks of
+      // `fillDrawnRivals` hold it there. A row outside the seeded streams draws none.
+      inFlight: spec.inFlight?.[a.id] ?? (UNSEEDED_IDS.has(r.id) ? 0 : Math.min(inFlightRngOf(r.id).int(0, 5), pool.inFlightCap - 1)),
       inFlightCap: pool.inFlightCap,
       inOverage: overage,
       incarnation: 1,
@@ -1489,19 +1483,18 @@ const chooseOf = (kept: RecordCandidate[], spec: Spec, pool: PoolSeed): RecordCa
 
 /**
  * The account a held spec on the strategy's pick waits on: the member that `choose` takes among the members the ladder
- * and the wind-down partition keep, read as `build` reads the record, or none where the walk keeps no member. The read
- * takes no in-flight draw, so the draws of each record built after it stay. It runs ahead of the day's selections, so
- * its line standings read no close that they noted.
+ * and the wind-down partition keep, read as `build` reads the record, or none where the walk keeps no member. The spec
+ * names an in-flight count for each member, so the read and the record built off it draw none. It runs ahead of the
+ * day's selections, so its line standings read no close that they noted.
  */
 function heldPickOf(spec: Spec, pool: PoolSeed): string | undefined {
-  const read: Spec = { ...spec, drawnSelections: 0 };
-  const candidates = candidatesOf(read, pool);
-  const judged = weekWindowOf(read.request.canonicalModel);
-  const lines = readsLines(read);
-  standLines(candidates, pool, judged, read.at, lines);
-  readPlacementFits(read, candidates, pool);
-  const { left } = narrowed(candidates.filter((c) => c.obstacle === null), pool, read.request, false, lines);
-  return chooseOf(left, read, pool)?.accountId;
+  const candidates = candidatesOf(spec, pool);
+  const judged = weekWindowOf(spec.request.canonicalModel);
+  const lines = readsLines(spec);
+  standLines(candidates, pool, judged, spec.at, lines);
+  readPlacementFits(spec, candidates, pool);
+  const { left } = narrowed(candidates.filter((c) => c.obstacle === null), pool, spec.request, false, lines);
+  return chooseOf(left, spec, pool)?.accountId;
 }
 
 /** A pin as the routing state holds it while the builder walks the day in order. */
@@ -2340,12 +2333,11 @@ function derivedSpecs(r: RequestLog): Spec[] {
     const answeredAt = onAt + heldFor(waits.length);
     // Past the bound the relay passes each account it could hold on over and selects again, and each selection holds on
     // its own pick among the members not yet attempted, until the one that answers finds nothing left to place on.
-    // Each selection past the bound writes a held record and adds no wait to the request's holds. The record takes no
-    // in-flight draw, so each record built after it keeps the draws it reads without it.
+    // Each selection past the bound writes a held record and adds no wait to the request's holds.
     const before = [...new Set([...attempted, ...waitedOn])];
     const passed: string[] = [];
     for (;;) {
-      const spec: Spec = { ...strategyHeld(answeredAt, [...before, ...passed], seq + waitedOn.length + passed.length), drawnSelections: 0 };
+      const spec = strategyHeld(answeredAt, [...before, ...passed], seq + waitedOn.length + passed.length);
       const accountId = heldPickOf(spec, pool!);
       if (accountId === undefined) break;
       specs.push({ ...spec, accountId });
@@ -2355,10 +2347,8 @@ function derivedSpecs(r: RequestLog): Spec[] {
     specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], cohortHold: holdsSoFar(holds), holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + passed.length });
   };
   // A probe that found no live pin sent nothing: the selector answers the pinned obstacle `no_pin` at its selection.
-  const noPinDraws = NO_PIN_DRAWS.get(r.id);
-  if (noPinDraws !== undefined) {
-    const drawnSelections = noPinDraws.filter((_, i) => !resentInPlace({ attempts: noPinDraws }, i)).length + (failsOver(noPinDraws[noPinDraws.length - 1]) ? 1 : 0);
-    specs.push({ ...base, accountId: null, at, attempt: 1, drawnSelections, exhaustion: { deadline: null, kind: 'pinned', obstacle: 'no_pin', reason: null, window: null }, kind: 'exhausted', pin: noPin, seq: 1 });
+  if (NO_PIN_DRAWS.has(r.id)) {
+    specs.push({ ...base, accountId: null, at, attempt: 1, exhaustion: { deadline: null, kind: 'pinned', obstacle: 'no_pin', reason: null, window: null }, kind: 'exhausted', pin: noPin, seq: 1 });
     return specs;
   }
   if (r.attempts.length === 0) {
@@ -2411,9 +2401,9 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // move off such an account lands on the trace the purge kept and finds no pin.
     const purged = reasons !== undefined && from !== undefined && !accountById.has(from);
     const live = kind === 'renewed' || kind === 'moved' || failover !== undefined || (reasons !== undefined && !purged);
-    // A written row takes no draw, and neither does a drawn row moved onto its live pin, whose drawn placement took
-    // none: its live pin is the row its session's last turn wrote, whose idle age the Pin step reads.
-    const pinSpec: Spec['pin'] = live && pinning ? { idleMs: UNSEEDED_IDS.has(r.id) || RENEWED_ON_PIN.has(r.id) ? 0 : 20_000 + inFlightRng.int(0, 280) * 1_000 } : noPin;
+    // A written row takes no draw, and neither does a drawn row moved onto its live pin: that pin is the row its
+    // session's last turn wrote, whose idle age the Pin step reads.
+    const pinSpec: Spec['pin'] = live && pinning ? { idleMs: UNSEEDED_IDS.has(r.id) || RENEWED_ON_PIN.has(r.id) ? 0 : 20_000 + inFlightRngOf(r.id).int(0, 280) * 1_000 } : noPin;
     const prefix: Spec['prefix'] = {};
     const rung = s?.placement ?? null;
     if (rung && rung.rung !== 'with_main') {

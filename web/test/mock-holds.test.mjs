@@ -21,8 +21,8 @@ const storyAt = async (at) => {
 // exhaustion that its pool's members name where the hold ran out (`exhaustion_code` and `exhaustion_class` in
 // crates/relay/src/exhaustion.rs, `exhaustion_status` in crates/routing/src/select.rs): untimed at the first minute and
 // timed at the second. The relay sets a request's hold deadline at its first hold (`hold_deadline` in
-// crates/relay/src/messages/attempts.rs), 60 s on in both pools. The first turn's hold of 868 ms started at its
-// arrival, 18:44:49.297, and its attempt ended at 18:44:50.872, so its last wait runs 58,425 ms to the deadline. The
+// crates/relay/src/messages/attempts.rs), 60 s on in both pools. The first turn's hold of 3,724 ms started at its
+// arrival, 18:44:46.441, and its attempt ended at 18:44:50.872, so its last wait runs 55,569 ms to the deadline. The
 // second turn held nothing ahead of its attempts, so its last wait runs the whole bound from its last attempt's end,
 // 15:24:40.604. Each column after the answer: the row's id, its duration, its hold, and its exhausted record's instant
 // with the ms of its last hold.
@@ -33,8 +33,8 @@ const CLOCKS = [
     ['accounts_unavailable', 503, 'exhausted'],
     'req_68411970-1fc',
     60_000,
-    { cohort: null, heldMs: 59_293, waitedOn: ['secondary', 'primary'], waits: [{ heldMs: 868, reason: 'cap' }, { heldMs: 58_425, reason: 'cap' }] },
-    ['2026-09-28T18:45:49.297Z', 58_425],
+    { cohort: null, heldMs: 59_293, waitedOn: ['secondary', 'primary'], waits: [{ heldMs: 3_724, reason: 'cap' }, { heldMs: 55_569, reason: 'cap' }] },
+    ['2026-09-28T18:45:46.441Z', 55_569],
   ],
   [
     '2026-09-29T04:39:00Z',

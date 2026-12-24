@@ -19457,7 +19457,7 @@ await forView('/routing-log', async () => {
   }
   {
     // A hold on the strategy's pick names no cohort, and the placement after it reads the account it waited on.
-    const { card, page, record } = await story('req_03ddc3af-4d5', 1);
+    const { card, page, record } = await story('req_4f9d3b1d-76d', 1);
     scan('strategy hold', card);
     stripDrawn('strategy hold', card, modelPairs(record), record);
     await popoversOpen('strategy hold', page, card, record);
@@ -19468,9 +19468,9 @@ await forView('/routing-log', async () => {
       ok: record.outcome.hold?.cohort === null && hold?.second[0] === 'strategy pick' && (popoverRowOf(held, 'place') ?? []).includes('place strategy pick') && outcomeOf(card).Hold?.[1] === 'strategy pick',
       missing: [hold ? hold.second.join(' / ') : 'no hold station', rowsRead(held), JSON.stringify(outcomeOf(card).Hold)],
     });
-    const after = (await openRow(page, 'req_03ddc3af-4d5/2'))?.querySelector('.decision-card');
+    const after = (await openRow(page, 'req_4f9d3b1d-76d/2'))?.querySelector('.decision-card');
     scan('placement after a strategy hold', after);
-    const second = await api.getDecision('req_03ddc3af-4d5', 2);
+    const second = await api.getDecision('req_4f9d3b1d-76d', 2);
     stripDrawn('placement after a strategy hold', after, modelPairs(second), second);
     await popoversOpen('placement after a strategy hold', page, after, second);
     const { heldMs, waitedOn } = second.outcome.cohortHold;
@@ -20157,8 +20157,8 @@ await forView('/routing-log', async () => {
   {
     // A placement beside the main conversation promised no size, so its cache read is weighed against the input. The
     // seed seats the drawer's placement beside main on the newest drawn subagent turn that reads a cache, a Sonnet 4.5
-    // turn of the laptop session 7bea4514 on secondary at 08:55:21.
-    const { card, page, record } = await story('req_a0f5c94d-8f0');
+    // turn of the desktop session 7bea4514 on secondary at 11:53:49.
+    const { card, page, record } = await story('req_37e37256-959');
     scan('with main placement', card);
     stripDrawn('with main placement', card, modelPairs(record), record);
     await popoversOpen('with main placement', page, card, record);
@@ -21867,14 +21867,14 @@ await forView('/analytics', async () => {
     });
   }
   {
-    // Sonnet 4.5 placed 8 of the day's 19 traced attempts: 2 by their messages, one of them a hit, 5 by the static
-    // prefix, 4 of them hits, and the one beside the main conversation, a hit.
+    // Sonnet 4.5 placed 10 of the day's 20 traced attempts: 1 by its messages, which was no hit, 7 by the static
+    // prefix, 6 of them hits, and the 2 beside the main conversation, both hits.
     const page = await mount('/analytics?models=claude-sonnet-4-5#cache', { now: CLOCK_ORIGIN });
     const rows = [...(cardOf(page, 'Placements by rung')?.querySelectorAll('tbody tr') ?? [])].map((tr) => [...tr.children].slice(0, 3).map((td) => td.textContent?.trim() ?? ''));
     page.unmount();
     results.push({
       name: "/analytics Placements by rung under one model of the Models filter counts that model's placements alone",
-      ok: JSON.stringify(rows) === JSON.stringify([['by its messages', '2', '1'], ['by its static prefix', '5', '4'], ['with the main conversation', '1', '1']]),
+      ok: JSON.stringify(rows) === JSON.stringify([['by its messages', '1', '0'], ['by its static prefix', '7', '6'], ['with the main conversation', '2', '2']]),
       missing: rows.map((r) => r.join(' ')),
     });
   }

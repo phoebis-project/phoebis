@@ -2491,10 +2491,10 @@ const declineOf = (r: RequestLog, live: LivePin, at: number, overageFrom: number
   !serves(live.accountId, r.canonicalModel) || !holdableAt(r, live.accountId, at) ? 'obstacle' : stepFourMoves(r, live, at, overageFrom);
 
 /**
- * The attempts each drawn probe drew that found no live pin and so sent none, by request id: its trace and its record
- * take their draws over them, so every later row keeps its own.
+ * The drawn probes whose session held no live pin, so that they sent nothing, by request id. The routing log answers
+ * each with the pinned obstacle `no_pin`.
  */
-export const NO_PIN_DRAWS = new Map<string, Attempt[]>();
+export const NO_PIN_DRAWS = new Set<string>();
 
 /**
  * Answers a drawn probe whose session holds no live pin as the selector does: the pinned obstacle `no_pin`, which no
@@ -2502,7 +2502,7 @@ export const NO_PIN_DRAWS = new Map<string, Attempt[]>();
  * (`UNAVAILABLE_TURN_ID`). The probe counts file it under failed.
  */
 function answerNoPin(r: RequestLog) {
-  NO_PIN_DRAWS.set(r.id, r.attempts);
+  NO_PIN_DRAWS.add(r.id);
   CHAIN_FROM.delete(r.id);
   Object.assign(r, { ...unservedAnswer(), capturedBodies: false, diagnosticsSource: null, errorCode: 'accounts_unavailable', outcome: 'rejected', responseTruncated: false, status: 503 });
 }
@@ -2517,16 +2517,16 @@ function firstNightlyHead(): number | undefined {
 }
 
 /**
- * The drawn requests moved onto the pin their first selection found live on another account, by id, each with the
- * account its draw had chosen. The router renews a live pin on an account that can take the request ahead of any
- * placement, where step 4 moves the pin nowhere, so the request's one attempt lands there with the answer it drew. A
- * request whose answer cooled its account keeps its draw, since that cooldown and the failover after it belong to the
- * drawn account. A drawn probe warms the pin it was sent for, so it stands on its live pin's account whatever it drew,
- * and one whose session holds no live pin sends nothing. The move runs ahead of nightly's overage instant and the live
- * pins below, which read the moved attempts.
+ * The drawn requests moved onto the pin their first selection found live on another account, and the seated turns
+ * (`SEATED`), by id. The router renews a live pin on an account that can take the request ahead of any placement, where
+ * step 4 moves the pin nowhere, so the request's one attempt lands there with the answer it drew. A request whose
+ * answer cooled its account keeps its draw, since that cooldown and the failover after it belong to the drawn account.
+ * A drawn probe warms the pin it was sent for, so it stands on its live pin's account whatever it drew, and one whose
+ * session holds no live pin sends nothing. The move runs ahead of nightly's overage instant and the live pins below,
+ * which read the moved attempts.
  */
-export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
-  const renewed = new Map<string, string>();
+export const RENEWED_ON_PIN: ReadonlySet<string> = (() => {
+  const renewed = new Set<string>();
   const overageFrom = firstNightlyHead() ?? NIGHTLY_CAP_RAISED + MINUTE;
   walkLivePins((r, live) => {
     const head = r.attempts[0];
@@ -2535,7 +2535,7 @@ export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
       else if (r.attempts.some((a) => a.accountId !== live.accountId)) {
         r.attempts = r.attempts.map((a) => onAccount(a, live.accountId, Date.parse(a.startedAt)));
         r.accountId = live.accountId;
-        renewed.set(r.id, head.accountId);
+        renewed.add(r.id);
       }
       return;
     }
@@ -2548,11 +2548,11 @@ export const RENEWED_ON_PIN: ReadonlyMap<string, string> = (() => {
     // The cache comparison follows the account's kind, since an API key answers without the beta.
     if (moved.accountKind === head.accountKind) r.attempts = [moved];
     else r.attempts = diagnosed([{ ...moved, cacheMissReason: null }], r.kind);
-    renewed.set(r.id, head.accountId);
+    renewed.add(r.id);
   });
-  // A seated turn renews the pin its drawn placement stood beside, so it takes that placement's draws as a moved row
-  // does.
-  for (const id of SEATED) renewed.set(id, requestById.get(id)?.attempts[0].accountId ?? '');
+  // A seated turn renews the pin its drawn placement stood beside, so its record reads that pin's idle age off the
+  // session's last turn, as a moved row's does.
+  for (const id of SEATED) renewed.add(id);
   return renewed;
 })();
 
@@ -2895,15 +2895,11 @@ function undrawnTrace(r: RequestLog, a: Attempt, last: boolean): SelectionTrace 
 }
 
 /**
- * Every request its class and every attempt its trace, on a stream of their own so each row and event above keeps
- * its draws. A move the events record is the trace's `moved`; a first attempt no event moved either renewed its pin
- * or placed the session afresh, and a fresh placement names every member it passed over.
+ * Every request its class and every attempt its trace. A drawn request's draws come from streams seeded off its id, so
+ * they reach no other request. A move the events record is the trace's `moved`. A first attempt no event moved either
+ * renewed its pin or placed the session afresh, and a fresh placement names every member it passed over.
  */
 function traceRequests() {
-  const h = createRng(2_909);
-  // The placements draw from a stream of their own, so every trace drawn before them keeps its values.
-  const p = createRng(4_111);
-  const w = createRng(3_119);
   for (const r of DRAWN_ORDER) {
     // The routing log's records write the story's traces, so no obstacle is drawn against what its cards show.
     if (STORY_IDS.has(r.id)) continue;
@@ -2915,45 +2911,30 @@ function traceRequests() {
       });
       continue;
     }
+    // The three words are arbitrary, but the suites and the smoke name drawn rows by the facts that these streams give.
+    const [h, p, w] = ['labels', 'placement', 'hold'].map((facet) => createRng(fnv1a(`${r.id}/${facet}`)));
     const pool = poolById.get(r.poolId ?? '');
     const members = LANES.find((l) => l.keyId === r.keyId)?.accountIds ?? [];
     const drawnClass = r.compaction ? 'compaction' : r.agentId !== 'main' && r.kind !== 'probe' ? 'subagent' : h.weighted([{ value: 'auxiliary', weight: 3 }, { value: 'main', weight: 16 }, { value: 'workflow', weight: 1 }]);
     r.requestClass = drawnClass;
     // The pool's policy adds no marker to an auxiliary class, so the marker waits for the class drawn here.
     r.cacheMarker = markerOf(r, ownMarkerOf(r));
-    // A probe that sent nothing traces the attempts it drew and keeps none, so every later row keeps its draws.
-    const drawnAttempts = NO_PIN_DRAWS.get(r.id);
-    const traced = (drawnAttempts ?? r.attempts).map((a, i, all): Attempt => {
+    r.attempts = r.attempts.map((a, i, all): Attempt => {
       const moved = migrationAt(r, a)?.detail?.reason;
       // The ledger folds the cache read into the trace of the attempt that answered, and only once it did.
       const cacheRead = i === all.length - 1 && r.status === 200 ? r.usage.cacheRead : null;
       const strategy = pool?.strategy ?? 'pace';
-      // A request renews the pin its first selection finds live on the account it went to, and only then. The renewal
-      // draw is taken either way, so the stream stays where it was, and a drawn renewal with no live pin to renew is
-      // placed afresh on no further draw.
       const first = i === 0 && moved === undefined;
-      const drawnRenewal = first && h.chance(0.55);
+      // A request renews the pin its first selection finds live on the account it went to, and only then.
       if (first && (pool?.affinityTtlSeconds ?? 0) > 0 && LIVE_PIN.get(r.id)?.accountId === a.accountId) {
-        // A request moved onto its live pin takes the draws its drawn placement took, so every later row keeps its own.
-        const drawnOn = RENEWED_ON_PIN.get(r.id);
-        if (drawnOn !== undefined && !drawnRenewal) {
-          for (const id of members) if (id !== drawnOn) h.weighted(OBSTACLE_DRAWS);
-          cohortHoldOf(p, w, r, placementOf(p, r), drawnOn);
-        }
         return { ...a, selection: { cacheRead, cohortHold: null, moved: null, placement: null, renewed: true, skipped: [], strategy, tier: null } };
       }
-      if (drawnRenewal) return { ...a, selection: undrawnTrace(r, a, i === all.length - 1) };
+      // Over half of the other first attempts are the strategy's pick, placed on no further draw.
+      if (first && h.chance(0.55)) return { ...a, selection: undrawnTrace(r, a, i === all.length - 1) };
       const tried = new Set(all.slice(0, i).map((x) => x.accountId));
-      // Attempt i of a token count takes n - 1 - i obstacle draws, n the lane's accounts, whatever account the count's
-      // order put it on: the draws that it takes on a lane account behind i attempts on others, so a count that lands
-      // off its lane moves no later request's draws. The lane accounts past that number read `ranked` with no draw,
-      // since the count's order passed them over.
-      const draws = r.kind === 'count_tokens' ? Math.max(0, members.length - 1 - i) : Number.POSITIVE_INFINITY;
-      const untried = members.filter((id) => id !== a.accountId && !tried.has(id));
-      const skipped = members.filter((id) => id !== a.accountId).map((accountId) => ({ accountId, obstacle: tried.has(accountId) ? 'attempted' : untried.indexOf(accountId) < draws ? h.weighted(OBSTACLE_DRAWS) : 'ranked' }));
+      const skipped = members.filter((id) => id !== a.accountId).map((accountId) => ({ accountId, obstacle: tried.has(accountId) ? 'attempted' : h.weighted(OBSTACLE_DRAWS) }));
       const placement = moved === undefined ? placementOf(p, r) : null;
-      // Every placement draws its chance of a hold so the streams stay where they were. A request holds before its
-      // first attempt alone, and only where it could have waited.
+      // A request holds before its first attempt alone, and only where it could have waited.
       const drawnHold = cohortHoldOf(p, w, r, placement, a.accountId);
       const cohortHold = drawnHold !== null && i === 0 && holdFirst(r, drawnHold) ? drawnHold : null;
       if (placement !== null) {
@@ -2963,7 +2944,6 @@ function traceRequests() {
       }
       return { ...a, selection: { ...undrawnTrace(r, a, i === all.length - 1), cohortHold, moved: typeof moved === 'string' ? moved : null, skipped } };
     });
-    if (drawnAttempts === undefined) r.attempts = traced;
   }
 }
 

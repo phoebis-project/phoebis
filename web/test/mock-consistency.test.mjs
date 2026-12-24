@@ -1869,10 +1869,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`a drawn renewal reads its warmth and its stamps from its class, at ${at}`, async () => {
     const s = await story;
     // The router's `REFRESHING_CLASSES` (crates/routing/src/select.rs). `warmth_of` leaves the pin of each other class
-    // untouched, the workflow drawn at 03:40Z among them, whose class names no auxiliary. It reads a refreshing class
+    // untouched, the workflow drawn at 14:30Z among them, whose class names no auxiliary. It reads a refreshing class
     // on another lane than the row's cold, and the drawn rows draw their effort, which the lane holds, per row.
     const REFRESHING = ['compaction', 'main', 'subagent'];
-    const AMONG = { '2026-09-16T14:30:00Z': 'req_3c251a45-582', '2026-09-20T03:40:00Z': 'req_717cad5f-1e4' };
+    const AMONG = { '2026-09-16T14:30:00Z': 'req_9a2b94e2-a9c', '2026-09-20T03:40:00Z': 'req_1d7cb7dc-327' };
     const drawn = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'renewed' && !s.lib.STORY_IDS.has(r.requestId) && !r.request.flags.probe && !r.request.flags.count);
     const readOf = (r) => {
       const renew = r.walk.find((w) => w.step === 'renew')?.facts ?? [];
@@ -2007,11 +2007,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const own = records.filter((r) => r.requestId === id && r.outcome.kind === 'held').sort((x, y) => x.seq - y.seq);
       assert.deepEqual(own.slice(0, waitedOn.length).map((r) => r.outcome.accountId), waitedOn, `${id}'s hold`);
     }
-    // The hold ahead of req_03ddc3af-4d5's one attempt waits on primary, which the attempt did not try, and the request
+    // The hold ahead of req_4f9d3b1d-76d's one attempt waits on primary, which the attempt did not try, and the request
     // runs nothing out behind its placement.
     if (at === '2026-09-16T14:30:00Z') {
-      const kinds = records.filter((r) => r.requestId === 'req_03ddc3af-4d5').sort((x, y) => x.seq - y.seq).map((r) => r.outcome.kind);
-      assert.deepEqual(kinds, ['held', 'placed'], "req_03ddc3af-4d5's records");
+      const kinds = records.filter((r) => r.requestId === 'req_4f9d3b1d-76d').sort((x, y) => x.seq - y.seq).map((r) => r.outcome.kind);
+      assert.deepEqual(kinds, ['held', 'placed'], "req_4f9d3b1d-76d's records");
     }
   });
 
