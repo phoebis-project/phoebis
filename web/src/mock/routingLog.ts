@@ -599,8 +599,9 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
       enabled: enabledAt(a, at),
       factor: entry?.factor ?? null,
       fit: null,
-      // A drawn count stands under the cap, so a member reads full only where its decision's own counts or the marks of
-      // `fillDrawnRivals` hold it there. A row outside the seeded streams draws none.
+      // A drawn count stands under the cap, so a member reads full only where its decision's own counts name it so or
+      // the builder marks it so (a drawn move's gate, a drawn renewal, `fillDrawnRivals`). A row outside the seeded
+      // streams draws none.
       inFlight: spec.inFlight?.[a.id] ?? (UNSEEDED_IDS.has(r.id) ? 0 : Math.min(inFlightRngOf(r.id).int(0, 5), pool.inFlightCap - 1)),
       inFlightCap: pool.inFlightCap,
       inOverage: overage,
