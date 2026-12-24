@@ -763,8 +763,9 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // account by its own windows, and by the walk back behind a 429. The record reads the drawn account the same way
     // where the count lands on it, and by the walk back where the count lands on another member (`countOrder`).
     const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
-    // The lines read the windows that the attempt's record will read, so the attempt and its record agree on the members
-    // that a line closes.
+    // The lines read each member by the windows that the attempt's record will read on it, so the attempt and its
+    // record agree on the members that a line closes. The drawn account is the exception where the attempt lands on
+    // another member, since the record then reads it by the walk back, as for a count (`countOrder`).
     const recordReadings = (id: string) => readingsByKey(id === drawnId && upstreamStatus !== 429 ? drawnReadings : oauthWindows(id, cursor, () => SERVED_FACTOR));
     const open = (id: string) => lanePool === undefined || requestKind !== 'inference' || fast || openOn(lanePool, weekWindowOf(model), recordReadings(id));
     const takers = [drawnId, ...lane.accountIds].filter(untried);
