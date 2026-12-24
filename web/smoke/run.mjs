@@ -16421,8 +16421,11 @@ await forView('/requests', async () => {
     const drawn = requestRows(page).map(idOf);
     const stood = { calls: polls.calls.length, error: errorOf(), tinted: page.container.querySelectorAll('.requests__table tbody tr.is-new').length };
     const answer = await answered;
-    const next = countCalls('listRequests');
+    const next = deferNextCall('listRequests');
     nextPage(page)?.click();
+    await page.settle();
+    const waiting = { aria: nextPage(page)?.getAttribute('aria-disabled') ?? null, disabled: nextPage(page)?.disabled ?? null };
+    next.release();
     await page.settle();
     next.restore();
     const read = next.calls.map((c) => c[0]);
@@ -16433,6 +16436,11 @@ await forView('/requests', async () => {
         stood.calls === 1 && stood.error === null && stood.tinted === 0 && answer.requests.length === 10 && JSON.stringify(drawn) === JSON.stringify(answer.requests.map((r) => r.id)) &&
         answer.nextCursor !== null && read.length === 1 && read[0].cursor === answer.nextCursor && read[0].to === undefined,
       missing: [JSON.stringify(failed), JSON.stringify(stood), `${drawn.length} drawn of ${answer.requests.length}`, `cursor ${answer.nextCursor}`, JSON.stringify(read.map((q) => [q.cursor, q.to]))],
+    });
+    results.push({
+      name: "/requests the pager's Next, pressed off the page a poll stood in for, reads as unavailable while its page loads",
+      ok: waiting.aria === 'true' && waiting.disabled === false,
+      missing: [`Next ${JSON.stringify(waiting)} while its page loads`],
     });
     page.unmount();
   }
@@ -18335,6 +18343,19 @@ await forView('/routing-log', async () => {
       name: "/routing-log an auto reload poll that stands in for a failed list read under Ascending draws the list's first page from the hour's oldest row",
       ok: failed === 'Could not load the routing log' && polls.calls.length === 1 && sent.dir === 'asc' && answer.rows.length === 25 && JSON.stringify(drawn) === JSON.stringify(answer.rows.map(rowKeyOf)),
       missing: [String(failed), JSON.stringify(polls.calls.map((c) => c[0]?.dir ?? null)), `drawn ${drawn.slice(0, 3).join(' ')}`, `the list's order ${answer.rows.slice(0, 3).map(rowKeyOf).join(' ')}`],
+    });
+    const nextButton = () => page.container.querySelector('button[aria-label="Next page"]');
+    const next = deferNextCall('listRoutingLog');
+    nextButton()?.click();
+    await page.settle();
+    const waiting = { aria: nextButton()?.getAttribute('aria-disabled') ?? null, disabled: nextButton()?.disabled ?? null };
+    next.release();
+    await page.settle();
+    next.restore();
+    results.push({
+      name: "/routing-log the pager's Next, pressed off the page a poll stood in for, reads as unavailable while its page loads",
+      ok: waiting.aria === 'true' && waiting.disabled === false,
+      missing: [`Next ${JSON.stringify(waiting)} while its page loads`],
     });
     page.unmount();
   }
