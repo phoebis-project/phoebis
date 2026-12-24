@@ -8,7 +8,7 @@ import { endOf, flagOf, isPaidSource, windowOf } from '@/lib/quota';
 import { windingDown } from '@/lib/selection';
 import { windowKeyId } from '@/lib/windows';
 import { SHARED_WINDOWS, accountById, blankAccountRow, lastReadingOf } from './accounts';
-import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, figureHeld, lineBinds, runwaysOf, windowFitOf, type Runway } from './fit';
+import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, figureHeld, horizonOf, lineBinds, runwaysOf, windowFitOf, type Runway } from './fit';
 import { paceOf } from './lead';
 import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay } from './time';
@@ -57,32 +57,49 @@ function lineWordOf(account: Account, pool: Pick<Pool, 'protectFableAllowance' |
   return line?.standing === 'at' ? 'fable_reserved' : null;
 }
 
+/** What the pins of a pool's keys say of a member's burns, since the router counts no other pool's pins on it. */
+export interface PinnedBurns {
+  /** Whether a pin of the pool's keys stands on the account, so its sessions burn in the pool. */
+  keyed: boolean;
+  /** The regime that prices the account's burn, null for the base. */
+  regime: string | null;
+  /** Whether a warm pin of the pool's keys stands on a member, so a fresh session has a prior. */
+  warm: boolean;
+}
+
 /**
  * A member's entry of `regimeFits` under `regime` as the pools route answers it, for a fresh session whose request
  * prices no rewrite. An API key fits while its worst bucket holds room and reads `least_bad` with a runway of 0 on a
- * full one, under every regime. Any other account reads `spent` where a shared window stands at 1 or more, whatever
- * its end, then the word of a line that closes it (`line`), then `ending` inside the pool's wind-down, which `ending`
- * answers, else the worst word of its shared windows, `fits` where it holds none (a usage-based seat among them) and
- * on a window with no projection. Each window reads the account's burn, its demand on the 5-hour window, with a fresh
- * session's prior under the regime on it, priced on the regime's tables `priced` with the band that `inside` reads. Up
- * to the window's horizon the peak band weighs the burn under `burnRegime`, the regime of the clients that burn it, and
- * the prior under `regime`. The runway is the binding window's, to the ceiling under `fits` and `rewrite_only` and to
- * 1.0 under `least_bad`, and none under `ending`, a line's word and `spent`.
+ * full one, under every regime. An account of no priced tier, a usage-based seat among them, fits with no runway
+ * whatever its windows read, unless the pool's wind-down holds it, which `ending` answers. Any other account reads
+ * `spent` where a shared window stands at 1 or more, whatever its end, then the word of a line that closes it (`line`),
+ * then `ending`, else the worst word of its shared windows, `fits` where it holds none. Each window reads two burns as
+ * `pins` counts them: the account's own, its demand on the 5-hour window, where a pin of the pool's keys stands on the
+ * account, and a fresh session's prior under the regime, priced on the regime's tables `priced` with the band that
+ * `inside` reads, where a warm one stands on a member. Up to the window's horizon the peak band weighs the account's
+ * burn under the regime of `pins` and the prior under `regime`. The runway is the binding window's, to the ceiling
+ * under `fits` and `rewrite_only` and to 1.0 under `least_bad`, and none under `ending`, a line's word and `spent`.
  */
-function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'>, regime: string | null, priced: SubscriptionCosts, inside: boolean, ending: boolean, line: MemberFit | null, burnRegime: string | null): RegimeFit {
+function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'weeklyCeiling'>, regime: string | null, priced: SubscriptionCosts, inside: boolean, ending: boolean, line: MemberFit | null, pins: PinnedBurns): RegimeFit {
   if (account.kind === 'api_key') return (lookup(WORST_BUCKET, account.id) ?? 0) < 1 ? { fit: 'fits', regime, runwayMs: null } : { fit: 'least_bad', regime, runwayMs: 0 };
+  const tier = account.subscription?.rateLimitTier ?? null;
+  if (!ending && (tier === null || tierCapacity(TABLES, tier, 'seven_day') === null)) return { fit: 'fits', regime, runwayMs: null };
+  const end = endOf(account, now);
   const shared = SHARED_WINDOWS.flatMap((key) => {
     const window = account.windows.find((w) => w.id === windowKeyId(key));
     // A window with no share is one the router holds no reading of, which its fit does not read.
     if (window === undefined || window.utilization === null) return [];
     const burns = [
-      { rate: key === 'five_hour' && window.demand !== null ? window.demand : (window.burn ?? 0), regime: burnRegime },
-      { rate: priorBurnOf(key, account, regime, priced, inside), regime },
+      ...(pins.keyed ? [{ rate: key === 'five_hour' && window.demand !== null ? window.demand : (window.burn ?? 0), regime: pins.regime }] : []),
+      ...(pins.warm ? [{ rate: priorBurnOf(key, account, regime, priced, inside), regime }] : []),
     ];
-    // A held window with no horizon lends the fit its share alone, so its burns run over no span.
-    const horizon = window.horizon === null ? now : Date.parse(window.horizon);
+    // The router's `predicted` reads a 5-hour window past its reset at 0 with no reset. It moves a weekly one on to its
+    // next reset, which this read leaves out, since no seed holds a weekly window past its reset.
+    const passed = window.resetsAt !== null && Date.parse(window.resetsAt) <= now;
+    const reset = passed ? null : window.resetsAt;
+    const horizon = horizonOf(key, reset, end, now).at;
     // The account route answers no booking on a window, so the prediction is the reading alone.
-    return [{ key, read: windowFitOf({ reserved: null, utilization: window.utilization }, ceilingOn(pool, key), 0, burns, { at: now, horizon, window: key }), window }];
+    return [{ horizon, key, read: windowFitOf({ reserved: null, utilization: passed ? 0 : window.utilization }, ceilingOn(pool, key), 0, burns, { at: now, horizon, window: key }), reset }];
   });
   if (shared.some(({ read }) => read.spent)) return { fit: 'spent', regime, runwayMs: null };
   if (line !== null) return { fit: line, regime, runwayMs: null };
@@ -90,9 +107,8 @@ function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCe
   const words: MemberFit[] = [];
   const bounded: Runway[] = [];
   const walls: Runway[] = [];
-  for (const { key, read, window } of shared) {
-    if (window.projection === null || window.horizon === null) continue;
-    const { ceiling, wall } = runwaysOf(read, key, window.horizon, window.resetsAt, now);
+  for (const { horizon, key, read, reset } of shared) {
+    const { ceiling, wall } = runwaysOf(read, key, iso(horizon), reset, now);
     words.push(!read.lands ? 'least_bad' : ceiling?.short ? 'rewrite_only' : 'fits');
     if (ceiling !== null) bounded.push(ceiling);
     if (wall !== null) walls.push(wall);
@@ -114,18 +130,19 @@ export function slowedFiguresOf(account: Account, pool: Pick<Pool, 'slowDown'>):
 }
 
 /**
- * A member's eight figures as the pools route serves them: the 7-day window's burn, the figure of its Fable line, the
- * cost model's week factor times its Fable week left whatever the pool's option and null with no Fable reading, the
- * router's Pace score, the spare rate on the 7-day window for an OAuth member (`paceOf` with no model, its Fable
- * reservation held whatever the member's tier, since the route reads the score with no tier, the figure of the line on
- * a member open to the request of a pool that protects the Fable allowance and the forecast on each other) and the
- * remaining worst bucket for an API-key member, which burns no plan window, the Fable reservation that score holds
- * back, null where none applies, the factor and the speed of `slowedFiguresOf`, the word of `lineWordOf` as `line`,
- * null for a paid source, and `regimeFits`, one call of `memberFitOf` for each regime of the cost model in force, the
- * base first and the named ones by name, each with the account's own burn under `burnRegime`. A member whose account
- * the registry lacks and a member the router has not loaded read none of the eight.
+ * A member's eight figures as the pools route serves them: the 7-day window's burn, null with no 7-day reading, the
+ * figure of its Fable line, the cost model's week factor times its Fable week left whatever the pool's option and null
+ * with no Fable reading, the router's Pace score, the spare rate on the 7-day window for an OAuth member (`paceOf` with
+ * no model, its Fable reservation held whatever the member's tier, since the route reads the score with no tier, the
+ * figure of the line on a member open to the request of a pool that protects the Fable allowance and the forecast on
+ * each other) and the remaining worst bucket for an API-key member, which burns no plan window, the Fable reservation
+ * that score holds back, null where none applies, the factor and the speed of `slowedFiguresOf`, the word of
+ * `lineWordOf` as `line`, null for a paid source, and `regimeFits`, one call of `memberFitOf` for each regime of the
+ * cost model in force, the base first and the named ones by name. The burn, the Pace score and the fits count the
+ * account's burns by `pins`: the router sums the pins of the pool's keys alone, so an account that holds none burns 0
+ * in the pool. A member whose account the registry lacks and a member the router has not loaded read none of the eight.
  */
-export function servedFigures(account: Account | undefined, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>, burnRegime: string | null): ServedFigures {
+export function servedFigures(account: Account | undefined, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>, pins: PinnedBurns): ServedFigures {
   // The route answers every member the router has loaded a score, a paid source and an untouched one among them.
   if (account === undefined || UNLOADED_MEMBERS.has(account.id)) return NO_FIGURES;
   const inside = inBand(TABLES, now) === true;
@@ -134,15 +151,16 @@ export function servedFigures(account: Account | undefined, now: number, pool: P
   const held = lastReadingOf(account);
   const heldAccount = { ...account, ...held };
   const line = isPaidSource(account) ? null : lineWordOf(heldAccount, pool);
-  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(heldAccount, now, pool, regime, withRegime(TABLES, regime), inside, ending, line, burnRegime));
+  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(heldAccount, now, pool, regime, withRegime(TABLES, regime), inside, ending, line, pins));
   const week = held.windows.find((w) => w.id === '7d');
   const fable = held.fableWindow;
   const bucket = lookup(WORST_BUCKET, account.id);
+  const counted = (w: { burn: number | null } | null | undefined): number => (pins.keyed ? (w?.burn ?? 0) : 0);
   // Open to a request of a model with no week of its own: allowance left in both shared windows and no line. Each
   // regime's fit reads a spent shared window alike, so the base regime's serves.
   const spent = regimeFits[0].fit === 'spent';
   const pace = paceOf(account, now, null, {
-    burns: { seven_day: week?.burn ?? 0, seven_day_fable: fable?.burn ?? 0 },
+    burns: { seven_day: counted(week), seven_day_fable: counted(fable) },
     figure: figureHeld(pool, 'seven_day', line === null && !spent),
     // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
     readings: {
@@ -154,7 +172,7 @@ export function servedFigures(account: Account | undefined, now: number, pool: P
   });
   if (account.kind === 'api_key') return { ...NO_FIGURES, paceScore: pace.score, regimeFits };
   const fableLine = fable === null || fable.utilization === null ? null : fableFigureOf(fable.utilization);
-  return { burn: week?.burn ?? null, fableLine, fableReservation: pace.fableReservation, line, paceScore: pace.score, regimeFits, ...slowedFiguresOf(account, pool) };
+  return { burn: week === undefined || week.utilization === null ? null : counted(week), fableLine, fableReservation: pace.fableReservation, line, paceScore: pace.score, regimeFits, ...slowedFiguresOf(account, pool) };
 }
 
 type BudgetedSeed = Pick<PoolMember, 'budgetDailyUsd' | 'budgetMonthlyUsd' | 'spends'>;

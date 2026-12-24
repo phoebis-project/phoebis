@@ -28,7 +28,7 @@ import { RECONCILIATIONS, breakdownOf, burnOf, passesRequestMembers, placementsO
 import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpiringOf } from './attention';
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
-import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf } from './operations';
+import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf, warmPinOn } from './operations';
 import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type KeyRow, type PoolRow, type ServedFigures } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
@@ -740,17 +740,22 @@ export class MockApi implements Api {
 
   /**
    * The pool as the route answers it, with its keys listed from the key registry at the time of the read, each member's
-   * figures worked out off its account's row as it stands, and its warnings the route's checks on the saved settings
-   * and the largest cohort among the pins under its keys. The figures are read at `NOW`, the instant at which the
-   * sessions route reads a pin's runway.
+   * figures worked out off its account's row as it stands and the pins under the pool's keys, and its warnings the
+   * route's checks on the saved settings and the largest cohort among those pins. The figures are read at `NOW`, the
+   * instant at which the sessions route reads a pin's runway.
    */
   private poolView(p: StoredPool): Pool {
     const keys = this.keys.filter((k) => k.poolId === p.id).map((k) => ({ enabled: k.enabled, id: k.id, label: k.name, prefix: k.prefix }));
     const ids = keyIdsOf(this.keys, p.id);
     const cohort = largestCohort(ids);
+    const warm = warmPinOn(ids, p.members);
     // A member's pins are read under the keys the pool holds at the read, as its figure is, so a key that moved here
     // counts its pins on the member cells too.
-    const members = p.members.map((m) => ({ ...m, activePins: memberPins(ids, m.accountId), ...servedFigures(this.accounts.find((a) => a.id === m.accountId), NOW, p, burnRegimeOf(ids, m.accountId)) }));
+    const members = p.members.map((m) => {
+      const activePins = memberPins(ids, m.accountId);
+      const pins = { keyed: activePins > 0, regime: burnRegimeOf(ids, m.accountId), warm };
+      return { ...m, activePins, ...servedFigures(this.accounts.find((a) => a.id === m.accountId), NOW, p, pins) };
+    });
     // The route answers `exhausted` for an enabled pool with no member, whatever status the pool was saved with.
     return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), keys, members, status: p.status !== 'disabled' && p.members.length === 0 ? 'exhausted' : p.status, warnings: poolWarnings(p, cohort) };
   }

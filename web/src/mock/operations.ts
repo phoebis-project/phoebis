@@ -1622,6 +1622,13 @@ const pinsUnder = (keyIds: ReadonlySet<string>) => [...PINS.values()].flatMap((p
  */
 export const memberPins = (keyIds: ReadonlySet<string>, accountId: string): number => underKeys(PINS.get(accountId) ?? new Map(), keyIds).length;
 /**
+ * Whether a warm pin under a pool's current keys stands on one of its members, which gives a fresh session there the
+ * prior that the router's `fresh_prior` collects. The sessions' listed lines carry the warm word, so a pin that draws
+ * no line, a released agent's among them, is not read.
+ */
+export const warmPinOn = (keyIds: ReadonlySet<string>, members: readonly { accountId: string }[]): boolean =>
+  SESSIONS.some((s) => keyIds.has(s.keyId) && s.agentContexts.some((c) => c.warm && members.some((m) => m.accountId === c.accountId)));
+/**
  * The regime that prices the burn on an account in a pool, the one that the client of the first pin under the pool's
  * keys on it names, and null, the base, with no such pin. One pin serves, since the pins under a pool's keys on a plan
  * account of the story name one regime at each load. A key that changes its pool can bring a pin of a second regime,

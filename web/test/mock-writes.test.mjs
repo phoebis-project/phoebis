@@ -13,6 +13,23 @@ const signedIn = async () => {
 };
 
 /**
+ * A fresh mock signed in on a copy of the bundle that loads on a weekend, when the peak band weighs no rate. The mock
+ * draws its story from the clock it loads at.
+ */
+const signedInOnWeekend = async () => {
+  const wall = Date.now;
+  Date.now = () => Date.parse('2026-09-20T03:40:00Z');
+  try {
+    const { MockApi } = await import('./dist/api.js?weekend');
+    const api = new MockApi();
+    await api.login('admin');
+    return api;
+  } finally {
+    Date.now = wall;
+  }
+};
+
+/**
  * The pool as the dialog would send it back unchanged, so a case edits only the fields it is about. The listed pool's
  * guardrails are refs, and the dialog sends that list only when its group changed.
  */
@@ -790,6 +807,36 @@ test("a used reset shows in the pool's figures at the next answer, with no pool 
   // The grant clears primary's Fable week, which the story reads half used, so the line's figure is the week factor of
   // 0.5 times the whole week.
   assert.equal(primary.fableLine, 0.5);
+});
+
+test('a member of a pool whose keys hold no pin reads no burn and no prior', async () => {
+  const api = await signedInOnWeekend();
+  const all = await storyPool(api);
+  await api.updatePool('all', { ...all, members: all.members.filter((m) => m.accountId !== 'primary') });
+  const { members } = await api.createPool({ ...all, members: all.members.filter((m) => m.accountId === 'primary'), name: 'keyless' });
+  const [{ burn, paceScore, regimeFits }] = members;
+  // Primary's 7-day window has 0.27 left, and the Fable line holds back 0.25 of it. The other 0.02 spreads over the
+  // 77.67 hours to the reset.
+  assert.deepEqual({ burn, paceScore, regimeFits }, {
+    burn: 0,
+    paceScore: 0.00026,
+    regimeFits: [
+      { fit: 'fits', regime: null, runwayMs: null },
+      { fit: 'fits', regime: 'interactive', runwayMs: null },
+    ],
+  });
+});
+
+test("a held reading with no projection reads the pool's prior, and an account of no priced tier fits ahead of its windows", async () => {
+  const api = await signedInOnWeekend();
+  const all = await storyPool(api);
+  const added = ['legacy', 'spare'].map((accountId) => ({ accountId, budgetDailyUsd: null, budgetMonthlyUsd: null, priority: 0 }));
+  const { members } = await api.updatePool('all', { ...all, members: [...all.members, ...added] });
+  const baseFitOf = (id) => members.find((m) => m.accountId === id).regimeFits.find((f) => f.regime === null);
+  // Legacy's 5-hour window is past its reset and reads 0, so a prior of 0.01 an hour reaches the pool's ceiling of 0.75
+  // in 75 hours. Spare holds readings too, and no subscription.
+  assert.deepEqual(baseFitOf('legacy'), { fit: 'fits', regime: null, runwayMs: 270_000_000 });
+  assert.deepEqual(baseFitOf('spare'), { fit: 'fits', regime: null, runwayMs: null });
 });
 
 test("the first poll behind a rate-limited account's confirm lands a run of one 429 and a hold of two minutes from its attempt and writes the backoff's start", async () => {
