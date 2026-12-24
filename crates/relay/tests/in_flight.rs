@@ -1355,8 +1355,8 @@ fn completion_feed(bus: &Bus) -> phoebis_bus::Subscriber {
     })
 }
 
-/// Drops the caller of `request` while its completion waits, lets the router's loop run again and waits until the
-/// router holds no pin.
+/// Drops the caller of `request` while its completion waits, reads that its account still counts it, lets the router's
+/// loop run again and waits until the router holds no pin.
 async fn leaves_no_pin_behind(
     h: &Harness,
     request: tokio::task::JoinHandle<axum::http::Response<Body>>,
@@ -1370,6 +1370,7 @@ async fn leaves_no_pin_behind(
     .await;
     request.abort();
     assert!(request.await.unwrap_err().is_cancelled());
+    assert_eq!(in_flight(h, "a"), 1);
     drop(park);
     for report in fill {
         report.await.unwrap();
