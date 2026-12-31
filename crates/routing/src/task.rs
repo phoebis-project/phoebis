@@ -5850,23 +5850,19 @@ impl Task {
         }
         // A late invalidation from a request admitted under the retiring spelling must still land beside the
         // moved pin rather than starting a fresh migration window under a key nothing selects on any more.
-        let keys: Vec<PinKey> = self
+        let moved: Vec<(PinKey, Invalidated)> = self
             .invalidated
-            .keys()
-            .filter(|key| key.model == spelling)
-            .cloned()
+            .extract_if(|key, _| key.model == spelling)
             .collect();
-        for key in keys {
-            if let Some(mut entry) = self.invalidated.remove(&key) {
-                entry.row.model = dated_id.to_string();
-                self.invalidated.insert(
-                    PinKey {
-                        model: dated_id.to_string(),
-                        ..key
-                    },
-                    entry,
-                );
-            }
+        for (key, mut entry) in moved {
+            entry.row.model = dated_id.to_string();
+            self.invalidated.insert(
+                PinKey {
+                    model: dated_id.to_string(),
+                    ..key
+                },
+                entry,
+            );
         }
         self.write(vec![StateWrite::Rekey(rekey)]);
     }

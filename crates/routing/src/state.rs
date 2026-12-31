@@ -3135,17 +3135,13 @@ impl RoutingState {
         }
         // A slow-down reads the 5-hour window, so its spans end with the window rather than at the purge an hour on.
         if dropped.iter().any(|window| window == FIVE_HOUR) {
-            let mut ended: Vec<(String, String)> = self
+            let mut ended: Vec<((String, String), SlowDownState)> = self
                 .slow_downs
-                .keys()
-                .filter(|(_, account)| account == account_id)
-                .cloned()
+                .extract_if(|(_, account), _| account == account_id)
                 .collect();
-            ended.sort();
-            for key in ended {
-                if let Some(entry) = self.slow_downs.remove(&key) {
-                    self.end_slow_down(&key, &entry, now);
-                }
+            ended.sort_by(|a, b| a.0.cmp(&b.0));
+            for (key, entry) in &ended {
+                self.end_slow_down(key, entry, now);
             }
         }
         Recorded { moved, dropped }
@@ -3440,22 +3436,13 @@ impl RoutingState {
 
     /// Every booking at or past its `expires_at`, removed, for the purge's events.
     pub fn expire_reservations(&mut self, now: i64) -> Vec<(String, Reservation)> {
-        let mut expired: Vec<String> = self
+        let mut expired: Vec<(String, Reservation)> = self
             .reservations
-            .iter()
-            .filter(|(_, reservation)| reservation.expires_at <= now)
-            .map(|(request_id, _)| request_id.clone())
+            .extract_if(|_, reservation| reservation.expires_at <= now)
             .collect();
         // One order for the purge's events, whatever the map's.
-        expired.sort();
+        expired.sort_by(|a, b| a.0.cmp(&b.0));
         expired
-            .into_iter()
-            .filter_map(|request_id| {
-                self.reservations
-                    .remove(&request_id)
-                    .map(|reservation| (request_id, reservation))
-            })
-            .collect()
     }
 
     /// The live reservations' rewrite on the account and window summed, what `predicted` adds.
@@ -4450,18 +4437,12 @@ impl RoutingState {
 
         let old_scope = CooldownScope::Model(spelling.to_string());
         let new_scope = CooldownScope::Model(dated_id.to_string());
-        let moved_cooldowns: Vec<CooldownRow> = self
+        let moved_cooldowns: Vec<_> = self
             .cooldowns
-            .values()
-            .filter(|c| c.scope == old_scope)
-            .cloned()
+            .extract_if(|_, c| c.scope == old_scope)
             .collect();
-        for row in moved_cooldowns {
-            self.cooldowns
-                .remove(&(row.account_id.clone(), row.scope.clone()));
-            rekey
-                .delete_cooldowns
-                .push((row.account_id.clone(), row.scope.clone()));
+        for (spelled, row) in moved_cooldowns {
+            rekey.delete_cooldowns.push(spelled);
             let moved = CooldownRow {
                 scope: new_scope.clone(),
                 ..row
@@ -4648,13 +4629,9 @@ impl RoutingState {
             |key_id: &str| -> Option<i64> { snapshot.key_pool(key_id).map(affinity_ttl_ms) };
         let cooldowns: Vec<_> = self
             .cooldowns
-            .iter()
-            .filter(|((account_id, _), c)| c.until <= now || gone(account_id, c.incarnation))
-            .map(|(k, _)| k.clone())
+            .extract_if(|(account_id, _), c| c.until <= now || gone(account_id, c.incarnation))
+            .map(|(key, _)| key)
             .collect();
-        for key in &cooldowns {
-            self.cooldowns.remove(key);
-        }
         let doomed: Vec<_> = self
             .pins
             .iter()
