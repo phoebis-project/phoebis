@@ -63,7 +63,7 @@ pub(crate) struct Limit {
 }
 
 /// One pool's keepalive day.
-#[derive(serde::Serialize, ToSchema)]
+#[derive(Default, serde::Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct PoolKeepalive {
     /// The requests a probe kept warm.
@@ -168,15 +168,6 @@ pub(crate) struct OverviewQuery {
     pub range: Option<String>,
 }
 
-#[derive(Default)]
-struct PoolDay {
-    credited: u64,
-    early_returns: u64,
-    probes: u64,
-    wasted: u64,
-    wasted_reasons: BTreeMap<String, u64>,
-}
-
 /// Read the keepalive overview.
 #[utoipa::path(
     get,
@@ -208,7 +199,7 @@ pub(crate) async fn overview(
         .await
         .map_err(ledger_failure)?;
     let mut probes = phoebis_ledger::ProbeCounts::default();
-    let mut pools: BTreeMap<String, PoolDay> = BTreeMap::new();
+    let mut pools: BTreeMap<String, PoolKeepalive> = BTreeMap::new();
     for row in &rows {
         let probe = row.kind == phoebis_bus::Kind::Probe.as_str();
         if probe {
@@ -222,14 +213,14 @@ pub(crate) async fn overview(
             &row.pool_id
         };
         let entry = pools.entry(pool.clone()).or_default();
-        entry.credited += row.kept_warm_requests;
+        entry.credited_24h += row.kept_warm_requests;
         if probe {
-            entry.probes += row.probes.succeeded;
+            entry.probes_24h += row.probes.succeeded;
         }
-        entry.wasted += row.wasted_probes;
-        entry.early_returns += row.early_return_probes;
+        entry.wasted_24h += row.wasted_probes;
+        entry.early_return_24h += row.early_return_probes;
         for (reason, count) in &row.wasted_probe_reasons {
-            *entry.wasted_reasons.entry(reason.clone()).or_default() += count;
+            *entry.wasted_reasons_24h.entry(reason.clone()).or_default() += count;
         }
     }
     let returns = state.engine.idle_returns_over(now, days);
@@ -237,16 +228,16 @@ pub(crate) async fn overview(
         pools.entry(pool.clone()).or_default();
     }
     let none = IdleReturns::default();
-    let pools: Vec<PoolKeepalive> = pools
+    let pools = pools
         .into_iter()
-        .map(|(pool_id, day)| {
-            let mut reasons: BTreeMap<String, u64> = Wasted::ALL
-                .iter()
-                .map(|w| (w.as_str().to_string(), 0))
-                .collect();
-            reasons.extend(day.wasted_reasons);
+        .map(|(pool_id, mut pool)| {
+            for word in Wasted::ALL {
+                pool.wasted_reasons_24h
+                    .entry(word.as_str().to_string())
+                    .or_default();
+            }
             let counters = returns.get(&pool_id).unwrap_or(&none);
-            let idle_returns = counters
+            pool.idle_returns = counters
                 .buckets
                 .iter()
                 .enumerate()
@@ -257,15 +248,8 @@ pub(crate) async fn overview(
                     to_seconds: IDLE_AGE_BOUNDS_SECONDS.get(i + 1).copied(),
                 })
                 .collect();
-            PoolKeepalive {
-                credited_24h: day.credited,
-                early_return_24h: day.early_returns,
-                idle_returns,
-                pool_id,
-                probes_24h: day.probes,
-                wasted_24h: day.wasted,
-                wasted_reasons_24h: reasons,
-            }
+            pool.pool_id = pool_id;
+            pool
         })
         .collect();
     let stats = state.engine.stats();
