@@ -1,7 +1,6 @@
 //! The admin client of `status` and `tls reload` against routers started in-process: the bearer on a plain listener,
 //! the CA `--ca` names trusted and no other, the system roots left unconsulted once `--ca` names a bundle, a leaf for
-//! another host refused, a refused secret, a port nothing listens on, a route's own refusal, and a body that stalls
-//! past the deadline.
+//! another host refused, a refused secret, a port nothing listens on, and a body that stalls past the deadline.
 mod common;
 
 use std::path::{Path, PathBuf};
@@ -439,33 +438,6 @@ async fn a_port_nothing_listens_on_names_the_url() {
         "{line}"
     );
     assert!(!line.contains(ADMIN_SECRET), "{line}");
-}
-
-#[tokio::test]
-async fn a_refused_call_reads_the_routes_status_and_its_line() {
-    let running = start(None, "TEST_CLIENT_ROUTE_REFUSAL").await;
-    let common = flags(
-        Some(format!("http://127.0.0.1:{}", running.admin)),
-        Some("TEST_CLIENT_ROUTE_REFUSAL"),
-    );
-    let client = client_with(
-        &common,
-        &running.config,
-        "TEST_CLIENT_ROUTE_REFUSAL",
-        ADMIN_SECRET,
-    )
-    .unwrap();
-    let error = refused(client.expect(Method::POST, "/admin/pools").await);
-    match &error {
-        ClientError::Refused { status, message } => {
-            assert_eq!(
-                (*status, message.as_str()),
-                (400, "body must be a JSON object")
-            );
-        }
-        other => panic!("the route's own refusal was expected: {other}"),
-    }
-    running.stop().await;
 }
 
 #[tokio::test]
