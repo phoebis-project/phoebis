@@ -31,7 +31,6 @@ libc = { workspace = true }
 phoebis-admin = { path = "../admin" }
 phoebis-attention = { path = "../attention" }
 phoebis-bus = { path = "../bus" }
-phoebis-cch = { path = "../cch" }
 phoebis-ledger = { path = "../ledger" }
 phoebis-oauth = { path = "../oauth" }
 phoebis-profile = { path = "../profile" }
@@ -53,6 +52,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 fake-upstream = { path = "../../tests/fake_upstream" }
+phoebis-cch = { path = "../cch" }
 # The test tables, kept off the dependency above so a release build carries none.
 phoebis-ledger = { path = "../ledger", features = ["test-support"] }
 # The embedded fixture files, which only tests read, kept off the dependency above so a release build compiles none.

@@ -59,4 +59,3 @@ tokio-boring = { workspace = true }
 # The events case holds a registration's body open across the key's second creation, and ReaderStream feeds it.
 tokio-util = { workspace = true, features = ["io"] }
 tower = { workspace = true }
-tracing-subscriber = { workspace = true }

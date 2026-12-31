@@ -1802,7 +1802,6 @@ dependencies = [
  "phoebis-routing",
  "phoebis-store",
  "phoebis-transport",
- "rusqlite",
  "serde_json",
  "tempfile",
  "thiserror",
@@ -1841,7 +1840,6 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
- "tracing",
 ]
 
 [[package]]
@@ -1920,7 +1918,6 @@ dependencies = [
  "fake-upstream",
  "flate2",
  "futures",
- "hmac",
  "http-body-util",
  "httparse",
  "hyper",
@@ -1942,7 +1939,6 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "socket2",
- "subtle",
  "tempfile",
  "thiserror",
  "tokio",
@@ -1951,7 +1947,6 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
- "tracing-subscriber",
  "xxhash-rust",
 ]
 
@@ -2005,10 +2000,8 @@ dependencies = [
  "jiff",
  "phoebis-guardrails",
  "phoebis-oauth",
- "phoebis-profile",
  "phoebis-routing",
  "phoebis-store",
- "phoebis-transport",
  "rand",
  "serde",
  "serde_json",
@@ -2051,7 +2044,6 @@ dependencies = [
  "tokio-util",
  "tower",
  "tracing",
- "tracing-subscriber",
  "unicode-general-category",
 ]
 
