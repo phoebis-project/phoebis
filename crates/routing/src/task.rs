@@ -2891,26 +2891,21 @@ impl Writer {
             }) => {
                 if let Some(stopped) = stopped {
                     self.figures.failed_batches.fetch_add(1, Ordering::Relaxed);
-                    if retried {
-                        tracing::error!(
-                            error = %stopped,
-                            refused = refused.as_ref().map(tracing::field::display),
-                            batch = size,
-                            skipped,
-                            left,
-                            "a database-wide failure left {left} of {size} retried routing state writes \
-                             unapplied, after {skipped} refused, so they are dropped"
-                        );
+                    let (kind, fate) = if retried {
+                        ("retried routing", "dropped")
                     } else {
-                        tracing::error!(
-                            error = %stopped,
-                            refused = refused.as_ref().map(tracing::field::display),
-                            batch = size,
-                            skipped,
-                            left,
-                            "a database-wide failure left {left} of {size} routing state writes unapplied, \
-                             after {skipped} refused, so they are tried once more at the next wake"
-                        );
+                        ("routing", "tried once more at the next wake")
+                    };
+                    tracing::error!(
+                        error = %stopped,
+                        refused = refused.as_ref().map(tracing::field::display),
+                        batch = size,
+                        skipped,
+                        left,
+                        "a database-wide failure left {left} of {size} {kind} state writes unapplied, after \
+                         {skipped} refused, so they are {fate}"
+                    );
+                    if !retried {
                         self.remainder = Some(remainder);
                     }
                 } else if let Some(refused) = refused {
