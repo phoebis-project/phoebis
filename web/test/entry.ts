@@ -1,3 +1,5 @@
+import { installMockClock } from '@/mock';
+
 export * from '@/api/decode';
 export * from '@/api/fold';
 export * from '@/api/http';
@@ -90,3 +92,7 @@ export { ROUTER_RESTARTED_AT, inOverageAt, pinReadAt } from '@/mock/requests';
 export { ROUTING_EVENTS } from '@/mock/routingLog';
 export { NIGHTLY_CAP_RAISED, NOW } from '@/mock/time';
 export { fakeClock } from '../smoke/clock';
+
+/** A case reads the mock's answer and not the time that the answer takes in a browser. */
+export const NO_WAIT = { now: () => Date.now(), setTimeout: (fn: () => void) => Number(setTimeout(fn, 0)) };
+installMockClock(NO_WAIT);

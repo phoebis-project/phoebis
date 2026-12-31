@@ -4868,11 +4868,11 @@ test("a used reset's drops land on the mock's clock, dated one poll interval pas
   Date.now = () => s.now;
   try {
     await api.useLimitReset('primary', 'rg-primary-1');
-    s.lib.installMockClock({ now: () => s.now + 600_000, setTimeout: (fn, ms) => Number(setTimeout(fn, ms)) });
+    s.lib.installMockClock({ ...s.lib.NO_WAIT, now: () => s.now + 600_000 });
     const { rows } = await api.listRoutingLog({ accountIds: ['primary'], from: iso(s.now - HOUR), kinds: ['window_dropped'], to: iso(s.now + 600_000) });
     assert.deepEqual(rows.map((e) => [e.detail.window, Date.parse(e.at) - s.now]).sort(), [['seven_day', 300_000], ['seven_day_fable', 300_000]]);
   } finally {
-    s.lib.installMockClock(null);
+    s.lib.installMockClock(s.lib.NO_WAIT);
     Date.now = wall;
   }
 });
