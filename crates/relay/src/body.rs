@@ -317,7 +317,7 @@ fn cut_credit_token(body: &mut Vec<u8>) -> Result<(), RelayError> {
     }
 }
 
-/// The rewrite with its fail-closed guard. The walk reads the client's own spelling of `cache_control` and a
+/// The rewrite behind its fail-closed guard. The walk reads the client's own spelling of `cache_control` and a
 /// decoder reads it through its escapes, so a body spelling the key any other way carries a marker the rewrite
 /// never reaches: its hour would outlive a five-minute policy, unenforced and unreported. Where the two
 /// readings disagree the request is refused. Answers `rewrite_cache_ttl`'s pair.
@@ -330,18 +330,11 @@ pub fn set_cache_ttl(
     ttl: CacheTtl,
     markerless: Markerless,
 ) -> Result<(bool, bool), RelayError> {
-    let rewritten = rewrite_cache_ttl(body, ttl, markerless)?;
-    let enforced = match (
-        phoebis_cch::decoded_cache_control_count(body),
-        phoebis_cch::cache_control_spans(body),
-    ) {
-        (Ok(decoded), Ok(walked)) => decoded == walked.len(),
-        _ => false,
-    };
-    if !enforced {
+    let spans = phoebis_cch::cache_control_spans(body)?;
+    if !phoebis_cch::decoded_cache_control_count(body).is_ok_and(|decoded| decoded == spans.len()) {
         return Err(RelayError::BodyShape(BodyMember::CacheControl));
     }
-    Ok(rewritten)
+    rewrite_cache_ttl(body, spans, ttl, markerless)
 }
 
 /// Every `cache_control` member at the five positions the Messages API takes one from: the top level,
@@ -391,18 +384,18 @@ fn blocks(value: Option<&serde_json::Value>) -> impl Iterator<Item = &serde_json
 /// Rewrites every ephemeral marker to `ttl`: `1h` writes `"ttl":"1h"` right after `"type":"ephemeral"`, `5m`
 /// removes the `ttl` member, and every other member of the marker keeps its place. A marker whose `type` is not
 /// `ephemeral` is left as sent. A body with no marker anywhere gets the top-level `cache_control` member with
-/// the TTL, before `stream`, where `markerless` allows it. Returns whether any byte changed and whether the body
-/// carried a marker of its own.
+/// the TTL, before `stream`, where `markerless` allows it. `spans` is what `cache_control_spans` answers for `body`.
+/// Returns whether any byte changed and whether the body carried a marker of its own.
 ///
 /// Every marker is read before any is written: one the parser cannot read (a number out of range, a value that
 /// is no object) would keep its own TTL beside rewritten ones, and the dispatch would report the policy's TTL for
 /// the whole body, so the request is refused as a marker the rewrite cannot place.
 fn rewrite_cache_ttl(
     body: &mut Vec<u8>,
+    spans: Vec<(usize, usize)>,
     ttl: CacheTtl,
     markerless: Markerless,
 ) -> Result<(bool, bool), RelayError> {
-    let spans = phoebis_cch::cache_control_spans(body)?;
     if spans.is_empty() {
         if markerless == Markerless::GoesAsSent {
             return Ok((false, false));
