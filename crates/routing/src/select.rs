@@ -8381,13 +8381,7 @@ fn candidate_facts(
         cooldowns,
         credits,
         term,
-        prefix: PrefixLookup {
-            content: None,
-            content_match: None,
-            static_: None,
-            static_match: None,
-            with_main: false,
-        },
+        prefix: PrefixLookup::default(),
         obstacle: obstacle.map(obstacle_facts),
         closed: closed.map(closed_facts),
         partition: None,
@@ -8489,24 +8483,14 @@ fn finish(
     let from_account = source.or(moved_from);
     let mut outcome = Outcome {
         kind: "placed",
-        account_id: None,
-        from_account_id: None,
-        upstream_model: None,
-        tier: None,
         strategy: pool.map_or("", |p| p.strategy.as_str()),
         rule: rule.map(MigrateReason::as_str).or(moved_word),
-        rung: None,
-        in_overage: false,
         pin_written,
-        pin_events: Vec::new(),
-        hold: None,
-        exhaustion: None,
-        refusal: None,
         cohort_hold: cohort_hold(&request.holds),
         shed_marks: shed_round.as_ref().map(|round| round.facts.marks.clone()),
         mark_cleared,
         reservation,
-        cause: None,
+        ..Outcome::default()
     };
     let mut skipped = 0;
     match result {

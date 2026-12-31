@@ -447,7 +447,7 @@ pub struct TermFacts {
 /// accepted on this member (`content_match`, `static_match`): the same entry when the deepest was accepted, a
 /// shallower one when a deeper entry was refused, `None` when the rung accepted none of the member's or did not
 /// run. The card's chips read the match, and the deepest names the gate that refused it.
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct PrefixLookup {
     pub content: Option<PrefixEntry>,
     pub content_match: Option<PrefixEntry>,
@@ -557,7 +557,7 @@ pub enum FactValue {
     List(Vec<String>),
 }
 
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize)]
 pub struct Outcome {
     /// `placed`, `renewed`, `moved`, `held`, `exhausted` or `refused`. A probe's decision keeps its kind and the
     /// request's `probe` flag marks it.
@@ -996,24 +996,9 @@ impl DecisionRecord {
             ],
             outcome: Outcome {
                 kind: "refused",
-                account_id: None,
-                from_account_id: None,
-                upstream_model: None,
-                tier: None,
                 strategy,
-                rule: None,
-                rung: None,
-                in_overage: false,
-                pin_written: None,
-                pin_events: Vec::new(),
-                hold: None,
-                exhaustion: None,
                 refusal: Some(refusal.clone()),
-                cohort_hold: None,
-                shed_marks: None,
-                mark_cleared: None,
-                reservation: None,
-                cause: None,
+                ..Outcome::default()
             },
         };
         let fact = if refusal.kind == "client" {
