@@ -184,8 +184,6 @@ pub(crate) struct Publish {
     pub stream_error: Option<String>,
     /// Whether the parser saw `message_stop`, without which a clean end of a stream is one the upstream cut short.
     pub saw_stop: bool,
-    /// The status the client was answered with, for the completion.
-    pub status: u16,
     /// The id of the message this response carries, once `message_start` or the JSON answer named it.
     pub message_id: Option<String>,
     /// Runs once, with the id, the moment it is known, and is awaited there: a later request on the same
@@ -607,6 +605,7 @@ impl Publish {
 
     /// The answer's end reports go through `waiting`, ahead of the completion. Answers whether the usage went out.
     async fn finish(mut self, end: &BodyEnd, waiting: &mut Waiting) -> bool {
+        let status = self.outcome.upstream_status;
         let (last, (skipped, largest), answer) = match &mut self.read {
             BodyRead::Events(parser) => {
                 // A stream cut off after its last event never sent the empty line that would close it, so the
@@ -664,7 +663,7 @@ impl Publish {
         self.fire_pending_hook().await;
         // Read off the end and the status, not off the copy, since a body past the read's bound is whole too.
         if matches!(end, BodyEnd::Complete)
-            && (200..300).contains(&self.status)
+            && (200..300).contains(&status)
             && !matches!(self.read, BodyRead::Events(_))
         {
             self.fire_whole().await;
@@ -673,7 +672,7 @@ impl Publish {
         // parser saw no stop and no error, which a success count would hide. A body read for no events proves nothing
         // and keeps the head's word. Any other status answered no message to cut short, so it stays `failed`, and a
         // cut or a stall still names its cause.
-        let committed = self.status == 200;
+        let committed = status == 200;
         let stream_error = self.stream_error.take();
         // The error's own words for a body the upstream or the account's cancel ended short. A stream that carried an
         // `error` event ended in the upstream's own words, which its code already names.
@@ -730,7 +729,7 @@ impl Publish {
         if let Some(renewal) = self.renewal.take() {
             renewal.send(
                 (self.clock)(),
-                self.status,
+                status,
                 usage.as_ref(),
                 &self.response,
                 outcome.is_none(),
@@ -752,11 +751,11 @@ impl Publish {
             BodyRead::Rejection(body) => Some(body.as_slice()),
             BodyRead::Events(_) | BodyRead::Json { .. } | BodyRead::Unread => None,
         };
-        let upstream = upstream_code(self.status, copy);
+        let upstream = upstream_code(status, copy);
         self.trace
             .complete(
                 &self.outcome,
-                self.status,
+                status,
                 Completion {
                     end: outcome,
                     interruption,

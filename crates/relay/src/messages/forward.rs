@@ -185,7 +185,6 @@ impl Relay {
             saw_tool_use: false,
             stream_error: None,
             saw_stop: false,
-            status: head.status,
             message_id: None,
             on_message_id,
             on_whole,
