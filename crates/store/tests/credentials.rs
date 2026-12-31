@@ -109,6 +109,8 @@ fn sealed_blobs_open_only_with_their_key_row_and_generation() {
         crypto::open(&key, "a:2", &nonce, &sealed).is_err(),
         "another generation"
     );
+    let (_, again) = crypto::seal(&key, "a:1", br#"{"access_token":"at-1"}"#).unwrap();
+    assert_ne!(sealed, again, "each seal draws a nonce of its own");
 }
 
 #[test]
