@@ -1,5 +1,5 @@
 import { CACHE_TTL_DEFAULTS, KEEPALIVE_DEFAULTS, POOL_AFFINITY_DEFAULTS, type PoolInput } from '@/api/client';
-import type { Account, AccountKind, ApiKey, BudgetPeriod, CacheTtl, MemberEligibility, MemberFit, Pool, PoolCacheTtl, PoolKeepalive, PoolMember, Range, RegimeFit } from '@/api/types';
+import type { Account, ApiKey, BudgetPeriod, CacheTtl, MemberEligibility, MemberFit, Pool, PoolCacheTtl, PoolKeepalive, PoolMember, Range, RegimeFit, TtlRules } from '@/api/types';
 import { MEMBER_FIT_VALUES } from '@/api/types';
 import { factorOf, inBand, regimeNames, tierCapacity, withRegime, type CostWindow } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
@@ -260,70 +260,67 @@ export const DELETED_ACCOUNTS: readonly DeletedAccount[] = [RETIRED];
 /** An account the story names: the registry's, or a deleted account's as it stood before its delete. */
 export const storyAccountOf = (id: string): Account | undefined => accountById.get(id) ?? DELETED_ACCOUNTS.find((d) => d.account.id === id)?.account;
 
-type Resolved = NonNullable<Pool['keepaliveResolved']>;
-
-const one = (value: number): Range => ({ max: value, min: value });
-const span = (min: number, max: number): Range => ({ max, min });
-/** The two ceilings left null read the break-even, as the router answers them under the default policy. */
-const figures = (breakEven: Range, idle: Range, share: Range): Resolved => ({ breakEvenSeconds: breakEven, horizonSeconds: breakEven, idleSeconds: idle, idleShare: share, parkedSeconds: breakEven });
-
-/**
- * The router's figures for one funding on one main TTL over the shipped tables, at the default policy of an hour of
- * idle window and both ceilings null. The mock holds no price, so they are written out here. A plan recipe breaks even
- * on the cost model's multipliers whatever its model: 44.1 hours on the hour, 3 hours 16 minutes on five minutes. The
- * dollar rows span the price table: Sonnet, Haiku and the older Opus rows break even first, Fable last, and on five
- * minutes the first rows' break-even lies under the hour of idle window, whose share reads above one there.
- */
-const FIGURES: Record<'dollars' | 'plan', Record<CacheTtl, Resolved>> = {
-  dollars: {
-    '1h': figures(span(61_560, 255_960), one(3_600), span(0.0139, 0.0556)),
-    '5m': figures(span(2_760, 11_760), one(3_600), span(0.3, 1.2)),
-  },
-  plan: {
-    '1h': figures(one(158_760), one(3_600), one(0.0222)),
-    '5m': figures(one(11_760), one(3_600), one(0.3)),
-  },
-};
-
-const widen = (a: Range, b: Range): Range => span(Math.min(a.min, b.min), Math.max(a.max, b.max));
-const merged = (a: Resolved, b: Resolved): Resolved => ({
-  breakEvenSeconds: widen(a.breakEvenSeconds, b.breakEvenSeconds),
-  horizonSeconds: widen(a.horizonSeconds, b.horizonSeconds),
-  idleSeconds: widen(a.idleSeconds, b.idleSeconds),
-  idleShare: widen(a.idleShare, b.idleShare),
-  parkedSeconds: widen(a.parkedSeconds, b.parkedSeconds),
-});
-
-/**
- * A pool's figures from its members' kinds as the router composes them: an OAuth member brings the plan's figures on
- * the plan set's main TTL, an API-key member the dollar rows' on the metered set's, and a policy that leaves the
- * markers as sent brings both TTLs. Per-model overrides and model rules are not read, so a pool that narrows its models
- * reads wider here than the router answers it. Null with no member.
- */
-export function composedFor(kinds: AccountKind[], cacheTtl: PoolCacheTtl): Pool['keepaliveResolved'] {
-  const ttls = (main: CacheTtl): CacheTtl[] => (cacheTtl.enabled ? [main] : ['5m', '1h']);
-  const parts = [
-    ...(kinds.includes('oauth') ? ttls(cacheTtl.plan.main).map((t) => FIGURES.plan[t]) : []),
-    ...(kinds.includes('api_key') ? ttls(cacheTtl.metered.main).map((t) => FIGURES.dollars[t]) : []),
-  ];
-  return parts.length === 0 ? null : parts.reduce(merged);
+/** What pays a member's cache writes: the plan, or dollars for an API-key member and a usage-based seat. */
+export type Funding = 'dollars' | 'plan';
+/** One combination of a funding, a TTL and a model: its break-even, and the share of a re-write that an hour of idle
+ *  window costs it. */
+interface Combination {
+  breakEvenSeconds: number;
+  hourShare: number;
 }
 
 /**
- * What the route answers once a save sets `policy`: a nonzero idle window at its figure, above the break-even too, and
- * 0 at the break-even, the parked and horizon ceilings capped at the stored break-even with a null reading as it, and
- * the idle share moved with the window, since a window's probes cost in proportion to its length. An approximation: the
- * router keeps each combination apart, while this recomputes the low and the high end alone, so where the two ends come
- * from different combinations (a window of 0 on `jobs`, the five minutes' break-even at the low end beside the hour's
- * share) a save answers a share range the router would not. The break-even depends on prices alone and stays.
+ * The router's combinations for one funding on one TTL over the shipped tables. The mock holds no price, so they are
+ * written out here. A plan recipe breaks even on the cost model's multipliers whatever its model: 44.1 hours on the
+ * hour, 3 hours 16 minutes on five minutes. The dollar rows are the two of the price table that break even first
+ * (Sonnet, Haiku and the older Opus rows) and last (Fable), and on five minutes the first one's break-even lies under
+ * an hour of idle window, whose share reads above one there.
  */
-export function resolvedFor(resolved: Pool['keepaliveResolved'], policy: PoolKeepalive): Pool['keepaliveResolved'] {
-  if (resolved === null) return null;
-  const be = resolved.breakEvenSeconds;
-  const capped = (seconds: number | null): Range => (seconds === null ? be : { max: Math.min(seconds, be.max), min: Math.min(seconds, be.min) });
-  const idle = policy.maxIdleSeconds === 0 ? be : one(policy.maxIdleSeconds);
-  const share = (end: 'max' | 'min') => (resolved.idleSeconds[end] > 0 ? (resolved.idleShare[end] * idle[end]) / resolved.idleSeconds[end] : resolved.idleShare[end]);
-  return { breakEvenSeconds: be, horizonSeconds: capped(policy.scheduledHorizonSeconds), idleSeconds: idle, idleShare: { max: share('max'), min: share('min') }, parkedSeconds: capped(policy.maxParkedSeconds) };
+const FIGURES: Record<Funding, Record<CacheTtl, Combination[]>> = {
+  dollars: {
+    '1h': [{ breakEvenSeconds: 61_560, hourShare: 0.0556 }, { breakEvenSeconds: 255_960, hourShare: 0.0139 }],
+    '5m': [{ breakEvenSeconds: 2_760, hourShare: 1.2 }, { breakEvenSeconds: 11_760, hourShare: 0.3 }],
+  },
+  plan: {
+    // Unrounded, so a window at the break-even reads 0.98, the share of the five minutes' break-even too.
+    '1h': [{ breakEvenSeconds: 158_760, hourShare: 1 / 45 }],
+    '5m': [{ breakEvenSeconds: 11_760, hourShare: 0.3 }],
+  },
+};
+
+/**
+ * A pool's combinations from its members' fundings as the router composes them: the plan's on each main TTL of the plan
+ * set, its own and its model overrides', the dollar rows' on each of the metered set's, and both TTLs under a policy
+ * that leaves the markers as sent. An override brings the figures of its whole funding rather than its model's, and the
+ * model rules are not read, so a pool that narrows its models reads wider here than the router answers it. Empty with
+ * no member.
+ */
+export function composedFor(fundings: readonly Funding[], cacheTtl: PoolCacheTtl): Combination[] {
+  const ttls = (rules: TtlRules): CacheTtl[] => (cacheTtl.enabled ? [rules.main, ...rules.models.map((m) => m.main)] : ['5m', '1h']);
+  return [
+    ...(fundings.includes('plan') ? ttls(cacheTtl.plan).flatMap((t) => FIGURES.plan[t]) : []),
+    ...(fundings.includes('dollars') ? ttls(cacheTtl.metered).flatMap((t) => FIGURES.dollars[t]) : []),
+  ];
+}
+
+/**
+ * What the route answers for a pool's combinations under `policy`, each figure the range over them: a nonzero idle
+ * window at its length, above the break-even too, and 0 at the break-even, the parked and horizon ceilings capped at
+ * the break-even with a null reading as it, and the idle share in proportion to the window, whose probes it prices.
+ * Null with no combination.
+ */
+export function resolvedFor(combinations: Combination[], policy: Omit<PoolKeepalive, 'enabled'>): Pool['keepaliveResolved'] {
+  if (combinations.length === 0) return null;
+  const range = (read: (c: Combination) => number): Range => ({ max: Math.max(...combinations.map(read)), min: Math.min(...combinations.map(read)) });
+  const capped = (seconds: number | null) => range((c) => Math.min(seconds ?? c.breakEvenSeconds, c.breakEvenSeconds));
+  const idle = (c: Combination) => (policy.maxIdleSeconds === 0 ? c.breakEvenSeconds : policy.maxIdleSeconds);
+  return {
+    breakEvenSeconds: range((c) => c.breakEvenSeconds),
+    horizonSeconds: capped(policy.scheduledHorizonSeconds),
+    idleSeconds: range(idle),
+    idleShare: range((c) => (c.hourShare * idle(c)) / 3_600),
+    parkedSeconds: capped(policy.maxParkedSeconds),
+  };
 }
 
 /**
@@ -371,7 +368,7 @@ const POOL_ROWS: PoolSeed[] = [
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: true },
     // Three plan members on the hour (Haiku's five-minute override lands inside the range) and the API-key
     // `overflow` on the metered five minutes, which brings the low end: 46 minutes to 44.1 hours.
-    keepaliveResolved: merged(FIGURES.plan['1h'], FIGURES.dollars['5m']),
+    keepaliveResolved: resolvedFor([...FIGURES.plan['1h'], ...FIGURES.dollars['5m']], KEEPALIVE_DEFAULTS),
     // Both features under accounts outside the pool, since a selection is bound to none: studio, a member of work,
     // and reserve, in no pool.
     featureAccounts: { artifacts: 'studio', connectors: 'reserve' },
@@ -457,7 +454,7 @@ const POOL_ROWS: PoolSeed[] = [
     keepaliveResolved: {
       breakEvenSeconds: { max: 61_560, min: 2_760 },
       horizonSeconds: { max: 61_560, min: 2_760 },
-      idleSeconds: one(86_400),
+      idleSeconds: { max: 86_400, min: 86_400 },
       idleShare: { max: 28.8, min: 1.334 },
       parkedSeconds: { max: 61_560, min: 2_760 },
     },
@@ -502,7 +499,7 @@ const POOL_ROWS: PoolSeed[] = [
     // Warming on with the plan's main turns on the hour, and the annex on the metered five minutes, which brings the
     // low end.
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: true },
-    keepaliveResolved: merged(FIGURES.plan['1h'], FIGURES.dollars['5m']),
+    keepaliveResolved: resolvedFor([...FIGURES.plan['1h'], ...FIGURES.dollars['5m']], KEEPALIVE_DEFAULTS),
     // The connectors alone, under the account all selects too, so two pools name one account.
     featureAccounts: { artifacts: null, connectors: 'reserve' },
     cacheDiagnostics: false,
@@ -531,7 +528,7 @@ const POOL_ROWS: PoolSeed[] = [
     // Off, since every write on the seat costs dollars. A usage-based member keeps the metered set, so the figures are
     // the dollar rows' on both TTLs, as a policy that leaves the markers as sent brings them.
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: false },
-    keepaliveResolved: merged(FIGURES.dollars['5m'], FIGURES.dollars['1h']),
+    keepaliveResolved: resolvedFor([...FIGURES.dollars['5m'], ...FIGURES.dollars['1h']], KEEPALIVE_DEFAULTS),
     bodyCaptureHours: 0,
     modelRules: [],
     members: [unbudgeted('contract', 1)],
@@ -556,7 +553,7 @@ const POOL_ROWS: PoolSeed[] = [
     movesPerHour: {},
     // Off, so a session's cache lives as long as its own turns keep it.
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: false },
-    keepaliveResolved: composedFor(['oauth'], POOL_SAMPLE.cacheTtl),
+    keepaliveResolved: resolvedFor(composedFor(['plan'], POOL_SAMPLE.cacheTtl), KEEPALIVE_DEFAULTS),
     bodyCaptureHours: 0,
     modelRules: [],
     members: [unbudgeted('workshop', 0)],
@@ -579,7 +576,7 @@ const POOL_ROWS: PoolSeed[] = [
     movesPerHour: {},
     // Off, with nothing to warm.
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: false },
-    keepaliveResolved: composedFor(['oauth', 'api_key'], POOL_SAMPLE.cacheTtl),
+    keepaliveResolved: resolvedFor(composedFor(['plan', 'dollars'], POOL_SAMPLE.cacheTtl), KEEPALIVE_DEFAULTS),
     bodyCaptureHours: 0,
     modelRules: [],
     members: [unbudgeted('sunset', 0), unbudgeted('youngest', 0), unbudgeted('zenith', 0)],

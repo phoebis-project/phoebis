@@ -196,6 +196,27 @@ test('a pool save reads the resolved figures off the saved members, so a member 
   assert.ok(saved.keepaliveResolved.breakEvenSeconds.min < before.breakEvenSeconds.min, `the low end reads ${saved.keepaliveResolved.breakEvenSeconds.min} against ${before.breakEvenSeconds.min}`);
 });
 
+/** The idle share of a fresh pool of the one account under an idle window of 0, each end to four digits. */
+const shareAtBreakEven = async (account, cacheTtl) => {
+  const api = await signedIn();
+  await api.createAccount({ ...account, id: 'fresh', label: 'fresh' });
+  const all = await storyPool(api);
+  const pool = await api.createPool({ ...all, cacheTtl: { ...all.cacheTtl, ...cacheTtl }, keepalive: { ...all.keepalive, maxIdleSeconds: 0 }, members: [{ accountId: 'fresh', priority: 0 }], name: 'fresh' });
+  const { max, min } = pool.keepaliveResolved.idleShare;
+  return { max: Number(max.toFixed(4)), min: Number(min.toFixed(4)) };
+};
+
+test("an idle window of 0 on one plan account reads the break-even's share at both ends", async () => {
+  // Off, the policy brings both TTLs. Each breaks even where its probes cost 0.98 of a re-write, which the route's
+  // `resolve` answers as the write less the read over the write.
+  assert.deepEqual(await shareAtBreakEven({ kind: 'oauth', secret: null }, { enabled: false }), { max: 0.98, min: 0.98 });
+});
+
+test('an idle window of 0 on one API-key account reads the shares of the two price rows', async () => {
+  // On five minutes the row that breaks even first does so at 0.92 of a re-write and the last one at 0.98.
+  assert.deepEqual(await shareAtBreakEven({ kind: 'api_key', secret: 'sk-ant-api03-FAKE' }, { enabled: true, metered: { main: '5m', models: [], subagent: '5m' } }), { max: 0.98, min: 0.92 });
+});
+
 test('a pool with no member answers exhausted while it is enabled, as the route does', async () => {
   const api = await signedIn();
   // The story's pool all is degraded, so each create states the status the dialog sends.

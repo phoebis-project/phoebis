@@ -19,7 +19,7 @@ import { byteOrder, keyGenerationOf, tokensTotal } from '@/lib/format';
 import { modelRulesRefusal, poolWarnings, type NumericKeepaliveKey } from '@/lib/forms';
 import { matchesPattern } from '@/lib/pattern';
 import { matchesPattern as matchesModelPattern, processRules } from '@/lib/patterns';
-import { MODEL_SCOPE_PREFIX, accountStatusOf, flagOf, readWindows, withholdsWindows } from '@/lib/quota';
+import { MODEL_SCOPE_PREFIX, accountStatusOf, flagOf, isPaidSource, readWindows, withholdsWindows } from '@/lib/quota';
 import { compareOrderKeys, compareRequests, orderKeyOf, requestOrder, type OrderKey } from '@/lib/requests';
 import { movedFrom } from '@/lib/routingLog';
 import { WINDOW_HOURS, WINDOW_KEY } from '@/lib/windows';
@@ -29,7 +29,7 @@ import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpirin
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf, warmPinOn } from './operations';
-import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type KeyRow, type PoolRow, type ServedFigures } from './pools';
+import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type Funding, type KeyRow, type PoolRow, type ServedFigures } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
@@ -745,9 +745,13 @@ export class MockApi implements Api {
     return null;
   }
 
-  /** The keepalive figures a saved body resolves to, composed from its members' kinds as the router composes them. */
+  /** The keepalive figures a saved body resolves to, composed from its members' fundings as the router does. */
   private resolvedOf(input: PoolInput): Pool['keepaliveResolved'] {
-    return resolvedFor(composedFor(input.members.map((m) => this.accounts.find((a) => a.id === m.accountId)?.kind ?? 'oauth'), input.cacheTtl), input.keepalive);
+    const fundings = input.members.map((m): Funding => {
+      const account = this.accounts.find((a) => a.id === m.accountId);
+      return account !== undefined && isPaidSource(account) ? 'dollars' : 'plan';
+    });
+    return resolvedFor(composedFor(fundings, input.cacheTtl), input.keepalive);
   }
 
   /**
@@ -1178,7 +1182,7 @@ export class MockApi implements Api {
       // The route's member is optional per word, and a new pool starts at none for each word the body leaves out.
       featureAccounts: { ...NO_FEATURE_ACCOUNTS, ...input.featureAccounts },
       id,
-      // From the members' kinds, as the router composes them, and nothing for a pool with no member.
+      // From the members' fundings, as the router composes them, and nothing for a pool with no member.
       keepaliveResolved: this.resolvedOf(input),
       members: input.members.map((m) => {
         const account = this.accounts.find((a) => a.id === m.accountId);
@@ -1902,7 +1906,7 @@ export class MockApi implements Api {
       ...fields,
       // A word the body leaves out keeps its stored account, as the route keeps it, and a member change moves none.
       featureAccounts: { ...current.featureAccounts, ...fields.featureAccounts },
-      // From the saved members' kinds, as the router composes them on every save.
+      // From the saved members' fundings, as the router composes them on every save.
       keepaliveResolved: this.resolvedOf(input),
       // Eligibility is the router's reading of live cooldowns and overages, not something a save can set. A save
       // does rewrite the budget, and a write answers no spend here, so a budget verdict is read again.
