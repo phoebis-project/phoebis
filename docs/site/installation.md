@@ -57,6 +57,12 @@ on disk such a build embeds a placeholder page, which the admin listener then se
 
 ## Install as a service
 
+The first line of the block below is for a build from source. An operator who took the archive has installed the binary
+in [Download a release](#download-a-release) and leaves that line out. Without a checkout, save the unit as
+`deploy/phoebis.service` ahead of the line that installs it. Its text is the block quoted at the end of this section, or
+the file of that name at the release's tag,
+`https://raw.githubusercontent.com/phoebis-project/phoebis/<version>/deploy/phoebis.service`.
+
 ```sh title="Install the binary, the unit, and the bootstrap files"
 sudo install -m 0755 target/release/phoebis /usr/local/bin/phoebis
 sudo useradd --system --home /var/lib/phoebis --shell /usr/sbin/nologin phoebis
@@ -188,10 +194,11 @@ gh attestation verify oci://ghcr.io/phoebis-project/phoebis:<version> -R phoebis
 inside the container, the proxy port is published on every host interface, and the admin and metrics ports on the
 host's loopback only. A host firewall such as ufw does not close the published proxy port, since Docker's own rules
 accept its traffic ahead of the firewall's. To offer the port on one network alone, bind it to the host's address there
-in the `ports` line, such as `"192.0.2.10:8317:8317"`. In an empty directory:
+in the `ports` line, such as `"192.0.2.10:8317:8317"`. In an empty directory, where the first line fetches
+`deploy/compose.yaml` of the release's tag:
 
 ```sh title="Set up the compose directory"
-install -m 0644 deploy/compose.yaml compose.yaml
+curl -LO https://raw.githubusercontent.com/phoebis-project/phoebis/<version>/deploy/compose.yaml
 phoebis init --container
 sudo chown 65532:65532 storage.key && sudo chmod 0400 storage.key
 ```
