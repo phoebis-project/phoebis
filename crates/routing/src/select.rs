@@ -4055,6 +4055,64 @@ fn longest<'a, 'r>(
         .collect()
 }
 
+/// The siblings that a move of `pin` can take, each with the fit of the pin on it: the accounts of `eligible` that
+/// `keep` admits and that `request`, judged in `window`, can go to (`draws_allowance`), without the pin's own.
+/// `planned` holds the reservations a shedding round planned for its earlier marks, which the fit counts, and is empty
+/// for a rule's gate.
+#[allow(clippy::too_many_arguments)]
+fn move_fits<'a>(
+    ctx: ReadContext<'_>,
+    pool: &PoolRow,
+    request: &SelectRequest,
+    pin: &PinRow,
+    eligible: &[&'a Candidate],
+    window: &str,
+    planned: &[Reservation],
+    keep: &dyn Fn(&Candidate) -> bool,
+) -> (Vec<&'a Candidate>, Vec<(String, FitRead)>) {
+    let now = request.now;
+    let set: Vec<&'a Candidate> = eligible
+        .iter()
+        .copied()
+        .filter(|c| c.account_id != pin.account_id && keep(c))
+        // An account that holds no allowance in a window that the request's model draws, or that a line closes to the
+        // request, is no destination of a standard request's pin: a move pays a cold rewrite there for a session that
+        // the account's plan cannot serve or that the line holds back from. The draw is the request's, as step 6 reads
+        // it, so neither the spent partition nor a line's partition of step 6 drops a sibling that this filter passed.
+        .filter(|c| {
+            draws_allowance(
+                ctx.state,
+                ctx.snapshot,
+                pool,
+                &c.account_id,
+                window,
+                Draw::of(request),
+                now,
+            )
+        })
+        .collect();
+    let reads = set
+        .iter()
+        .map(|c| {
+            (
+                c.account_id.clone(),
+                fit_of(
+                    ctx,
+                    pool,
+                    request,
+                    Figures::Pin(pin),
+                    &c.account_id,
+                    planned,
+                    now,
+                    Judge::Move,
+                    None,
+                ),
+            )
+        })
+        .collect();
+    (set, reads)
+}
+
 /// The three orders over the siblings `keep` admits: the candidates the pin fits to the horizon on every window its
 /// model draws that the candidate's set holds, else those where the rewrite alone fits at the longest runway, every tie
 /// kept, else the rest. The `fits` order goes to the strategy whole: the strategy ranks it, and the longest runway on
@@ -4076,46 +4134,7 @@ fn gate<'a>(
     fits_only: bool,
     rec: &mut Recorder,
 ) -> Gate<'a> {
-    let now = request.now;
-    let set: Vec<&'a Candidate> = eligible
-        .iter()
-        .copied()
-        .filter(|c| c.account_id != current.account_id && keep(c))
-        // An account that holds no allowance in a window that the request's model draws, or that a line closes to the
-        // request, is no destination of a standard request's pin: a move pays a cold rewrite there for a session that
-        // the account's plan cannot serve or that the line holds back from. The draw is the request's, as step 6 reads
-        // it, so neither the spent partition nor a line's partition of step 6 drops a sibling that the gate passed.
-        .filter(|c| {
-            draws_allowance(
-                ctx.state,
-                ctx.snapshot,
-                pool,
-                &c.account_id,
-                window,
-                Draw::of(request),
-                now,
-            )
-        })
-        .collect();
-    let reads: Vec<(String, FitRead)> = set
-        .iter()
-        .map(|c| {
-            (
-                c.account_id.clone(),
-                fit_of(
-                    ctx,
-                    pool,
-                    request,
-                    Figures::Pin(current),
-                    &c.account_id,
-                    &[],
-                    now,
-                    Judge::Move,
-                    None,
-                ),
-            )
-        })
-        .collect();
+    let (set, reads) = move_fits(ctx, pool, request, current, eligible, window, &[], keep);
     for (account_id, read) in &reads {
         if let Some(member) = rec.candidate_mut(account_id) {
             member.runway_ms = read.runway_ms;
@@ -5766,7 +5785,8 @@ pub(crate) fn move_read(
 /// request, save a tie the runway leaves under Pace or Priority, where the plan names the first tied candidate and the
 /// move draws one of them at random. `request` is the request `pin_request` or `standing_request` shaped for the pin,
 /// and `eligible` the set of the pin's own model and lane. `planned` holds the reservations the round planned for its
-/// earlier marks, which the fit counts on their destinations. `None` when nothing fits.
+/// earlier marks, which the fit counts on their destinations. Answers the account with the pin's runway on it, or
+/// `None` when nothing fits.
 #[allow(clippy::too_many_arguments)]
 fn destination_of(
     ctx: ReadContext<'_>,
@@ -5777,47 +5797,11 @@ fn destination_of(
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
-) -> Option<(String, FitRead)> {
+) -> Option<(String, Option<i64>)> {
     let window = window_for(&pin.model);
-    let set: Vec<&Candidate> = eligible
-        .iter()
-        .copied()
-        .filter(|c| c.account_id != pin.account_id)
-        .filter(|c| !keeps_off(pin, &c.account_id, pool, now))
-        // `request` is shaped from the pin's row for a standing read and for each other pin of a round, so its draw is
-        // that row's lane's. For the round's own pin it is the request in hand, whose draw the gate reads too.
-        .filter(|c| {
-            draws_allowance(
-                ctx.state,
-                ctx.snapshot,
-                pool,
-                &c.account_id,
-                window,
-                Draw::of(request),
-                now,
-            )
-        })
-        .filter(|c| under_cap(ctx.state, pool, &c.account_id))
-        .collect();
-    let reads: Vec<(String, FitRead)> = set
-        .iter()
-        .map(|c| {
-            (
-                c.account_id.clone(),
-                fit_of(
-                    ctx,
-                    pool,
-                    request,
-                    Figures::Pin(pin),
-                    &c.account_id,
-                    planned,
-                    now,
-                    Judge::Move,
-                    None,
-                ),
-            )
-        })
-        .collect();
+    let (set, reads) = move_fits(ctx, pool, request, pin, eligible, window, planned, &|c| {
+        !keeps_off(pin, &c.account_id, pool, now) && under_cap(ctx.state, pool, &c.account_id)
+    });
     let fits: Vec<&Candidate> = order(&set, &reads, FitWord::Fits)
         .into_iter()
         .map(|(c, _)| c)
@@ -5840,7 +5824,10 @@ fn destination_of(
             .planned
         }
     };
-    reads.into_iter().find(|(id, _)| *id == chosen.account_id)
+    reads
+        .into_iter()
+        .find(|(id, _)| *id == chosen.account_id)
+        .map(|(id, read)| (id, read.runway_ms))
 }
 
 /// The sibling among `fits` that the placement's rungs name for `pin`, as the pin's own move runs them ahead of the
@@ -5883,7 +5870,7 @@ fn move_at(
     planned: &[Reservation],
     now: i64,
     fallback_ms: i64,
-) -> (Option<(String, FitRead)>, MoveRead) {
+) -> (Option<(String, Option<i64>)>, MoveRead) {
     let found = destination_of(ctx, pool, req, eligible, pin, planned, now, fallback_ms);
     let read = move_read(
         ctx,
@@ -6272,13 +6259,14 @@ fn shed_round(
             };
             let req = pin_request(request, &row, current_row);
             let eligible = eligible_of(&row);
-            let (found, read) = move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
+            let (destination, read) =
+                move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
             RoundPin {
                 row,
                 burn,
                 share,
                 read,
-                destination: found.map(|(destination, fit)| (destination, fit.runway_ms)),
+                destination,
             }
         })
         .collect();
@@ -6375,11 +6363,7 @@ fn shed_round(
             (walked.destination.clone(), walked.read)
         } else {
             let eligible = eligible_of(p);
-            let (found, moved) = move_at(ctx, pool, &req, eligible, p, planned, now, fallback_ms);
-            (
-                found.map(|(destination, fit)| (destination, fit.runway_ms)),
-                moved,
-            )
+            move_at(ctx, pool, &req, eligible, p, planned, now, fallback_ms)
         };
         let mut read = PinRead {
             moved: Some(moved),
