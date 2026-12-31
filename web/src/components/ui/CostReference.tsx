@@ -11,7 +11,7 @@ import { clock } from '@/lib/clock';
 import { revisionAt } from '@/lib/costs';
 import { useAsync, useNow } from '@/lib/hooks';
 import { MINUTE } from '@/lib/time';
-import { Button, Dialog, ErrorState, Select, Skeleton, Tabs } from './primitives';
+import { Button, Dialog, ErrorState, FieldHint, Select, Skeleton, Tabs } from './primitives';
 
 export type CostTab = 'api-prices' | 'plan-rates' | 'tiers';
 
@@ -70,45 +70,48 @@ export function CostReferenceLink({ tab }: { tab: CostTab }) {
         Cost reference
       </button>
       {/* A link may sit in a card's subtitle paragraph, where a dialog cannot nest, so the dialog lives under the
-          body. */}
+          body. The context of a field around the link reaches through the portal, and its hint describes no control of
+          the dialog. */}
       {createPortal(
-        <Dialog
-          open={open}
-          onClose={close}
-          title="Cost reference"
-          subtitle="What a million tokens costs: in dollars at list price, and as a share of a subscription window."
-          width={1200}
-          className="dialog--costs dialog--fixed"
-          footer={
-            <>
-              {union.length > 1 && (
-                <label className="row cost-ref__revision">
-                  <span className="muted">Revision</span>
-                  <Select aria-label="Revision" value={selected ?? ''} onChange={(e) => setRevision(e.target.value)}>
-                    {[...union].reverse().map((r) => (
-                      <option key={r.effective} value={r.effective}>
-                        {`${effectiveLabel(r.effective)}${pending(r) ? ' (next)' : ''}`}
-                      </option>
-                    ))}
-                  </Select>
-                </label>
-              )}
-              <Provenance costs={costsAt} prices={pricesAt} settings={s} />
-              <Button variant="primary" onClick={close}>
-                Close
-              </Button>
-            </>
-          }
-        >
-          <CostPanels
-            costs={s === null ? null : (costsAt?.content ?? s.subscriptionCosts)}
-            error={settings.error}
-            onTab={setShown}
-            prices={s === null ? null : (pricesAt?.models ?? s.apiPrices.models)}
-            problem={s?.subscriptionCosts.problem ?? null}
-            tab={shown}
-          />
-        </Dialog>,
+        <FieldHint.Provider value={undefined}>
+          <Dialog
+            open={open}
+            onClose={close}
+            title="Cost reference"
+            subtitle="What a million tokens costs: in dollars at list price, and as a share of a subscription window."
+            width={1200}
+            className="dialog--costs dialog--fixed"
+            footer={
+              <>
+                {union.length > 1 && (
+                  <label className="row cost-ref__revision">
+                    <span className="muted">Revision</span>
+                    <Select aria-label="Revision" value={selected ?? ''} onChange={(e) => setRevision(e.target.value)}>
+                      {[...union].reverse().map((r) => (
+                        <option key={r.effective} value={r.effective}>
+                          {`${effectiveLabel(r.effective)}${pending(r) ? ' (next)' : ''}`}
+                        </option>
+                      ))}
+                    </Select>
+                  </label>
+                )}
+                <Provenance costs={costsAt} prices={pricesAt} settings={s} />
+                <Button variant="primary" onClick={close}>
+                  Close
+                </Button>
+              </>
+            }
+          >
+            <CostPanels
+              costs={s === null ? null : (costsAt?.content ?? s.subscriptionCosts)}
+              error={settings.error}
+              onTab={setShown}
+              prices={s === null ? null : (pricesAt?.models ?? s.apiPrices.models)}
+              problem={s?.subscriptionCosts.problem ?? null}
+              tab={shown}
+            />
+          </Dialog>
+        </FieldHint.Provider>,
         document.body,
       )}
     </>
