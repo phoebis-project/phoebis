@@ -65,6 +65,7 @@ async function settled() {
 async function mount(path) {
   const routes = [
     { path: '/requests', element: h(RequestsPage) },
+    { path: '/requests/:requestId', element: h(RequestsPage) },
     { path: '/routing-log', element: h(RoutingLogPage) },
   ];
   const router = createMemoryRouter(routes, { initialEntries: [path] });
@@ -124,6 +125,23 @@ test('a filter changed away and back draws its new list', async () => {
   await page.to('/routing-log?accounts=secondary');
   await page.to('/routing-log?accounts=primary');
   assert.deepEqual(page.read(SESSIONS), ['session-third', 'session-second', 'session-first']);
+});
+
+test('an Enter held since Close details leaves the request details closed', async () => {
+  const { requests } = await mock.listRequests({ limit: 1 });
+  api.listRequests = async () => ({ nextCursor: null, requests });
+  api.getRequest = (id) => mock.getRequest(id);
+  const page = await mount(`/requests/${requests[0].id}`);
+  act(() => document.querySelector('button[aria-label="Close details"]').focus());
+  await page.press('Close details');
+  const row = document.querySelector('.requests__table tbody tr');
+  assert.equal(document.activeElement === row, true, 'the close hands the focus to the row');
+  const opens = async (repeat) => {
+    act(() => row.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', repeat })));
+    await settled();
+    return document.querySelector('.drawer') !== null;
+  };
+  assert.deepEqual([await opens(true), await opens(false)], [false, true], 'a repeat opens nothing, and a press opens the details');
 });
 
 test('a feature call read that fails over held rows draws the error row', async () => {

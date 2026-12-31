@@ -1248,13 +1248,15 @@ export const rowClick = (onToggle: () => void) => (e: ReactMouseEvent<HTMLElemen
 
 /**
  * An expandable row's click and key handlers: Enter or Space opens the row while the row itself has the focus, not a
- * control inside it. `byKey` tells the two apart, for a row whose panel takes the focus behind a key alone.
+ * control inside it. `byKey` tells the two apart, for a row whose panel takes the focus behind a key alone. A held key
+ * repeats its keydown, and behind a close that hands the row the focus a repeat would open the panel again.
  */
 export const toggleRow = (onToggle: (byKey: boolean) => void): { onClick: (e: ReactMouseEvent<HTMLElement>) => void; onKeyDown: (e: KeyboardEvent<HTMLElement>) => void } => ({
   onClick: rowClick(() => onToggle(false)),
   onKeyDown: (e) => {
     if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
     e.preventDefault();
+    if (e.repeat) return;
     onToggle(true);
   },
 });
