@@ -1065,7 +1065,6 @@ impl Inner {
                 &account,
                 &bundle,
                 RefreshCause::NoRefreshToken,
-                None,
             ));
         };
         let scopes = if bundle.scopes.is_empty() {
@@ -1123,7 +1122,7 @@ impl Inner {
             if head.status == 401
                 || (head.status == 400 && raw_code.as_deref() == Some("invalid_grant"))
             {
-                return Err(self.refused_for_good(attempt, &account, &bundle, cause, None));
+                return Err(self.refused_for_good(attempt, &account, &bundle, cause));
             }
             // A rejected request never got far enough to rotate anything, so the stored refresh token is
             // still the live one and the only thing to do is wait. A 5xx is the one status where that is not
@@ -1170,7 +1169,6 @@ impl Inner {
                     &account,
                     &bundle,
                     RefreshCause::IdentityMismatch,
-                    None,
                 ));
             }
         }
@@ -1215,9 +1213,8 @@ impl Inner {
         account: &AccountRow,
         bundle: &CredentialBundle,
         cause: RefreshCause,
-        error: Option<&dyn Display>,
     ) -> RefreshFailure {
-        self.resolve(attempt, account, cause.failed(error));
+        self.resolve(attempt, account, cause.failed(None));
         let mark = self.mark_reauth(
             &account.id,
             StateCause::RefreshFailed,
