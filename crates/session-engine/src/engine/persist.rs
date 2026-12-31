@@ -117,7 +117,7 @@ fn past_key_bounds(
         if session.holds_slot() {
             continue;
         }
-        let stored = row.session();
+        let stored = row.session.clone();
         // An agent with one of its two rows alone loads as no agent.
         let agents = by_session.get(&stored).map_or(0, |agents| {
             agents
@@ -125,10 +125,11 @@ fn past_key_bounds(
                 .filter(|rows| rows.agent.is_some() && rows.warming.is_some())
                 .count()
         });
-        by_key
-            .entry(&row.key_id)
-            .or_default()
-            .push((session.last_report_at, stored, agents));
+        by_key.entry(&row.session.key_id).or_default().push((
+            session.last_report_at,
+            stored,
+            agents,
+        ));
     }
     let mut past = BTreeMap::new();
     for rows in by_key.into_values() {
@@ -453,7 +454,7 @@ impl Inner {
         let mut by_session: BTreeMap<SessionRowKey, BTreeMap<String, AgentRows>> = BTreeMap::new();
         for row in agents {
             let rows = by_session
-                .entry(row.session())
+                .entry(row.session.clone())
                 .or_default()
                 .entry(row.agent_id.clone())
                 .or_default();
@@ -461,7 +462,7 @@ impl Inner {
         }
         for row in warming_agents {
             let rows = by_session
-                .entry(row.session())
+                .entry(row.session.clone())
                 .or_default()
                 .entry(row.agent_id.clone())
                 .or_default();
@@ -469,13 +470,9 @@ impl Inner {
         }
         let mut sessions = sessions;
         sessions.sort_by(|a, b| {
-            b.updated_at.cmp(&a.updated_at).then_with(|| {
-                (&a.key_id, a.key_generation, &a.session_id).cmp(&(
-                    &b.key_id,
-                    b.key_generation,
-                    &b.session_id,
-                ))
-            })
+            b.updated_at
+                .cmp(&a.updated_at)
+                .then_with(|| a.session.cmp(&b.session))
         });
         let past_key = past_key_bounds(&sessions, &by_session, max_sessions, max_agents, now);
         let mut by_sessions = Disposed::default();
@@ -489,7 +486,7 @@ impl Inner {
         let mut agent_count = self.sessions.agent_count();
         let mut live_sessions = self.sessions.live_sessions();
         for row in sessions {
-            let stored = row.session();
+            let stored = row.session.clone();
             let agent_rows = by_session.remove(&stored).unwrap_or_default();
             // Counted for one line after the loop rather than one per row: every row an upgrade finds is one of them.
             if row.record_version < SESSION_RECORD_VERSION {
@@ -502,11 +499,11 @@ impl Inner {
             }
             let payload = decode_session(&row);
             let Some(payload) = payload else {
-                tracing::warn!(key = %row.key_id, session = %row.session_id, "a saved session could not be read and is dropped");
+                tracing::warn!(key = %stored.key_id, session = %stored.session_id, "a saved session could not be read and is dropped");
                 self.file_removed_session(stored);
                 continue;
             };
-            let key: SessionKey = (row.key_id.clone(), row.session_id.clone());
+            let key = session_key_of(&stored);
             // An ended session is a tombstone for reports still in flight, and none of those survive the restart. A
             // second row under the same ids is an older generation's, which a newer one replaced.
             if payload.ended || self.sessions.entries.contains_key(&key) {
@@ -523,13 +520,13 @@ impl Inner {
                     warming: Some(warming_row),
                 } = rows
                 else {
-                    tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, "a saved agent could not be read and is dropped");
+                    tracing::warn!(key = %stored.key_id, session = %stored.session_id, agent = %agent_id, "a saved agent could not be read and is dropped");
                     self.file_removed_agent(stored.clone(), agent_id);
                     continue;
                 };
                 let decoded = decode_agent(&agent_row, &warming_row, timing);
                 if decoded.is_none() {
-                    tracing::warn!(key = %row.key_id, session = %row.session_id, agent = %agent_id, "a saved agent could not be read and is dropped");
+                    tracing::warn!(key = %stored.key_id, session = %stored.session_id, agent = %agent_id, "a saved agent could not be read and is dropped");
                 }
                 agents.push((agent_row, warming_row, decoded));
             }
@@ -538,7 +535,7 @@ impl Inner {
             if !agents.iter().any(|(agent_row, _, decoded)| {
                 agent_row.agent_id == MAIN_AGENT && decoded.is_some()
             }) {
-                tracing::warn!(key = %row.key_id, session = %row.session_id, "a saved session without a readable main agent is dropped");
+                tracing::warn!(key = %stored.key_id, session = %stored.session_id, "a saved session without a readable main agent is dropped");
                 self.file_removed_session(stored);
                 continue;
             }

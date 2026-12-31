@@ -1356,12 +1356,7 @@ fn api_key_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedRow> {
 
 fn recipe_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedRow> {
     Ok(SealedRow {
-        aad: engine_state::keepalive_aad(
-            &row.get::<_, String>(0)?,
-            row.get(1)?,
-            &row.get::<_, String>(2)?,
-            &row.get::<_, String>(3)?,
-        ),
+        aad: engine_state::keepalive_aad(&SessionRowKey::read(row, 0)?, &row.get::<_, String>(3)?),
         nonce: row.get(4)?,
         sealed: row.get(5)?,
     })
@@ -1371,11 +1366,7 @@ fn recipe_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedRow> {
 /// judge a row under a key they cannot name.
 fn facts_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedRow> {
     let key = engine_state::FactsKey {
-        session: engine_state::SessionRowKey {
-            key_id: row.get(0)?,
-            key_generation: row.get(1)?,
-            session_id: row.get(2)?,
-        },
+        session: SessionRowKey::read(row, 0)?,
         kind: row.get(3)?,
         agent_id: row.get(4)?,
     };
@@ -1700,9 +1691,11 @@ mod tests {
         store
             .save_engine_state(&EngineBatch {
                 warming_agents: vec![KeepaliveAgentRow {
-                    key_id: "desktop".into(),
-                    key_generation: 1,
-                    session_id: "s-1".into(),
+                    session: SessionRowKey {
+                        key_id: "desktop".into(),
+                        key_generation: 1,
+                        session_id: "s-1".into(),
+                    },
                     agent_id: "main".into(),
                     record_version: 1,
                     payload: "{}".into(),

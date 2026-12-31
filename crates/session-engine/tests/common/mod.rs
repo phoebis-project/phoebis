@@ -31,7 +31,7 @@ use phoebis_session_engine::{
     KeepalivePolicy, KeepaliveTiming, Lifecycle, Reason, RecipeState, RecipeView, SessionCaps,
     EVENTS_PATH,
 };
-use phoebis_store::{AccountKind, StorageKey, Store};
+use phoebis_store::{AccountKind, SessionRowKey, StorageKey, Store};
 use serde_json::{json, Value};
 use tokio::sync::broadcast;
 // Re-exported for every test binary that shares this rig; only some of them, this one included, reach for all
@@ -1262,17 +1262,17 @@ pub fn lifecycle_under(
 /// holds would compare `null` with `null`.
 pub fn saved_of(store: &Store, session_id: &str, agent: &str) -> Option<serde_json::Value> {
     let state = store.load_engine_state().unwrap();
-    let held = |key_id: &str, session: &str, agent_id: &str| {
-        key_id == "desktop" && session == session_id && agent_id == agent
+    let held = |session: &SessionRowKey, agent_id: &str| {
+        session.key_id == "desktop" && session.session_id == session_id && agent_id == agent
     };
     let companion = state
         .agents
         .into_iter()
-        .find(|row| held(&row.key_id, &row.session_id, &row.agent_id));
+        .find(|row| held(&row.session, &row.agent_id));
     let warming = state
         .warming_agents
         .into_iter()
-        .find(|row| held(&row.key_id, &row.session_id, &row.agent_id));
+        .find(|row| held(&row.session, &row.agent_id));
     match (companion, warming) {
         (None, None) => None,
         (Some(_), None) => panic!("keepalive_agents holds no row of {agent} on {session_id}"),

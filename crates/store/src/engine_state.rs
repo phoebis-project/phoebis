@@ -85,45 +85,21 @@ pub struct StoredFacts {
 /// One session row: its identity, and the session engine's versioned payload of the session's fields.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompanionSessionRow {
-    pub key_id: String,
-    pub key_generation: i64,
-    pub session_id: String,
+    pub session: SessionRowKey,
     pub record_version: u32,
     pub payload: String,
     pub updated_at: i64,
-}
-
-impl CompanionSessionRow {
-    pub fn session(&self) -> SessionRowKey {
-        SessionRowKey {
-            key_id: self.key_id.clone(),
-            key_generation: self.key_generation,
-            session_id: self.session_id.clone(),
-        }
-    }
 }
 
 /// One agent row of the session engine: its identity, and the session engine's versioned payload of the agent's
 /// fields. The cache warming's row of the same agent stands in `KeepaliveAgentRow`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CompanionAgentRow {
-    pub key_id: String,
-    pub key_generation: i64,
-    pub session_id: String,
+    pub session: SessionRowKey,
     pub agent_id: String,
     pub record_version: u32,
     pub payload: String,
     pub updated_at: i64,
-}
-
-impl CompanionAgentRow {
-    pub fn session(&self) -> SessionRowKey {
-        SessionRowKey {
-            key_id: self.key_id.clone(),
-            key_generation: self.key_generation,
-            session_id: self.session_id.clone(),
-        }
-    }
 }
 
 /// What a flush does with the stored recipe body: nothing (the body is as saved), clear it (the recipe ended), or
@@ -141,9 +117,7 @@ pub enum BodyWrite {
 /// answers it as `Keep`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeepaliveAgentRow {
-    pub key_id: String,
-    pub key_generation: i64,
-    pub session_id: String,
+    pub session: SessionRowKey,
     pub agent_id: String,
     pub record_version: u32,
     pub payload: String,
@@ -155,16 +129,6 @@ pub struct KeepaliveAgentRow {
     pub dispatched_ms: Option<i64>,
     pub fast: bool,
     pub updated_at: i64,
-}
-
-impl KeepaliveAgentRow {
-    pub fn session(&self) -> SessionRowKey {
-        SessionRowKey {
-            key_id: self.key_id.clone(),
-            key_generation: self.key_generation,
-            session_id: self.session_id.clone(),
-        }
-    }
 }
 
 /// One idle-age bucket of one pool on one UTC day, the day as the engine keys its counters.
@@ -230,16 +194,11 @@ fn length_prefixed(parts: &[&str]) -> String {
 /// The identity tuple as length-prefixed text, each component `<byte length>:<bytes>` in this order: `key_id`,
 /// `key_generation` in decimal, `session_id`, `agent_id`, the literal `keepalive`. `crypto::seal` takes the string as
 /// it takes the credentials' AAD.
-pub(crate) fn keepalive_aad(
-    key_id: &str,
-    key_generation: i64,
-    session_id: &str,
-    agent_id: &str,
-) -> String {
+pub(crate) fn keepalive_aad(session: &SessionRowKey, agent_id: &str) -> String {
     length_prefixed(&[
-        key_id,
-        &key_generation.to_string(),
-        session_id,
+        &session.key_id,
+        &session.key_generation.to_string(),
+        &session.session_id,
         agent_id,
         "keepalive",
     ])
@@ -279,12 +238,7 @@ impl Store {
         for row in &batch.warming_agents {
             sealed.push(match &row.body_write {
                 BodyWrite::Seal(body) => {
-                    let aad = keepalive_aad(
-                        &row.key_id,
-                        row.key_generation,
-                        &row.session_id,
-                        &row.agent_id,
-                    );
+                    let aad = keepalive_aad(&row.session, &row.agent_id);
                     let (nonce, blob) = crypto::seal(&self.key, &aad, body)?;
                     (Some(blob), Some(nonce))
                 }
@@ -374,9 +328,9 @@ impl Store {
             )?;
             for row in &batch.sessions {
                 stmt.execute(params![
-                    row.key_id,
-                    row.key_generation,
-                    row.session_id,
+                    row.session.key_id,
+                    row.session.key_generation,
+                    row.session.session_id,
                     row.record_version,
                     row.payload,
                     row.updated_at
@@ -394,9 +348,9 @@ impl Store {
             )?;
             for row in &batch.agents {
                 stmt.execute(params![
-                    row.key_id,
-                    row.key_generation,
-                    row.session_id,
+                    row.session.key_id,
+                    row.session.key_generation,
+                    row.session.session_id,
                     row.agent_id,
                     row.record_version,
                     row.payload,
@@ -420,9 +374,9 @@ impl Store {
             )?;
             for (row, (blob, nonce)) in batch.warming_agents.iter().zip(&sealed) {
                 stmt.execute(params![
-                    row.key_id,
-                    row.key_generation,
-                    row.session_id,
+                    row.session.key_id,
+                    row.session.key_generation,
+                    row.session.session_id,
                     row.agent_id,
                     row.record_version,
                     row.payload,
@@ -535,9 +489,7 @@ impl Store {
             )?
             .query_map([], |r| {
                 Ok(CompanionSessionRow {
-                    key_id: r.get(0)?,
-                    key_generation: r.get(1)?,
-                    session_id: r.get(2)?,
+                    session: SessionRowKey::read(r, 0)?,
                     record_version: r.get(3)?,
                     payload: r.get(4)?,
                     updated_at: r.get(5)?,
@@ -551,9 +503,7 @@ impl Store {
             )?
             .query_map([], |r| {
                 Ok(CompanionAgentRow {
-                    key_id: r.get(0)?,
-                    key_generation: r.get(1)?,
-                    session_id: r.get(2)?,
+                    session: SessionRowKey::read(r, 0)?,
                     agent_id: r.get(3)?,
                     record_version: r.get(4)?,
                     payload: r.get(5)?,
@@ -571,9 +521,7 @@ impl Store {
             .query_map([], |r| {
                 Ok((
                     KeepaliveAgentRow {
-                        key_id: r.get(0)?,
-                        key_generation: r.get(1)?,
-                        session_id: r.get(2)?,
+                        session: SessionRowKey::read(r, 0)?,
                         agent_id: r.get(3)?,
                         record_version: r.get(4)?,
                         payload: r.get(5)?,
@@ -610,12 +558,7 @@ impl Store {
             .into_iter()
             .map(|(mut row, blob, nonce)| {
                 if let (Some(blob), Some(nonce)) = (blob, nonce) {
-                    let aad = keepalive_aad(
-                        &row.key_id,
-                        row.key_generation,
-                        &row.session_id,
-                        &row.agent_id,
-                    );
+                    let aad = keepalive_aad(&row.session, &row.agent_id);
                     row.body = crypto::open(&self.key, &aad, &nonce, &blob).ok();
                 }
                 row
@@ -702,9 +645,11 @@ mod tests {
     /// change of it.
     #[test]
     fn the_keepalive_aad_is_the_length_prefixed_identity_tuple() {
-        assert_eq!(
-            keepalive_aad("k", 12, "s:x", "y"),
-            "1:k2:123:s:x1:y9:keepalive"
-        );
+        let session = SessionRowKey {
+            key_id: "k".into(),
+            key_generation: 12,
+            session_id: "s:x".into(),
+        };
+        assert_eq!(keepalive_aad(&session, "y"), "1:k2:123:s:x1:y9:keepalive");
     }
 }

@@ -564,9 +564,7 @@ pub(crate) fn agent_row(
         _ => BodyWrite::Keep,
     };
     let row = KeepaliveAgentRow {
-        key_id: key.key_id.clone(),
-        key_generation: key.key_generation,
-        session_id: key.session_id.clone(),
+        session: key.clone(),
         agent_id: agent.id.clone(),
         record_version: WARMING_RECORD_VERSION,
         payload: serde_json::to_string(&PersistedWarming::of(warming))?,

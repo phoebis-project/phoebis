@@ -51,22 +51,12 @@ fn saved_agents(r: &Rig) -> Vec<KeepaliveAgentRow> {
         state
             .agents
             .iter()
-            .map(|row| (
-                &row.key_id,
-                row.key_generation,
-                &row.session_id,
-                &row.agent_id
-            ))
+            .map(|row| (&row.session, &row.agent_id))
             .collect::<Vec<_>>(),
         state
             .warming_agents
             .iter()
-            .map(|row| (
-                &row.key_id,
-                row.key_generation,
-                &row.session_id,
-                &row.agent_id
-            ))
+            .map(|row| (&row.session, &row.agent_id))
             .collect::<Vec<_>>(),
         "each saved agent has its row of the session engine and its row of the warming"
     );
@@ -496,7 +486,7 @@ async fn an_ended_session_and_an_expired_recipe_are_dropped_at_the_load_under_ex
     assert_eq!(
         saved_sessions(&r)
             .iter()
-            .map(|s| s.session_id.as_str())
+            .map(|s| s.session.session_id.as_str())
             .collect::<Vec<_>>(),
         vec!["session"],
         "the ended session's row is gone"
@@ -505,7 +495,7 @@ async fn an_ended_session_and_an_expired_recipe_are_dropped_at_the_load_under_ex
     assert_eq!(
         agents
             .iter()
-            .map(|a| (a.session_id.as_str(), a.body.is_some(), a.body_size))
+            .map(|a| (a.session.session_id.as_str(), a.body.is_some(), a.body_size))
             .collect::<Vec<_>>(),
         vec![("session", false, 0)],
         "the ended session's agent is gone and the expired recipe's prompt with it"
@@ -1203,7 +1193,7 @@ async fn the_shutdown_quiesces_drains_saves_and_then_clears() {
     assert_eq!(
         saved_sessions(&r)
             .iter()
-            .map(|s| s.session_id.as_str())
+            .map(|s| s.session.session_id.as_str())
             .collect::<Vec<_>>(),
         vec!["session"]
     );
@@ -1520,15 +1510,11 @@ async fn a_flush_failure_keeps_the_rows_dirty_with_their_revisions_and_the_next_
 
 /// The rig's session as the registry keys its stored sets, read off its saved row.
 fn rig_session(r: &Rig) -> SessionRowKey {
-    let row = saved_sessions(r)
+    saved_sessions(r)
         .into_iter()
-        .find(|row| row.session_id == "session")
-        .expect("the rig's registration is saved");
-    SessionRowKey {
-        key_id: row.key_id,
-        key_generation: row.key_generation,
-        session_id: row.session_id,
-    }
+        .find(|row| row.session.session_id == "session")
+        .expect("the rig's registration is saved")
+        .session
 }
 
 /// One stored set of `session`, read through the store and parsed as JSON, `None` where the registry holds no row of
@@ -1862,7 +1848,13 @@ async fn a_restart_under_smaller_limits_restores_the_newest_rows_and_disposes_th
     let rows = |r: &Rig| {
         saved_agents(r)
             .iter()
-            .map(|a| (a.session_id.clone(), a.agent_id.clone(), a.body.is_some()))
+            .map(|a| {
+                (
+                    a.session.session_id.clone(),
+                    a.agent_id.clone(),
+                    a.body.is_some(),
+                )
+            })
             .collect::<Vec<_>>()
     };
     let row =
@@ -1906,7 +1898,7 @@ async fn a_restart_under_smaller_limits_restores_the_newest_rows_and_disposes_th
         assert_eq!(
             saved_sessions(&r)
                 .iter()
-                .map(|s| s.session_id.as_str())
+                .map(|s| s.session.session_id.as_str())
                 .collect::<Vec<_>>(),
             vec!["newer"],
             "{limits:?}"
@@ -1996,7 +1988,7 @@ async fn a_saved_session_without_its_slot_member_holds_its_slot_where_it_carries
     r.engine.flush_persisted().await;
     let mut row = saved_sessions(&r)
         .into_iter()
-        .find(|row| row.session_id == "session")
+        .find(|row| row.session.session_id == "session")
         .expect("the rig's session row");
     let mut payload: serde_json::Value = serde_json::from_str(&row.payload).unwrap();
     payload
@@ -3816,12 +3808,14 @@ async fn a_start_under_a_new_key_generation_leaves_one_saved_row_for_the_session
     assert_eq!(
         saved_sessions(&r)
             .into_iter()
-            .map(|s| (s.session_id, s.key_generation))
+            .map(|s| (s.session.session_id, s.session.key_generation))
             .collect::<Vec<_>>(),
         vec![("session".to_string(), later)],
         "the earlier holder's row went as the later one's was written"
     );
-    assert!(saved_agents(&r).iter().all(|a| a.key_generation == later));
+    assert!(saved_agents(&r)
+        .iter()
+        .all(|a| a.session.key_generation == later));
     let second = r.restart().await;
     second.load_persisted().await;
     assert_eq!(second.stats().sessions.entries, 1);
@@ -3956,7 +3950,7 @@ async fn an_agent_whose_warming_row_is_of_an_older_version_leaves_with_its_other
             .unwrap()
             .warming_agents
             .into_iter()
-            .find(|row| row.session_id == "session" && row.agent_id == "main")
+            .find(|row| row.session.session_id == "session" && row.agent_id == "main")
             .expect("the registration's save holds main's row");
     warming.record_version = 2;
     r.h.store
@@ -3995,7 +3989,7 @@ async fn an_agent_beside_main_whose_session_engine_row_is_of_an_older_version_le
             .unwrap()
             .agents
             .into_iter()
-            .find(|row| row.session_id == "session" && row.agent_id == "sub")
+            .find(|row| row.session.session_id == "session" && row.agent_id == "sub")
             .expect("the flush saved the subagent's row");
     lifecycle.record_version = 2;
     r.h.store
@@ -4012,7 +4006,7 @@ async fn an_agent_beside_main_whose_session_engine_row_is_of_an_older_version_le
             state
                 .sessions
                 .iter()
-                .map(|row| row.session_id.as_str())
+                .map(|row| row.session.session_id.as_str())
                 .collect::<Vec<_>>(),
             state
                 .agents
@@ -4052,7 +4046,7 @@ async fn an_agent_beside_main_with_its_warming_row_alone_leaves_the_registry_and
             .unwrap()
             .warming_agents
             .into_iter()
-            .find(|row| row.session_id == "session" && row.agent_id == "main")
+            .find(|row| row.session.session_id == "session" && row.agent_id == "main")
             .expect("the registration's save holds main's row");
     // A warming row whose agent holds no row of the session engine, with a sealed prompt that leaves with it.
     r.h.store
@@ -4074,7 +4068,7 @@ async fn an_agent_beside_main_with_its_warming_row_alone_leaves_the_registry_and
             state
                 .sessions
                 .iter()
-                .map(|row| row.session_id.as_str())
+                .map(|row| row.session.session_id.as_str())
                 .collect::<Vec<_>>(),
             state
                 .agents

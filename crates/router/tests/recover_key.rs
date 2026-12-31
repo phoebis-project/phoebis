@@ -194,11 +194,17 @@ fn bundle() -> NewBundle {
     }
 }
 
-fn agent(agent_id: &str, body: Option<&[u8]>) -> KeepaliveAgentRow {
-    KeepaliveAgentRow {
+fn session() -> SessionRowKey {
+    SessionRowKey {
         key_id: "desktop".into(),
         key_generation: 1,
         session_id: "s-1".into(),
+    }
+}
+
+fn agent(agent_id: &str, body: Option<&[u8]>) -> KeepaliveAgentRow {
+    KeepaliveAgentRow {
+        session: session(),
         agent_id: agent_id.into(),
         record_version: 1,
         payload: "{}".into(),
@@ -250,9 +256,7 @@ fn seed(registry: &Path, key: &StorageKey) -> Vec<AccountRow> {
     store
         .save_engine_state(&EngineBatch {
             sessions: vec![CompanionSessionRow {
-                key_id: "desktop".into(),
-                key_generation: 1,
-                session_id: "s-1".into(),
+                session: session(),
                 record_version: 1,
                 payload: "{}".into(),
                 updated_at: 1_800_000_000_000,
@@ -1037,9 +1041,7 @@ fn a_registry_whose_only_sealed_rows_are_recipe_bodies_is_judged_by_them() {
     store
         .save_engine_state(&EngineBatch {
             sessions: vec![CompanionSessionRow {
-                key_id: "desktop".into(),
-                key_generation: 1,
-                session_id: "s-1".into(),
+                session: session(),
                 record_version: 1,
                 payload: "{}".into(),
                 updated_at: 1_800_000_000_000,

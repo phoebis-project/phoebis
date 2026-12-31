@@ -790,9 +790,11 @@ fn a_registry_stopped_behind_the_sixth_step_keeps_the_released_agent_and_loses_t
     let key = StorageKey::generate();
     let path = dir.path().join("router.sqlite");
     let agent = |agent_id: &str, payload: &str| KeepaliveAgentRow {
-        key_id: "k".into(),
-        key_generation: 1,
-        session_id: "s".into(),
+        session: SessionRowKey {
+            key_id: "k".into(),
+            key_generation: 1,
+            session_id: "s".into(),
+        },
         agent_id: agent_id.into(),
         record_version: 3,
         payload: payload.into(),

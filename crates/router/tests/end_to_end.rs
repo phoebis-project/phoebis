@@ -875,7 +875,7 @@ async fn a_shutdown_with_a_stalled_body_ends_inside_its_budget_with_the_session_
             .unwrap()
             .warming_agents
             .iter()
-            .filter(|row| row.session_id == "e2e-stalled-body" && row.body.is_some())
+            .filter(|row| row.session.session_id == "e2e-stalled-body" && row.body.is_some())
             .map(|row| row.agent_id.as_str())
             .collect::<Vec<_>>(),
         ["main"],

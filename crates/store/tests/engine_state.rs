@@ -18,9 +18,7 @@ const PROMPT: &[u8] =
 
 fn session(key_generation: i64, session_id: &str) -> CompanionSessionRow {
     CompanionSessionRow {
-        key_id: "k".into(),
-        key_generation,
-        session_id: session_id.into(),
+        session: row_key(key_generation, session_id),
         record_version: 1,
         payload: format!(r#"{{"session_id":"{session_id}"}}"#),
         updated_at: 1_000,
@@ -43,9 +41,7 @@ fn agent(
     body: Option<&[u8]>,
 ) -> KeepaliveAgentRow {
     KeepaliveAgentRow {
-        key_id: "k".into(),
-        key_generation,
-        session_id: session_id.into(),
+        session: row_key(key_generation, session_id),
         agent_id: agent_id.into(),
         record_version: 1,
         payload: format!(r#"{{"id":"{agent_id}"}}"#),
@@ -78,29 +74,11 @@ fn sorted(
     Vec<KeepaliveAgentRow>,
     Vec<IdleReturnsRow>,
 ) {
-    rows.sessions.sort_by(|a, b| {
-        (&a.key_id, a.key_generation, &a.session_id).cmp(&(
-            &b.key_id,
-            b.key_generation,
-            &b.session_id,
-        ))
-    });
-    rows.agents.sort_by(|a, b| {
-        (&a.key_id, a.key_generation, &a.session_id, &a.agent_id).cmp(&(
-            &b.key_id,
-            b.key_generation,
-            &b.session_id,
-            &b.agent_id,
-        ))
-    });
-    rows.warming_agents.sort_by(|a, b| {
-        (&a.key_id, a.key_generation, &a.session_id, &a.agent_id).cmp(&(
-            &b.key_id,
-            b.key_generation,
-            &b.session_id,
-            &b.agent_id,
-        ))
-    });
+    rows.sessions.sort_by(|a, b| a.session.cmp(&b.session));
+    rows.agents
+        .sort_by(|a, b| (&a.session, &a.agent_id).cmp(&(&b.session, &b.agent_id)));
+    rows.warming_agents
+        .sort_by(|a, b| (&a.session, &a.agent_id).cmp(&(&b.session, &b.agent_id)));
     rows.counters
         .sort_by(|a, b| (&a.pool_id, a.day, a.bucket).cmp(&(&b.pool_id, b.day, b.bucket)));
     (
@@ -149,9 +127,7 @@ fn opened(store: &Store, generation: i64, session: &str, agent: &str) -> Option<
         .unwrap()
         .warming_agents
         .into_iter()
-        .find(|row| {
-            row.key_generation == generation && row.session_id == session && row.agent_id == agent
-        })
+        .find(|row| row.session == row_key(generation, session) && row.agent_id == agent)
         .unwrap_or_else(|| panic!("no row {generation} {session} {agent}"))
         .body
 }
@@ -269,14 +245,18 @@ fn the_keepalive_rows_round_trip_and_the_body_is_sealed_at_rest() {
     assert_eq!(
         sessions
             .iter()
-            .map(|s| (s.key_generation, s.session_id.as_str()))
+            .map(|s| (s.session.key_generation, s.session.session_id.as_str()))
             .collect::<Vec<_>>(),
         vec![(1, "1:s"), (1, "s"), (11, "s")]
     );
     assert_eq!(
         agents
             .iter()
-            .map(|a| (a.key_generation, a.session_id.as_str(), a.agent_id.as_str()))
+            .map(|a| (
+                a.session.key_generation,
+                a.session.session_id.as_str(),
+                a.agent_id.as_str()
+            ))
             .collect::<Vec<_>>(),
         vec![(1, "1:s", "a"), (1, "s", "main"), (11, "s", "a")]
     );

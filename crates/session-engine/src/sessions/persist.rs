@@ -155,9 +155,7 @@ pub(crate) fn session_row(
     now: i64,
 ) -> Result<CompanionSessionRow, serde_json::Error> {
     Ok(CompanionSessionRow {
-        key_id: key.key_id.clone(),
-        key_generation: key.key_generation,
-        session_id: key.session_id.clone(),
+        session: key.clone(),
         record_version: SESSION_RECORD_VERSION,
         payload: serde_json::to_string(&PersistedSession::of(session))?,
         updated_at: now,
@@ -171,9 +169,7 @@ pub(crate) fn agent_row(
     now: i64,
 ) -> Result<CompanionAgentRow, serde_json::Error> {
     Ok(CompanionAgentRow {
-        key_id: key.key_id.clone(),
-        key_generation: key.key_generation,
-        session_id: key.session_id.clone(),
+        session: key.clone(),
         agent_id: agent.id.clone(),
         record_version: AGENT_RECORD_VERSION,
         payload: serde_json::to_string(&PersistedAgent::of(agent))?,
