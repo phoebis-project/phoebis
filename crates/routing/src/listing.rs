@@ -117,20 +117,19 @@ pub fn page(
         })
         .collect();
     let has_more = candidates.len() > limit;
-    let data: Vec<CatalogRow> = if before_id.is_some() {
-        // The cursor walks backward: the page ends just before it, so it is the last `limit` rows that
-        // precede it rather than the first.
-        let start = candidates.len().saturating_sub(limit);
-        candidates[start..]
-            .iter()
-            .map(|row| (*row).clone())
-            .collect()
+    // A `before_id` cursor walks backward: the page ends just before it, so it is the last `limit` rows that precede it
+    // rather than the first.
+    let start = if before_id.is_some() {
+        candidates.len().saturating_sub(limit)
     } else {
-        candidates[..candidates.len().min(limit)]
-            .iter()
-            .map(|row| (*row).clone())
-            .collect()
+        0
     };
+    let data: Vec<CatalogRow> = candidates
+        .into_iter()
+        .skip(start)
+        .take(limit)
+        .cloned()
+        .collect();
     Page {
         first_id: data.first().map(|row| row.id.clone()),
         last_id: data.last().map(|row| row.id.clone()),
