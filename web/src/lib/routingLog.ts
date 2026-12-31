@@ -2525,7 +2525,6 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       add('Tier', figure(deepest.ttl_ms, ttlWord));
       add('Written', time(deepest.written_at));
       add('Entries', count(d.entries));
-      add('Listed', plain('when the kind is chosen'));
       break;
     }
     case 'wind_down_started': {

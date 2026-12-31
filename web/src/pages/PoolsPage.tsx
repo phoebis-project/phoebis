@@ -2086,7 +2086,7 @@ function PoolDialog({
             <p className="dialog-group__intro">
               5-hour shedding runs a round on a member whose 5-hour window would pass the ceiling before its reset: the round marks the sessions that cover the excess, and each moves to a sibling with runway at its next request. With the slow-down on, a round fires when the time the slow-down adds passes the stretch threshold, and removes only what the slow-down cannot cover.
             </p>
-            <Field label="5-hour shedding" beside hint="Off, no round runs and nothing is marked. The slow-down and the 5-hour ceiling keep working.">
+            <Field label="5-hour shedding" beside hint="With it off, no round runs and nothing is marked. The slow-down and the 5-hour ceiling keep working.">
               <Toggle checked={form.engine.fiveHourShedding} onChange={(v) => setEngine('fiveHourShedding', v)} label="5-hour shedding" />
             </Field>
             <Expert>

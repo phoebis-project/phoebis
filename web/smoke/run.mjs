@@ -8295,7 +8295,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       ok:
         introsOf('5-hour window')[2] ===
           '5-hour shedding runs a round on a member whose 5-hour window would pass the ceiling before its reset: the round marks the sessions that cover the excess, and each moves to a sibling with runway at its next request. With the slow-down on, a round fires when the time the slow-down adds passes the stretch threshold, and removes only what the slow-down cannot cover.' &&
-        hintOf('5-hour window', '5-hour shedding') === 'Off, no round runs and nothing is marked. The slow-down and the 5-hour ceiling keep working.' &&
+        hintOf('5-hour window', '5-hour shedding') === 'With it off, no round runs and nothing is marked. The slow-down and the 5-hour ceiling keep working.' &&
         shedSwitch()?.getAttribute('aria-checked') === 'true' &&
         shedSwitch()?.closest('.field')?.className === migrate?.closest('.field')?.className &&
         migrate?.closest('.field')?.classList.contains('field--beside') === true &&
@@ -20458,7 +20458,7 @@ await forView('/routing-log', async () => {
       slow_down_ended: ['Lasted', 'Slowest', 'Held', 'Effect'],
       slow_down_started: ['Speed', 'Stretch', 'Demand', 'Reset', 'Effect'],
       stream_interrupted: ['Request', 'Code', 'Text', 'Bytes relayed', 'Upstream request', 'Attempt'],
-      warm_prefix_expired: ['Boundary', 'Depth', 'Size', 'Tier', 'Written', 'Entries', 'Listed'],
+      warm_prefix_expired: ['Boundary', 'Depth', 'Size', 'Tier', 'Written', 'Entries'],
       wind_down_started: ['Subscription ends', 'Wind-down', 'Effect', 'Cold pins', 'End from'],
       window_cleared: ['Window', 'Before', 'After', 'Reset', 'Read from'],
       window_dropped: ['Window', 'Before', 'After', 'Reset'],

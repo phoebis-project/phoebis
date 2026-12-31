@@ -739,7 +739,7 @@ The 5-hour shedding part opens in every view on "5-hour shedding runs a round on
 the ceiling before its reset: the round marks the sessions that cover the excess, and each moves to a sibling with
 runway at its next request. With the slow-down on, a round fires when the time the slow-down adds passes the stretch
 threshold, and removes only what the slow-down cannot cover." Its first field, in every view, is the `5-hour shedding`
-toggle, which sets the pool's `five_hour_shedding`, with the hint "Off, no round runs and nothing is marked. The
+toggle, which sets the pool's `five_hour_shedding`, with the hint "With it off, no round runs and nothing is marked. The
 slow-down and the 5-hour ceiling keep working." With it off no round runs and the part's other fields stay editable. The
 expert view adds the preset (Balanced, the default, Fast, Conservative or Custom, the first three filling the cap, the
 burn average under Burn and the dwell and leaving the switch as it is, Custom opening the three to an edit with the hint
