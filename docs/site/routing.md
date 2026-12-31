@@ -1142,15 +1142,15 @@ that a fallback credit token hands to the account that issued the token leaves t
 failover's landing, which reads no pin, leaves that prefix out of its body's write too, and so does each placement that
 replaces a live pin released off its account or left behind by its pool, the hand-off that a fallback credit token makes
 off an account past its subscription end among them, while a fresh session's placement and the placement of an agent
-whose pin expired for idleness or was released at a client error price their whole body. A shedding round reads each pin
-other than its request's own, and the Sessions route each pin, by the one static boundary that the pin names, the end of
-its static prefix, so they subtract only at a destination that holds the pin's whole static prefix. A move that a helper
-call fires reads its session's pin the same way, by the boundary and the cache lane that the pin names. The router keeps
-these boundaries in memory, so after a restart a move prices the whole prompt until new answers report them. The
-shedding round reads each pin's move at the destination its gate finds for the pin: it orders its pins by that rewrite
-plus the thinking the move drops, counted at the weight of output, and prices a warm pin's move at both shares and a
-cold pin's at the dropped thinking's share, while the `rewrite` of a planned move in the round's record reads the write
-alone.
+whose pin expired for idleness, was released at a client error or was taken by a failover that landed it on no account
+within a minute price their whole body. A shedding round reads each pin other than its request's own, and the Sessions
+route each pin, by the one static boundary that the pin names, the end of its static prefix, so they subtract only at a
+destination that holds the pin's whole static prefix. A move that a helper call fires reads its session's pin the same
+way, by the boundary and the cache lane that the pin names. The router keeps these boundaries in memory, so after a
+restart a move prices the whole prompt until new answers report them. The shedding round reads each pin's move at the
+destination its gate finds for the pin: it orders its pins by that rewrite plus the thinking the move drops, counted at
+the weight of output, and prices a warm pin's move at both shares and a cold pin's at the dropped thinking's share,
+while the `rewrite` of a planned move in the round's record reads the write alone.
 
 ### Slow-down
 
