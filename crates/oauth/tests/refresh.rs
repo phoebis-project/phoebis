@@ -1287,7 +1287,8 @@ async fn a_refresh_still_running_at_shutdown_is_drained_and_commits_with_no_pend
     })
     .await;
     caller.abort();
-    tokio::join!(mgr.drain(), async { up.release() });
+    let drain = mgr.drain_within(std::time::Duration::from_secs(60));
+    tokio::join!(drain, async { up.release() });
     assert_eq!(
         store
             .credentials("a")
@@ -1334,7 +1335,7 @@ async fn a_refresh_requested_after_the_drain_began_starts_nothing_and_is_refused
             },
         )
         .unwrap();
-    mgr.drain().await;
+    mgr.drain_within(std::time::Duration::from_secs(60)).await;
     assert!(matches!(
         mgr.acquire("a").await,
         Err(AcquireError::ShuttingDown)
@@ -1361,7 +1362,7 @@ async fn a_forced_refresh_asked_after_the_drain_began_is_refused_at_once() {
         .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
         .unwrap();
     let row = store.account("a").unwrap().unwrap();
-    mgr.drain().await;
+    mgr.drain_within(std::time::Duration::from_secs(60)).await;
     let answer = tokio::time::timeout(std::time::Duration::from_secs(5), mgr.refresh_now(&row, 1))
         .await
         .expect("the call ended inside its bound");

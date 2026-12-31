@@ -365,7 +365,7 @@ struct Inner {
     bundles: Mutex<HashMap<String, CacheSlot>>,
     clock: Clock,
     control: Arc<ControlClient>,
-    /// Set by `drain` under the `inflight` lock, so no refresh starts outside the set it waits for.
+    /// Set by `drain_within` under the `inflight` lock, so no refresh starts outside the set it waits for.
     closing: AtomicBool,
     inflight: Mutex<HashMap<String, RefreshFuture>>,
     not_before: Mutex<HashMap<String, (Backoff, Armed)>>,
@@ -706,15 +706,11 @@ impl CredentialManager {
         &self.inner.store
     }
 
-    /// Closes the manager to new refreshes and awaits every in-flight one up to `REFRESH_TIMEOUT`, the longest a
-    /// refresh's token request may take; one still running then keeps its pending row, its mark at the next start
-    /// and its log line, as an unjoined refresh does. The flag is set under the `inflight` lock before the set is
-    /// taken, so a caller that asks afterwards joins a refresh in the set or is refused with `ShuttingDown`.
-    pub async fn drain(&self) {
-        self.drain_within(REFRESH_TIMEOUT).await;
-    }
-
-    /// `drain` bounded by the shorter of `within` and `REFRESH_TIMEOUT`, for a shutdown whose budget has less left.
+    /// Closes the manager to new refreshes and awaits every in-flight one up to the shorter of `within`, what the
+    /// shutdown's budget has left, and `REFRESH_TIMEOUT`, the longest a refresh's token request may take. One still
+    /// running then keeps its pending row, its mark at the next start and its log line, as an unjoined refresh does.
+    /// The flag is set under the `inflight` lock before the set is taken, so a caller that asks afterwards joins a
+    /// refresh in the set or is refused with `ShuttingDown`.
     pub async fn drain_within(&self, within: Duration) {
         let mut running: FuturesUnordered<RefreshFuture> = {
             let inflight = self.inner.inflight.lock().expect(LOCK_POISONED);
