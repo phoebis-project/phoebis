@@ -204,16 +204,11 @@ struct Ends {
 
 #[derive(Clone)]
 pub struct Ledger {
-    db: Arc<LedgerDb>,
-    stats: Arc<LedgerStats>,
+    /// The writer's own handles, so a catalog listing is weighed against the cost model that a landing is priced with,
+    /// and a replay's deadline is read on the writer's clock.
+    handles: Handles,
     /// The counters of the bus subscriber that assembles the records the writer takes.
     assembler: Arc<SubscriberStats>,
-    /// The cost model the writer prices with, so a catalog listing is weighed against the same model a landing is.
-    tables: Arc<PlanTables>,
-    /// The router whose snapshot a catalog change reads the listing account's kind and seat flag from.
-    router: RouterHandle,
-    unpriced: Unpriced,
-    metrics: Arc<Metrics>,
     tx: mpsc::Sender<Record>,
     /// Flipped by `shutdown`; the writer closes its receiver on it, so no clone of the handle can keep the
     /// channel open past the drain.
@@ -227,19 +222,17 @@ pub struct Ledger {
     tasks: Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     /// The writer's control channel: a replay asks for the writer's own turn through it.
     control: mpsc::Sender<ReplayParked>,
-    /// The writer's clock, which a replay's deadline is read on.
-    clock: Clock,
     /// The days a request row is kept, as the configuration set them at the start.
     retention_days: u32,
 }
 
 impl Ledger {
     pub fn db(&self) -> &Arc<LedgerDb> {
-        &self.db
+        &self.handles.db
     }
 
     pub fn stats(&self) -> Arc<LedgerStats> {
-        self.stats.clone()
+        self.handles.stats.clone()
     }
 
     /// The days a request row is kept, 0 for no limit: a window whose first reading is older finds no requests to
@@ -253,8 +246,8 @@ impl Ledger {
     /// force at `at` weighs, or that a later landing found weighted, reads with no `since` and no requests, a clear the
     /// read writes into the set. Empty at each start.
     pub fn unpriced_served(&self, at: i64) -> Vec<UnpricedModel> {
-        let costs = self.tables.revisions.in_force(at);
-        let mut served = self.unpriced.lock().expect(UNPRICED_POISONED);
+        let costs = self.handles.tables.revisions.in_force(at);
+        let mut served = self.handles.unpriced.lock().expect(UNPRICED_POISONED);
         // Written into the set rather than answered on a copy, so the model's next run starts at its own listing or
         // landing instead of taking up the date and the count of the run this read ended. A caller takes its clock
         // ahead of an awaited read, so the instant can be older than a run a landing opened meanwhile, and the revision
@@ -271,13 +264,13 @@ impl Ledger {
     /// nothing for on the 7-day window, with `at` as its `since` and no request. An entry that already counts
     /// requests keeps its `since` and its count, and a weighted model enters nothing.
     fn note_listed(&self, added: &[String], at: i64) {
-        let costs = self.tables.revisions.in_force(at);
+        let costs = self.handles.tables.revisions.in_force(at);
         let models: Vec<&str> = added
             .iter()
             .filter(|listed| unweighted(costs, listed))
             .map(|listed| phoebis_routing::listing::undated_id(listed))
             .collect();
-        let mut served = self.unpriced.lock().expect(UNPRICED_POISONED);
+        let mut served = self.handles.unpriced.lock().expect(UNPRICED_POISONED);
         for model in models {
             // A standing run keeps its date and its count, and a cleared entry starts a new run at the listing.
             open_run(&mut served, model, at);
@@ -289,7 +282,7 @@ impl Ledger {
     /// `catalog_changed` row is recorded either way. An account the routing snapshot does not hold passes no kind and
     /// `false`, which reads as plan funding.
     pub fn on_catalog_change(&self, change: &CatalogChange) {
-        let snapshot = self.router.snapshot();
+        let snapshot = self.handles.router.snapshot();
         let account_kind = snapshot
             .account(&change.account_id)
             .map(|account| account.kind);
@@ -304,18 +297,18 @@ impl Ledger {
     }
 
     pub fn dropped(&self) -> u64 {
-        self.stats.dropped.load(Ordering::Relaxed)
+        self.handles.stats.dropped.load(Ordering::Relaxed)
     }
 
     /// Whether the ledger is degraded: from a failed batch until a batch lands and the spend refresh after it reads
     /// the rows. The writer sets it; the system page, the metrics and the attention reader read it.
     pub fn degraded(&self) -> bool {
-        self.stats.degraded.load(Ordering::Relaxed)
+        self.handles.stats.degraded.load(Ordering::Relaxed)
     }
 
     /// Priced records parked since start, for the metrics; the system page counts the table's rows instead.
     pub fn parked_priced(&self) -> u64 {
-        self.stats.parked_priced.load(Ordering::Relaxed)
+        self.handles.stats.parked_priced.load(Ordering::Relaxed)
     }
 
     /// Whether the writer still takes records and the bus subscriber that assembles them has not panicked: false once
@@ -342,7 +335,10 @@ impl Ledger {
     pub fn admission(&self) -> Admission {
         let behind = self.behind();
         if behind {
-            self.stats.behind_refusals.fetch_add(1, Ordering::Relaxed);
+            self.handles
+                .stats
+                .behind_refusals
+                .fetch_add(1, Ordering::Relaxed);
         }
         Admission { behind }
     }
@@ -368,7 +364,7 @@ impl Ledger {
             Ok(()) => {}
             Err(mpsc::error::TrySendError::Full(record))
             | Err(mpsc::error::TrySendError::Closed(record)) => {
-                count_drop(&self.stats, &self.metrics, table_of(&record));
+                self.handles.count_drop(table_of(&record));
             }
         }
     }
@@ -378,7 +374,7 @@ impl Ledger {
     /// offered to a full or closed channel.
     pub async fn record_request(&self, record: Record) {
         if let Err(mpsc::error::SendError(record)) = self.tx.send(record).await {
-            count_drop(&self.stats, &self.metrics, table_of(&record));
+            self.handles.count_drop(table_of(&record));
         }
     }
 
@@ -395,7 +391,7 @@ impl Ledger {
     /// answers the landing's result, past the bound included (the reply arm of the `select!` reads first, `biased`, so
     /// a ready answer is never thrown away).
     pub async fn replay_parked(&self, now: i64, bound: Duration) -> Result<Replayed, LedgerError> {
-        let deadline = (self.clock)() + bound.as_millis() as i64;
+        let deadline = (self.handles.clock)() + bound.as_millis() as i64;
         let claimed = Arc::new(AtomicBool::new(false));
         let (reply, mut answer) = oneshot::channel();
         let message = ReplayParked {
@@ -408,12 +404,12 @@ impl Ledger {
             biased;
             sent = self.control.send(message) => sent.map_err(|_| LedgerGone)?,
             // The message is dropped with the send, so no writer turn can run it.
-            () = sleep_until(Some(deadline), &self.clock) => return Err(LedgerError::WriterHeld),
+            () = sleep_until(Some(deadline), &self.handles.clock) => return Err(LedgerError::WriterHeld),
         }
         tokio::select! {
             biased;
             answered = &mut answer => return answered.map_err(|_| LedgerGone)?,
-            () = sleep_until(Some(deadline), &self.clock) => {}
+            () = sleep_until(Some(deadline), &self.handles.clock) => {}
         }
         if claimed
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
@@ -448,7 +444,7 @@ impl Ledger {
         // ended already takes no signal, and the panic hook has logged a panic of it, so neither answer adds anything.
         let _ = mirror_stop.send(());
         let _ = mirror.await;
-        self.db.stop_retention();
+        self.handles.db.stop_retention();
         let _ = self.stop.send(true);
         let drained = done.await.map_err(|_| LedgerGone);
         // The task's blocking units answer a panic as an error, which the task logs, so the join has none to add.
@@ -471,25 +467,27 @@ pub fn spawn(
 ) -> Ledger {
     let (tx, rx) = mpsc::channel(CHANNEL_DEPTH);
     let (control, control_rx) = mpsc::channel::<ReplayParked>(1);
-    let stats = Arc::new(LedgerStats::default());
-    let unpriced = Unpriced::default();
+    let handles = Handles {
+        clock: clock.clone(),
+        db,
+        metrics,
+        pricing,
+        router: router.clone(),
+        stats: Arc::default(),
+        tables,
+        unpriced: Unpriced::default(),
+    };
     let (done_tx, done_rx) = oneshot::channel();
     let (stop, stopped) = watch::channel(false);
     let subscriber = bus.subscribe("ledger", Delivery::Durable);
     let ledger = Ledger {
-        db: db.clone(),
-        stats: stats.clone(),
+        handles: handles.clone(),
         assembler: subscriber.stats.clone(),
-        tables: tables.clone(),
-        router: router.clone(),
-        unpriced: unpriced.clone(),
-        metrics: metrics.clone(),
         tx,
         stop: Arc::new(stop),
         ends: Arc::new(std::sync::Mutex::new(None)),
         tasks: Arc::new(std::sync::Mutex::new(Vec::new())),
         control,
-        clock: clock.clone(),
         retention_days: config.retention_days,
     };
     let purge_store = store.clone();
@@ -510,8 +508,8 @@ pub fn spawn(
     let mirror = spawn_event_mirror(
         ledger.clone(),
         store,
-        router.clone(),
-        clock.clone(),
+        router,
+        clock,
         config.event_poll,
         config.mirror_baseline.take(),
         mirror_stopped,
@@ -522,16 +520,6 @@ pub fn spawn(
     let assembler = spawn_subscriber(subscriber, move |subscriber| {
         assemble(subscriber, assembling, expire_interval, assembler_stop)
     });
-    let handles = Handles {
-        clock,
-        db: db.clone(),
-        metrics,
-        pricing,
-        router,
-        stats,
-        tables,
-        unpriced,
-    };
     // The purge has its own task and connection so a pass never takes the writer's lock or turn: the cut runs
     // in slices, so a write waits behind one slice at most and never on a whole day's deletion.
     let purging = handles.clone();
@@ -637,7 +625,7 @@ async fn assemble(
     expire_interval: Duration,
     mut stopped: watch::Receiver<bool>,
 ) {
-    let mut assembler = Assembler::new(ledger.clock.clone());
+    let mut assembler = Assembler::new(ledger.handles.clock.clone());
     let mut expire = tokio::time::interval(expire_interval);
     expire.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -647,11 +635,11 @@ async fn assemble(
                 None => break,
             },
             _ = expire.tick() => {
-                let now = (ledger.clock)();
+                let now = (ledger.handles.clock)();
                 for id in assembler.expire(now) {
                     // The ledger names it so the system page's gap list has a row for it rather than a count
                     // with nothing behind it.
-                    count_drop(&ledger.stats, &ledger.metrics, "requests");
+                    ledger.handles.count_drop("requests");
                     ledger.record(crate::assemble::gap(&id, "expired", now));
                 }
             }
@@ -929,7 +917,7 @@ enum Retry {
     Stopped(Held),
 }
 
-/// What the writer, its spend refresh and its landing passes read and report through, built once in `spawn`.
+/// What `Ledger`, the writer, its spend refresh and its landing passes read and report through, built once in `spawn`.
 #[derive(Clone)]
 struct Handles {
     clock: Clock,
@@ -1625,11 +1613,6 @@ fn priced_attempts(batch: &[Record]) -> Vec<PricedAttempt> {
         .collect()
 }
 
-fn count_drop(stats: &LedgerStats, metrics: &Metrics, table: &'static str) {
-    stats.dropped.fetch_add(1, Ordering::Relaxed);
-    metrics.observe_drop(table);
-}
-
 fn table_of(record: &Record) -> &'static str {
     match record {
         Record::CacheMap(_) => "cache_map",
@@ -1682,7 +1665,8 @@ fn insert_feature_call_in(
 
 impl Handles {
     fn count_drop(&self, table: &'static str) {
-        count_drop(&self.stats, &self.metrics, table);
+        self.stats.dropped.fetch_add(1, Ordering::Relaxed);
+        self.metrics.observe_drop(table);
     }
 
     /// One transaction over `range` of the batch on a blocking thread. A transaction that fails rolls back and leaves
@@ -2124,19 +2108,22 @@ mod tests {
         .unwrap();
         let (db, dir) = crate::db::open_temp();
         let ledger = Ledger {
-            db: Arc::new(db),
-            stats: Arc::new(LedgerStats::default()),
+            handles: Handles {
+                clock: Arc::new(|| 0),
+                db: Arc::new(db),
+                metrics: Arc::new(Metrics::new()),
+                pricing: Arc::new(Pricing::new(PriceRevisions::shipped())),
+                router,
+                stats: Arc::new(LedgerStats::default()),
+                tables: Arc::new(PlanTables::shipped()),
+                unpriced: Unpriced::default(),
+            },
             assembler: Arc::default(),
-            tables: Arc::new(PlanTables::shipped()),
-            router,
-            unpriced: Unpriced::default(),
-            metrics: Arc::new(Metrics::new()),
             tx,
             stop: Arc::new(stop),
             ends: Arc::new(std::sync::Mutex::new(None)),
             tasks: Arc::new(std::sync::Mutex::new(Vec::new())),
             control: mpsc::channel::<ReplayParked>(1).0,
-            clock: Arc::new(|| 0),
             retention_days: LedgerConfig::default().retention_days,
         };
         (ledger, rx, dir)
