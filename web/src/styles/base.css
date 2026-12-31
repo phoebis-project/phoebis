@@ -61,6 +61,7 @@ button {
 
 .pager__nav button[aria-disabled='true'],
 button.btn[aria-disabled='true'],
+button.dialog__close[aria-disabled='true'],
 button.pill[aria-disabled='true'],
 button:disabled {
   cursor: not-allowed;

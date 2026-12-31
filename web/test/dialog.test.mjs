@@ -241,6 +241,34 @@ test('a dialog the browser closed shows again while its owner keeps it open, and
   assert.equal(forcedClose(true).hasAttribute('open'), false, 'the owner that closed it keeps it closed');
 });
 
+test('a dialog whose write is out takes no way out, and closes once the answer landed', () => {
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  roots.push(root);
+  const closes = { count: 0 };
+  const onClose = () => {
+    closes.count += 1;
+  };
+  const render = (busy) => act(() => root.render(h(Dialog, { busy, onClose, open: true, title: 'Edit', unsaved: true }, 'body')));
+  render(true);
+  const element = container.querySelector('dialog');
+  const close = element.querySelector('.dialog__close');
+  act(() => close.click());
+  assert.equal(closes.count, 0, 'the X closes nothing');
+  cancel(element, true);
+  assert.equal(closes.count, 0, 'an Escape closes nothing');
+  cancel(element, false);
+  act(() => element.close());
+  assert.equal(closes.count, 0, 'an Escape that the browser carries out itself leaves the owner alone');
+  assert.equal(element.hasAttribute('open'), true, 'and the element shows again');
+  clickOn(element);
+  assert.equal(closes.count, 0, 'a click beside the dialog closes nothing');
+  assert.ok(question() === null, 'no way out asks to discard what is being written');
+  render(false);
+  act(() => close.click());
+  assert.equal(closes.count, 1, 'the X closes the dialog behind the answer');
+});
+
 test('an Escape on the question keeps editing', () => {
   const { closes, element } = dialog(true);
   clickOn(element);

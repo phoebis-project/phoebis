@@ -650,15 +650,16 @@ function stackModal(el: HTMLDialogElement, open: boolean): void {
 
 /**
  * The outside path of a modal dialog: a backdrop click or the Escape key's `cancel`. While `unsaved` holds, both
- * ask before closing. The X button and a footer's Cancel never pass through here. The element follows `open`, and an
- * element the browser closed by force while `open` still holds shows again.
+ * ask before closing, and while `busy` holds, neither asks nor closes. The X button and a footer's Cancel never pass
+ * through here. The element follows `open`, and an element the browser closed by force while `open` still holds shows
+ * again.
  */
-function useModalDialog(open: boolean, onClose: () => void, unsaved: boolean) {
+function useModalDialog(open: boolean, onClose: () => void, unsaved: boolean, busy: boolean) {
   const ref = useRef<HTMLDialogElement>(null);
   const [asking, setAsking] = useState(false);
-  // The latest `onClose`, `open` and `unsaved` in one stable ref, so the `cancel` and `close` listeners are attached
-  // once per element and never read a stale prop.
-  const latest = useLatest({ onClose, open, unsaved });
+  // The latest `busy`, `onClose`, `open` and `unsaved` in one stable ref, so the `cancel` and `close` listeners are
+  // attached once per element and never read a stale prop.
+  const latest = useLatest({ busy, onClose, open, unsaved });
   // The last control inside the dialog that took the focus: a click on the backdrop moves the focus off the control
   // before the dialog hears the click, so the active element alone would miss it.
   const lastFocused = useRef<HTMLElement | null>(null);
@@ -666,6 +667,7 @@ function useModalDialog(open: boolean, onClose: () => void, unsaved: boolean) {
   const held = useRef<HTMLElement | null>(null);
   useHold(open, 'dialog');
   const request = useCallback(() => {
+    if (latest.current.busy) return;
     if (!latest.current.unsaved) {
       latest.current.onClose();
       return;
@@ -722,9 +724,10 @@ function useModalDialog(open: boolean, onClose: () => void, unsaved: boolean) {
     if (!el) return;
     const onCancel = (e: Event) => {
       // An uncancelable cancel (Chromium's Escape without a fresh activation) closes the element whatever the
-      // listener does, so the state follows the element rather than asking over a dialog that is already gone.
+      // listener does, so the state follows the element rather than asking over a dialog that is already gone. While
+      // the dialog's write is out the state stays, and the `close` listener shows the element again.
       if (!e.cancelable) {
-        latest.current.onClose();
+        if (!latest.current.busy) latest.current.onClose();
         return;
       }
       e.preventDefault();
@@ -752,7 +755,7 @@ function useModalDialog(open: boolean, onClose: () => void, unsaved: boolean) {
 }
 
 /** A dialog's head: its title, a subtitle where one is given, and the close button. */
-function DialogHead({ onClose, subtitle, title, titleId }: { onClose: () => void; subtitle?: ReactNode; title: ReactNode; titleId: string }) {
+function DialogHead({ busy, onClose, subtitle, title, titleId }: { busy: boolean; onClose: () => void; subtitle?: ReactNode; title: ReactNode; titleId: string }) {
   return (
     <header className="dialog__head">
       <div>
@@ -761,7 +764,7 @@ function DialogHead({ onClose, subtitle, title, titleId }: { onClose: () => void
         </h2>
         {subtitle && <p className="dialog__subtitle">{subtitle}</p>}
       </div>
-      <button type="button" className="dialog__close" onClick={onClose} aria-label="Close">
+      <button type="button" className="dialog__close" aria-label="Close" {...heldWhile(busy, onClose)}>
         <IconX size={16} />
       </button>
     </header>
@@ -777,8 +780,8 @@ function DialogInner({ children }: { children: ReactNode }) {
   );
 }
 
-export function Dialog({ open, onClose, title, subtitle, children, footer, width = 560, className, unsaved = false }: { children: ReactNode; className?: string; footer?: ReactNode; onClose: () => void; open: boolean; subtitle?: ReactNode; title: ReactNode; unsaved?: boolean; width?: number }) {
-  const { onBackdrop, question, ref } = useModalDialog(open, onClose, unsaved);
+export function Dialog({ open, onClose, title, subtitle, children, footer, width = 560, className, busy = false, unsaved = false }: { /** The dialog's own write is out, and no way out closes the dialog until its answer lands. */ busy?: boolean; children: ReactNode; className?: string; footer?: ReactNode; onClose: () => void; open: boolean; subtitle?: ReactNode; title: ReactNode; unsaved?: boolean; width?: number }) {
+  const { onBackdrop, question, ref } = useModalDialog(open, onClose, unsaved, busy);
   const titleId = useId();
   // The question is a sibling, mounted only while asked: inside the element it would be read by every check that
   // reads the dialog's text, and its clicks would bubble into the dialog's own handler. The body renders only while
@@ -794,7 +797,7 @@ export function Dialog({ open, onClose, title, subtitle, children, footer, width
         onClick={onBackdrop}
       >
         <DialogInner>
-          <DialogHead onClose={onClose} subtitle={subtitle} title={title} titleId={titleId} />
+          <DialogHead busy={busy} onClose={onClose} subtitle={subtitle} title={title} titleId={titleId} />
           {open && <div className="dialog__body">{children}</div>}
           {footer && <footer className="dialog__foot">{footer}</footer>}
         </DialogInner>
@@ -942,9 +945,12 @@ export function GroupedDialog({
   initialGroup = null,
   footer,
   notice,
+  busy = false,
   unsaved = false,
   width = 1040,
 }: {
+  /** The dialog's own write is out, and no way out closes the dialog until its answer lands. */
+  busy?: boolean;
   /** The id of the group shown; the page owns it and resets it on open. */
   chosen: string;
   /** The footer's buttons, after the status line. */
@@ -974,7 +980,7 @@ export function GroupedDialog({
   unsaved?: boolean;
   width?: number;
 }) {
-  const { onBackdrop, question, ref } = useModalDialog(open, onClose, unsaved);
+  const { onBackdrop, question, ref } = useModalDialog(open, onClose, unsaved, busy);
   const titleId = useId();
   const bodyRef = useRef<HTMLDivElement>(null);
   const sections = useRef(new Map<string, HTMLElement>());
@@ -1082,7 +1088,7 @@ export function GroupedDialog({
         onClick={onBackdrop}
       >
         <DialogInner>
-          <DialogHead onClose={onClose} title={title} titleId={titleId} />
+          <DialogHead busy={busy} onClose={onClose} title={title} titleId={titleId} />
           <div className="dialog__rail-split">
             <nav className={`dialog-rail ${flat ? 'dialog-rail--flat' : ''}`} aria-label={railLabel}>
               {runs.map((run, i) => {

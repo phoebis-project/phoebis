@@ -22,7 +22,7 @@ window.HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new window.Event('close'));
 };
 after(() => window.close());
-const { AccountsPage, act, api, AppSettingsProvider, createElement: h, createMemoryRouter, createRoot, fakeClock, installClock, RouterProvider, SessionProvider, useToastQueue } = await import('./dist/ui.js');
+const { AccountsPage, act, api, ApiError, AppSettingsProvider, createElement: h, createMemoryRouter, createRoot, fakeClock, installClock, RouterProvider, SessionProvider, useToastQueue } = await import('./dist/ui.js');
 const { MockApi } = await import('./dist/api.js');
 
 // A subscription account that draws the allowance card, as the input shape the page lists. No figure of it is read.
@@ -30,7 +30,7 @@ const account = (await new MockApi().listAccounts()).find((a) => a.kind === 'oau
 assert.ok(account, 'the mock holds a subscription account that is no usage-based seat');
 
 const roots = [];
-const reads = { getAnalyticsReconciliations: api.getAnalyticsReconciliations, getAnalyticsUnusedAllowance: api.getAnalyticsUnusedAllowance, getQuotaHistory: api.getQuotaHistory, getSession: api.getSession, getSettings: api.getSettings, listAccounts: api.listAccounts };
+const reads = { completePairing: api.completePairing, confirmPairing: api.confirmPairing, getAnalyticsReconciliations: api.getAnalyticsReconciliations, getAnalyticsUnusedAllowance: api.getAnalyticsUnusedAllowance, getQuotaHistory: api.getQuotaHistory, getSession: api.getSession, getSettings: api.getSettings, listAccounts: api.listAccounts, startPairing: api.startPairing };
 beforeEach(() => {
   // A frozen clock, so the page's poll and its ticking instant arm no window timer.
   const clock = fakeClock();
@@ -121,4 +121,36 @@ test("a write of the detail's menu that the router refuses queues one failure wi
     [['failure', 'the account is not waiting on funding']],
     "the refusal shows once, as a failure in the router's words, with no failure of the route ahead of it",
   );
+});
+
+test('a confirm that is out keeps its pairing, so its refusal lands there', async () => {
+  api.getSettings = async () => ({ subscriptionCosts: { problem: null } });
+  api.listAccounts = async () => [{ ...account, label: 'studio' }];
+  api.startPairing = async () => ({ authorizeUrl: 'https://claude.ai/oauth', expiresAt: '2026-10-14T12:10:00Z', id: 'pairing', redirectUri: 'http://localhost:1/callback', state: 'state' });
+  api.completePairing = async () => ({ email: 'studio@example.com', organization: 'Studio', state: 'state' });
+  let refuse;
+  api.confirmPairing = () => new Promise((_, reject) => (refuse = reject));
+  const container = await mountDetail();
+  const dialog = () => container.querySelector('dialog[open]');
+  const press = (root, label) => act(() => [...(root?.querySelectorAll('button') ?? [])].find((b) => b.textContent?.trim() === label)?.click());
+  press(container, 'Re-pair');
+  await settled();
+  const callback = dialog()?.querySelector('input');
+  act(() => {
+    Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(callback, 'code');
+    callback.dispatchEvent(new window.Event('input', { bubbles: true }));
+  });
+  press(dialog(), 'Submit');
+  await settled();
+  press(dialog(), 'Confirm');
+  assert.ok(refuse, 'the confirm is out');
+  act(() => dialog()?.querySelector('.dialog__close')?.click());
+  press(dialog(), 'Cancel');
+  refuse(new ApiError(409, 'studio holds a credential sealed under another storage key', 'sealed_under_another_key'));
+  await settled();
+  assert.deepEqual(
+    [dialog()?.querySelector('.dialog__title')?.textContent ?? null, dialog()?.querySelector('[role="alert"]')?.textContent ?? null],
+    ['Re-pair studio', 'studio holds a credential sealed under another storage key'],
+  );
+  assert.ok([...(dialog()?.querySelectorAll('button') ?? [])].some((b) => b.textContent?.trim() === 'Disconnect'), 'Disconnect stands in the same dialog');
 });

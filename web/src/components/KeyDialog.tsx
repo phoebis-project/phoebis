@@ -478,6 +478,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
       open={open}
       onClose={onClose}
       title={existing ? `Edit ${existing.name}` : 'Create key'}
+      busy={busy}
       unsaved={!sameValues(form, opened)}
       railLabel="Key settings"
       groups={groups}
@@ -490,7 +491,7 @@ export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools
       notice={stale && <StaleRefusal message={stale} onReload={onReload} />}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" busy={busy} disabled={refusals.length > 0} onClick={() => void submit()}>

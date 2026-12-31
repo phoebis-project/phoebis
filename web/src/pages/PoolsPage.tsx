@@ -2482,6 +2482,7 @@ function PoolDialog({
         open={open}
         onClose={() => onClose(attempted)}
         title={pool ? `Edit pool ${pool.name}` : 'Create pool'}
+        busy={busy}
         // Key order is dropped on purpose: `members` is rebuilt in tick order, so a member unticked and ticked again at
         // its old priority reads as no change (`budgets` keeps an unticked member's entry, so it is not rebuilt).
         unsaved={!sameValues(form, opened)}
@@ -2509,7 +2510,7 @@ function PoolDialog({
         }
         footer={
           <>
-            <Button variant="ghost" onClick={() => onClose(attempted)}>
+            <Button variant="ghost" disabled={busy} onClick={() => onClose(attempted)}>
               Cancel
             </Button>
             <Button variant="primary" busy={busy} disabled={!valid} onClick={() => void submit()}>
@@ -2537,13 +2538,10 @@ function PoolDialog({
       />
       <Dialog
         open={moving !== null}
-        // Held while the move is out: its answer writes into whichever key's dialog is open when it lands.
-        onClose={() => {
-          if (!moveBusy) setMoving(null);
-        }}
+        onClose={() => setMoving(null)}
         title={moving ? `Move key ${moving.name}` : 'Move key'}
-        // False while the move is out, so an outside click or Escape reaches the hold above rather than a question.
-        unsaved={!moveBusy && moving !== null && moveTo !== openedMoveTo}
+        busy={moveBusy}
+        unsaved={moving !== null && moveTo !== openedMoveTo}
         subtitle="A key reaches only its own pool's members, so moving it ends its current session pins."
         width={440}
         footer={

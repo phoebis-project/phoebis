@@ -196,6 +196,11 @@ the first release, 0.1.0.
   change of a filter, the order, the page or the range. In the Feature calls section a failed auto reload draws the
   error too, until the next read answers. Under a preset range the two logs end at the last change of a filter, the
   order or the range, where those releases keep the end at the moment the view opened or Refresh last ran.
+- A dialog that adds or pairs an account, or creates or edits a guardrail, a key or a pool, stays open until the router
+  has answered its write, with Cancel disabled ([The shell](console.md#the-shell)). In the releases up to 0.5.6 it can
+  be closed while the write is out, and the answer lands in the dialog opened next. A save that lands there closes that
+  dialog and loses the edit in it, and a second key created meanwhile replaces the one display of the first key's
+  secret.
 
 ## 0.5.6
 

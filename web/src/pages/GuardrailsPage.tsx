@@ -684,6 +684,7 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
       open={open}
       onClose={onClose}
       title={existing ? `Edit guardrail ${existing.name}` : 'Create guardrail'}
+      busy={busy}
       unsaved={unsaved}
       railLabel="Guardrail settings"
       groups={groups}
@@ -695,7 +696,7 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
       notice={stale && <StaleRefusal message={stale} onReload={onClose} />}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" busy={busy} disabled={refusals.length > 0} onClick={() => void submit()}>

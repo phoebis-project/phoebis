@@ -1131,10 +1131,11 @@ function AddAccountDialog({ open, existingIds, onClose, onDone }: { existingIds:
       onClose={onClose}
       title="Add account"
       subtitle="Subscription logins share your Claude.ai quota. API keys bill per token against a Console workspace."
+      busy={busy}
       unsaved={unsaved}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button variant="primary" busy={busy} disabled={held} onClick={() => void proceed()}>
@@ -1231,7 +1232,8 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
     setOpenedFor(start);
     if (start !== null) restart('session' in start ? start.session : null);
   }
-  // The start effect's run while the dialog stays open, which the Disconnect's fresh start reads as its close guard.
+  // The start effect's run while the dialog stays open. The Disconnect's fresh start reads it, since a move to another
+  // view unmounts the dialog while the disconnect is out.
   const live = useRef({ alive: false });
   // The route consumes the session once its claim lands, so the Cancel after a confirm sends nothing, and a session the
   // claim or the transport left standing expires on its own.
@@ -1328,10 +1330,11 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
       onClose={dismiss}
       title={title}
       width={600}
+      busy={busy}
       unsaved={callback.trim() !== '' || preview !== null}
       footer={
         <>
-          <Button ref={cancelButton} variant="ghost" onClick={dismiss}>
+          <Button ref={cancelButton} variant="ghost" disabled={busy} onClick={dismiss}>
             Cancel
           </Button>
           {step === 1 ? (

@@ -25,7 +25,7 @@ window.HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new window.Event('close'));
 };
 after(() => window.close());
-const { act, api, ApiError, AppSettingsProvider, createElement: h, createMemoryRouter, createRoot, fakeClock, installClock, KeyDialog, MemoryRouter, PoolsPage, RouterProvider, SessionProvider } = await import('./dist/ui.js');
+const { act, api, ApiError, AppSettingsProvider, createElement: h, createMemoryRouter, createRoot, fakeClock, installClock, KeyDialog, MemoryRouter, PoolsPage, RouterProvider, SessionProvider, useEffect, useState } = await import('./dist/ui.js');
 const { MockApi } = await import('./dist/api.js');
 
 // The bootstrap's limit the page's settings read hands the dialogs, the test's own figure.
@@ -33,6 +33,7 @@ const LIMIT = 72;
 
 const roots = [];
 const reads = {
+  createKey: api.createKey,
   getAttention: api.getAttention,
   getKeepaliveOverview: api.getKeepaliveOverview,
   getKeyModels: api.getKeyModels,
@@ -364,6 +365,41 @@ test("a key dialog keeps a failed save's words while a field is written again un
   assert.equal(statusOf(container), 'The pool refused the key', "the override field's focus keeps the words");
   type(fieldIn(container, 'Name')?.querySelector('input'), 'Renamed key');
   assert.equal(statusOf(container), 'Every group saves together.', 'a changed name drops them');
+});
+
+/** An operator who opens the create dialog again each time it closes. */
+function CreateKeyAgain({ onCreated }) {
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (!open) setOpen(true);
+  }, [open]);
+  return h(KeyDialog, { existingIds: new Set(), onClose: () => setOpen(false), onCreated, open, pools, poolsState: 'landed' });
+}
+
+test('a create that is out keeps its dialog, so no second create goes out before the first secret shows', async () => {
+  const sent = [];
+  let answer;
+  api.createKey = (input) => {
+    sent.push(input.name);
+    return new Promise((resolve) => (answer = resolve));
+  };
+  const secrets = [];
+  const { container, draw } = mount();
+  await draw(h(CreateKeyAgain, { onCreated: (created) => secrets.push(created.secret) }));
+  const name = (value) => type(fieldIn(container, 'Name')?.querySelector('input'), value);
+  const press = (selector) => act(() => container.querySelector(`dialog[open] ${selector}`)?.click());
+  name('first');
+  press('.dialog__actions .btn--primary');
+  assert.deepEqual(sent, ['first'], 'Create sends the first key');
+  press('.dialog__close');
+  press('.dialog__actions .btn--ghost');
+  // A dialog that closed stands blank by now, and a blank one holds Create for its name.
+  name('second');
+  press('.dialog__actions .btn--primary');
+  assert.deepEqual(sent, ['first'], 'no second create goes out beside the first');
+  answer({ key: {}, secret: 'secret-of-first' });
+  await settled();
+  assert.deepEqual(secrets, ['secret-of-first'], "the first key's secret is handed on once");
 });
 
 test('an idle window set above the break-even reads a note under its field and its cost from the set value, while 0 and the other two ceilings read the cap', async () => {

@@ -90,10 +90,6 @@ export function ResetDialog({
   const block = after ?? opening?.limitResets ?? null;
   const label = account.label;
 
-  // A claim cannot be read back, so every stoppable close waits for its answer.
-  const close = () => {
-    if (!out) onClose();
-  };
   const send = async (grant: ResetGrant) => {
     setClaim('out');
     // The member the confirmation is drawn from, so the router claims for the account and the counts it shows.
@@ -122,7 +118,7 @@ export function ResetDialog({
   }, [open, page]);
 
   const cancel = (
-    <Button ref={cancelButton} variant="ghost" disabled={out} onClick={close}>
+    <Button ref={cancelButton} variant="ghost" disabled={out} onClick={onClose}>
       Cancel
     </Button>
   );
@@ -236,7 +232,7 @@ export function ResetDialog({
 
   // A dialog inside the card would join the card's text, so it lives under the body.
   return createPortal(
-    <Dialog open={open} onClose={close} title={title} width={440} className="reset-dialog" footer={foot}>
+    <Dialog open={open} onClose={onClose} title={title} busy={out} width={440} className="reset-dialog" footer={foot}>
       {stale}
       {refusal}
       {/* Mounted on the pick page too, so the region stands before a reset that clears nothing fills it. */}
