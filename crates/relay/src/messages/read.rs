@@ -154,7 +154,7 @@ fn request_coding(headers: &HeaderMap) -> Option<Encoding> {
     let mut lines = headers.get_all(CONTENT_ENCODING).iter();
     match (lines.next(), lines.next()) {
         (None, _) => Some(Encoding::Identity),
-        (Some(line), None) => request_encoding(Some(line.to_str().ok()?)).ok(),
+        (Some(line), None) => request_encoding(line.to_str().ok()?),
         (Some(_), Some(_)) => None,
     }
 }

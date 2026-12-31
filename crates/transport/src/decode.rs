@@ -45,20 +45,14 @@ pub fn encoding(head: &ResponseHead) -> Result<Encoding, TransportError> {
     })
 }
 
-/// The request side of `encoding`: the caller's `content-encoding` token, with the same refusal of an unknown
-/// one; `None` and `identity` read `Identity`. Only `gzip` is accepted beside it: the relay inflates a request
-/// body through the gzip decoder alone, so `deflate`, `br` and `zstd`, which a response may carry, are refused
-/// here as an unknown token is.
-pub fn request_encoding(value: Option<&str>) -> Result<Encoding, TransportError> {
-    let Some(raw) = value else {
-        return Ok(Encoding::Identity);
-    };
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "identity" => Ok(Encoding::Identity),
-        "gzip" => Ok(Encoding::Gzip),
-        _ => Err(TransportError::Response(format!(
-            "unsupported request content-encoding: {raw}"
-        ))),
+/// The request side of `encoding`: the coding that the caller's `content-encoding` value names, `None` for one the
+/// relay refuses. Only `gzip` is accepted beside `identity`: the relay inflates a request body through the gzip
+/// decoder alone, so `deflate`, `br` and `zstd`, which a response may carry, are refused here as an unknown token is.
+pub fn request_encoding(value: &str) -> Option<Encoding> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "identity" => Some(Encoding::Identity),
+        "gzip" => Some(Encoding::Gzip),
+        _ => None,
     }
 }
 
@@ -369,18 +363,14 @@ mod tests {
     }
 
     #[test]
-    fn a_request_with_no_coding_or_identity_reads_identity() {
-        assert_eq!(request_encoding(None).unwrap(), Encoding::Identity);
-        assert_eq!(
-            request_encoding(Some("Identity")).unwrap(),
-            Encoding::Identity
-        );
+    fn an_identity_request_coding_reads_identity_in_any_case() {
+        assert_eq!(request_encoding("Identity"), Some(Encoding::Identity));
     }
 
     #[test]
     fn a_gzip_request_coding_reads_gzip_in_any_case() {
-        assert_eq!(request_encoding(Some("gzip")).unwrap(), Encoding::Gzip);
-        assert_eq!(request_encoding(Some(" GZIP ")).unwrap(), Encoding::Gzip);
+        assert_eq!(request_encoding("gzip"), Some(Encoding::Gzip));
+        assert_eq!(request_encoding(" GZIP "), Some(Encoding::Gzip));
     }
 
     /// The response side decodes these, but a request body is inflated through the gzip decoder alone.
@@ -389,7 +379,7 @@ mod tests {
         for token in [
             "br", "compress", "deflate", "gzip, br", "x-gzip", "zstd", "",
         ] {
-            assert!(request_encoding(Some(token)).is_err(), "{token:?}");
+            assert_eq!(request_encoding(token), None, "{token:?}");
         }
     }
 
