@@ -34,7 +34,7 @@ pub struct AffinityEntry {
     /// static entry, on an entry whose writer carried no static chain, and on a row stored before the registry kept it.
     pub static_hash: Option<String>,
     /// Whether the lapse of the entry's own lifetime wrote its event. Held in memory alone: the load sets it for an
-    /// entry whose lifetime ended before the load, and a report that makes the entry warm again clears it.
+    /// entry whose lifetime ended by the load, and a report that makes the entry warm again clears it.
     pub lapse_fired: bool,
 }
 
@@ -52,7 +52,7 @@ pub struct PurgedEntry {
 impl AffinityEntry {
     /// Warm: the cache confirmed this boundary and its marker's lifetime has not run out.
     pub fn live(&self, now: i64) -> bool {
-        self.ttl_ms > 0 && now - self.written_at <= self.ttl_ms
+        self.ttl_ms > 0 && now - self.written_at < self.ttl_ms
     }
 
     /// Warm once, with its own lifetime ended by `now`.
@@ -233,7 +233,7 @@ impl StaticHold {
     /// Live while its lifetime has not passed since its report and the account carries the incarnation that wrote it,
     /// which `incarnation` reads now.
     fn live(&self, now: i64, incarnation: Option<u64>) -> bool {
-        now - self.written_at <= self.ttl_ms && incarnation == Some(self.incarnation)
+        now - self.written_at < self.ttl_ms && incarnation == Some(self.incarnation)
     }
 }
 
@@ -289,8 +289,8 @@ impl AffinityMap {
         map
     }
 
-    /// Marks each entry that was warm and whose own lifetime ended before `now`, the load's instant, as fired, so a
-    /// restart writes no second event for a lapse that the stopped build may have written.
+    /// Marks each entry that was warm and whose own lifetime ended by `now`, the load's instant, as fired, so a restart
+    /// writes no second event for a lapse that the stopped build may have written.
     pub(crate) fn mark_restored_lapses(&mut self, now: i64) {
         for entry in self.entries.values_mut().flat_map(HashMap::values_mut) {
             if entry.lifetime_ended(now) {
@@ -657,17 +657,6 @@ impl AffinityMap {
                     // Keeps the old warm deadline (written_at + ttl_ms) fixed: a link-only refresh must not revive
                     // a lapsed boundary by moving written_at forward while leaving the old full ttl_ms in place.
                     let left = (entry.written_at + entry.ttl_ms - report.now).max(0);
-                    // At the deadline's own instant the entry still reads warm, so the read above handed the purge
-                    // nothing, and a lifetime of 0 reads as never warm, so no later purge writes the lapse's event.
-                    if left == 0 && entry.live(report.now) && !entry.lapse_fired {
-                        self.lapses.push(PurgedEntry {
-                            model: model.to_string(),
-                            hash: hash.to_string(),
-                            entry: entry.clone(),
-                            cause: "ttl",
-                        });
-                        entry.lapse_fired = true;
-                    }
                     entry.ttl_ms = left;
                     entry.written_at = report.now;
                 }
@@ -1075,7 +1064,7 @@ mod tests {
             ..report("k", "a", 0)
         });
         assert!(
-            map.entry("m", "b1").unwrap().live(300_000),
+            map.entry("m", "b1").unwrap().live(299_999),
             "the report left a warm entry"
         );
         // One millisecond past the entry's five-minute lifetime. The idle TTL runs far past the entry's age, so the
@@ -1206,10 +1195,10 @@ mod tests {
         };
         confirmed.record(&confirmed_refresh);
         assert!(
-            confirmed.entry("m", "b2").unwrap().live(540_000),
+            confirmed.entry("m", "b2").unwrap().live(539_999),
             "a confirmed refresh resets the deadline from its own written_at: live to nine minutes"
         );
-        assert!(!confirmed.entry("m", "b2").unwrap().live(540_001));
+        assert!(!confirmed.entry("m", "b2").unwrap().live(540_000));
     }
 
     /// (static tier, message tier) as recorded for a request whose tiers carry the given deepest markers and whose

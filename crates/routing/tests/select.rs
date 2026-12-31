@@ -21556,7 +21556,7 @@ fn spent_move_rewrite(
 #[test]
 fn a_move_to_a_destination_that_holds_the_static_boundary_live_books_the_prompt_less_its_size() {
     let s = spent_pool();
-    // The hold lives for its one-hour lifetime and not a millisecond past it.
+    // The hold is cold at the deadline of its one-hour lifetime.
     let booked = |reported_at: i64| {
         let mut st = spent_on_a(100_000);
         st.affinity().write().unwrap().record(&static_report(
@@ -21567,7 +21567,7 @@ fn a_move_to_a_destination_that_holds_the_static_boundary_live_books_the_prompt_
         ));
         spent_move_rewrite(&mut st, &s, &["x"])
     };
-    let (live, lapsed) = (booked(T - HOUR), booked(T - HOUR - 1));
+    let (live, lapsed) = (booked(T - HOUR + 1), booked(T - HOUR));
     assert!(
         close(live[FIVE_HOUR], 0.007),
         "the write of the 70,000 tokens that b does not hold: {live:?}"

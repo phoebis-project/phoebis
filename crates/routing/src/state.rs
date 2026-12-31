@@ -2742,7 +2742,7 @@ impl RoutingState {
             .retain(|account_id, _| !snapshot.usage_based(account_id));
     }
 
-    /// Marks each restored affinity entry whose own lifetime ended before `now`, the load's instant, as fired: no
+    /// Marks each restored affinity entry whose own lifetime ended by `now`, the load's instant, as fired: no
     /// stored column says whether the stopped build wrote its event.
     pub(crate) fn mark_restored_lapses(&mut self, now: i64) {
         self.affinity

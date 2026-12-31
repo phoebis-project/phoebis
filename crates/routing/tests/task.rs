@@ -16059,7 +16059,7 @@ async fn a_link_only_report_at_the_deadlines_own_instant_keeps_the_entrys_event(
         .report(Report::Affinity(warm_report(&handle, "a", 0)))
         .await;
     next_cache_map_write(&mut events).await;
-    // The five minutes from 0 end at 300,000, where the entry still reads warm and the refresh leaves it no lifetime.
+    // The five minutes from 0 end at 300,000, where the refresh leaves the entry no lifetime.
     handle
         .report(Report::Affinity(affinity_report(&handle, "a", 300_000)))
         .await;

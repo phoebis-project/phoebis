@@ -282,6 +282,10 @@ the first release, 0.1.0.
   without warming, and that the variable has no effect under a pool's cache TTL policy. In the releases up to 0.5.6 it
   advises the variable for each pool with warming on, also for one of plan-funded accounts, where a five-minute entry
   takes 15 probes an hour against 1.11 for a one-hour entry ([The four fields](keepalive.md#the-four-fields)).
+- An affinity entry, the router's note of the account that holds a cached prefix, reads cold at the instant its marker's
+  lifetime ends ([Selection](routing.md#selection)), as a pin of the same lifetime does, where the releases up to 0.5.6
+  read it warm for that one millisecond. A request at that instant is placed by the next shallower entry or by the
+  strategy.
 
 ## 0.5.6
 
