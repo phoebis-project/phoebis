@@ -1035,13 +1035,15 @@ async fn build(
                 left.checked_sub(1)
             })
             .is_ok();
-        let resolved = authority
+        let resolved: Vec<_> = authority
             .rsplit_once(':')
             .and_then(|(_, p)| p.parse::<u16>().ok())
             .map(|p| std::net::SocketAddr::from(([127, 0, 0, 1], p)))
             .or(connector_addr.filter(|_| authority == CONNECTOR_HOST))
             .or(Some(addr))
-            .filter(|_| !fails);
+            .filter(|_| !fails)
+            .into_iter()
+            .collect();
         Box::pin(async move {
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
@@ -1088,7 +1090,7 @@ async fn build(
     trust_fake_ca(&mut catalog_cb, &catalog_up);
     let catalog_addr = catalog_up.addr();
     let catalog_resolver: phoebis_transport::control::Resolver = Arc::new(move |_: &str| {
-        Box::pin(async move { Some(catalog_addr) }) as phoebis_transport::control::ResolveFuture
+        Box::pin(async move { vec![catalog_addr] }) as phoebis_transport::control::ResolveFuture
     });
     let catalog_pool = Arc::new(phoebis_transport::pool::Pool::new(
         catalog_cb.build(),

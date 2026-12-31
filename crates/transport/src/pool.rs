@@ -63,8 +63,8 @@ impl Pool {
         if let Some(c) = reused {
             return Ok((c, true));
         }
-        let addr = address(&self.resolver, &key.host).await?;
-        connect_tls(&self.connector, &key.host, addr)
+        let addrs = address(&self.resolver, &key.host).await?;
+        connect_tls(&self.connector, &key.host, &addrs)
             .await
             .map(|c| (c, false))
     }

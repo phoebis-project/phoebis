@@ -151,7 +151,7 @@ fn manager_over(store: Arc<Store>, up: &FakeUpstream, now: Arc<AtomicI64>) -> Cr
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
     let addr = up.addr();
     let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { Some(addr) }) as ResolveFuture);
+        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
     let control = Arc::new(ControlClient::new(p, b.build(), resolver));
     let clock: phoebis_oauth::Clock = Arc::new(move || now.load(Ordering::SeqCst));
     CredentialManager::new(store, control, p, clock)
@@ -1065,7 +1065,7 @@ async fn refresh_now_for_a_row_of_an_earlier_sign_in_rotates_nothing() {
 /// A manager whose resolver never yields an address, so every refresh fails before a byte is written.
 async fn manager_without_upstream(now: Arc<AtomicI64>) -> (CredentialManager, Arc<Store>) {
     let p = claude_code_2_1_352_linux_x64();
-    let resolver: Resolver = Arc::new(|_| Box::pin(async { None }) as ResolveFuture);
+    let resolver: Resolver = Arc::new(|_| Box::pin(async { Vec::new() }) as ResolveFuture);
     let control = Arc::new(ControlClient::new(
         p,
         connector_builder(p, Plane::Control).unwrap().build(),

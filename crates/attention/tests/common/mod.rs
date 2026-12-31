@@ -332,7 +332,7 @@ pub fn usage_over(rig: &Rig, up: &FakeUpstream) -> Arc<UsageService> {
     let profile = claude_code_2_1_352_linux_x64();
     let addr = up.addr();
     let resolver: Resolver =
-        Arc::new(move |_: &str| Box::pin(async move { Some(addr) }) as ResolveFuture);
+        Arc::new(move |_: &str| Box::pin(async move { vec![addr] }) as ResolveFuture);
     let mut builder = connector_builder(profile, Plane::Control).unwrap();
     trust_extra_ca(&mut builder, up.ca_pem()).unwrap();
     let control = Arc::new(ControlClient::new(profile, builder.build(), resolver));

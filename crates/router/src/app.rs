@@ -1209,7 +1209,7 @@ fn listener_drain() -> Duration {
 fn resolver_for(upstream: &UpstreamConfig) -> Resolver {
     if let Some(addr) = upstream.resolve_override {
         // Every host goes to the one address, which is how a lab upstream stands in for the real one.
-        return Arc::new(move |_| Box::pin(async move { Some(addr) }) as ResolveFuture);
+        return Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
     }
     // The control plane and the relay ask for a name once per new connection rather than per request. The
     // port travels with the authority the caller passes in; a bare host defaults to 443.
@@ -1225,14 +1225,14 @@ fn resolver_for(upstream: &UpstreamConfig) -> Resolver {
         let (host, port) = (host.to_string(), port);
         Box::pin(async move {
             // Bounded: an unreachable resolver must not hold a request for the resolver's own timeout.
-            tokio::time::timeout(
+            let lookup = tokio::time::timeout(
                 RESOLVE_TIMEOUT,
                 tokio::net::lookup_host((host.as_str(), port)),
-            )
-            .await
-            .ok()?
-            .ok()?
-            .next()
+            );
+            match lookup.await {
+                Ok(Ok(addrs)) => addrs.collect(),
+                _ => Vec::new(),
+            }
         })
     })
 }
@@ -2072,20 +2072,18 @@ revisions:
     #[tokio::test]
     async fn the_production_resolver_honours_an_explicit_port_and_defaults_to_443() {
         let resolve = resolver_for(&UpstreamConfig::default());
-        assert_eq!(
-            resolve("127.0.0.1:8317").await.map(|a| a.port()),
-            Some(8317)
-        );
-        assert_eq!(resolve("127.0.0.1").await.map(|a| a.port()), Some(443));
-        assert_eq!(resolve("[::1]:8443").await.map(|a| a.port()), Some(8443));
-        assert_eq!(resolve("[::1]").await.map(|a| a.port()), Some(443));
+        let addr = |text: &str| text.parse::<std::net::SocketAddr>().unwrap();
+        assert_eq!(resolve("127.0.0.1:8317").await, [addr("127.0.0.1:8317")]);
+        assert_eq!(resolve("127.0.0.1").await, [addr("127.0.0.1:443")]);
+        assert_eq!(resolve("[::1]:8443").await, [addr("[::1]:8443")]);
+        assert_eq!(resolve("[::1]").await, [addr("[::1]:443")]);
         let answer = tokio::time::timeout(
             RESOLVE_TIMEOUT + Duration::from_secs(1),
             resolve("no-such-host.invalid"),
         )
         .await
         .expect("the resolver's own bound ends the lookup within RESOLVE_TIMEOUT");
-        assert!(answer.is_none());
+        assert!(answer.is_empty());
     }
 
     #[test]

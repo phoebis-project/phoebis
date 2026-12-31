@@ -62,6 +62,12 @@ the first release, 0.1.0.
   the next account and answer `503 accounts_unavailable` where each lookup fails. The `warn` line of the failed request
   reads `the upstream did not answer` and names the host in its field `failure`, where those releases write
   `the upstream host does not resolve`.
+- A new connection to the upstream tries each address that the lookup of the upstream's host answers, in the lookup's
+  order, until one takes the connection. A router on a machine with a global IPv6 address whose network refuses outgoing
+  IPv6 therefore reaches the upstream over IPv4, where the releases up to 0.5.6 try the first address alone and answer
+  `502` to each request. The bound of 10 seconds on the connect and the TLS handshake
+  ([The relay's waits](relay.md#the-relays-waits)) covers the tries together, so a first address that neither takes nor
+  refuses the connection still spends the whole bound.
 
 ## 0.5.6
 

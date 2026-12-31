@@ -12,7 +12,7 @@ use std::time::Duration;
 const HOST: &str = "api.anthropic.com";
 
 fn resolving_to(addr: SocketAddr) -> Resolver {
-    Arc::new(move |_: &str| Box::pin(async move { Some(addr) }) as ResolveFuture)
+    Arc::new(move |_: &str| Box::pin(async move { vec![addr] }) as ResolveFuture)
 }
 
 fn connector(up: &FakeUpstream) -> SslConnector {
@@ -78,7 +78,7 @@ async fn an_idle_connection_serves_a_host_that_stopped_resolving() {
     let resolver: Resolver = {
         let resolving = resolving.clone();
         Arc::new(move |_: &str| {
-            let answer = resolving.load(Ordering::SeqCst).then_some(addr);
+            let answer = Vec::from_iter(resolving.load(Ordering::SeqCst).then_some(addr));
             Box::pin(async move { answer }) as ResolveFuture
         })
     };
@@ -89,6 +89,30 @@ async fn an_idle_connection_serves_a_host_that_stopped_resolving() {
     resolving.store(false, Ordering::SeqCst);
     let (conn, reused) = pool.checkout(&key).await.unwrap();
     assert!(reused, "the idle connection served the host");
+    drop(conn);
+
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_checkout_goes_on_to_the_next_address_of_the_name() {
+    let up = FakeUpstream::start(vec![]).await;
+    let open = up.addr();
+    // Bound only to learn a free port, then dropped, so the first dial is refused rather than accepted.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let closed = listener.local_addr().unwrap();
+    drop(listener);
+    let resolver: Resolver =
+        Arc::new(move |_: &str| Box::pin(async move { vec![closed, open] }) as ResolveFuture);
+    let pool = Pool::new(connector(&up), resolver, 4, Duration::from_secs(60));
+
+    let (conn, _) = pool
+        .checkout(&PoolKey {
+            account_id: "acct".into(),
+            host: HOST.into(),
+        })
+        .await
+        .expect("the second address takes the connection");
     drop(conn);
 
     up.shutdown().await;

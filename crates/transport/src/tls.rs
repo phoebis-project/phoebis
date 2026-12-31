@@ -60,13 +60,14 @@ pub fn trust_extra_ca(builder: &mut SslConnectorBuilder, pem: &str) -> Result<()
     Ok(())
 }
 
+/// Dials `addrs` in turn, so a host whose network refuses outgoing IPv6 still gets a connection over IPv4.
 pub async fn connect_tls(
     connector: &SslConnector,
     host: &str,
-    addr: SocketAddr,
+    addrs: &[SocketAddr],
 ) -> Result<tokio_boring::SslStream<TcpStream>, TransportError> {
     let started = std::time::Instant::now();
-    let tcp = TcpStream::connect(addr).await?;
+    let tcp = TcpStream::connect(addrs).await?;
     tcp.set_nodelay(true)?;
     let dialed = std::time::Instant::now();
     let cfg = connector.configure()?;

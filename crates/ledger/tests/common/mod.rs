@@ -474,8 +474,8 @@ pub async fn harness_on_tables(
             .rsplit_once(':')
             .and_then(|(_, p)| p.parse::<u16>().ok())
             .map(|p| std::net::SocketAddr::from(([127, 0, 0, 1], p)))
-            .or(Some(addr));
-        Box::pin(async move { resolved }) as phoebis_transport::control::ResolveFuture
+            .unwrap_or(addr);
+        Box::pin(async move { vec![resolved] }) as phoebis_transport::control::ResolveFuture
     });
     let mut cb =
         phoebis_transport::connector_builder(p, phoebis_transport::Plane::Control).unwrap();

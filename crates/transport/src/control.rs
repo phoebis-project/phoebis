@@ -17,10 +17,13 @@ use crate::request::{write_request, ProgressCell, RawRequest, WriteProgress};
 use crate::response::{framing, read_final_head, read_head, BodyReader, ResponseHead};
 use crate::{connect_tls, TransportError};
 
-/// Maps a host name to an address; production resolves DNS with a bound, tests map both control hosts to a
+/// Maps a host name to its addresses. Production resolves DNS with a bound, and tests map both control hosts to a
 /// fixed loopback fake.
 pub type Resolver = Arc<dyn Fn(&str) -> ResolveFuture + Send + Sync>;
-pub type ResolveFuture = Pin<Box<dyn Future<Output = Option<SocketAddr>> + Send>>;
+
+/// The addresses in the lookup's order, which is the order of the dial. An empty list stands for a name without an
+/// address.
+pub type ResolveFuture = Pin<Box<dyn Future<Output = Vec<SocketAddr>> + Send>>;
 
 /// Bounds an answer to the buffered `send`, which carries the router's own calls. Their answers are small JSON
 /// payloads, so anything past this is a malformed or malicious upstream rather than a legitimate response.
@@ -87,12 +90,12 @@ impl ControlClient {
         host: &str,
         timeout: Duration,
     ) -> Result<(ResponseHead, Bytes), TransportError> {
-        let addr = address(&self.resolver, host)
+        let addrs = address(&self.resolver, host)
             .await
             .map_err(|error| TransportError::Unreachable(error.to_string()))?;
         // Read by the timeout arm below, which cannot see how far `send_once` got on its own.
         let progress = ProgressCell::default();
-        match tokio::time::timeout(timeout, self.send_once(req, host, addr, &progress)).await {
+        match tokio::time::timeout(timeout, self.send_once(req, host, &addrs, &progress)).await {
             Ok(result) => result,
             Err(_) if !progress.body_written() => Err(TransportError::Unreachable(format!(
                 "timed out before the request to {host} was sent"
@@ -108,14 +111,14 @@ impl ControlClient {
         &self,
         req: RawRequest,
         host: &str,
-        addr: SocketAddr,
+        addrs: &[SocketAddr],
         progress: &ProgressCell,
     ) -> Result<(ResponseHead, Bytes), TransportError> {
         // A fresh connection per call, dropped at the end of this function: the control plane makes too few
         // requests to justify pooling, and a dead pooled connection would need the same retry machinery as the
         // inference plane for no real benefit.
         let mut conn =
-            connect_tls(&self.connector, host, addr)
+            connect_tls(&self.connector, host, addrs)
                 .await
                 .map_err(|error| match error {
                     // Not a byte of the request has been written yet, so a refused connection or a rejected
@@ -193,7 +196,7 @@ impl ControlClient {
     }
 }
 
-/// One fresh connection through `connector` to the address that `resolver` gives `host`, the head as the caller built
+/// One fresh connection through `connector` to an address that `resolver` gives `host`, the head as the caller built
 /// it, and the answer with a `101` as a final head. `connect_timeout` and `head_timeout` bound what they bound in
 /// `ControlClient::send_streaming`.
 pub(crate) async fn send_upgrade(
@@ -244,10 +247,10 @@ async fn exchange(
     upgrade: bool,
 ) -> Result<(Conn, ResponseHead, BytesMut), StreamFailure> {
     let connecting = async {
-        let addr = address(resolver, host)
+        let addrs = address(resolver, host)
             .await
             .map_err(|error| StreamFailure::Unreachable(error.to_string()))?;
-        connect_tls(connector, host, addr)
+        connect_tls(connector, host, &addrs)
             .await
             .map_err(|error| StreamFailure::Unreachable(error.to_string()))
     };
@@ -282,10 +285,15 @@ async fn exchange(
     Ok((conn, head, buf))
 }
 
-pub(crate) async fn address(resolver: &Resolver, host: &str) -> Result<SocketAddr, TransportError> {
-    resolver(host)
-        .await
-        .ok_or_else(|| TransportError::Unresolved(host.to_owned()))
+pub(crate) async fn address(
+    resolver: &Resolver,
+    host: &str,
+) -> Result<Vec<SocketAddr>, TransportError> {
+    let addrs = resolver(host).await;
+    if addrs.is_empty() {
+        return Err(TransportError::Unresolved(host.to_owned()));
+    }
+    Ok(addrs)
 }
 
 fn unsent(host: &str, error: &std::io::Error) -> String {
