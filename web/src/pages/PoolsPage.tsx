@@ -1756,8 +1756,8 @@ function PoolDialog({
           <div className="cells">
             <div className="row">
               {/* A key is posted against a pool id, so there is nothing to create one on until the pool exists. A save
-                  that lands closes this dialog. A key dialog opened meanwhile would then lose its draft for a renamed
-                  pool alone, whose id differs from the slug of its name. */}
+                  that lands closes this dialog. A key dialog opened meanwhile would then lose its draft where the
+                  pool's id differs from the slug of its name, as behind a rename. */}
               <Button size="sm" icon={<IconPlus size={13} />} onClick={() => setKeyOpen(true)} disabled={!pool || busy}>
                 Create key
               </Button>
