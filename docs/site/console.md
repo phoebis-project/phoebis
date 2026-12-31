@@ -44,13 +44,17 @@ the router answers the session read with neither a session nor a 401, the screen
 ({status}).`, the status left out when no answer came at all or none within a minute, beside a "Retry" button that reads
 the session again. A session that ends while a view is open draws the login over the view with `Your session ended, so
 log in again.`, and the login returns to the view as you left it, an open form with what you typed included. A control
-that waits for its own action, such as Save or Refresh, keeps the keyboard focus until the answer lands, reads as
-unavailable through `aria-disabled` and takes no second press, so the focus stands on it behind a refused save and
-behind the login over the view. There are three exceptions. Confirm of the pairing dialog gives its place to Disconnect
-where the router refuses it over a credential sealed under another storage key, and the focus moves to Cancel. Next
-under a paged table is disabled behind a page read that fails, one that the login interrupts included, and Use reset of
-the reset dialog is disabled behind an answer that leaves the reset unusable, such as a cooldown. In both cases the
-focus falls to the page. Enter held down presses Next under a paged table, or a row's move up or move down, once.
+that waits for its own action, such as Save or Refresh on a card of the Quota view, keeps the keyboard focus until the
+answer lands, reads as unavailable through `aria-disabled` and takes no second press, so the focus stands on it behind a
+refused save and behind the login over the view. The same holds for a control that its own press can leave with nothing
+to do: First, Previous and Next under a paged table, Use reset of the reset dialog, "Edit end" of an account, and a
+row's move up and move down. Where a control leaves the page behind its press, the focus goes to the place that follows
+it: from a removed condition or rule to the next row or the Add button, from a removed guardrail to "Attach guardrail",
+from a closed label or end editor to the button that opened it, and from Submit of the pairing dialog to the identity
+that it answers. Confirm of that dialog gives its place to Disconnect where the router refuses it over a credential
+sealed under another storage key, and the focus moves to Cancel. The focus falls to the page behind the delete of a key
+or an account, Clear of a cooldown and "Replay parked records". Enter held down presses Next under a paged table, or a
+row's move up or move down, once.
 
 The sidebar reads the brand "Phoebis Router" over the views in this order: Dashboard, Quota, Accounts, Pools, Keys,
 Guardrails, Requests, Analytics, Sessions, Settings. Under them a group headed "Diagnostics" holds Routing log and

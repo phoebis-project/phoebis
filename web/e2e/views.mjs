@@ -5320,13 +5320,24 @@ async function quotaResetDialog(theme) {
   await atRest();
 }
 
-/** The control that holds the focus, by its words, with `in the dialog` behind them where an open dialog holds it. */
+/**
+ * The control that holds the focus, by its `aria-label` or else its words, with `in the dialog` behind them where an
+ * open dialog holds it.
+ */
 const focusedControl = () =>
   page.evaluate(() => {
     const active = document.activeElement;
     if (active === null || active === document.body) return 'the body';
-    return `${(active.textContent ?? '').trim()}${active.closest('dialog[open]') === null ? '' : ' in the dialog'}`;
+    return `${active.getAttribute('aria-label') ?? (active.textContent ?? '').trim()}${active.closest('dialog[open]') === null ? '' : ' in the dialog'}`;
   });
+
+/** Presses `control` by Enter and answers the control that holds the focus once the press has its answer. */
+const pressEnter = async (control) => {
+  await control.focus();
+  await page.keyboard.press('Enter');
+  await advance(1_000);
+  return focusedControl();
+};
 
 /**
  * A control of the Quota page keeps the focus while its own action is out, each pressed by Enter: the Refresh all pill
@@ -5349,15 +5360,9 @@ async function quotaPressedFocus(theme) {
     await dialog.locator(`button[data-grant="${grant}"]`).click();
     await advance(CLOCK_STEP_MS);
   };
-  const press = async (control) => {
-    await control.focus();
-    await page.keyboard.press('Enter');
-    await advance(1_000);
-    return focusedControl();
-  };
   const read = {};
   try {
-    read.refreshAll = await press(page.getByRole('button', { name: 'Refresh all', exact: true }));
+    read.refreshAll = await pressEnter(page.getByRole('button', { name: 'Refresh all', exact: true }));
     await open('primary');
     await pick('rg-primary-1');
     await use.click();
@@ -5365,11 +5370,11 @@ async function quotaPressedFocus(theme) {
     await dialog.waitFor({ state: 'detached', timeout: 5_000 });
     await open('primary');
     await pick('rg-primary-2');
-    read.refused = await press(use);
+    read.refused = await pressEnter(use);
     await dialog.locator('.dialog__foot').getByRole('button', { name: 'Cancel', exact: true }).click();
     await dialog.waitFor({ state: 'detached', timeout: 5_000 });
     await open('secondary');
-    read.thrown = await press(use);
+    read.thrown = await pressEnter(use);
   } catch (e) {
     say(`the walk stopped: ${e.message.split('\n')[0]}`);
   } finally {
@@ -7420,7 +7425,7 @@ async function requestPageWidths(theme) {
       const table = document.querySelector('.requests__table');
       const wrap = table?.closest('.table-wrap');
       const next = document.querySelector('button[aria-label="Next page"]');
-      return table && wrap ? { client: wrap.clientWidth, more: next !== null && !next.disabled, scroll: table.scrollWidth } : null;
+      return table && wrap ? { client: wrap.clientWidth, more: next !== null && next.getAttribute('aria-disabled') !== 'true', scroll: table.scrollWidth } : null;
     });
     if (read === null) {
       failures.push(`${theme} /requests: page ${n} draws no request table, so its width is not measured`);
@@ -11522,23 +11527,19 @@ async function firstReadingHint(theme) {
 }
 
 /**
- * Where the focus stands behind three writes of the Accounts page, each sent by Enter. The submit of legacy's re-pair
- * lands and leaves the focus off the Confirm drawn in its place, so a second press of Enter that comes as the answer
- * lands confirms no identity that the operator has not read. The confirm behind it, which the mock refuses since the
- * credential is sealed under another key, puts the focus on the dialog's Cancel with Disconnect drawn in Confirm's
- * place, so a second Enter deletes no credential. A repeat of the Enter held since that confirm leaves the dialog open
- * with the focus on Cancel, so the refusal stays on the screen. A pause of primary that lands puts the focus on the
- * head's button that opened the confirmation, which reads Resume by then. The walk writes to the story, so it runs
- * behind the view's shot and loads the bare view again at its end.
+ * Where the focus stands behind four writes of the Accounts page, each sent by Enter. The submit of legacy's re-pair
+ * lands and puts the focus on the identity that it answers, off the Confirm drawn in Submit's place, so a second press
+ * of Enter that comes as the answer lands confirms no identity that the operator has not read. The confirm behind it,
+ * which the mock refuses since the credential is sealed under another key, puts the focus on the dialog's Cancel with
+ * Disconnect drawn in Confirm's place, so a second Enter deletes no credential. A repeat of the Enter held since that
+ * confirm leaves the dialog open with the focus on Cancel, so the refusal stays on the screen. A label of primary that
+ * is saved closes its editor and puts the focus on the "Edit label" that opened it. A pause of primary that lands puts
+ * the focus on the head's button that opened the confirmation, which reads Resume by then. The walk writes to the
+ * story, so it runs behind the view's shot and loads the bare view again at its end.
  */
 async function accountsPressedFocus(theme) {
   const say = (what) => failures.push(`${theme} /accounts focus: ${what}`);
   const dialog = page.locator('dialog[open]');
-  const enter = async (control) => {
-    await control.focus();
-    await page.keyboard.press('Enter');
-    await advance(1_000);
-  };
   const read = {};
   try {
     await loadAtOrigin('/accounts/legacy', '.detail__head');
@@ -11547,8 +11548,7 @@ async function accountsPressedFocus(theme) {
     const authorize = (await dialog.locator('.pairing__url').textContent()) ?? '';
     const state = new URLSearchParams(authorize.split('?')[1] ?? '').get('state');
     await dialog.locator('input[placeholder^="http://localhost"]').fill(`http://localhost:54545/callback?code=abc123&state=${state}`);
-    await enter(dialog.getByRole('button', { name: 'Submit', exact: true }));
-    read.submitted = await focusedControl();
+    read.submitted = await pressEnter(dialog.getByRole('button', { name: 'Submit', exact: true }));
     await dialog.getByRole('button', { name: 'Confirm', exact: true }).focus();
     await page.keyboard.down('Enter');
     await advance(1_000);
@@ -11559,19 +11559,67 @@ async function accountsPressedFocus(theme) {
     read.held = await focusedControl();
     await page.keyboard.up('Enter');
     await loadAtOrigin('/accounts/primary', '.detail__head');
-    await enter(page.locator('.detail__actions').getByRole('button', { name: 'Pause', exact: true }));
-    await enter(dialog.getByRole('button', { name: 'Pause', exact: true }));
-    read.paused = await focusedControl();
+    await pressEnter(page.getByRole('button', { name: 'Edit label', exact: true }));
+    read.labeled = await pressEnter(page.locator('.detail__title').getByRole('button', { name: 'Save', exact: true }));
+    await pressEnter(page.locator('.detail__actions').getByRole('button', { name: 'Pause', exact: true }));
+    read.paused = await pressEnter(dialog.getByRole('button', { name: 'Pause', exact: true }));
   } catch (e) {
     say(`the walk stopped: ${e.message.split('\n')[0]}`);
   } finally {
     await loadAtOrigin('/accounts', '.detail__head');
   }
   measurements.push(`${theme} /accounts focus behind a control's own action ${JSON.stringify(read)}`);
-  if (read.submitted === 'Confirm in the dialog') say("the landed submit of legacy's re-pair left the focus on Confirm, where a second press of Enter confirms the pairing");
+  if (read.submitted !== undefined && read.submitted !== 'Identity in the dialog') say(`the landed submit of legacy's re-pair left the focus on ${read.submitted}, not on the identity that it answers`);
   if (read.sealed !== undefined && (read.sealed.disconnect !== 1 || read.sealed.focus !== 'Cancel in the dialog')) say(`the refused confirm of legacy's re-pair drew ${read.sealed.disconnect} Disconnect and left the focus on ${read.sealed.focus}, not on Cancel beside one Disconnect`);
   if (read.held !== undefined && read.held !== 'Cancel in the dialog') say(`a repeat of the Enter held on Confirm of legacy's re-pair left the focus on ${read.held}, not on Cancel in the open dialog`);
+  if (read.labeled !== undefined && read.labeled !== 'Edit label') say(`the saved label of primary left the focus on ${read.labeled}, not on Edit label`);
   if (read.paused !== undefined && read.paused !== 'Resume') say(`the pause of primary left the focus on ${read.paused}, not on the head's Resume`);
+}
+
+/**
+ * Where the focus stands on the request log behind a press that leaves its control with nothing to do. Next is pressed
+ * by Enter on the page ahead of the last one, under a filter whose list fills one page and a part of a second, and
+ * keeps the focus on the last page. The bare log loads again after.
+ */
+async function requestsPressedFocus(theme) {
+  const say = (what) => failures.push(`${theme} /requests focus: ${what}`);
+  const next = page.getByRole('button', { name: 'Next page', exact: true });
+  const read = {};
+  try {
+    await loadAtOrigin('/requests?keys=laptop&rows=50', '.requests__table .sub.mono');
+    const focus = await pressEnter(next);
+    read.next = { focus, unavailable: await next.getAttribute('aria-disabled') };
+  } catch (e) {
+    say(`the walk stopped: ${e.message.split('\n')[0]}`);
+  } finally {
+    await loadAtOrigin('/requests', '.requests__table');
+  }
+  measurements.push(`${theme} /requests focus behind a press ${JSON.stringify(read)}`);
+  if (read.next !== undefined && read.next.unavailable !== 'true') say(`Next on the second page of laptop's list reads aria-disabled ${read.next.unavailable}, not true on the last page`);
+  if (read.next !== undefined && read.next.focus !== 'Next page') say(`Next pressed onto the last page left the focus on ${read.next.focus}, not on itself`);
+}
+
+/**
+ * Remove pressed by Enter on the first of the two conditions of the story's enforced guardrail puts the focus on the
+ * subject of the condition that is left. The walk saves nothing, and the bare view loads again after.
+ */
+async function guardrailsPressedFocus(theme) {
+  const say = (what) => failures.push(`${theme} /guardrails focus: ${what}`);
+  const dialog = page.locator('dialog[open]');
+  let removed;
+  try {
+    await page.locator('tr.guardrail-row', { hasText: 'Large auxiliary requests' }).locator('.menu__trigger').click();
+    await page.getByRole('menuitem', { name: 'Edit', exact: true }).click();
+    await dialog.locator('.dialog-rail__group', { hasText: 'Conditions' }).click();
+    await advance(CLOCK_STEP_MS);
+    removed = await pressEnter(dialog.getByRole('button', { name: 'Remove condition 1', exact: true }));
+  } catch (e) {
+    say(`the walk stopped: ${e.message.split('\n')[0]}`);
+  } finally {
+    await loadAtOrigin('/guardrails', '.guardrails__table');
+  }
+  measurements.push(`${theme} /guardrails focus behind a removed condition ${JSON.stringify(removed)}`);
+  if (removed !== undefined && removed !== 'Condition 1 subject in the dialog') say(`the removed first condition left the focus on ${removed}, not on the subject of the condition that is left`);
 }
 
 /**
@@ -14720,6 +14768,7 @@ try {
       if (['/', '/accounts'].includes(view.path)) await absentSlotsPhone(theme, view.path);
       if (view.path === '/guardrails') await barRow(theme, view.path);
       if (view.path === '/guardrails') await barSortControl(theme, view.path);
+      if (view.path === '/guardrails' && mock) await guardrailsPressedFocus(theme);
       if (view.path === '/pools' && mock) await anchoredRowUnderBanner(theme, view.path);
       if (view.path === '/pools') await barSortControl(theme, view.path);
       if (view.path === '/') await topbarHeights(theme);
@@ -14758,6 +14807,7 @@ try {
       if (view.path === '/requests') await wideBodyDialog(theme);
       if (view.path === '/requests') await lateRowTint(theme);
       if (view.path === '/requests') await freshRowTint(theme, view.path);
+      if (view.path === '/requests' && mock) await requestsPressedFocus(theme);
       if (view.path === '/routing-log') await stripIdleContrast(theme);
       if (view.path === '/routing-log') await decisionCard(theme);
       // The bar's measure loads each address itself and leaves the bare log, where the Kinds list opens.

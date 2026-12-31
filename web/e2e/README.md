@@ -365,10 +365,12 @@ inside the cell and its hint's chips on a row of their own under it, each on one
 the table, at 1280 by 800 and 1440 by 900, the story's Fable request reading its figure in the Ultra week alone on the
 cost row, then its plan, and a 5-hour, a 7-day and a Fable week share in that order, and scrolled up to 600 px at 1280
 by 800 the drawer's top at or under the section bar's bottom, the scroll recorded in both passes, where a page that does
-not scroll fails the mock pass alone and the router pass's two requests can leave it too short to), the Accounts list at
-the page's end (scrolled to its end at 1280 by 800: the list's top at or under its dock, the dock, whether the list
-fills its greatest height, the list's height and greatest height, the scroll and the top recorded in both passes, where
-a list short of its greatest height or a page that does not scroll fails the mock pass alone), the Requests view's
+not scroll fails the mock pass alone and the router pass's two requests can leave it too short to), the focus behind a
+press on the request log (mock pass, after the view's shot, by Enter on Next: on Next still once it opened the last page
+of a filtered list), the Accounts list at the page's end (scrolled to its end at 1280 by 800: the list's top at or under
+its dock, the dock, whether the list fills its greatest height, the list's height and greatest height, the scroll and
+the top recorded in both passes, where a list short of its greatest height or a page that does not scroll fails the mock
+pass alone), the Requests view's
 Feature calls section (mock pass, on its first page at 1280 by 800: the table as wide as its card with Time the one
 fill, every Path cell on one line with its whole path in its title, a cut path drawn at 48 characters with the ellipsis,
 the cut paths recorded, and its pager's three buttons 32 px square with the footer one control tall), a reasons panel
@@ -420,10 +422,12 @@ end editor (its checkbox label reading Canceled in
 the type of the Ends label beside it), the hint a confirmed pairing draws in the Usage card while the first reading is
 in flight (in the mock pass, after the view's shot, read whole with its closing period against the note of the story's
 API-key account annex in type, ink, line height, margin and place), the focus behind a control's own action on the
-Accounts page (mock pass, after the view's shot, each control pressed by Enter: off the pairing dialog's Confirm behind
-a submit of `legacy`'s re-pair that lands, on its Cancel behind the refused confirm that follows, with Disconnect drawn
-in Confirm's place, on Cancel still behind a repeat of the Enter held since that confirm, and on the head's button
-behind a pause of `primary` that lands, which then reads Resume), the catalog popup and its columns (Model and
+Accounts page (mock pass, after the view's shot, each control pressed by Enter: on the identity of the pairing dialog
+behind a submit of `legacy`'s re-pair that lands, on its Cancel behind the refused confirm that follows, with Disconnect
+drawn in Confirm's place, on Cancel still behind a repeat of the Enter held since that confirm, on "Edit label" behind a
+saved label of `primary`, and on the head's button behind a pause of `primary` that lands, which then reads Resume), the
+focus behind a removed condition on the Guardrails page (mock pass, after the view's shot, by Enter on Remove of the
+first of two conditions: on the subject of the condition that is left), the catalog popup and its columns (Model and
 Name the fills), the Keys table's columns (Name, Models and Status the fills) and the badges of its fill cells
 (each ending inside its cell and cutting its own label with the ellipsis), the key dialog's claude.ai features
 group (mock pass: on the story's `laptop`, the Artifacts and Connectors selects against the Expiry select in box

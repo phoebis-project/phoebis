@@ -37,7 +37,7 @@ export function ConditionsEditor({ onChange, refusals, value }: { onChange: (c: 
   const refusalId = useId();
   const hint = useContext(FieldHint);
   // A row added by the button takes the focus on its subject, so the operator picks it straight away.
-  const { add, idOf, keys, move, remove, update } = useKeyedRows(value, onChange, blankCondition);
+  const { add, addId, idOf, keys, move, remove, update } = useKeyedRows(value, onChange, blankCondition);
 
   return (
     <div className="pattern-editor conditions-editor" role="group" aria-label="Conditions" aria-describedby={hint}>
@@ -115,7 +115,7 @@ export function ConditionsEditor({ onChange, refusals, value }: { onChange: (c: 
         </FieldHint.Provider>
       )}
       <div className="conditions-editor__foot">
-        <Button size="sm" icon={<IconPlus size={13} />} onClick={add} disabled={value.length >= MAX_CONDITIONS}>
+        <Button id={addId} size="sm" icon={<IconPlus size={13} />} onClick={add} disabled={value.length >= MAX_CONDITIONS}>
           Add condition
         </Button>
         <span className="muted">

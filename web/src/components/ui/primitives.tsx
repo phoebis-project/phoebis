@@ -129,7 +129,11 @@ export function BadgeLink({ tone = 'neutral', children, title, to }: { children:
 }
 
 type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
-  /** The button's own action is out, where `disabled` is for a condition that is no wait. */
+  /**
+   * Unavailable with the focus kept, for a button that can hold the focus as it becomes so: its action is out, its own
+   * press can leave it with nothing to do, or it takes the focus from a row that leaves while it has nothing to offer,
+   * as "Attach guardrail" does. `disabled` is for each other condition.
+   */
   busy?: boolean;
   icon?: ReactNode;
   size?: 'md' | 'sm';
@@ -143,11 +147,13 @@ const dropRepeatedEnter = (e: KeyboardEvent<HTMLButtonElement>) => {
 };
 
 /**
- * The attributes of a control that keeps the focus while its own action is out. `aria-disabled` takes the place of the
- * native `disabled`, since the browser takes the focus off a disabled control. A press that comes meanwhile would send
- * the action a second time, on a submit button through the click's default action, so the click is dropped with that
- * action. An Enter held past the answer would press whichever control has the focus by then, which can be one that
- * waits for nothing, so a repeated Enter presses nothing in either state.
+ * The attributes of a control that keeps the focus while it is unavailable: its action is out, its own press can leave
+ * it with nothing to do, or it takes the focus from a row that leaves while it has nothing to offer, as "Attach
+ * guardrail" does. `aria-disabled` takes the place of the native `disabled`, since the browser takes the focus off a
+ * disabled control. A press that comes while the action is out would send it a second time, on a submit button through
+ * the click's default action, so the click is dropped with that action. An Enter held past the answer would press
+ * whichever control has the focus by then, which can be one that waits for nothing, so a repeated Enter presses nothing
+ * in either state.
  */
 export const heldWhile = (busy: boolean, onClick: MouseEventHandler<HTMLButtonElement> | undefined) =>
   busy ? { 'aria-disabled': true, onClick: (e: ReactMouseEvent<HTMLButtonElement>) => e.preventDefault(), onKeyDown: dropRepeatedEnter } : { onClick, onKeyDown: dropRepeatedEnter };
@@ -170,8 +176,8 @@ export function RowActions({ count, index, name, noun, onMove, onRemove }: { cou
   const label = name ?? `${noun} ${index + 1}`;
   return (
     <>
-      <Button size="sm" variant="ghost" className="row-actions__up" icon={<IconChevron size={14} />} aria-label={`Move ${label} up`} disabled={index === 0} onClick={() => onMove(index, index - 1)} />
-      <Button size="sm" variant="ghost" icon={<IconChevron size={14} />} aria-label={`Move ${label} down`} disabled={index === count - 1} onClick={() => onMove(index, index + 1)} />
+      <Button size="sm" variant="ghost" className="row-actions__up" icon={<IconChevron size={14} />} aria-label={`Move ${label} up`} busy={index === 0} onClick={() => onMove(index, index - 1)} />
+      <Button size="sm" variant="ghost" icon={<IconChevron size={14} />} aria-label={`Move ${label} down`} busy={index === count - 1} onClick={() => onMove(index, index + 1)} />
       <Button size="sm" variant="ghost" icon={<IconX size={14} />} aria-label={`Remove ${label}`} onClick={() => onRemove(index)} />
     </>
   );

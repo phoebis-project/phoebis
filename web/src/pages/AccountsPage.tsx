@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, type Location, type To } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiError } from '@/api';
@@ -28,7 +28,7 @@ import { clock } from '@/lib/clock';
 import { ACCOUNTS_DIMENSIONS } from '@/lib/filterBar';
 import { fmtAbsolute, fmtCredits, fmtDate, fmtDated, fmtDayMonth, fmtDayShort, fmtDuration, fmtEndsIn, fmtInt, fmtRelative, messageOf, pct, plural, upperFirst } from '@/lib/format';
 import { accountPatchOf, advancesOwnToken, derivedId, endZoneLabel, FEATURE_LABEL, subscriptionEndFormOf, subscriptionEndRefusal, tickCanceled, type SubscriptionEndForm } from '@/lib/forms';
-import { useAsync, useLatest, useNow, useQueryFilters, type Loaded } from '@/lib/hooks';
+import { useAsync, useHandOn, useLatest, useNow, useQueryFilters, type Loaded } from '@/lib/hooks';
 import { byWindow, meterGroups } from '@/lib/meter';
 import { ACCOUNT_STATUSES, STATUS_LABEL, STATUS_TONE, accountCooldown, canceledEndOf, isQuotaListed, largestShare, noWindowSentence, planExtraUsage, planOverage, planWordLabel, readWindows, resetOf, slowedOf } from '@/lib/quota';
 import { aroundSubject, logHref } from '@/lib/routingLog';
@@ -352,6 +352,10 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
       mounted.current = false;
     };
   }, []);
+  // An editor's Save and Cancel leave with it, so they hand the focus to the button that opened it.
+  const handOn = useHandOn();
+  const editLabelId = useId();
+  const editEndId = useId();
   const endRefusal = endForm ? subscriptionEndRefusal(endForm) : null;
   const endsLabel = endZoneLabel();
   const endsAt = canceledEndOf(account);
@@ -412,6 +416,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
     const { revision } = saved.answer;
     setAnswered(saved.answer);
     setEndForm((form) => (form && advancesOwnToken(sent, revision, form.revision) ? { ...form, revision } : form));
+    handOn(() => document.getElementById(editLabelId));
     setEditing(false);
   };
   const saveEnd = async (form: SubscriptionEndForm) => {
@@ -424,14 +429,17 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
     const { revision } = saved.answer;
     setAnswered(saved.answer);
     setLabelRevision((held) => (advancesOwnToken(form.revision, revision, held) ? revision : held));
+    handOn(() => document.getElementById(editEndId));
     setEndForm(null);
   };
   const cancelLabel = () => {
+    handOn(() => document.getElementById(editLabelId));
     setEditing(false);
     if (labelRefused?.stale) void onChanged();
     setLabelRefused(null);
   };
   const cancelEnd = () => {
+    handOn(() => document.getElementById(editEndId));
     setEndForm(null);
     if (endRefused?.stale) void onChanged();
     setEndRefused(null);
@@ -471,6 +479,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
               <>
                 {account.label}
                 <button
+                  id={editLabelId}
                   type="button"
                   className="icon-btn"
                   aria-label="Edit label"
@@ -611,8 +620,9 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
             // Kept while the editor is open, so the card's rows do not jump as the head loses its button.
             isOauth ? (
               <Button
+                id={editEndId}
                 size="sm"
-                disabled={endForm !== null}
+                busy={endForm !== null}
                 onClick={() => {
                   setEndRefused(null);
                   setEndForm(subscriptionEndFormOf(current));
@@ -1213,6 +1223,10 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
   // offers Disconnect in Confirm's place.
   const [sealed, setSealed] = useState(false);
   const cancelButton = useRef<HTMLButtonElement>(null);
+  // Submit leaves with the focus as its answer lands. The identity takes it, since a second press of Enter that comes
+  // just then presses nothing there.
+  const handOn = useHandOn();
+  const identity = useRef<HTMLDivElement>(null);
   // Confirm leaves with the focus as Disconnect takes its place, so the answer that deletes nothing takes the focus.
   useEffect(() => {
     if (sealed) cancelButton.current?.focus();
@@ -1276,6 +1290,7 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
       const pasted = callback.trim();
       // A pasted callback URL carries its own state; a bare code borrows the one this pairing started under.
       const p = await api.completePairing(session.id, /^https?:\/\//i.test(pasted) ? { url: pasted } : { code: pasted, state: session.state });
+      handOn(() => identity.current);
       setPreview(p);
       setStep(2);
     } catch (e) {
@@ -1401,7 +1416,7 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
       )}
 
       {step === 2 && preview && (
-        <div className="stack">
+        <div ref={identity} className="stack" role="group" aria-label="Identity" tabIndex={-1}>
           <p className="secondary">Confirm the identity below to store the refresh token for this account.</p>
           <KeyValue
             rows={[

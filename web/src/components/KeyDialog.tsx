@@ -12,7 +12,7 @@ import { clock } from '@/lib/clock';
 import { messageOf, plural } from '@/lib/format';
 import { accountListState, FEATURE_LABEL, FEATURE_NONE, featureAccountOptions, featureAccountValue, featureStandingLine, guardrailsChange, KEY_GROUPS, keyFeatureChoice, keyFeatureValue, keyFormOf, keyInputOf, keyRefusals, poolListWords, refusalsView, sameValues, saveStatus, unlistedWords, type AccountListState, type KeyForm, type KeyGroup } from '@/lib/forms';
 import { MODE_TONE } from '@/lib/guardrails';
-import { failedFirst, useAsync, useNow, type Loaded } from '@/lib/hooks';
+import { failedFirst, useAsync, useHandOn, useNow, type Loaded } from '@/lib/hooks';
 
 export const KEY_STATUS_TONE: Record<KeyStatus, 'critical' | 'good' | 'neutral' | 'warning'> = { active: 'good', disabled: 'warning', expired: 'neutral', revoked: 'critical' };
 const MODES: { label: string; value: ModelRulesMode }[] = [
@@ -82,6 +82,7 @@ function GuardrailWords({ guardrail: g }: { guardrail: ListedGuardrail }) {
  */
 export function GuardrailList({ inherited = [], onChange, pending, refs, registry, value }: { inherited?: GuardrailRef[]; onChange: (ids: string[]) => void; pending?: string; refs: GuardrailRef[]; registry: Loaded<Guardrail[] | null>; value: string[] }): JSX.Element {
   const boxId = useId();
+  const handOn = useHandOn();
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const fromPool = [...inherited].sort((a, b) => a.position - b.position);
@@ -93,6 +94,10 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
     const next = [...value];
     [next[i], next[j]] = [next[j], next[i]];
     onChange(next);
+  };
+  const remove = (id: string) => {
+    handOn(() => anchor);
+    onChange(value.filter((x) => x !== id));
   };
   // A pick attaches at once and lands at the end of the order, where the guardrail dialog's attach lands too, and an
   // uncheck removes its guardrail, so the box stays open while the operator picks.
@@ -121,7 +126,7 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
                 <div className="pattern-editor__line">
                   <GuardrailWords guardrail={g} />
                   <span className="pattern-editor__actions guardrail-row__trailing">
-                    <RowActions count={own.length} index={i} name={g.name} noun="guardrail" onMove={move} onRemove={() => onChange(value.filter((x) => x !== id))} />
+                    <RowActions count={own.length} index={i} name={g.name} noun="guardrail" onMove={move} onRemove={() => remove(id)} />
                   </span>
                 </div>
               </li>
@@ -135,7 +140,7 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
         <>
           {fromPool.length + own.length === 0 && <p className="muted">No guardrails attached.</p>}
           <div>
-            <Button ref={setAnchor} size="sm" icon={<IconPlus size={13} />} aria-haspopup="dialog" aria-expanded={open} disabled={held !== undefined} title={held} onClick={() => setOpen((o) => !o)}>
+            <Button ref={setAnchor} size="sm" icon={<IconPlus size={13} />} aria-haspopup="dialog" aria-expanded={open} busy={held !== undefined} title={held} onClick={() => setOpen((o) => !o)}>
               Attach guardrail
             </Button>
           </div>

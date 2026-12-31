@@ -102,13 +102,36 @@ export function streakFailed(streak: Streak, err: unknown, failing = true): void
 }
 
 /**
+ * Hands the focus on behind a control that leaves the page. A handler that takes the control away calls the answered
+ * function with the element to focus. Once the element that held the focus has left the document and the focus has
+ * fallen to the body, that target takes it. An operator who moved the focus elsewhere meanwhile keeps it there.
+ */
+export function useHandOn(): (target: () => HTMLElement | null) => void {
+  const pending = useRef<{ from: Element; target: () => HTMLElement | null } | null>(null);
+  // Waits for the held element itself to leave, since a router navigation can commit behind another render of the page.
+  useEffect(() => {
+    if (pending.current === null || pending.current.from.isConnected) return;
+    const { target } = pending.current;
+    pending.current = null;
+    if (document.activeElement === document.body) target()?.focus();
+  });
+  return useCallback((target) => {
+    const from = document.activeElement;
+    pending.current = from === null || from === document.body ? null : { from, target };
+  }, []);
+}
+
+/**
  * An editable list's rows with keys that travel with them, so a row moved up or down keeps its node and its button
  * keeps the focus. Rows the value gains from outside take fresh keys, and rows it drops give theirs up. A row `add`
  * appends takes the focus once it is drawn, on the element its row gives the id `idOf(key)`, so the operator fills it
- * straight away.
+ * straight away. A row `remove` takes out hands the focus to that element of the row behind it, and behind the last row
+ * to the button that carries the id `addId`.
  */
 export function useKeyedRows<T>(value: T[], onChange: (next: T[]) => void, blank: () => T) {
+  const addId = useId();
   const rowId = useId();
+  const handOn = useHandOn();
   const [rows, setRows] = useState(() => ({ keys: value.map((_, i) => i), next: value.length }));
   const focusKey = useRef<number | null>(null);
   let keys = rows.keys;
@@ -139,13 +162,17 @@ export function useKeyedRows<T>(value: T[], onChange: (next: T[]) => void, blank
     [order[i], order[j]] = [order[j], order[i]];
     commit(next, order);
   };
-  const remove = (i: number) => commit(value.filter((_, j) => j !== i), keys.filter((_, j) => j !== i));
+  const remove = (i: number) => {
+    const behind = keys.at(i + 1);
+    handOn(() => document.getElementById(behind === undefined ? addId : idOf(behind)));
+    commit(value.filter((_, j) => j !== i), keys.filter((_, j) => j !== i));
+  };
   const add = () => {
     const key = rows.next;
     focusKey.current = key;
     commit([...value, blank()], [...keys, key], key + 1);
   };
-  return { add, idOf, keys, move, remove, update };
+  return { add, addId, idOf, keys, move, remove, update };
 }
 
 /**

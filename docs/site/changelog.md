@@ -210,6 +210,11 @@ the first release, 0.1.0.
   releases up to 0.5.6 the region of a toast arrives together with its text, which a screen reader can leave unread, no
   field is described by its hint, each of those row menus reads "Actions", and the label field and the charts have no
   name.
+- A control of the console that its own press leaves with nothing to do, such as Next on the last page of a table, keeps
+  the keyboard focus. A removed row of a condition, guardrail or rule list, a closed label or end editor of an account
+  and Submit of the pairing dialog hand the focus to the place that follows them, such as "Edit label" behind a saved
+  label ([The shell](console.md#the-shell)). In the releases up to 0.5.6 the focus falls to the page behind each of
+  those presses.
 
 ## 0.5.6
 

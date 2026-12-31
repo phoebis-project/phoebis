@@ -64,7 +64,7 @@ export function PatternEditor({ inherited = [], label, onChange, suggestions, va
   const refusalId = useId();
   const hint = useContext(FieldHint);
   // A row added by the button takes the focus on its pattern, so the operator types it straight away.
-  const { add, idOf, keys, move, remove, update } = useKeyedRows(value, onChange, (): ModelRule => ({ not: false, pattern: '' }));
+  const { add, addId, idOf, keys, move, remove, update } = useKeyedRows(value, onChange, (): ModelRule => ({ not: false, pattern: '' }));
 
   const refusals = value.map((r) => checkPattern(r.pattern));
   const first = refusals.findIndex((r) => r !== null);
@@ -127,7 +127,7 @@ export function PatternEditor({ inherited = [], label, onChange, suggestions, va
         </FieldHint.Provider>
       )}
       <div>
-        <Button size="sm" icon={<IconPlus size={13} />} onClick={add}>
+        <Button id={addId} size="sm" icon={<IconPlus size={13} />} onClick={add}>
           Add rule
         </Button>
       </div>

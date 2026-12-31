@@ -569,9 +569,7 @@ export function RequestsPage() {
                       ))}
                     </Select>
                   </label>
-                  {/* Off a page that a poll stood in for, the failure of the list's read stands until the page read
-                      lands, so `loading` tells the wait there. */}
-                  <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} waiting={requests.stale && (requests.error === null || requests.loading)} />
+                  <PagerNav atFirst={atFirst} atLast={nextCursor === null} onFirst={resetPaging} onNext={goNext} onPrevious={previous} />
                 </footer>
               </Card>
             </div>

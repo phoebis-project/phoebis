@@ -13056,7 +13056,7 @@ await forView('/keys', async () => {
   const rows = guardrailListRows(section);
   const hint = section?.querySelector('.field__hint')?.textContent ?? '';
   const ownFirst = [...(desktop?.guardrails ?? [])].sort((a, b) => a.position - b.position)[0];
-  const upHeld = section?.querySelector(`button[aria-label="Move ${ownFirst?.name} up"]`)?.disabled;
+  const upHeld = section?.querySelector(`button[aria-label="Move ${ownFirst?.name} up"]`)?.getAttribute('aria-disabled');
   buttonIn(section, 'Attach guardrail')?.click();
   await page.settle(150);
   const box = [...document.querySelectorAll('.popover')].pop();
@@ -13075,10 +13075,10 @@ await forView('/keys', async () => {
       (desktop?.guardrails.length ?? 0) > 0 &&
       JSON.stringify(rows) === JSON.stringify([...guardrailRefRows(desktop?.poolGuardrails ?? [], true), ...guardrailRefRows(desktop?.guardrails ?? [], false)]) &&
       hint.startsWith("The pool's guardrails run first and cannot be dropped here. This key's own run after them. Manage guardrails") &&
-      upHeld === true &&
+      upHeld === 'true' &&
       JSON.stringify(offered) === JSON.stringify(boxOrder) &&
       JSON.stringify(checked) === JSON.stringify(inBox(own)),
-    missing: [shown, JSON.stringify(rows), hint, `first own row's Move up disabled ${upHeld}`, JSON.stringify(offered), JSON.stringify(checked)],
+    missing: [shown, JSON.stringify(rows), hint, `first own row's Move up aria-disabled ${upHeld}`, JSON.stringify(offered), JSON.stringify(checked)],
   });
   // The same key's box again, picked through: each pick attaches at once with the box open and its check drawn, an
   // uncheck detaches, Select all attaches every offered guardrail and its uncheck none, and Escape closes the box.
@@ -14002,7 +14002,7 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
   const firstPage = [...m.container.querySelectorAll('tbody tr')].map((r) => r.querySelector('.sub.mono')?.textContent);
   results.push({ name: '/requests the limit bounds the page', ok: firstPage.length === 10, missing: [String(firstPage.length)] });
   const next = m.container.querySelector('button[aria-label="Next page"]');
-  results.push({ name: '/requests Next is enabled while a cursor exists', ok: next?.disabled === false, missing: [String(next?.disabled)] });
+  results.push({ name: '/requests Next is enabled while a cursor exists', ok: next?.hasAttribute('aria-disabled') === false, missing: [String(next?.getAttribute('aria-disabled'))] });
   next?.click();
   await m.settle(500);
   const secondPage = [...m.container.querySelectorAll('tbody tr')].map((r) => r.querySelector('.sub.mono')?.textContent);
@@ -14044,8 +14044,8 @@ expect('/requests', m.text(), ['Rows', 'Details', 'Client', 'claude-code/cli', '
     const next = exact.container.querySelector('button[aria-label="Next page"]');
     results.push({
       name: exactCheck,
-      ok: shown === hit.count && count === `${hit.count} shown` && next?.disabled === true,
-      missing: [JSON.stringify(hit.params), `${shown} of ${hit.count} rows`, count, `Next disabled ${next?.disabled}`],
+      ok: shown === hit.count && count === `${hit.count} shown` && next?.getAttribute('aria-disabled') === 'true',
+      missing: [JSON.stringify(hit.params), `${shown} of ${hit.count} rows`, count, `Next aria-disabled ${next?.getAttribute('aria-disabled')}`],
     });
     exact.unmount();
   }
@@ -15714,7 +15714,7 @@ await forView('/requests', async () => {
   else {
     paged.container.querySelector('button[aria-label="Next page"]')?.click();
     await paged.settle();
-    const later = paged.container.querySelector('button[aria-label="Previous page"]')?.disabled === false;
+    const later = paged.container.querySelector('button[aria-label="Previous page"]')?.hasAttribute('aria-disabled') === false;
     let spy = countCalls('listRequests');
     rangePill(paged, '6h')?.click();
     await paged.settle();
@@ -15727,8 +15727,8 @@ await forView('/requests', async () => {
     await paged.settle();
     const back = spy.calls.map(([q]) => q?.cursor ?? null);
     spy.restore();
-    const first = paged.container.querySelector('button[aria-label="Previous page"]')?.disabled === true;
-    results.push({ name: '/requests a filter changed back on a later page reads the first page again', ok: back.length === 1 && back[0] === null && first, missing: [JSON.stringify(back), `Previous disabled ${first}`] });
+    const first = paged.container.querySelector('button[aria-label="Previous page"]')?.getAttribute('aria-disabled') === 'true';
+    results.push({ name: '/requests a filter changed back on a later page reads the first page again', ok: back.length === 1 && back[0] === null && first, missing: [JSON.stringify(back), `Previous aria-disabled ${first}`] });
   }
   paged.unmount();
 
@@ -17602,10 +17602,10 @@ await forView('/requests', async () => {
     await pick(page, 'Feature', 'Connectors');
     await closeBoxes(page);
     const filtered = callRows(page).map((r) => r.id);
-    const pager = { first: button(page, 'First page')?.disabled ?? null, previous: button(page, 'Previous page')?.disabled ?? null };
+    const pager = { first: button(page, 'First page')?.getAttribute('aria-disabled') ?? null, previous: button(page, 'Previous page')?.getAttribute('aria-disabled') ?? null };
     results.push({
       name: '/requests the feature calls page by the cursor, 50 then 15, and a filter changed on the second page opens on its first',
-      ok: first.length === 50 && second.length === 15 && second.every((id) => !first.includes(id)) && filtered[0] === NEWEST_CONNECTORS && pager.first === true && pager.previous === true,
+      ok: first.length === 50 && second.length === 15 && second.every((id) => !first.includes(id)) && filtered[0] === NEWEST_CONNECTORS && pager.first === 'true' && pager.previous === 'true',
       missing: [`${first.length} rows, then ${second.length} with ${second.filter((id) => first.includes(id)).length} of the first`, `the filtered list opens on ${filtered[0] ?? 'nothing'}`, JSON.stringify(pager)],
     });
     page.unmount();
@@ -20841,7 +20841,7 @@ await forView('/routing-log', async () => {
     };
     const later = [await openAll()];
     // Bounded, so a pager that never disables Next fails the case instead of hanging the run.
-    while (pager('Next page')?.disabled === false && later.length < 12) {
+    while (pager('Next page')?.hasAttribute('aria-disabled') === false && later.length < 12) {
       pager('Next page')?.click();
       await page.settle(300);
       later.push(await openAll());

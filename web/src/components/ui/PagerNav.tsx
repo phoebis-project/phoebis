@@ -2,20 +2,20 @@ import { IconChevronLeft, IconChevronRight, IconChevronsLeft } from './icons';
 import { heldWhile } from './primitives';
 
 /**
- * A log's First, Previous and Next page buttons, the first two off on the first page and Next off on the last. A press
- * of Next starts the read of its page, and `waiting` holds while that read is out. Next waits for its answer where
- * `atLast` holds as well, since the answer says whether a further page follows.
+ * A log's First, Previous and Next page buttons, the first two off on the first page and Next off on the last. Each can
+ * end there by its own press, so it keeps the focus while it is off. `atLast` holds while the read of a page is out
+ * too, since the answer says whether a further page follows.
  */
-export function PagerNav({ atFirst, atLast, onFirst, onNext, onPrevious, waiting }: { atFirst: boolean; atLast: boolean; onFirst: () => void; onNext: () => void; onPrevious: () => void; waiting: boolean }) {
+export function PagerNav({ atFirst, atLast, onFirst, onNext, onPrevious }: { atFirst: boolean; atLast: boolean; onFirst: () => void; onNext: () => void; onPrevious: () => void }) {
   return (
     <div className="pager__nav">
-      <button type="button" onClick={onFirst} disabled={atFirst} aria-label="First page">
+      <button type="button" aria-label="First page" {...heldWhile(atFirst, onFirst)}>
         <IconChevronsLeft size={15} />
       </button>
-      <button type="button" onClick={onPrevious} disabled={atFirst} aria-label="Previous page">
+      <button type="button" aria-label="Previous page" {...heldWhile(atFirst, onPrevious)}>
         <IconChevronLeft size={15} />
       </button>
-      <button type="button" disabled={atLast && !waiting} aria-label="Next page" {...heldWhile(atLast && waiting, onNext)}>
+      <button type="button" aria-label="Next page" {...heldWhile(atLast, onNext)}>
         <IconChevronRight size={15} />
       </button>
     </div>
