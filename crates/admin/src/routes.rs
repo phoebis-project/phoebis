@@ -532,8 +532,7 @@ async fn usage_latest(
                 .find_map(|(account_id, sample)| (account_id == id).then_some(sample))
         }),
     };
-    // The usage answer carries no lead, so it reads no term for one.
-    let answer = compose_usage(&id, latest, held.as_ref(), None, (state.clock)());
+    let answer = compose_usage(&id, latest, held.as_ref());
     Ok(Json(usage_json(
         &id,
         answer.as_ref().ok_or(unread),
@@ -2959,36 +2958,31 @@ fn account_view(
     // so a refresh's reading shows as soon as the refresh answers. The ledger's rows fill each plan window the router
     // holds no reading of, and every window of an api_key account.
     let reported = ctx.reported.get(&row.id).filter(|_| asked);
-    let window = |name: &str,
-                  utilization: Option<f64>,
-                  resets_at: Option<i64>,
-                  observed_at: i64,
-                  lead: Option<f64>| {
-        let id = account_window_id(name);
-        let projected = projected_window(ctx, &row.id, id);
-        AccountWindow {
-            id: id.to_string(),
-            utilization,
-            resets_at,
-            observed_at,
-            projection: projected.map(|w| w.projection),
-            horizon: projected.map(|w| w.horizon),
-            burn: projected.map(|w| w.burn),
-            demand: projected.map(|w| w.demand),
-            lead,
-        }
-    };
+    let window =
+        |name: &str, utilization: Option<f64>, resets_at: Option<i64>, observed_at: i64| {
+            let id = account_window_id(name);
+            let projected = projected_window(ctx, &row.id, id);
+            AccountWindow {
+                id: id.to_string(),
+                utilization,
+                resets_at,
+                observed_at,
+                projection: projected.map(|w| w.projection),
+                horizon: projected.map(|w| w.horizon),
+                burn: projected.map(|w| w.burn),
+                demand: projected.map(|w| w.demand),
+                lead: utilization.map(|u| lead_over_pace(name, u, resets_at, end, now)),
+            }
+        };
     let mut windows: Vec<AccountWindow> = reported
-        .map(|sample| held_windows(sample, end, now))
-        .unwrap_or_default()
         .into_iter()
-        .map(|(name, reading, lead)| {
+        .flat_map(plan_windows)
+        .map(|(name, reading)| {
             window(
-                &name,
+                name,
                 Some(reading.utilization),
                 reading.reset,
                 reading.observed_at,
-                Some(lead),
             )
         })
         .collect();
@@ -3002,16 +2996,7 @@ fn account_view(
             })
             // A row the ledger kept from before the poll that dropped its window is no window of the account.
             .filter(|q| reported.is_none_or(|s| s.has_window(&q.window)))
-            .map(|q| {
-                window(
-                    &q.window,
-                    q.utilization,
-                    q.reset_at,
-                    q.observed_at,
-                    q.utilization
-                        .map(|u| lead_over_pace(&q.window, u, q.reset_at, end, now)),
-                )
-            }),
+            .map(|q| window(&q.window, q.utilization, q.reset_at, q.observed_at)),
     );
     // The Fable week reaches the list under one id from up to three sources, so one row stands per id: the newest
     // reading, the router's on a tie.
@@ -3296,23 +3281,12 @@ fn spend_view(ctx: &AccountContext, account_id: &str, now: i64) -> Spend {
     }
 }
 
-/// The router's plan windows under its own names, each with its lead over pace at `now` toward the earlier of its reset
-/// and the account's `end`: what both the usage `GET` and the account view show when they read the router's windows.
-fn held_windows(
-    sample: &UtilizationSample,
-    end: Option<i64>,
-    now: i64,
-) -> Vec<(String, WindowReading, f64)> {
+/// The plan windows of the router's sample, under its own names.
+fn plan_windows(sample: &UtilizationSample) -> impl Iterator<Item = (&String, &WindowReading)> {
     sample
         .windows
         .iter()
         .filter(|(name, _)| is_plan_window(name))
-        .map(|(name, reading)| {
-            let lead = reading.utilization
-                - phoebis_routing::elapsed_share_at(name, reading.reset, end, now);
-            (name.clone(), reading.clone(), lead)
-        })
-        .collect()
 }
 
 /// The fast lane's input and output buckets as the router last read them off an answer's head; `None` while it
@@ -3358,10 +3332,7 @@ fn usage_source<'a, T>(
         return latest.map(UsageSource::Latest);
     }
     let newest = held.and_then(|sample| {
-        let observed_at = sample
-            .windows
-            .iter()
-            .filter(|(name, _)| is_plan_window(name))
+        let observed_at = plan_windows(sample)
             .map(|(_, reading)| reading.observed_at)
             .max()?;
         Some((sample, observed_at))
@@ -3376,14 +3347,11 @@ fn usage_source<'a, T>(
     }
 }
 
-/// What the `GET` answers from the poll's `latest` snapshot and the router's `held` sample of the account, whose end
-/// is `end` at `now`.
+/// What the `GET` answers from the poll's `latest` snapshot and the router's `held` sample of the account.
 fn compose_usage(
     id: &str,
     latest: Option<UsageSnapshot>,
     held: Option<&UtilizationSample>,
-    end: Option<i64>,
-    now: i64,
 ) -> Option<UsageSnapshot> {
     let answer = match usage_source(latest, UsageSnapshot::has_windows, held)? {
         UsageSource::Latest(snapshot) => UsageSnapshot {
@@ -3397,7 +3365,7 @@ fn compose_usage(
             observed_at,
         } => {
             // The router reads a utilization as a fraction, and the endpoint's windows carry a percentage.
-            let window = |(name, reading, _): &(String, WindowReading, f64)| UsageWindow {
+            let window = |(name, reading): (&String, &WindowReading)| UsageWindow {
                 key: if name == SEVEN_DAY_FABLE {
                     FABLE_WINDOW_KEY.to_string()
                 } else {
@@ -3406,15 +3374,12 @@ fn compose_usage(
                 utilization: Some(reading.utilization * 100.0),
                 resets_at: reading.reset,
             };
-            let readings = held_windows(sample, end, now);
-            let windows: Vec<UsageWindow> = readings
-                .iter()
-                .filter(|(name, _, _)| name != SEVEN_DAY_FABLE)
+            let windows: Vec<UsageWindow> = plan_windows(sample)
+                .filter(|(name, _)| *name != SEVEN_DAY_FABLE)
                 .map(window)
                 .collect();
-            let fable = readings
-                .iter()
-                .find(|(name, _, _)| name == SEVEN_DAY_FABLE)
+            let fable = plan_windows(sample)
+                .find(|(name, _)| *name == SEVEN_DAY_FABLE)
                 .map(window);
             UsageSnapshot {
                 account_id: id.to_string(),
