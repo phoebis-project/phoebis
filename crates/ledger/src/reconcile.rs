@@ -14,7 +14,7 @@ use rusqlite::{params, params_from_iter, Connection, Row, Transaction};
 
 use crate::plan::{Funding, PlanTables};
 use crate::pricing::PriceRevisions;
-use crate::query::{in_list, quota_accounts_cte, PricedAttempt, PRICED_ATTEMPT_COLUMNS};
+use crate::query::{accounts_cte, in_list, PricedAttempt, PRICED_ATTEMPT_COLUMNS};
 use crate::record::SampleSource;
 use crate::rollup::bucket_of;
 use crate::LedgerError;
@@ -308,7 +308,7 @@ pub fn reconcile_read(
     let mut rows = Vec::new();
     let accounts: Vec<String> = conn
         .prepare(concat!(
-            quota_accounts_cte!(),
+            accounts_cte!("quota_samples"),
             " SELECT account_id FROM accounts WHERE account_id IS NOT NULL"
         ))?
         .query_map([], |r| r.get(0))?

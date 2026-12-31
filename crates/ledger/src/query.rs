@@ -3665,29 +3665,34 @@ pub fn dashboard_on(
     })
 }
 
-/// The accounts of `quota_samples`, by a skip over an index that leads with the account: one seek per account where
-/// `DISTINCT` would walk every stored sample. The recursion's last row is the `NULL` that ends it, which every reader
-/// filters out.
-macro_rules! quota_accounts_cte {
-    () => {
-        "WITH RECURSIVE \
-           accounts(account_id) AS ( \
-             SELECT MIN(account_id) FROM quota_samples \
-             UNION ALL \
-             SELECT (SELECT MIN(q.account_id) FROM quota_samples q WHERE q.account_id > accounts.account_id) \
-               FROM accounts WHERE accounts.account_id IS NOT NULL)"
+/// The accounts of the sample table `$table`, by a skip over an index of it that leads with the account: one seek per
+/// account where `DISTINCT` would walk every stored sample. The recursion's last row is the `NULL` that ends it, which
+/// every reader filters out.
+macro_rules! accounts_cte {
+    ($table:literal) => {
+        concat!(
+            "WITH RECURSIVE \
+               accounts(account_id) AS ( \
+                 SELECT MIN(account_id) FROM ",
+            $table,
+            " UNION ALL \
+                 SELECT (SELECT MIN(s.account_id) FROM ",
+            $table,
+            " s WHERE s.account_id > accounts.account_id) \
+                   FROM accounts WHERE accounts.account_id IS NOT NULL)"
+        )
     };
 }
-pub(crate) use quota_accounts_cte;
+pub(crate) use accounts_cte;
 
-/// `quota_accounts_cte!` and each account's windows, by a skip over the account index's second column: one seek per
-/// window rather than a walk of the table. Each read that uses the macro names the account index with `INDEXED BY`, so
-/// the index on `bucket` leaves its plan alone. The windows' recursion ends on a `NULL` too, which every reader filters
-/// out.
+/// The accounts of `quota_samples` and each account's windows, by a skip over the account index's second column: one
+/// seek per window rather than a walk of the table. Each read that uses the macro names the account index with
+/// `INDEXED BY`, so the index on `bucket` leaves its plan alone. The windows' recursion ends on a `NULL` too, which
+/// every reader filters out.
 macro_rules! quota_account_windows_cte {
     () => {
         concat!(
-            quota_accounts_cte!(),
+            accounts_cte!("quota_samples"),
             ", \
            windows(account_id, window) AS ( \
              SELECT account_id, (SELECT MIN(q.window) FROM quota_samples q WHERE q.account_id = accounts.account_id) \
@@ -3793,25 +3798,12 @@ pub fn hourly_window_samples(
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-/// The accounts of `extra_usage_samples`, by the same skip over its primary key, which leads with the account. The
-/// recursion's last row is the `NULL` that ends it, which every reader filters out.
-macro_rules! extra_usage_accounts_cte {
-    () => {
-        "WITH RECURSIVE \
-           accounts(account_id) AS ( \
-             SELECT MIN(account_id) FROM extra_usage_samples \
-             UNION ALL \
-             SELECT (SELECT MIN(e.account_id) FROM extra_usage_samples e WHERE e.account_id > accounts.account_id) \
-               FROM accounts WHERE accounts.account_id IS NOT NULL)"
-    };
-}
-
 /// The newest row of the last day per account, `$filter` narrowing the rows the newest is taken from and `$rank`
 /// breaking a tie inside the newest bucket. Binds `?1`, the day's first bucket.
 macro_rules! latest_extra_usage_sql {
     ($filter:literal, $rank:literal) => {
         concat!(
-            extra_usage_accounts_cte!(),
+            accounts_cte!("extra_usage_samples"),
             " SELECT e.account_id, e.bucket, e.is_enabled, e.in_use, e.monthly_limit, e.used_credits, e.utilization, \
                  e.currency, e.disabled_reason, e.overage_reset, e.source, e.spend_limit_minor, e.spend_used_minor, \
                  e.spend_percent, e.spend_currency, e.spend_exponent \
