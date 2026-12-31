@@ -542,6 +542,7 @@
             },
             "plan_requests": 1,
             "plan_output_tokens": 100,
+            "unserved_requests": 0,
             "cost_equivalent": 0.00015666666666666666,
             "cache_equivalent": {
               "read": 1.111111111111111e-6,
@@ -1036,6 +1037,7 @@
             },
             "plan_requests": 11,
             "plan_output_tokens": 1100,
+            "unserved_requests": 0,
             "cost_equivalent": 0.0002225,
             "cache_equivalent": {
               "read": 4.500000000000001e-6,
@@ -1513,6 +1515,7 @@
             "cost_shares": null,
             "plan_requests": 0,
             "plan_output_tokens": 0,
+            "unserved_requests": 0,
             "cost_equivalent": 0.0,
             "cache_equivalent": {
               "read": 0.0,
@@ -1991,6 +1994,7 @@
             "cost_shares": null,
             "plan_requests": 0,
             "plan_output_tokens": 0,
+            "unserved_requests": 0,
             "cost_equivalent": 0.0,
             "cache_equivalent": {
               "read": 0.0,
@@ -2468,6 +2472,7 @@
             "cost_shares": null,
             "plan_requests": 0,
             "plan_output_tokens": 0,
+            "unserved_requests": 0,
             "cost_equivalent": 0.0,
             "cache_equivalent": {
               "read": 0.0,
@@ -2955,6 +2960,7 @@
             "cost_shares": {},
             "plan_requests": 4,
             "plan_output_tokens": 400,
+            "unserved_requests": 0,
             "cost_equivalent": null,
             "cache_equivalent": null,
             "probe_equivalent": {
@@ -3421,6 +3427,7 @@
             "cost_shares": null,
             "plan_requests": 0,
             "plan_output_tokens": 0,
+            "unserved_requests": 0,
             "cost_equivalent": 0.0,
             "cache_equivalent": {
               "read": 0.0,
@@ -3901,6 +3908,7 @@
             },
             "plan_requests": 3,
             "plan_output_tokens": 200,
+            "unserved_requests": 0,
             "cost_equivalent": 0.000047,
             "cache_equivalent": {
               "read": 3.3333333333333335e-7,

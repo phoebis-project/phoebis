@@ -2434,6 +2434,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 15,
           "plan_output_tokens": 1500,
+          "unserved_requests": 0,
           "cost_equivalent": null,
           "cache_equivalent": null,
           "probe_equivalent": {
@@ -2902,6 +2903,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 1,
           "plan_output_tokens": 100,
+          "unserved_requests": 0,
           "cost_equivalent": 0.0000235,
           "cache_equivalent": {
             "read": 1.6666666666666668e-7,
@@ -3380,6 +3382,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 3,
           "plan_output_tokens": 200,
+          "unserved_requests": 0,
           "cost_equivalent": 0.000047,
           "cache_equivalent": {
             "read": 3.3333333333333335e-7,
@@ -3878,6 +3881,7 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "plan_requests": 16,
           "plan_output_tokens": 1600,
+          "unserved_requests": 0,
           "cost_equivalent": null,
           "cache_equivalent": null,
           "probe_equivalent": {
@@ -4345,6 +4349,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 0,
           "plan_output_tokens": 0,
+          "unserved_requests": 0,
           "cost_equivalent": 0,
           "cache_equivalent": {
             "read": 0,
@@ -4825,6 +4830,7 @@ export const FIXTURES: Record<string, Fixture> = {
           },
           "plan_requests": 3,
           "plan_output_tokens": 200,
+          "unserved_requests": 0,
           "cost_equivalent": 0.000047,
           "cache_equivalent": {
             "read": 3.3333333333333335e-7,
@@ -5303,6 +5309,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 0,
           "plan_output_tokens": 0,
+          "unserved_requests": 0,
           "cost_equivalent": 0,
           "cache_equivalent": {
             "read": 0,
@@ -5780,6 +5787,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 0,
           "plan_output_tokens": 0,
+          "unserved_requests": 0,
           "cost_equivalent": 0,
           "cache_equivalent": {
             "read": 0,
@@ -6267,6 +6275,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 0,
           "plan_output_tokens": 0,
+          "unserved_requests": 0,
           "cost_equivalent": 0,
           "cache_equivalent": {
             "read": 0,
@@ -6756,6 +6765,7 @@ export const FIXTURES: Record<string, Fixture> = {
           "cost_shares": null,
           "plan_requests": 19,
           "plan_output_tokens": 1800,
+          "unserved_requests": 0,
           "cost_equivalent": null,
           "cache_equivalent": null,
           "probe_equivalent": {
@@ -11334,6 +11344,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 1,
               "plan_output_tokens": 100,
+              "unserved_requests": 0,
               "cost_equivalent": 0.00015666666666666666,
               "cache_equivalent": {
                 "read": 0.000001111111111111111,
@@ -11829,6 +11840,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 10,
               "plan_output_tokens": 1000,
+              "unserved_requests": 0,
               "cost_equivalent": 0.000199,
               "cache_equivalent": {
                 "read": 0.000004333333333333334,
@@ -12308,6 +12320,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 1,
               "plan_output_tokens": 100,
+              "unserved_requests": 0,
               "cost_equivalent": 0.0000235,
               "cache_equivalent": {
                 "read": 1.6666666666666668e-7,
@@ -12797,6 +12810,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 4,
               "plan_output_tokens": 400,
+              "unserved_requests": 0,
               "cost_equivalent": null,
               "cache_equivalent": null,
               "probe_equivalent": {
@@ -13264,6 +13278,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 3,
               "plan_output_tokens": 200,
+              "unserved_requests": 0,
               "cost_equivalent": 0.000047,
               "cache_equivalent": {
                 "read": 3.3333333333333335e-7,
@@ -13846,6 +13861,7 @@ export const FIXTURES: Record<string, Fixture> = {
               },
               "plan_requests": 1,
               "plan_output_tokens": 100,
+              "unserved_requests": 0,
               "cost_equivalent": 0.00015666666666666666,
               "cache_equivalent": {
                 "read": 0.000001111111111111111,
@@ -14340,6 +14356,7 @@ export const FIXTURES: Record<string, Fixture> = {
               },
               "plan_requests": 11,
               "plan_output_tokens": 1100,
+              "unserved_requests": 0,
               "cost_equivalent": 0.0002225,
               "cache_equivalent": {
                 "read": 0.000004500000000000001,
@@ -14817,6 +14834,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 0,
               "plan_output_tokens": 0,
+              "unserved_requests": 0,
               "cost_equivalent": 0,
               "cache_equivalent": {
                 "read": 0,
@@ -15295,6 +15313,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 0,
               "plan_output_tokens": 0,
+              "unserved_requests": 0,
               "cost_equivalent": 0,
               "cache_equivalent": {
                 "read": 0,
@@ -15772,6 +15791,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 0,
               "plan_output_tokens": 0,
+              "unserved_requests": 0,
               "cost_equivalent": 0,
               "cache_equivalent": {
                 "read": 0,
@@ -16259,6 +16279,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": {},
               "plan_requests": 4,
               "plan_output_tokens": 400,
+              "unserved_requests": 0,
               "cost_equivalent": null,
               "cache_equivalent": null,
               "probe_equivalent": {
@@ -16725,6 +16746,7 @@ export const FIXTURES: Record<string, Fixture> = {
               "cost_shares": null,
               "plan_requests": 0,
               "plan_output_tokens": 0,
+              "unserved_requests": 0,
               "cost_equivalent": 0,
               "cache_equivalent": {
                 "read": 0,
@@ -17205,6 +17227,7 @@ export const FIXTURES: Record<string, Fixture> = {
               },
               "plan_requests": 3,
               "plan_output_tokens": 200,
+              "unserved_requests": 0,
               "cost_equivalent": 0.000047,
               "cache_equivalent": {
                 "read": 3.3333333333333335e-7,

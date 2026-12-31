@@ -2382,10 +2382,12 @@ pub struct GroupRow {
     /// group whose profile was not read, the rows folded before the tier was recorded) and wherever the read's
     /// groups do not each hold one account's rows.
     pub cost_shares: Option<IndexMap<&'static str, f64>>,
-    /// The plan-funded requests and output tokens the shares and the equivalent are summed over, the denominators
-    /// of a figure per request and per 1k output tokens. Answered under every grouping.
+    /// The plan-funded requests and output tokens the shares and the equivalent are summed over, under every grouping.
+    /// A figure per 1k output tokens divides by the second, and one per request by the first less `unserved_requests`.
     pub plan_requests: u64,
     pub plan_output_tokens: u64,
+    /// The part of `plan_requests` that no account served, which a figure per request leaves out.
+    pub unserved_requests: u64,
     /// The plan rows as the Pro-week figure, under every grouping: `None` where a plan row with tokens priced
     /// nothing, a model without a weight, and 0 for a group with no plan row.
     pub cost_equivalent: Option<f64>,
@@ -2822,6 +2824,7 @@ fn group_row(key: &str, group: GroupSum, label: String) -> GroupRow {
         cost_shares,
         plan_requests: plan.requests,
         plan_output_tokens: plan.output_tokens,
+        unserved_requests: plan.unserved_requests,
         cost_equivalent: equivalent.cost,
         cache_equivalent: equivalent.cache,
         probe_equivalent: equivalent.probe,
@@ -3056,6 +3059,7 @@ fn thinking_share(output_figure: f64, thinking: u64, output: u64) -> f64 {
 struct PlanSums {
     requests: u64,
     output_tokens: u64,
+    unserved_requests: u64,
     equivalent: EquivalentSums,
     split: SplitSum,
     kept_warm_requests: u64,
@@ -3070,6 +3074,9 @@ impl PlanSums {
     fn add_row(&mut self, row: &RollupRow, key: &RowKey<'_>, costs: &PlanTables, counted: bool) {
         if counted {
             self.requests += row.requests;
+            if row.account_id == UNATTRIBUTED {
+                self.unserved_requests += row.requests;
+            }
             self.output_tokens += row.output_tokens;
             // The summed rows `group_row` reads key no funding, so the plan-served credits fold here per row, under the
             // gate the group's `kept_warm` counts take.

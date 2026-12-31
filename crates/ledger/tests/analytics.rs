@@ -2131,6 +2131,34 @@ async fn a_breakdown_row_under_the_account_grouping_sums_its_plan_rows_shares() 
     );
 }
 
+/// The ledger files a request with no attempt under the plan funding and the reserved account.
+#[test]
+fn a_group_counts_the_plan_requests_that_no_account_served_beside_its_plan_requests() {
+    let (db, _dir) = common::temp_ledger();
+    plant_share(
+        &db,
+        ShareRow {
+            id: "r-served",
+            model: "claude-sonnet-5-5",
+            ..ShareRow::default()
+        },
+    );
+    let unserved = RequestRecord {
+        id: "r-unserved".into(),
+        received_at: WEEKDAY_OFF_PEAK,
+        model: "claude-sonnet-5-5".into(),
+        canonical_model: "claude-sonnet-5-5".into(),
+        kind: "inference".into(),
+        origin: "client".into(),
+        outcome: "exhausted".into(),
+        ..Default::default()
+    };
+    db.insert_request(&unserved, &[], None).unwrap();
+    let groups = test_cost_groups(&db, GroupBy::Model, false);
+    let g = group(&groups, "claude-sonnet-5-5");
+    assert_eq!((g.plan_requests, g.unserved_requests), (2, 1), "{g:?}");
+}
+
 #[tokio::test]
 async fn an_unpriced_row_nulls_the_window_it_could_not_price_and_leaves_the_other() {
     let (db, _dir) = common::temp_ledger();

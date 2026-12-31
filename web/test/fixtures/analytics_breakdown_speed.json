@@ -450,6 +450,7 @@
         "cost_shares": null,
         "plan_requests": 0,
         "plan_output_tokens": 0,
+        "unserved_requests": 0,
         "cost_equivalent": 0.0,
         "cache_equivalent": {
           "read": 0.0,
@@ -939,6 +940,7 @@
         "cost_shares": null,
         "plan_requests": 19,
         "plan_output_tokens": 1800,
+        "unserved_requests": 0,
         "cost_equivalent": null,
         "cache_equivalent": null,
         "probe_equivalent": {
