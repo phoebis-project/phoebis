@@ -12,8 +12,7 @@ concurrency:
 jobs:
   reference:
     runs-on: ubuntu-24.04
-    # TODO: set this bound from the measured time of the job's first run on the hosted runner.
-    timeout-minutes: 30
+    timeout-minutes: 10
     defaults:
       run:
         working-directory: web
