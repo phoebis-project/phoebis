@@ -706,13 +706,10 @@ impl Inner {
 }
 
 impl Engine {
-    /// Reads back what the last process saved, at start and before the scheduler ticks, bounded by the current limits.
-    /// The rows the load drops or rewrites are saved before it returns, so the store and the map agree from here.
+    /// Reads back what the last process saved, bounded by the current limits. The caller runs it once, ahead of the
+    /// listeners and the scheduler, since a load over held sessions would file the removal of their rows. The rows the
+    /// load drops or rewrites are saved before it returns, so the store and the map agree from here.
     pub async fn load_persisted(self: &Arc<Self>) {
-        if !self.lock().sessions.entries.is_empty() {
-            tracing::warn!("the session engine's saved state is read once, at start, and this engine already holds sessions");
-            return;
-        }
         let store = self.parts.store.clone();
         let loaded = match tokio::task::spawn_blocking(move || store.load_engine_state()).await {
             Ok(Ok(loaded)) => loaded,
@@ -726,14 +723,7 @@ impl Engine {
             }
         };
         let now = self.now();
-        {
-            let mut inner = self.lock();
-            // A load over sessions already held would file the removal of rows the engine holds live.
-            if !inner.sessions.entries.is_empty() {
-                return;
-            }
-            inner.restore_persisted(loaded, now);
-        }
+        self.lock().restore_persisted(loaded, now);
         self.flush_persisted().await;
     }
 

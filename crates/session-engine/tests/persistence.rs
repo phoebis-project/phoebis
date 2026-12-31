@@ -3865,29 +3865,6 @@ async fn an_expired_session_leaves_the_registry_at_the_next_flush() {
     );
 }
 
-#[tokio::test]
-async fn a_second_load_leaves_the_sessions_the_engine_holds_and_their_rows() {
-    let mut r = rig(on_disk()).await;
-    r.observe("main").await;
-    r.engine.flush_persisted().await;
-    let second = r.restart().await;
-    second.load_persisted().await;
-    second.load_persisted().await;
-    second.flush_persisted().await;
-    assert_eq!(
-        (
-            second.stats().sessions.entries,
-            second.stats().sessions.agents
-        ),
-        (1, 1)
-    );
-    assert_eq!(
-        (saved_sessions(&r).len(), saved_agents(&r).len()),
-        (1, 1),
-        "the second load filed no removal of a row the engine holds"
-    );
-}
-
 /// A request can arrive between a restart and the mod's next registration, so the saved row carries what the last
 /// registration said of the session's own option: the session that holds the warming off names its cause on its row
 /// after the load, and the rig's session, which holds it on and sent nothing, names none.
