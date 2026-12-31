@@ -15,14 +15,15 @@ use phoebis_routing::HOUR_MS;
 use serde_json::{json, Map, Value};
 use utoipa::ToSchema;
 
+use crate::accounts::within;
 use crate::analytics::ledger_failure;
 use crate::openapi::{DirectionWords, ErrorBody, LedgerFailure};
 use crate::requests::{list_param, text_param};
 use crate::routes::{failure, AdminQuery};
 use crate::AdminState;
 
-const DEFAULT_LIMIT: usize = 25;
-const MAX_LIMIT: usize = 200;
+const DEFAULT_LIMIT: u32 = 25;
+const MAX_LIMIT: u32 = 200;
 
 /// A value that parses as an integer is Unix milliseconds, else an RFC 3339 instant.
 fn time(raw: Option<&str>, name: &'static str) -> Result<Option<i64>, String> {
@@ -599,11 +600,11 @@ pub(crate) async fn list(
         .map(|names| LogKinds::parse(&names))
         .transpose()
         .map_err(|unknown| failure(StatusCode::BAD_REQUEST, &format!("unknown kind {unknown}")))?;
-    let limit = match q.limit.map(|n| n as usize) {
-        None => DEFAULT_LIMIT,
-        Some(n) if (1..=MAX_LIMIT).contains(&n) => n,
-        Some(_) => return Err(failure(StatusCode::BAD_REQUEST, "limit is 1 to 200")),
-    };
+    let limit = within(
+        q.limit.unwrap_or(DEFAULT_LIMIT),
+        1..=MAX_LIMIT,
+        "limit is 1 to 200",
+    )? as usize;
     let dir = q.dir.unwrap_or_default();
     let cursor = q
         .cursor
