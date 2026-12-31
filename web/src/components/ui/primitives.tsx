@@ -1272,7 +1272,7 @@ const CLIPPING = new Set(['auto', 'clip', 'hidden', 'scroll']);
  * first column opens rightward, since a list aligned to its right edge would run past the table wrap's left edge,
  * which clips it.
  */
-export function Menu({ align = 'right', items, label = 'Actions' }: { align?: MenuAlign; items: { danger?: boolean; disabled?: boolean; label: string; onClick: () => void; title?: string }[]; label?: string }) {
+export function Menu({ align = 'right', items, label }: { align?: MenuAlign; items: { danger?: boolean; disabled?: boolean; label: string; onClick: () => void; title?: string }[]; label: string }) {
   const [open, setOpen] = useState(false);
   useHold(open, 'menu');
   const [placement, setPlacement] = useState<MenuPlacement>(IN_FLOW);
