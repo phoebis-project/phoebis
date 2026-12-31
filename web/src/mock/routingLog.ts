@@ -20,7 +20,7 @@ import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS, burnRegimeOf } from './operations';
 import { DELETED_ACCOUNTS, KEYS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinityTtlMsOf, keyById, keyIdsOf, poolById, storyAccountOf, type PoolSeed } from './pools';
-import { ACCOUNT_BOUND_CALL_ID, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownOf, creditsAt, drawnWindows, drawsPlanWindow, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, portableOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, takesPin, walkedPaceOf, weekWindowOf } from './requests';
+import { ACCOUNT_BOUND_CALL_ID, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FAILOVER_REASONS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownSetBy, creditsAt, drawnWindows, drawsPlanWindow, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, portableOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, takesPin, walkedPaceOf, weekWindowOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf } from './rewrite';
 import { createRng, type Rng } from './rng';
@@ -30,7 +30,6 @@ import { DAY, HOUR, MINUTE, NOW, RESEARCH_BUDGET_AT, clock, iso, startOfDay } fr
 
 /** Why a move rule fired, as the trace's `moved` names it. A failover's reasons move the pin from the task instead. */
 const RULES = ['spent', 'overage', 'return_to_plan', 'drain', 'shed'] as const;
-const FAILOVER_REASONS = ['cooldown', 'fast_lane'];
 const FIVE_HOURS = 5 * HOUR;
 /** How long a booking lives before the purge expires it, the router's `IN_FLIGHT_RECLAIM_MS`. */
 const RESERVATION_MS = HOUR;
@@ -314,10 +313,7 @@ function readingsOf(spec: Spec, accountId: string): AttemptWindow[] {
 }
 
 /** A failover's cause from the cooldown that failed it over, in the words its cooldown row carries. */
-const causeOf = (reason: string, model: string): MoveCause => {
-  const c = cooldownOf(reason, model);
-  return { cause: null, reason: c.reason, scope: c.scope, state: null, window: c.window };
-};
+const causeOf = ({ reason, scope, window }: Pick<RecordCooldown, 'reason' | 'scope' | 'window'>): MoveCause => ({ cause: null, reason, scope, state: null, window });
 
 /** The prefix TTL the pool's rules give a request: the plan's per class and model, the metered rules on a key. */
 function ttlOf(pool: PoolSeed, kind: Account['kind'], subagent: boolean, model: string): number {
@@ -2068,10 +2064,11 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   const completion = dispatched ? completionOf(spec, pool, chosen, attempt, { answered, hasUsage, hit, promised }) : null;
   const hold = holdOf(spec, pool);
   // The decision that lands a failover's session on a pin names the cooldown that failed it over.
-  const failedOver = spec.failover && pinWritten !== null ? r.attempts[spec.attempt - 2]?.cooldownSet : undefined;
+  const setBy = spec.failover && pinWritten !== null ? r.attempts[spec.attempt - 2] : undefined;
+  const failedOver = setBy === undefined ? null : cooldownSetBy(r, setBy);
   const outcome: RecordOutcome = {
     accountId: spec.accountId,
-    cause: failedOver ? causeOf(failedOver.reason, r.canonicalModel) : null,
+    cause: failedOver && causeOf(failedOver),
     cohortHold: spec.cohortHold ?? spec.heldBefore ?? null,
     completion,
     exhaustion,

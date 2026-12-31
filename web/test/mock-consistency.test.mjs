@@ -4686,6 +4686,24 @@ async function assertCountAmongTies(s, id) {
 const handedPastLine = (loading = loading.then(() => storyAt('2026-09-17T13:30:00Z')));
 test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-17T13:30:00Z', async () => assertKept(await handedPastLine));
 
+// Catches a fast request's failover named after a cooldown of the account. The 429 of the Overflow workspace on the
+// desktop's fast turn req_6d261c08-5dc names a retry-after of 67 s, which cools the fast lane alone, and the router
+// moves the pin off such a row under `fast_lane` (crates/routing/src/task.rs).
+test("a failover behind a 429 with a retry-after moves a fast request's pin under fast_lane", async () => {
+  const { events, request } = await (await handedPastLine).api.getRequest('req_6d261c08-5dc');
+  assert.deepEqual(events.filter((e) => e.kind === 'pin_migrated').map((e) => [e.detail.from_account, e.accountId, e.at, e.detail.reason]), [['overflow', 'primary', request.attempts[1].startedAt, 'fast_lane']]);
+});
+
+// Catches a fast turn that ran out behind its lane's cooldowns and answers under the code of a timed exhaustion, where
+// its last record names the fast lane. Primary and the Overflow workspace each answered req_ca030dc2-672 with a 429
+// that names a retry-after, and the usage credits of nightly and secondary were blocked, so the relay answers it with
+// the fast lane's code (`exhaustion_code` in crates/relay/src/exhaustion.rs).
+const chained = (loading = loading.then(() => storyAt('2026-11-03T20:30:00Z')));
+test('a fast turn that ran out behind the cooldowns of its lane answers fast_lane_exhausted', async () => {
+  const r = (await chained).requests.find((x) => x.id === 'req_ca030dc2-672');
+  assert.deepEqual([r?.errorCode, r?.status, r?.outcome], ['fast_lane_exhausted', 429, 'failed']);
+});
+
 // Loaded at 21:30, the day draws the count req_17a650c0-3be at 19:24:58, behind nightly's spend cap raise at 18:30:12
 // and ahead of each head that the draws place on nightly behind it, so its selection reads nightly outside its
 // overage. Its record reads primary's windows at 0.15 and 0.71, under all's ceilings of 0.75 and 0.78, nightly's
@@ -4796,12 +4814,14 @@ test('an account with no window reading lists the hour of its pin events, a move
   assert.deepEqual(rows.map((r) => [r.hour, r.pins]), [['2026-09-16T09:00:00.000Z', { created: 1, migratedIn: 0, migratedOut: 1 }]]);
 });
 
-// Catches a fold that books no cooldown time for an account with no window reading, or books it to another hour. The
-// 429 of research at 08:47:43.598 (req_d6fdd492-289) set a cooldown of 55 s, to 08:48:38.598.
-test('an account with no window reading counts the time of its cooldown in the hour it elapsed in', async () => {
+// Catches a model's cooldown booked as the account's. Research is an API key, so its 429 at 08:47:43.598
+// (req_d6fdd492-289), which names a retry-after of 55 s, cools the request's model alone (`api_key_cooldown` in
+// crates/relay/src/classify.rs) and books no second of the account's cooldown time.
+test('an API key whose 429 cooled one model lists no hour for that cooldown', async () => {
   const s = await pinned;
+  assert.equal(s.requests.find((r) => r.id === 'req_d6fdd492-289')?.attempts.at(-1).cooldownSet?.reason, '429, retry after 55 s', "research's 429");
   const rows = (await s.api.listAccountRollups(iso(s.now - DAY), iso(s.now + DAY))).filter((r) => r.accountId === 'research');
-  assert.deepEqual(rows.map((r) => [r.hour, r.cooldownSeconds]), [['2026-09-16T08:00:00.000Z', 55]]);
+  assert.deepEqual(rows.map((r) => [r.hour, r.cooldownSeconds]), []);
 });
 
 // Catches a dropped lookup of an ended plan's windows, which leaves its sampled hours with their peaks and no window.

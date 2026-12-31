@@ -1079,13 +1079,12 @@ function liftCooldowns(rows: RequestLog[]) {
     .sort((x, y) => x.at - y.at);
   for (const r of rows) {
     for (const a of r.attempts) {
-      const set = a.cooldownSet;
-      if (!set) continue;
+      const set = cooldownSetBy(r, a);
+      if (set === null) continue;
       const setAt = answerAt(r, a);
-      const until = Date.parse(set.until);
-      const wouldHold = (u: (typeof uses)[number]) => u.r !== r && u.accountId === a.accountId && coolingHolds(set.reason, r.canonicalModel, u.model, u.fast);
-      const next = uses.find((u) => wouldHold(u) && u.at >= setAt && u.at < until);
-      if (next) a.cooldownSet = { ...set, until: iso(next.at) };
+      const wouldHold = (u: (typeof uses)[number]) => u.r !== r && u.accountId === a.accountId && holds(set, u.model, u.fast);
+      const next = uses.find((u) => wouldHold(u) && u.at >= setAt && u.at < set.until);
+      if (next) a.cooldownSet = { ...a.cooldownSet!, until: iso(next.at) };
     }
   }
 }
@@ -1100,24 +1099,30 @@ export const fastTurn = (keyId: string | null, model: string, kind: RequestKind)
 const windowOfReason = (reason: string) => (reason.startsWith('429 on 5h') ? 'five_hour' : reason.startsWith('429 on 7d') ? 'seven_day' : 'retry_after');
 
 /**
- * A cooldown an answer set, in the reason, the scope and the window its routing-state row carries: a model's refusal
- * scopes to that model, a fast lane's limit to the fast lane, and any other 429 to the account.
+ * A cooldown an answer set, in the reason, the scope and the window its routing-state row carries, in the order of the
+ * router's `classify`: a model's refusal scopes to that model, a fast lane's limit to the fast lane and a spent plan
+ * window's to the account. A 429 with a retry-after alone is the fast lane's on a `fast` request, whatever the kind of
+ * the account, the model's on any other request to an API key, and else the account's.
  */
-export const cooldownOf = (reason: string, model: string): { reason: string; scope: string; window: string } =>
-  reason === 'model_rejected'
-    ? { reason, scope: `${MODEL_SCOPE_PREFIX}${model}`, window: 'model_rejection' }
-    : reason === 'fast_rate_limit'
-      ? { reason, scope: 'fast', window: 'fast' }
-      : { reason: 'rate_limit', scope: 'account', window: windowOfReason(reason) };
+const cooldownOf = (reason: string, model: string, fast: boolean, kind: AccountKind): Pick<CooldownRow, 'reason' | 'scope' | 'window'> => {
+  const modelScope = `${MODEL_SCOPE_PREFIX}${model}`;
+  if (reason === 'model_rejected') return { reason, scope: modelScope, window: 'model_rejection' };
+  if (reason === 'fast_rate_limit') return { reason, scope: 'fast', window: 'fast' };
+  const window = windowOfReason(reason);
+  if (window !== 'retry_after') return { reason: 'rate_limit', scope: 'account', window };
+  if (fast) return { reason: 'fast_rate_limit', scope: 'fast', window };
+  return { reason: 'rate_limit', scope: kind === 'api_key' ? modelScope : 'account', window };
+};
+
+/**
+ * The cooldown that attempt `a` of `r` set with its end, off the kind of the attempt's account and the lane of the
+ * request, null where it set none.
+ */
+export const cooldownSetBy = (r: RequestLog, a: Attempt): Pick<CooldownRow, 'reason' | 'scope' | 'until' | 'window'> | null =>
+  a.cooldownSet && { ...cooldownOf(a.cooldownSet.reason, r.canonicalModel, r.shape.requestedSpeed === 'fast', a.accountKind), until: Date.parse(a.cooldownSet.until) };
 
 /** Whether a live row keeps this request off its account: a plan-window row holds a standard request alone. */
 export const holds = (c: { scope: string; window: string }, model: string, fast: boolean) => (c.scope === 'account' ? !(fast && SHARED_WINDOWS.some((w) => w === c.window)) : c.scope === 'fast' ? fast : c.scope === `${MODEL_SCOPE_PREFIX}${model}`);
-
-/**
- * Whether a cooldown an answer set holds a request: a model's refusal holds that model, a fast lane's a fast request,
- * a spent plan window a standard one, and a retry-after every request.
- */
-const coolingHolds = (reason: string, setFor: string, model: string, fast: boolean) => holds(cooldownOf(reason, setFor), model, fast);
 
 /** The router's order of a row's scopes, in which the earlier scope wins a tie of two rows' ends. */
 const scopeRank = (scope: string) => (scope === 'account' ? 0 : scope === 'fast' ? 1 : 2);
@@ -1130,13 +1135,9 @@ function coolingAt(accountId: string, at: number, model: string, fast: boolean):
   let held: { scope: string; until: number } | undefined;
   for (const r of REQUESTS) {
     for (const a of r.attempts) {
-      const set = a.cooldownSet;
-      if (!set || a.accountId !== accountId) continue;
-      const until = Date.parse(set.until);
-      if (at < answerAt(r, a) || at >= until) continue;
-      const c = cooldownOf(set.reason, r.canonicalModel);
-      if (!holds(c, model, fast)) continue;
-      if (held === undefined || held.until < until || (held.until === until && scopeRank(c.scope) < scopeRank(held.scope))) held = { scope: c.scope, until };
+      const c = cooldownSetBy(r, a);
+      if (c === null || a.accountId !== accountId || at < answerAt(r, a) || at >= c.until || !holds(c, model, fast)) continue;
+      if (held === undefined || held.until < c.until || (held.until === c.until && scopeRank(c.scope) < scopeRank(held.scope))) held = c;
     }
   }
   return held?.scope;
@@ -1168,6 +1169,8 @@ function holdFirst(r: RequestLog, hold: CohortHold): boolean {
   return true;
 }
 
+/** The words of a pin move that a failover made, `fast_lane` where the cooldown behind it is the fast lane's. */
+export const FAILOVER_REASONS: readonly string[] = ['cooldown', 'fast_lane'];
 /** Whether the relay fails the attempt over: a 429, or a model the account refuses, each of which sets a cooldown. */
 export const failsOver = (a: Attempt) => a.upstreamStatus === 429 || a.cooldownSet?.reason === 'model_rejected';
 /**
@@ -1641,7 +1644,7 @@ function storySeeds(): StorySeed[] {
   const t = clock;
   const firstHour = startOfHour(NOW) - 24 * HOUR;
   const rateLimited = (until: number) => ({ reason: '429 on 5h window', until });
-  // A 429 whose head rejects no plan window cools its account for the retry-after alone.
+  // A 429 whose head rejects no plan window cools for its retry-after alone.
   const retryAfter = (answeredAt: number) => ({ reason: '429, retry after 20 s', until: answeredAt + 20_000 });
   // A request whose one attempt starts at its arrival and answers 200. A held request's attempt starts after its
   // arrival, so its seed is written out.
@@ -2660,12 +2663,12 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
     const events: RequestEvent[] = [];
     // The pin the event belongs to: the drawer shows a move only where these match the request's own.
     const pin = pinFieldsOf(r);
-    // A failover moves the pin off the account whose answer set a cooldown. The event lands as the next attempt
-    // starts. A token count writes no pin for one to move.
+    // A failover moves the pin off the account whose answer set a cooldown, under the word that tells the fast lane's
+    // row from any other. The event lands as the next attempt starts. A token count writes no pin for one to move.
     for (let i = 1; i < r.attempts.length && r.kind !== 'count_tokens'; i += 1) {
       const from = r.attempts[i - 1];
       if (!failsOver(from)) continue;
-      events.push({ ...pin, accountId: r.attempts[i].accountId, at: r.attempts[i].startedAt, detail: { agent_id: r.agentId, epoch: i + 1, from_account: from.accountId, reason: 'cooldown' }, kind: 'pin_migrated' });
+      events.push({ ...pin, accountId: r.attempts[i].accountId, at: r.attempts[i].startedAt, detail: { agent_id: r.agentId, epoch: i + 1, from_account: from.accountId, reason: cooldownSetBy(r, from)?.scope === 'fast' ? 'fast_lane' : 'cooldown' }, kind: 'pin_migrated' });
     }
     // An account's refusal of the model lands as its head does. The rejection story writes its own below.
     for (const a of r.id === REJECTION_STORY_ID ? [] : r.attempts) {
@@ -2960,7 +2963,7 @@ function seedHolds() {
     if (events.length) REQUEST_EVENTS.set(r.id, events);
     else REQUEST_EVENTS.delete(r.id);
   };
-  const failoversOnly = (r: RequestLog) => (REQUEST_EVENTS.get(r.id) ?? []).every((e) => e.kind === 'pin_migrated' && e.detail?.reason === 'cooldown');
+  const failoversOnly = (r: RequestLog) => (REQUEST_EVENTS.get(r.id) ?? []).every((e) => e.kind === 'pin_migrated' && FAILOVER_REASONS.some((reason) => reason === e.detail?.reason));
   const atCap = REQUESTS.find((r) => r.keyId === 'desktop' && r.kind === 'inference' && r.status === 429 && failoversOnly(r) && drawnRow(r));
   // A hold waits on an account that could serve the request then, at its cap.
   const servableFor = (r: RequestLog, at: number) => (id: string) => holdableAt(r, id, at);
@@ -2969,7 +2972,7 @@ function seedHolds() {
     const waitedOn = first === undefined ? [] : [first];
     const heldMs = holdBoundOf(atCap);
     keepAttempts(atCap, 0);
-    // No body went upstream, so none carried a diagnostics member. The answer waits for `answerRunOut`.
+    // No body went upstream, so none carried a diagnostics member. The answer waits for `answerExhausted`.
     Object.assign(atCap, { accountId: null, costUsd: 0, diagnosticsSource: null, durationMs: heldMs, held: slotHold(null, heldMs, waitedOn) });
   }
   const heldAt = (r: RequestLog) => {
@@ -3003,7 +3006,7 @@ function seedHolds() {
   // the first hold.
   const deadline = (before === null ? lastEnd : Date.parse(afterAttempt.at)) + holdBoundOf(afterAttempt);
   const lastWait = deadline - lastEnd;
-  // The router takes a request's account from its last attempt. The answer waits for `answerRunOut`, which reads the
+  // The router takes a request's account from its last attempt. The answer waits for `answerExhausted`, which reads the
   // members' obstacles at the deadline. The ledger ends the last dialed attempt of an exhausted request at the
   // request's end, and a copy carries that end, so no list that holds the attempt sees it move.
   Object.assign(afterAttempt, {
@@ -3389,7 +3392,10 @@ const seedCooldownRows = (a: Account): CooldownRow[] =>
 
 /** Every row an attempt's answer set, with the model it answered and its request, which the row's event names. */
 export const ATTEMPT_COOLDOWNS: (CooldownRow & { model: string; requestId: string })[] = REQUESTS.flatMap((r) =>
-  r.attempts.flatMap((a) => (a.cooldownSet ? [{ accountId: a.accountId, ...cooldownOf(a.cooldownSet.reason, r.canonicalModel), setAt: answerAt(r, a), until: Date.parse(a.cooldownSet.until), model: r.canonicalModel, requestId: r.id }] : [])),
+  r.attempts.flatMap((a) => {
+    const set = cooldownSetBy(r, a);
+    return set === null ? [] : [{ accountId: a.accountId, ...set, setAt: answerAt(r, a), model: r.canonicalModel, requestId: r.id }];
+  }),
 );
 
 const cooldownRows: CooldownRow[] = [
@@ -3482,13 +3488,14 @@ export const EXHAUSTION_ANSWERS: Record<string, Pick<RequestLog, 'errorCode' | '
 export const CAP_ANSWER: Pick<RequestLog, 'errorCode' | 'outcome'> & { status: number } = { errorCode: 'accounts_at_cap', outcome: 'exhausted', status: 429 };
 
 /**
- * The answers of the two turns that ran a hold out, as the relay gives them: each reads the kind that its pool's
- * members' obstacles name at the request's end, the deadline of its hold and the instant of its exhausted record.
- * Behind a dialed leg the turn takes the kind's answer. With no leg dialed an untimed exhaustion takes the cap's
- * answer, and each other kind keeps its code and its status and reads its outcome at attempt 0.
+ * The answers of the drawn turns that ran a hold out or found no member left behind their attempts, as the relay gives
+ * them: each reads the kind that its pool's members' obstacles name at the request's end, the instant of its exhausted
+ * record and the deadline of a hold that ran out. Behind a dialed leg the turn takes the kind's answer. With no leg
+ * dialed an untimed exhaustion takes the cap's answer, and each other kind keeps its code and its status and reads its
+ * outcome at attempt 0.
  */
-function answerRunOut() {
-  for (const r of REQUESTS.filter((x) => ranOutAfterAttempts(x) || ranOutBeforeAttempts(x))) {
+function answerExhausted() {
+  for (const r of REQUESTS.filter((x) => ranOutBeforeAttempts(x) || (drawnRow(x) && x.outcome === 'exhausted' && x.attempts.length > 0))) {
     const pool = poolById.get(r.poolId ?? '')!;
     const at = requestEnd(r);
     const fast = r.shape.requestedSpeed === 'fast';
@@ -3500,7 +3507,7 @@ function answerRunOut() {
   }
 }
 
-answerRunOut();
+answerExhausted();
 
 /**
  * The seconds an account stood under at least one cooldown row of the account's own scope, by the hour each part
