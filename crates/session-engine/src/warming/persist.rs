@@ -153,7 +153,7 @@ pub(crate) struct PersistedObservation {
     pub ttl_ms: i64,
     pub prior: Option<PersistedPrior>,
     pub recipe: PersistedRecipe,
-    pub kind: Option<String>,
+    pub kind: Option<phoebis_store::AccountKind>,
     /// Absent from a payload written before the class rode the observation, which reads false and settles as before.
     #[serde(default)]
     pub usage_based: bool,
@@ -289,15 +289,6 @@ mod exact {
     }
 }
 
-/// A word the payload carries for an optional value: `None` reads as none, and a word `parse` does not know refuses
-/// the observation.
-fn optional<T>(word: Option<String>, parse: impl FnOnce(&str) -> Option<T>) -> Option<Option<T>> {
-    match word {
-        None => Some(None),
-        Some(word) => parse(&word).map(Some),
-    }
-}
-
 /// A warming row read back: the record, and its observation's fields with its client label when it carried a recipe.
 pub(crate) type Restored = (AgentWarming, Option<PersistedObservation>);
 
@@ -343,7 +334,7 @@ impl PersistedWarming {
                     static_hash: o.recipe.static_hash.clone(),
                     tail_hash: o.recipe.tail_hash.clone(),
                 },
-                kind: o.funding.kind.map(|kind| kind.as_str().to_string()),
+                kind: o.funding.kind,
                 usage_based: o.funding.usage_based,
                 in_overage: o.funding.in_overage,
                 prev_req: o.prev_req.clone(),
@@ -546,7 +537,7 @@ impl PersistedObservation {
             poisoned: false,
             dispatched_ms: row.dispatched_ms,
             funding: AttemptFunding {
-                kind: optional(self.kind, phoebis_store::AccountKind::parse)?,
+                kind: self.kind,
                 usage_based: self.usage_based,
                 in_overage: self.in_overage,
             },
