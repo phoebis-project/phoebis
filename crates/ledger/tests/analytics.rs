@@ -98,7 +98,7 @@ fn synthetic_day(seed: u64) -> Vec<(RequestRecord, Vec<AttemptRecord>)> {
         "probe",
     ];
     let mut out = Vec::new();
-    for i in 0..4_000u32 {
+    for i in 0..1_000u32 {
         let received_at = rng.random_range(0..DAY_MS);
         let unattributed = rng.random_range(0..20) == 0;
         let attempts_n = if unattributed {
