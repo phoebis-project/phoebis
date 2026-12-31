@@ -1362,6 +1362,21 @@ fn the_refusal_count_reads_each_served_refusal_in_range_by_model_and_category_an
         "without the account filter the other account's refusal joins its model and category, and its fallback \
          joins the count"
     );
+    let (request, _) = stop_rows("f-unserved", 9_700, "a", "end_turn", None);
+    let request = RequestRecord {
+        attempts: 0,
+        fallback_digest: Some(FALLBACK_DIGEST.into()),
+        ..request
+    };
+    db.insert_request(&request, &[], None).unwrap();
+    assert_eq!(
+        count(&["-"]),
+        Refusals {
+            rows: Vec::new(),
+            fallbacks: 1,
+        },
+        "a request that no attempt served counts its fallback under the account `-`"
+    );
 }
 
 /// A range from 21:31 to 22:10 on the epoch's first day, which touches the hours 21:00 and 22:00.
