@@ -400,6 +400,16 @@ sed -i '/refusal-codes: end/i | `made_up` | 400 | `x` | `y` | z |' "$tmp/codes/d
 out=$(python3 "$tmp/codes/scripts/check-docs.py" codes 2>&1) && fail "a table naming a code no file answers passed"
 echo "$out" | grep -q "client.md lists made_up, which neither the proxy nor the feature listener answers" || fail "the stray code did not report: $out"
 sed -i '/`made_up`/d' "$tmp/codes/docs/site/client.md"
+# A refusal that a constructor builds spells no `code:` field at its call. Each message is an expression, since a code
+# beside a literal message reads as an auth_* tuple.
+cp -R "$tmp/codes" "$tmp/codes-constructors"
+cat >> "$tmp/codes-constructors/crates/relay/src/errors.rs" <<'RS'
+const CONTRACT: &str = "contract";
+RelayError::ClientContract { item } => forbidden(CONTRACT, contract_message(*item)),
+RelayError::ReservedKey => bad_request("reserved_key", error.to_string()),
+RS
+sed -i '/refusal-codes: end/i | `contract` | 403 | `permission_error` | `x` | y |\n| `reserved_key` | 400 | `invalid_request_error` | `x` | y |' "$tmp/codes-constructors/docs/site/client.md"
+out=$(python3 "$tmp/codes-constructors/scripts/check-docs.py" codes 2>&1) || fail "a code handed to a constructor was not read: $out"
 # A code passed through a local. Each case sits in a tree of its own beside an errors.rs with no finding yet, so the
 # check's exit comes from that case alone.
 cp -R "$tmp/codes" "$tmp/codes-unbound"

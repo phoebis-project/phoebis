@@ -465,8 +465,8 @@ def check_check_config(main_rs, installation_md):
     return 1 if findings else 0
 
 
-# A refusal's code: the value of a `code:` field, or the third argument of an `anthropic_error(` call. The value is
-# a plain or raw string literal, or an identifier (with or without a path) resolved against a `const` by its last
+# A refusal's code: the value of a `code:` field, or the argument that CODE_ARGUMENT places in a call. The value is a
+# plain or raw string literal, or an identifier (with or without a path) resolved against a `const` by its last
 # segment. Any other expression is reported, because a shape the check cannot read is a finding, never a silent
 # pass. `code: &str` and `code: &'static str` are a parameter and a field, not a value: a `&` opens a type, never a
 # code, so a value opening with `&` is passed by. The lookahead spans the whitespace itself, since a `\s*` before
@@ -479,7 +479,10 @@ def check_check_config(main_rs, installation_md):
 # literal. A local with no such binding, a function the files read do not hold once, a body of another shape and an
 # arm of any other value are each a finding.
 CODE_FIELD = re.compile(r"(?<!pub )\bcode:(?!\s*&)\s*")
-ERROR_CALL = re.compile(r"(?<!fn )\banthropic_error\(")
+# Each function that takes a refusal's code, with the index of the code among its arguments. The admin crate's
+# `bad_request` takes a message and no code, so no file of that crate belongs in CODE_FILES.
+CODE_ARGUMENT = {"anthropic_error": 2, "bad_request": 0, "forbidden": 0}
+CODE_CALL = re.compile(r"(?<!fn )\b(" + "|".join(CODE_ARGUMENT) + r")\(")
 CODE_LITERAL = re.compile(r'^r?(#*)"([a-z_]+)"\1$')
 CODE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*$")
 FIELD_FORWARD = "self.code"
@@ -619,22 +622,23 @@ def failure_codes(code, blanked, consts):
 
 def code_expressions(code, blanked):
     """Every expression that carries a refusal code, as (offset, text): the value of each `code:` field and the
-    third argument of each `anthropic_error(` call, the function's own definition passed by."""
+    code argument of each call of a CODE_ARGUMENT function, the function's own definition passed by."""
     found = []
     for field in CODE_FIELD.finditer(blanked):
         start = field.end()
         found.append((start, code[start : expression_end(blanked, start)].strip()))
-    for call in ERROR_CALL.finditer(blanked):
+    for call in CODE_CALL.finditer(blanked):
         opened = call.end()
         depth, pos = 1, opened
         while pos < len(blanked) and depth:
             depth += {"(": 1, ")": -1}.get(blanked[pos], 0)
             pos += 1
         if depth:
-            raise SystemExit(f"unbalanced parentheses after anthropic_error( at line {line_of(code, call.start())}")
+            raise SystemExit(f"unbalanced parentheses after {call.group(0)} at line {line_of(code, call.start())}")
         arguments = split_arguments(blanked, opened, pos - 1)
-        if len(arguments) >= 3:
-            start, end = arguments[2]
+        index = CODE_ARGUMENT[call.group(1)]
+        if len(arguments) > index:
+            start, end = arguments[index]
             start += len(code[start:end]) - len(code[start:end].lstrip())
             found.append((start, code[start:end].strip()))
     return found
