@@ -1380,12 +1380,12 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
   // The Engine caps block reads the mock's keepalive overview (`KEEPALIVE_OVERVIEW` in mock/operations.ts): the 17
   // sessions that hold a slot, of the story's cap of 18, and the engine's 34 agent records, one per recipe the story
   // writes, against the bootstrap file's cap of 1,024, the retained prompts hand-set at 92 percent of 256 MiB, the
-  // day's probes `PROBES_24H` (225 ok of 279), the 6 expiries between turns the ledger rows of the day hold, the drawn
+  // day's probes `PROBES_24H` (225 ok of 279), the 5 expiries between turns the ledger rows of the day hold, the drawn
   // turns the mock seats inside their pin's window but a subagent's return behind its answer that stopped with
   // `end_turn`, and the three bus gaps, the last two hours back.
   // The expired part takes the warning ink while the attention item `expired_between_turns` holds, which the mock holds
   // over its expiries on the pools that warm caches under keys that may be probed for (`ATTENTION` in
-  // mock/attention.ts), and with an attention answer that lacks the item it takes none, the overview's count of 6
+  // mock/attention.ts), and with an attention answer that lacks the item it takes none, the overview's count of 5
   // standing. The last gap is inside the day, so the bus gaps part takes the warning ink with that gap's instant on its
   // hover. The instance mismatch part takes no warning ink, since no attention item reads the count. The card is read
   // at the story's own instant, which the mock anchors as it loads, a moment past the clock's origin, so the gap lies
@@ -15293,11 +15293,11 @@ const column = (p, head) => {
 };
 
 // The Requests view's Sort control. The ci key's day fits one page: its 23 rows in `web/src/mock/requests.ts`, the
-// drawn ones and the request that crossed research's budget (BUDGET_CROSSING_ID), seven of them with no TTFB. Time
-// stands descending at rest, TTFB orders the rows by the figure from its pick with the seven last, and Ascending flips
-// the rows with a figure and keeps the seven last, each run by id in the direction. The read sends the key's order word
-// and the direction, the address carries the pick and a reload reads it back, and the Duration column turns on through
-// the Columns control and reads the crossing's 9-second attempt.
+// drawn ones and the request that crossed research's budget (BUDGET_CROSSING_ID), twelve of them with no TTFB. Time
+// stands descending at rest, TTFB orders the rows by the figure from its pick with the twelve last, and Ascending flips
+// the rows with a figure and keeps the twelve last, each run by id in the direction. The read sends the key's order
+// word and the direction, the address carries the pick and a reload reads it back, and the Duration column turns on
+// through the Columns control and reads the crossing's 9-second attempt.
 await forView('/requests', async () => {
   const name = '/requests the sort control reads Time at rest, a pick of TTFB pages by the figure with the rows without one last, Ascending flips the rows with a figure, the read sends the order and the direction, and a reload reads the pick back';
   const button = (p) => p.container.querySelector('.filter-bar button[aria-label="Sort"]');
@@ -27252,8 +27252,8 @@ await forView('/sessions', async () => {
   // while an end the clock caps is the origin itself.
   const at = (instant, shift) => isoAt(Date.parse(instant ?? '') + shift);
   const FOLLOWED = {
-    // Its pin used 95 minutes back and its last turn about 16 hours back: the window centers on the last turn and its
-    // hour after ended about 15 hours before now.
+    // Its pin used 3 minutes back and its last turn, a drawn one, more than an hour back: the window centers on the
+    // last turn and its hour after ended before now.
     '1c0f9727-241e-48a5-9d36-3d241522aaa3': (s) => ({ from: at(s.lastInferenceAt, -HOUR), to: at(s.lastInferenceAt, HOUR) }),
     // Its pin used 21 seconds back and its last turn, its Haiku 4.5 subagent's, 3 minutes 30 seconds back: the clock
     // caps the window's end at now.
@@ -28590,11 +28590,12 @@ await forView('/sessions', async () => {
   // the fleet row 4, the workshop session on bench 6, laptop's c52dbc8e 6 by its subagent's failover, laptop's
   // 4ef130f1 12 by its compacted turn, the pinless fork 16, overflow's desktop row 28 and studio's five notebook rows
   // 18 to 42. The non-companion timeout leaves out the five past the hour: the refusal-only row 98 by its newest
-  // refusal, the ci rows 118 and 240, the row idle for two hours 120 and the earlier holder 20 hours back. The defaults
-  // keep 27 and hide the three finished. The 27 rows draw 40 agents, the lines less the released ones: three on the
-  // story's first session, four of the written session's seven, two on each of five sessions with a subagent line,
-  // c52dbc8e's main drawn from the row among them, the auxiliary-only session's main and its subagent, the two pins of
-  // studio's slowed session and of the fleet session no mod reports, and main's line on each of the other seventeen.
+  // refusal, the row idle for two hours 120, the two ci rows by their last drawn requests and the earlier holder 20
+  // hours back. The defaults keep 27 and hide the three finished. The 27 rows draw 40 agents, the lines less the
+  // released ones: three on the story's first session, four of the written session's seven, two on each of five
+  // sessions with a subagent line, c52dbc8e's main drawn from the row among them, the auxiliary-only session's main and
+  // its subagent, the two pins of studio's slowed session and of the fleet session no mod reports, and main's line on
+  // each of the other seventeen.
   const bare = await read('');
   const drawnOf = (got) => got.drawn.map((id) => listed.find((s) => idOfRow(s) === id)).filter(Boolean);
   results.push({
@@ -29424,9 +29425,7 @@ await forView('/sessions', async () => {
     // the range its link opens, so a link that read its last request as its first would open a narrower one. On the
     // story's instant the case picks the listed line whose first request lies past the hour and inside six hours, each
     // less the link's minute of headroom, whose last request lies inside the hour and whose session's first request
-    // lies past six hours. On the story that is main of the fork 229bf72c, its first request at 12:33 and its last at
-    // 14:01, and its session's first at 18:16 the day before. The row's link then opens 24 hours, the request log's
-    // default, which its address leaves out.
+    // lies past six hours. The row's link then opens 24 hours, the request log's default, which its address leaves out.
     const MINUTE = 60_000;
     const HOUR = 60 * MINUTE;
     const drawnIds = (s) => new Set([...s.agentContexts.map((c) => c.agentId), ...recipes.filter((r) => r.keyId === s.keyId && r.sessionId === s.sessionId && r.agentState !== 'released').map((r) => r.agentId)]);
