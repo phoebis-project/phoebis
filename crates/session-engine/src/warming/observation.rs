@@ -191,33 +191,23 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
         .kept
         .iter()
         .rev()
-        .find(|kept| kept.pending.is_some() && now < kept.entry_expires);
-    let newest_unanswered = warming
+        .find(|kept| kept.pending.is_some() && now < kept.probe.expires)
+        .map(|kept| &kept.probe);
+    let probe = warming
         .unanswered
         .iter()
         .rev()
-        .find(|p| p.covered)
-        .or(warming.unanswered.last());
-    Some(match (newest_unanswered, newest_kept) {
-        (Some(probe), _) => PriorCoverage {
-            account: probe.charge.account.clone(),
-            covered: probe.covered,
-            model: probe.model.clone(),
-            fast: probe.fast,
-            real_at,
-            ttl_ms,
-            until: probe.expires,
-        },
-        (None, Some(kept)) => PriorCoverage {
-            account: kept.charge.account.clone(),
-            covered: kept.covered,
-            model: kept.canonical_model.clone(),
-            fast: kept.fast,
-            real_at,
-            ttl_ms,
-            until: kept.entry_expires,
-        },
-        (None, None) => return None,
+        .find(|probe| probe.covered)
+        .or(warming.unanswered.last())
+        .or(newest_kept)?;
+    Some(PriorCoverage {
+        account: probe.charge.account.clone(),
+        covered: probe.covered,
+        model: probe.model.clone(),
+        fast: probe.fast,
+        real_at,
+        ttl_ms,
+        until: probe.expires,
     })
 }
 
@@ -366,7 +356,8 @@ pub(crate) struct UnansweredProbe {
     pub fast: bool,
     pub model: String,
     /// `job.started + ttl_ms` as the landing computes the entry's end, for a probe that read the whole prefix and
-    /// for one that read nothing and rewrote it alike.
+    /// for one that read nothing and rewrote it alike. A settlement reads the end of the chain's last entry
+    /// (`chain_expires`).
     pub expires: i64,
     /// Whether the probe established valid full-prefix coverage: false at the push, true once the landing's checks
     /// passed (a full read, or an accepted complete rewrite). A probe paused as `PartialCacheCoverage`,
@@ -380,15 +371,9 @@ pub(crate) struct UnansweredProbe {
 pub(crate) struct Kept {
     pub key_generation: i64,
     pub pool_id: String,
-    pub canonical_model: String,
-    pub charge: ProbeCharge,
-    pub fast: bool,
-    /// When the entry this probe wrote expires. A later probe of its chain that read the entry back extended it, so a
-    /// settlement reads the chain's last entry (`chain_expires`).
-    pub entry_expires: i64,
-    /// What the probe proved, carried from its `UnansweredProbe` by `Kept::of`, so a turn that arrives after the
-    /// ceiling moved the probe here reads the evidence the unanswered list held.
-    pub covered: bool,
+    /// The probe whole, so a turn that arrives after the ceiling moved it here reads the evidence the unanswered list
+    /// held.
+    pub probe: UnansweredProbe,
     /// The label a probe written off at a ceiling settles under when its chain's last entry lapses with no turn:
     /// `idle_limit` today. A turn that reads the probe leaves the label in place, so one that ends without deciding the
     /// probe hands it back to the lapse sweep. `None` for a probe a real request superseded, which waits for that
@@ -403,11 +388,7 @@ impl Kept {
         Kept {
             key_generation: warming.key_generation,
             pool_id: warming.pool_id.clone(),
-            canonical_model: probe.model,
-            charge: probe.charge,
-            fast: probe.fast,
-            entry_expires: probe.expires,
-            covered: probe.covered,
+            probe,
             pending: None,
         }
     }
@@ -417,27 +398,14 @@ impl Kept {
             key: key.clone(),
             key_generation: self.key_generation,
             pool_id: self.pool_id,
-            canonical_model: self.canonical_model,
+            canonical_model: self.probe.model,
             outcome,
-            charge: self.charge,
+            charge: self.probe.charge,
         })
-    }
-
-    fn link(&self) -> ChainLink<'_> {
-        ChainLink {
-            at: self.charge.at,
-            model: &self.canonical_model,
-            fast: self.fast,
-            account: self.charge.account.as_deref(),
-            read: self.charge.usage.read,
-            covered: self.covered,
-            expires: self.entry_expires,
-        }
     }
 }
 
 impl UnansweredProbe {
-    /// The link the probe makes as a kept one, from the fields `Kept::of` carries over.
     fn link(&self) -> ChainLink<'_> {
         ChainLink {
             at: self.charge.at,
@@ -451,8 +419,8 @@ impl UnansweredProbe {
     }
 }
 
-/// What `chain_expires` reads of one probe, borrowed off a kept or an unanswered probe so the per-tick lapse sweep
-/// clones no probe to read its chain.
+/// What `chain_expires` reads of one probe, borrowed off it so the per-tick lapse sweep clones no probe to read its
+/// chain.
 #[derive(Clone, Copy)]
 struct ChainLink<'a> {
     at: i64,
@@ -749,8 +717,8 @@ impl WarmingState {
         }
     }
 
-    /// The entry a kept probe is judged against: the greatest `entry_expires` among the probes of its chain. The chain
-    /// is the probe and each later probe of its lineage (model, speed, account) in `chain`, in exchange order, up to
+    /// The entry a kept probe is judged against: the greatest `expires` among the probes of its chain. The chain is
+    /// the probe and each later probe of its lineage (model, speed, account) in `chain`, in exchange order, up to
     /// the first whose read did not cover the entry: a probe that read the whole entry back extended it, while one that
     /// read nothing or only part of the prefix found the entry gone, whole or in part, and wrote a new one, which
     /// starts a chain of its own. The read is tested beside `covered`, since the landing marks a cold complete rewrite
@@ -772,13 +740,17 @@ impl WarmingState {
             .fold(probe.expires, i64::max)
     }
 
-    /// The chain end (`chain_expires`) of each of `probes`, in their order, over the chain they make among themselves.
-    fn chain_ends(probes: &[Kept]) -> Vec<i64> {
-        let mut chain: Vec<ChainLink> = probes.iter().map(Kept::link).collect();
-        chain.sort_by_key(|link| link.at);
-        probes
+    /// The chain end (`chain_expires`) of each of `kept`, in their order, over the chain they make with `unanswered`.
+    fn chain_ends(kept: &[Kept], unanswered: &[UnansweredProbe]) -> Vec<i64> {
+        let mut chain: Vec<ChainLink> = kept
             .iter()
-            .map(|kept| Self::chain_expires(&chain, kept.link()))
+            .map(|kept| &kept.probe)
+            .chain(unanswered)
+            .map(UnansweredProbe::link)
+            .collect();
+        chain.sort_by_key(|link| link.at);
+        kept.iter()
+            .map(|kept| Self::chain_expires(&chain, kept.probe.link()))
             .collect()
     }
 
@@ -827,11 +799,11 @@ impl WarmingState {
     ) -> Changes {
         let mut changes = Changes::default();
         changes.agent_row(key, agent_id);
-        let chain_ends = Self::chain_ends(&probes);
+        let chain_ends = Self::chain_ends(&probes, &[]);
         for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
-            let lineage = kept.canonical_model == answer.model
-                && kept.fast == answer.fast
-                && kept.charge.account == answer.account;
+            let lineage = kept.probe.model == answer.model
+                && kept.probe.fast == answer.fast
+                && kept.probe.charge.account == answer.account;
             // A probe whose chain's last entry was gone when the request arrived kept nothing the request could read,
             // whatever it read: `expired` is its own label, so a credited request never sits beside a cold return it
             // contradicts. A warm return inside the previous turn's own entry would have read the cache without the
@@ -936,22 +908,11 @@ impl WarmingState {
                     || !warming
                         .kept
                         .iter()
-                        .any(|kept| kept.pending.is_some() && kept.entry_expires <= now)
+                        .any(|kept| kept.pending.is_some() && kept.probe.expires <= now)
                 {
                     continue;
                 }
-                let mut chain: Vec<ChainLink> = warming
-                    .kept
-                    .iter()
-                    .map(Kept::link)
-                    .chain(warming.unanswered.iter().map(UnansweredProbe::link))
-                    .collect();
-                chain.sort_by_key(|link| link.at);
-                let chain_ends: Vec<i64> = warming
-                    .kept
-                    .iter()
-                    .map(|probe| Self::chain_expires(&chain, probe.link()))
-                    .collect();
+                let chain_ends = Self::chain_ends(&warming.kept, &warming.unanswered);
                 if !warming
                     .kept
                     .iter()
@@ -1148,7 +1109,7 @@ impl WarmingState {
             .into_iter()
             .chain(unanswered)
             .collect();
-        let chain_ends = Self::chain_ends(&probes);
+        let chain_ends = Self::chain_ends(&probes, &[]);
         for (kept, chain_end) in probes.into_iter().zip(chain_ends) {
             if chain_end <= now {
                 self.rows_after_save

@@ -510,13 +510,15 @@ impl WarmingState {
                     warming.kept.push(Kept {
                         key_generation: job.key_generation,
                         pool_id: job.pool_id.clone(),
-                        canonical_model: job.canonical_model.clone(),
-                        charge,
-                        fast: job.recipe.fast,
-                        entry_expires: job.started + ttl,
-                        // The landing's coverage checks never ran on this path, so the probe earns no credit,
-                        // and a turn on its lineage that reads the cache leaves it unwasted.
-                        covered: false,
+                        probe: UnansweredProbe {
+                            charge,
+                            fast: job.recipe.fast,
+                            model: job.canonical_model.clone(),
+                            expires: job.started + ttl,
+                            // The landing's coverage checks never ran on this path, so the probe earns no credit,
+                            // and a turn on its lineage that reads the cache leaves it unwasted.
+                            covered: false,
+                        },
                         pending: Some(Wasted::IdleLimit),
                     });
                     changes.agent_row(key, agent_id);

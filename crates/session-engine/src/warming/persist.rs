@@ -435,11 +435,11 @@ impl PersistedWarming {
                 .map(|kept| PersistedKept {
                     key_generation: kept.key_generation,
                     pool_id: kept.pool_id.clone(),
-                    canonical_model: kept.canonical_model.clone(),
-                    charge: PersistedCharge::of(&kept.charge),
-                    fast: kept.fast,
-                    entry_expires: kept.entry_expires,
-                    covered: kept.covered,
+                    canonical_model: kept.probe.model.clone(),
+                    charge: PersistedCharge::of(&kept.probe.charge),
+                    fast: kept.probe.fast,
+                    entry_expires: kept.probe.expires,
+                    covered: kept.probe.covered,
                     pending: kept.pending,
                 })
                 .collect(),
@@ -512,11 +512,13 @@ impl PersistedWarming {
             .map(|kept| Kept {
                 key_generation: kept.key_generation,
                 pool_id: kept.pool_id,
-                canonical_model: kept.canonical_model,
-                charge: kept.charge.restore(),
-                fast: kept.fast,
-                entry_expires: kept.entry_expires,
-                covered: kept.covered,
+                probe: UnansweredProbe {
+                    charge: kept.charge.restore(),
+                    fast: kept.fast,
+                    model: kept.canonical_model,
+                    expires: kept.entry_expires,
+                    covered: kept.covered,
+                },
                 pending: kept.pending,
             })
             .collect();

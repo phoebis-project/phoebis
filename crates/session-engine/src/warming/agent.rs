@@ -181,7 +181,7 @@ impl AgentWarming {
             }
         }
         for kept in &mut self.kept {
-            moved |= follow(&mut kept.canonical_model);
+            moved |= follow(&mut kept.probe.model);
         }
         for probe in &mut self.unanswered {
             moved |= follow(&mut probe.model);
@@ -246,7 +246,7 @@ impl AgentWarming {
                 .and_then(|o| o.prior.as_ref())
                 .map(|prior| prior.model.as_str()),
         );
-        models.extend(self.kept.iter().map(|kept| kept.canonical_model.as_str()));
+        models.extend(self.kept.iter().map(|kept| kept.probe.model.as_str()));
         models.extend(self.unanswered.iter().map(|probe| probe.model.as_str()));
         models
     }
