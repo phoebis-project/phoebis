@@ -1394,7 +1394,9 @@ const DWELL_MS: Record<ToastItem['kind'], number> = { confirmation: 2_400, failu
 
 /**
  * Draws the first toast of the queue until its dwell ends or, on a failure, its Dismiss is pressed, then hands its id
- * to `onDone` so the next one shows.
+ * to `onDone` so the next one shows. It stands in a status region that is mounted before it, as `Warning`'s text does:
+ * the topmost modal's while one is open, else the shell's. The shell's stays behind an open modal, since a save closes
+ * its dialog and queues its message at once, and a region that mounts then would hold the message from the start.
  */
 export function Toast({ onDone, queue }: { onDone: (id: number) => void; queue: ToastItem[] }) {
   // Keyed on the item rather than the callback, so a fresh callback on a re-render does not restart the dwell.
@@ -1408,9 +1410,8 @@ export function Toast({ onDone, queue }: { onDone: (id: number) => void; queue: 
     return () => clock.clearTimeout(timer);
   }, [id, dwellMs, done]);
   const topmost = useSyncExternalStore(subscribeModals, topmostModal);
-  if (!showing) return null;
-  const toast = (
-    <div className="toast" role="status">
+  const toast = showing && (
+    <div className="toast">
       {showing.message}
       {showing.kind === 'failure' && (
         <button type="button" className="toast__dismiss" aria-label="Dismiss" onClick={() => done.current(showing.id)}>
@@ -1419,5 +1420,15 @@ export function Toast({ onDone, queue }: { onDone: (id: number) => void; queue: 
       )}
     </div>
   );
-  return topmost === null ? toast : createPortal(toast, topmost);
+  const region = (content: ReactNode) => (
+    <div className="toast-region" role="status">
+      {content}
+    </div>
+  );
+  return (
+    <>
+      {region(topmost === null && toast)}
+      {topmost !== null && createPortal(region(toast), topmost)}
+    </>
+  );
 }

@@ -18,7 +18,7 @@ window.HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new window.Event('close'));
 };
 after(() => window.close());
-const { act, createElement: h, createRoot, Dialog, Warning } = await import('./dist/ui.js');
+const { act, createElement: h, createRoot, Dialog, Toast, Warning } = await import('./dist/ui.js');
 
 const roots = [];
 afterEach(() => {
@@ -289,4 +289,25 @@ test('a warning turned on fills the status region that stood empty before it', (
   act(() => root.render(h(Warning, { when: true }, 'Bodies are captured.')));
   assert.ok(container.querySelector('[role="status"]') === region, 'the region is the node of the first render');
   assert.equal(region.textContent, 'Bodies are captured.');
+});
+
+test("the toast's region stands before its first toast and holds its text behind it", () => {
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  roots.push(root);
+  const render = (queue, open) =>
+    act(() => root.render(h('div', { className: 'shell' }, h(Dialog, { onClose: () => {}, open, title: 'Edit' }, 'body'), h(Toast, { onDone: () => {}, queue }))));
+  const inShell = () => container.querySelector('.shell > [role="status"]');
+  render([], false);
+  const region = inShell();
+  assert.ok(region !== null, 'the region stands with no toast queued');
+  assert.equal(region.textContent, '');
+  render([{ id: 1, kind: 'confirmation', message: 'Label saved', path: null }], false);
+  assert.ok(inShell() === region, 'the first toast enters the node of the first render');
+  assert.equal(region.textContent, 'Label saved');
+  render([], true);
+  // A save closes its dialog and queues its message in one handler, so both arrive in one render.
+  render([{ id: 2, kind: 'confirmation', message: 'Pool saved', path: null }], false);
+  assert.ok(inShell() === region, "the shell's region stood through the dialog");
+  assert.equal(region.textContent, 'Pool saved');
 });

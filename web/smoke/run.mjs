@@ -1192,7 +1192,7 @@ await forView('/', async () => {
   button()?.click();
   await dash.settle(500);
   localStorage.removeItem('phoebis.mockHeldWriter');
-  const toasts = dash.container.querySelectorAll('[role="status"]').length;
+  const toasts = dash.container.querySelectorAll('.toast').length;
   const parkedHeld = await parked();
   results.push({
     name: "/ a replay under the held writer reads the route's refusal in the slot beside the button, in no toast, and the parked badge stays",
@@ -28329,7 +28329,7 @@ await forView('/keys', async () => {
   const read = () => {
     const toasts = [...document.querySelectorAll('.toast')];
     const dialog = toasts[0]?.closest('dialog') ?? null;
-    return { dialog: dialog?.querySelector('.dialog__title')?.textContent?.trim() ?? null, open: dialog?.hasAttribute('open') ?? null, shell: toasts[0]?.parentElement?.classList.contains('shell') ?? false, text: toasts[0]?.textContent ?? null };
+    return { dialog: dialog?.querySelector('.dialog__title')?.textContent?.trim() ?? null, open: dialog?.hasAttribute('open') ?? null, shell: toasts[0]?.closest('.toast-region')?.parentElement?.classList.contains('shell') ?? false, text: toasts[0]?.textContent ?? null };
   };
   failNextCall('listAccounts', '/admin/accounts', 'the registry is unavailable');
   [...page.container.querySelectorAll('.filter-bar button')].find((b) => b.textContent?.trim() === 'Create key')?.click();
