@@ -147,24 +147,36 @@ impl Metrics {
                 ],
                 1.0,
             );
-            for (kind, tokens) in [
+            let own = [
                 ("cache_read", a.cache_read_tokens),
                 ("cache_write_1h", a.cache_write_1h_tokens),
                 ("cache_write_5m", a.cache_write_5m_tokens),
                 ("input", a.input_tokens),
                 ("output", a.output_tokens),
-            ] {
-                if let Some(n) = tokens {
-                    self.add(
-                        Family::TokensTotal,
-                        vec![
-                            ("account", a.account_id.clone()),
-                            ("kind", kind.into()),
-                            ("model", model.clone()),
-                        ],
-                        n as f64,
-                    );
-                }
+            ]
+            .into_iter()
+            .filter_map(|(kind, tokens)| Some((model.as_str(), kind, tokens?)));
+            let turns = a.iterations.iter().flat_map(|turn| {
+                let model = table.model_label(&turn.canonical_model);
+                [
+                    ("cache_read", turn.cache_read_tokens),
+                    ("cache_write_1h", turn.cache_write_1h_tokens),
+                    ("cache_write_5m", turn.cache_write_5m_tokens),
+                    ("input", turn.input_tokens),
+                    ("output", turn.output_tokens),
+                ]
+                .map(|(kind, tokens)| (model, kind, tokens))
+            });
+            for (model, kind, tokens) in own.chain(turns) {
+                self.add(
+                    Family::TokensTotal,
+                    vec![
+                        ("account", a.account_id.clone()),
+                        ("kind", kind.into()),
+                        ("model", model.into()),
+                    ],
+                    tokens as f64,
+                );
             }
             if let Some(ttfb) = a.ttfb_ms {
                 let mut inner = self.inner.lock().expect(LOCK_POISONED);

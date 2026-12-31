@@ -8,11 +8,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use common::*;
-use fake_upstream::{FakeUpstream, Rule};
+use fake_upstream::{FakeUpstream, Respond, Rule};
 use phoebis_bus::SubscriberStats;
 use phoebis_ledger::{
-    AttemptRecord, AttentionGaugeSource, AttentionGauges, LedgerConfig, Metrics, PriceRevisions,
-    Pricing, QuotaSampleRecord, RequestRecord, RoutingGauges, SampleSource,
+    AttemptRecord, AttentionGaugeSource, AttentionGauges, IterationRecord, LedgerConfig, Metrics,
+    PriceRevisions, Pricing, QuotaSampleRecord, RequestRecord, RoutingGauges, SampleSource,
 };
 use phoebis_store::AccountKind;
 use tower::ServiceExt;
@@ -503,6 +503,77 @@ async fn a_landed_request_reaches_the_request_and_attempt_series() {
         text.contains(r#"phoebis_attempts_total{account="a",model="other",outcome="succeeded"} 1"#),
         "the shipped table does not price claude-unlisted-1, so the label is other:\n{text}"
     );
+    up.shutdown().await;
+}
+
+#[test]
+fn an_advisors_turn_adds_its_tokens_under_its_own_model() {
+    let metrics = Metrics::new();
+    metrics.observe_request(
+        PriceRevisions::shipped().in_force(0),
+        &RequestRecord {
+            id: "r".into(),
+            canonical_model: "claude-sonnet-5".into(),
+            kind: "inference".into(),
+            outcome: "succeeded".into(),
+            ..Default::default()
+        },
+        &[AttemptRecord {
+            request_id: "r".into(),
+            attempt: 1,
+            account_id: "a".into(),
+            outcome: "succeeded".into(),
+            input_tokens: Some(30),
+            iterations: vec![IterationRecord {
+                place: 1,
+                canonical_model: "claude-opus-5".into(),
+                input_tokens: 700,
+                output_tokens: 0,
+                cache_read_tokens: 0,
+                cache_write_5m_tokens: 0,
+                cache_write_1h_tokens: 0,
+            }],
+            ..Default::default()
+        }],
+    );
+    let text = metrics.render(&RoutingGauges::default(), &[], 0);
+    for line in [
+        r#"phoebis_tokens_total{account="a",kind="input",model="claude-opus-5"} 700"#,
+        r#"phoebis_tokens_total{account="a",kind="input",model="claude-sonnet-5"} 30"#,
+    ] {
+        assert!(text.contains(line), "missing {line} in:\n{text}");
+    }
+}
+
+#[tokio::test]
+async fn a_request_with_two_turns_on_an_unpriced_model_counts_once() {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"id":"msg_1","type":"message","model":"claude-sonnet-5","stop_reason":"end_turn","usage":{"input_tokens":3,"output_tokens":4,"iterations":[{"type":"advisor_message","model":"claude-unlisted-1","input_tokens":40,"output_tokens":5},{"type":"advisor_message","model":"claude-unlisted-1","input_tokens":50,"output_tokens":6}]}}"#
+                .to_vec(),
+        },
+    }])
+    .await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), 200);
+    // The landing counts the unpriced request before the series move, so the count is in once they have.
+    wait_for(Duration::from_secs(5), || {
+        h.metrics
+            .render(&RoutingGauges::default(), &[], 0)
+            .contains("phoebis_requests_total{")
+            .then_some(())
+    })
+    .await;
+    assert_eq!(h.pricing.unknown_models(), 1);
     up.shutdown().await;
 }
 

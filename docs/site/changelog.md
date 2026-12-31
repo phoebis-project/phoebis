@@ -35,6 +35,12 @@ the first release, 0.1.0.
   poller that passes `landed_through` back as `landed_after` under the same filters reads the same rows as before. A
   poll over a long range, such as the auto reload of the Requests view, reads the requests that landed since the poll
   before it, where those releases read each request of the range at each poll.
+- The metric `phoebis_tokens_total` counts the tokens of an advisor's turns under the advisor's own model
+  ([Metrics](statistics.md#metrics)), where the releases up to 0.5.6 leave them out. A scrape rises by the advisor's
+  tokens, so an alert or a dashboard on the counter's rate can move without more traffic. The metric
+  `phoebis_pricing_unknown_model_total` and `pricing_unknown_models` of `GET /admin/system` count a request once where
+  the price entry in force lacks its own model or the model of an advisor's turn with a token, where those releases look
+  at the request's own model alone.
 
 ## 0.5.6
 

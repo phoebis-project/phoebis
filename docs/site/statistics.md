@@ -757,8 +757,8 @@ Each family means what its entry below says, the text a `# HELP` line would hold
 - `phoebis_ledger_parked_priced_total` counts the priced records the ledger parked since the start.
 - `phoebis_ledger_queued` reads the records waiting in the ledger's writer channel.
 - `phoebis_pins_active` reads the live session pins of each pool.
-- `phoebis_pricing_unknown_model_total` counts the requests with token usage whose model the price entry in force does
-  not price.
+- `phoebis_pricing_unknown_model_total` counts the requests with token usage whose model, or the model of an advisor's
+  turn with a token, the price entry in force does not price.
 - `phoebis_refusals_total` counts the requests the router refused before any account was asked, by code, key and kind.
 - `phoebis_requests_total` counts the requests the ledger recorded, by key, kind and outcome, a request the router
   refused before any account was asked left out.

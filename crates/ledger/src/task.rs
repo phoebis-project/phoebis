@@ -13,7 +13,7 @@ use phoebis_bus::{
 use phoebis_oauth::Clock;
 use phoebis_relay::CatalogChange;
 use phoebis_routing::{
-    saturating_ms, MemberSpend, RegistrySnapshot, Report, RouterHandle, SEVEN_DAY,
+    saturating_ms, MemberSpend, PinUsage, RegistrySnapshot, Report, RouterHandle, SEVEN_DAY,
 };
 use phoebis_store::{AccountKind, BudgetPeriod, Store, StoreError};
 use serde_json::json;
@@ -1836,12 +1836,19 @@ impl Handles {
                             request, attempts, ..
                         } => {
                             let in_force = observed.in_force(request.received_at);
-                            // Counted at the landing, once per request, since every read prices the same counts again,
-                            // and after the commit, since a refused batch runs its transaction again on the retry or
-                            // the replay.
-                            if attempts.iter().any(AttemptRecord::has_usage)
-                                && in_force.price(&request.canonical_model).is_none()
-                            {
+                            let lacks_price = |model: &str| in_force.price(model).is_none();
+                            let own = attempts.iter().any(AttemptRecord::has_usage)
+                                && lacks_price(&request.canonical_model);
+                            let advisors = attempts
+                                .iter()
+                                .flat_map(|a| &a.iterations)
+                                // A turn with no token costs nothing on any model.
+                                .filter(|turn| turn.usage() != PinUsage::default())
+                                .any(|turn| lacks_price(&turn.canonical_model));
+                            // Counted at the landing, once per request however many of its advisor's turns lack a price,
+                            // since every read prices the same counts again, and after the commit, since a refused batch
+                            // runs its transaction again on the retry or the replay.
+                            if own || advisors {
                                 pricing.unknown_counter().fetch_add(1, Ordering::Relaxed);
                             }
                             note_unpriced(tables, unpriced, request, attempts);

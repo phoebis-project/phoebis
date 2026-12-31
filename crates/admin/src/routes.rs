@@ -1753,7 +1753,8 @@ pub(crate) struct System {
     pub router: RouterStats,
     /// Per subscriber.
     pub bus: Vec<BusSubscriber>,
-    /// The requests whose usage the price table could not price, counted once per request since start.
+    /// The requests with token usage whose model, or the model of an advisor's turn with a token, the price entry in
+    /// force does not price, counted once per request since start.
     pub pricing_unknown_models: u64,
     pub pricing: PricingSources,
     /// Recent `ledger_gap` events.
