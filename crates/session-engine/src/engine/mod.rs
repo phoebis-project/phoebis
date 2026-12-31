@@ -982,6 +982,10 @@ impl Engine {
             let mut stops: Vec<Report> = Vec::new();
             inner.warm(|w, s| w.follow_resolutions(s, &view.canonical));
             let mut due: Vec<(i64, SessionKey, String, Holder)> = Vec::new();
+            // The ceilings and the gate run for every retained recipe, armed or not: a pause clears the schedule, so an
+            // opt-out could otherwise never discard a recipe paused by a 429 and a ceiling could never settle it while
+            // the companion keeps reporting. A recipe an open compaction holds waits as it stood for the compaction's
+            // completion to keep or stop it.
             let candidates: Vec<(SessionKey, String)> = inner
                 .sessions
                 .entries
@@ -995,18 +999,9 @@ impl Engine {
                 .map(|(key, a)| (key.clone(), a.clone()))
                 .collect();
             for (key, agent_id) in candidates {
-                if !inner.sessions.live(&key, &agent_id) {
-                    continue;
-                }
-                let warming = inner.warming.held(&key, &agent_id);
-                // The ceilings and the gate run for every retained recipe, armed or not: a pause clears the
-                // schedule, so an opt-out could otherwise never discard a recipe paused by a 429 and a ceiling
-                // could never settle it while the companion keeps reporting. A recipe an open compaction holds
-                // waits as it stood for the compaction's completion to keep or stop it.
-                if warming.current.is_none() || warming.compaction.is_some() {
-                    continue;
-                }
-                let ready = warming
+                let ready = inner
+                    .warming
+                    .held(&key, &agent_id)
                     .current
                     .as_ref()
                     .is_some_and(|o| o.ready && o.expected > 0);
