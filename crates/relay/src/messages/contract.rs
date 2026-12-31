@@ -1,13 +1,11 @@
 //! The candidates of a request, the client contract and the form of `metadata.user_id`, for the paragraph "The
 //! candidates are resolved" of the section "Admission" of `docs/site/relay.md`.
 
-use axum::http::HeaderMap;
 use phoebis_bus::Kind;
 use phoebis_routing::{resolve, Candidate, RefusalFacts, RegistrySnapshot, ResolveError};
 use phoebis_store::ApiKeyRow;
 
 use super::answer::LocalRefusal;
-use super::trace::Trace;
 use super::{refused_request, user_agent, Identified, Relay, LOG_TARGET};
 use crate::body::{RepeatedMember, UserIdForm};
 use crate::errors::{relay_failure, Failure, MODEL_NOT_ALLOWED};
@@ -75,8 +73,8 @@ impl Relay {
             headers,
             hints,
             identity,
-            key,
             trace,
+            ..
         } = *request;
         // The contract: a Claude Code request carries what the router reads of it, or is refused before an account
         // is chosen. The gate answered any other client before the body was read, so no class is judged here. After
@@ -94,15 +92,7 @@ impl Relay {
                     .map(|(header, fault)| ContractBreach::Header(header, fault))
             });
         match breach {
-            Some(breach) => Err(self.contract_refusal(
-                breach,
-                headers,
-                trace,
-                key,
-                identity,
-                hints.request_class.as_deref(),
-                client_version,
-            )),
+            Some(breach) => Err(self.contract_refusal(request, breach)),
             None => Ok(Contracted {
                 client_version: client_version
                     .expect("the contract admits no request without a client version"),
@@ -119,17 +109,8 @@ impl Relay {
     /// request's one decision. The item, or the header fault's word, is the refusal's reason and the request row's
     /// `client_contract`. The record keeps the class the request named, so the routing log shows it, and is try-sent
     /// as the drift's is.
-    #[allow(clippy::too_many_arguments)]
-    fn contract_refusal(
-        &self,
-        breach: ContractBreach,
-        headers: &HeaderMap,
-        trace: &Trace,
-        key: &ApiKeyRow,
-        identity: &RequestIdentity,
-        request_class: Option<&str>,
-        client_version: Option<&str>,
-    ) -> LocalRefusal {
+    fn contract_refusal(&self, request: &Identified<'_>, breach: ContractBreach) -> LocalRefusal {
+        let Identified { headers, key, .. } = *request;
         let (reason, failure) = match breach {
             ContractBreach::Item(item) => {
                 tracing::warn!(
@@ -162,14 +143,7 @@ impl Relay {
             }
         };
         self.router.record_refusal(
-            refused_request(
-                trace,
-                key,
-                identity,
-                request_class,
-                client_version,
-                (self.clock)(),
-            ),
+            refused_request(request, (self.clock)()),
             RefusalFacts {
                 kind: "client",
                 code: "contract",

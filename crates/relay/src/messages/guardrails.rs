@@ -67,14 +67,6 @@ impl Relay {
         let Some(id) = blocked else {
             return Ok(());
         };
-        let Identified {
-            client_version,
-            hints,
-            identity,
-            key,
-            trace,
-            ..
-        } = *request;
         // The routes refuse a name that carries one of the client's phrases, but a stored row can predate that
         // rule. "model:" or "OAuth token has been revoked" in a 403's message would start the client's own
         // handling, so the id stands in for a stored name that carries any phrase of the list.
@@ -86,8 +78,8 @@ impl Relay {
             .to_string();
         tracing::debug!(
             target: LOG_TARGET,
-            request_id = %trace.request_id,
-            key = %key.id,
+            request_id = %request.trace.request_id,
+            key = %request.key.id,
             guardrail = %id,
             "a guardrail blocked the request"
         );
@@ -96,14 +88,7 @@ impl Relay {
         // drift and contract refusals do. The record is try-sent, so a full router queue drops it rather than
         // delaying the 403.
         self.router.record_refusal(
-            refused_request(
-                trace,
-                key,
-                identity,
-                hints.request_class.as_deref(),
-                client_version,
-                (self.clock)(),
-            ),
+            refused_request(request, (self.clock)()),
             RefusalFacts {
                 kind: "guardrail",
                 code: GUARDRAIL_BLOCKED,

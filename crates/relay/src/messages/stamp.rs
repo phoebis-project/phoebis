@@ -1,20 +1,17 @@
 //! The restoration's facts and the refusal of a drifted client, for the sentence "The drift checks judge the billing
 //! stamp and the version suffix once" of the section "Admission" of `docs/site/relay.md`.
 
-use axum::http::HeaderMap;
 use phoebis_bus::Kind;
 use phoebis_cch::{Stamp, TopLevelMembers};
 use phoebis_routing::{RefusalFacts, RefusedRequest, RequestFlags};
-use phoebis_store::ApiKeyRow;
 
 use super::answer::LocalRefusal;
 use super::contract::Contracted;
-use super::trace::Trace;
 use super::{refused_request, user_agent, Identified, Probe, Relay, LOG_TARGET};
 use crate::body::{drift_of, stamp_of, version_drift, VersionCheck};
 use crate::errors::{drift_words, relay_failure};
 use crate::facts::{AttributionLine, BodyFacts};
-use crate::identity::{restores_prev_req, RequestIdentity};
+use crate::identity::restores_prev_req;
 use crate::memory::MemoryKey;
 use crate::stream::TurnClass;
 use crate::{DriftKind, RelayError};
@@ -181,15 +178,7 @@ impl Relay {
             )
         });
         match drifted {
-            Some(kind) => Err(self.drift_refusal(
-                kind,
-                facts.resumed,
-                request.headers,
-                request.trace,
-                request.key,
-                request.identity,
-                request.client_version,
-            )),
+            Some(kind) => Err(self.drift_refusal(request, kind, facts.resumed)),
             None => Ok(client_hash),
         }
     }
@@ -200,30 +189,26 @@ impl Relay {
     /// suffix warn with it, and a suffix on a conversation that was not resumed warns with its refusal's condition,
     /// that a re-pin does not help where the session's main turns pass. A resumed body warns `resume` and its suffix
     /// refusal's words name the resume, so the operator sees the refused conversation was a resumed one.
-    #[allow(clippy::too_many_arguments)]
     fn drift_refusal(
         &self,
+        request: &Identified<'_>,
         kind: DriftKind,
         resumed: bool,
-        headers: &HeaderMap,
-        trace: &Trace,
-        key: &ApiKeyRow,
-        identity: &RequestIdentity,
-        client_version: Option<&str>,
     ) -> LocalRefusal {
         let advice = drift_words(kind, resumed).1;
         tracing::warn!(
             target: LOG_TARGET,
             drift = %kind.as_str(),
-            user_agent = ?user_agent(headers),
+            user_agent = ?user_agent(request.headers),
             profile = %self.profile_name,
             resume = resumed,
             "a caller stamped a billing line this build cannot reproduce. {advice}",
         );
         self.router.record_refusal(
             RefusedRequest {
+                request_class: None,
                 flags: RequestFlags::default(),
-                ..refused_request(trace, key, identity, None, client_version, (self.clock)())
+                ..refused_request(request, (self.clock)())
             },
             RefusalFacts {
                 kind: "client",

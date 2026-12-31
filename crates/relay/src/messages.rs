@@ -1155,14 +1155,15 @@ fn relay_outcome(
 }
 
 /// The record of a request that admission refuses ahead of any selection.
-fn refused_request(
-    trace: &Trace,
-    key: &ApiKeyRow,
-    identity: &RequestIdentity,
-    request_class: Option<&str>,
-    client_version: Option<&str>,
-    at: i64,
-) -> RefusedRequest {
+fn refused_request(request: &Identified<'_>, at: i64) -> RefusedRequest {
+    let Identified {
+        client_version,
+        hints,
+        identity,
+        key,
+        trace,
+        ..
+    } = *request;
     RefusedRequest {
         request_id: trace.request_id.clone(),
         attempt: 1,
@@ -1173,7 +1174,7 @@ fn refused_request(
         agent_id: identity.agent_id.clone(),
         parent_agent_id: None,
         session_id: identity.session_id.clone(),
-        request_class: request_class.map(str::to_string),
+        request_class: hints.request_class.clone(),
         canonical_model: identity.canonical_model.clone(),
         lane: LaneFacts::default(),
         flags: RequestFlags {
