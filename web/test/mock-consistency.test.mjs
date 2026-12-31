@@ -4790,11 +4790,12 @@ test("a member's base entry cuts the prior at the band's close and leaves the bu
   assert.equal(primary.regimeFits.find((f) => f.regime === null).runwayMs, 2_002_597);
 });
 
-// Catches a projection that runs one rate across the band's close at 18:00, under which both figures read 0.95. The
-// notebook's pins burn studio's 5-hour window, at 0.0643 an hour up to the close and at 0.7 of that behind it, and the
-// window resets at 18:39. The account reads 0.887 at 17:40, so 20 min and 39 min take it to
-// 0.887 + 0.0643 * 20 / 60 + 0.0643 * 0.7 * 39 / 60, 0.93769. The record of 17:15 reads 0.86, so 45 min and 39 min take
-// it to 0.86 + 0.0643 * 45 / 60 + 0.0643 * 0.7 * 39 / 60, 0.93748.
+// Catches a projection and a wall that run one rate across the band's close at 18:00, under which both projections read
+// 0.95 and the wall 19:25:38. The notebook's pins burn studio's 5-hour window, at 0.0643 an hour up to the close and at
+// 0.7 of that behind it, and the window resets at 18:39. The account reads 0.887 at 17:40, so 20 min and 39 min take it
+// to 0.887 + 0.0643 * 20 / 60 + 0.0643 * 0.7 * 39 / 60, 0.93769. The record of 17:15 reads 0.86, so 45 min and 39 min
+// take it to 0.86 + 0.0643 * 45 / 60 + 0.0643 * 0.7 * 39 / 60, 0.93748. That rise of 0.0774815 over 84 min takes the
+// 0.14 left to 1.0 in 9,106,690 ms, at 19:46:46.690.
 const bandCrossed = (loading = loading.then(() => storyAt('2026-09-16T17:40:00Z')));
 
 test('a projection whose horizon crosses the close of the band runs at both rates, at 2026-09-16T17:40:00Z', async () => {
@@ -4803,6 +4804,8 @@ test('a projection whose horizon crosses the close of the band runs at both rate
   const record = await s.api.getDecision('req_9f2e7c5a-c49', 2);
   const candidate = record?.candidates.find((c) => c.accountId === 'studio')?.windows.five_hour;
   assert.deepEqual([account.projection, candidate?.projection], [0.938, 0.937]);
+  const wall = record?.walk.find((w) => w.step === 'move:shed')?.facts.find((f) => f.key === 'wall_five_hour')?.value;
+  assert.equal(wall, Date.parse('2026-09-16T19:46:46.690Z'), 'the wall on the shed line');
 });
 
 // Catches a count that counts a creation that a helper's request placed, and one that adds the seeded pin's creation

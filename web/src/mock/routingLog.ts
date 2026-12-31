@@ -1077,10 +1077,8 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
     const x = source.windows[w];
     if (x?.projection === null || x?.projection === undefined || x.horizon === null) continue;
     facts.push(fact(`projection_${w}`, x.projection, 'percent'), fact(`horizon_${w}`, Date.parse(x.horizon), 'time'));
-    // The instant the projection's burn takes the window to its wall, in whole milliseconds as the engine stores it,
-    // and none where the window burns nothing.
-    const burn = source.burn[w] ?? 0;
-    if (burn > 0) facts.push(fact(`wall_${w}`, wallOf(x, burn, at), 'time'));
+    const wall = wallOf(source, w, at, pool);
+    if (wall !== null) facts.push(fact(`wall_${w}`, wall, 'time'));
     const wait = waits.find((entry) => entry.window === w);
     if (wait) facts.push(fact(`over_since_${w}`, wait.overSince, 'time'), fact(`wait_${w}`, wait.waitMs, 'ms'));
   }
@@ -1163,8 +1161,19 @@ function triggerWindowsOf(accountId: string, pool: PoolSeed, at: number, earlier
   return [...SHARED_WINDOWS, ...Object.keys(TABLES.modelWindows).filter((w) => drawn.has(w))];
 }
 
-/** The instant a window's projected burn takes it to its wall, in whole milliseconds as the engine stores it. */
-const wallOf = (x: Pick<RecordCandidate['windows'][string], 'utilization'>, burn: number, at: number): number => Math.round(at + ((1 - x.utilization) / burn) * HOUR);
+/**
+ * The instant a window reaches its wall at the burn that its projection implies over the time to its horizon, as the
+ * router's `wall_of` reads it, in whole milliseconds as the engine stores it, and null where the window burns nothing.
+ * The rise is summed again off the burn and the peak band, since the three digits of the stored projection would move
+ * the instant.
+ */
+function wallOf(source: RecordCandidate, window: string, at: number, pool: PoolSeed): number | null {
+  const reading = source.windows[window];
+  if (reading === undefined || reading.horizon === null) return null;
+  const horizon = Date.parse(reading.horizon);
+  const rise = increaseOf([{ rate: source.burn[window] ?? 0, regime: burnRegimeOf(keyIdsOf(KEYS, pool.id), source.accountId) }], { at, horizon, window });
+  return rise > 0 ? Math.round(at + ((1 - reading.utilization) / rise) * (horizon - at)) : null;
+}
 
 /** The instant of the selection that set a stamp, read off its request row. */
 const selectionAt = (requestId: string): number => storyAt(requestId, `${requestId}, the selection that first read a test over`);
@@ -1201,9 +1210,7 @@ const quarterWaitMs = (end: number | null, overSince: number, pool: PoolSeed): n
  * nothing.
  */
 function projectionWaitOf(source: RecordCandidate, window: string, overSince: number, at: number, pool: PoolSeed): number {
-  const reading = source.windows[window];
-  const burn = source.burn[window] ?? 0;
-  return quarterWaitMs(burn > 0 && reading !== undefined ? wallOf(reading, burn, at) : null, overSince, pool);
+  return quarterWaitMs(wallOf(source, window, at, pool), overSince, pool);
 }
 
 /** What the build says of a round the story writes before its test has read over for the wait. */
