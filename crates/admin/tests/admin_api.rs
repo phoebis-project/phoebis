@@ -7996,6 +7996,47 @@ async fn a_plan_pins_dollars_per_hour_price_its_plan_copy_at_the_listed_rows_and
     );
 }
 
+#[tokio::test]
+async fn a_billed_pin_on_a_model_the_price_list_lacks_reads_no_burn() {
+    use common::{get, json, login};
+    let now = common::NOW;
+    // One Haiku 5.5 row at $1 a million tokens in every cell, so the dollar table's fallback would price Opus 5 at $1
+    // too.
+    let revisions = phoebis_ledger::PriceRevisions::from_yaml(
+        "revisions:\n  - effective: 2026-01-01\n    models:\n      claude-haiku-5-5: {input: 1, cache_write_5m: 1, \
+         cache_write_1h: 1, cache_read: 1, output: 1}\n",
+        "test",
+    )
+    .unwrap();
+    // Two pins on the API-key account `direct`, each burning 100 input tokens a second.
+    let parts = sessions_harness_priced(revisions, |generation| {
+        let pin = |session: &str, model: &str| phoebis_store::PinRow {
+            model: model.into(),
+            ..burning_opus_pin(session, "direct", generation, now, 100.0, 100.0)
+        };
+        vec![
+            pin("s-listed", "claude-haiku-5-5"),
+            pin("s-unlisted", "claude-opus-5"),
+        ]
+    })
+    .await;
+    let cookie = login(&parts.app, "admin-secret").await;
+    let sessions = json(get(&parts.app, "/admin/sessions", Some(&cookie)).await).await;
+    // 100 input tokens a second for an hour are 360,000 tokens, $0.36 at $1 a million.
+    let (listed, _) = burn_of(&sessions, "s-listed");
+    assert!(
+        close(listed, 0.36),
+        "a billed pin on a listed model reads its dollars an hour: {}",
+        session_row(&sessions, "s-listed")
+    );
+    let unlisted = session_row(&sessions, "s-unlisted");
+    assert_eq!(
+        (&unlisted["burn"], &unlisted["burn_unit"]),
+        (&serde_json::Value::Null, &serde_json::json!("usd")),
+        "a billed pin on a model the price list lacks reads no figure: {unlisted}"
+    );
+}
+
 /// The case's own rates: a pin burning a thousand input tokens a second burns five points of the 5-hour window an hour
 /// and two tenths of a point of the 7-day window, whatever the account tier, model or instant.
 fn round_rates(

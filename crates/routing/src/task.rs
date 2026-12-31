@@ -820,6 +820,24 @@ impl BurnRates {
         self.dollars
             .price_listed_burn(&pin.model, &pin.burn, pin.last_input_tokens)
     }
+
+    /// One second of a pin billed in dollars, read off the rows alone: `None` where the list lacks the pin's model or
+    /// the one of its classifier copy. `price_pin` prices such a model at the dearest rates, for the shedding order
+    /// alone.
+    pub fn price_listed_pin(&self, pin: &PinRow) -> Option<f64> {
+        let prompt = pin.last_input_tokens;
+        let classifier = pin.burn_unmetered_model.as_deref().unwrap_or(&pin.model);
+        Some(
+            self.dollars
+                .price_listed_burn(&pin.model, &pin.burn, prompt)?
+                + self
+                    .fast
+                    .price_listed_burn(&pin.model, &pin.burn_fast, prompt)?
+                + self
+                    .dollars
+                    .price_listed_burn(classifier, &pin.burn_unmetered, prompt)?,
+        )
+    }
 }
 
 /// The weight the meter puts on a charge landing on a window at an instant, read under the regime of the request's

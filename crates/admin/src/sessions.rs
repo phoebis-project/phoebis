@@ -68,8 +68,9 @@ pub(crate) struct Session {
     pub pinned: bool,
     /// The pin's typed burn per hour, decayed to the read with its pool's `burn_average_seconds` as a shedding round
     /// decays it, priced in `burn_unit`: the share of the account's own window `burn_window` names on plan quota,
-    /// dollars otherwise, null when the account's tier is unknown, when the model has no weight on the window, or when
-    /// the account tier has no capacity on it.
+    /// dollars otherwise. On plan quota it is null when the account's tier is unknown, when the model has no weight on
+    /// the window, or when the account tier has no capacity on it. In dollars it is null when the price list in force
+    /// lacks the pin's model or the model of the client's own classifier calls on the pin.
     pub burn: Option<f64>,
     /// `window_share` or `usd`, null on an unpinned row.
     #[schema(value_type = Option<String>, example = "window_share")]
@@ -315,7 +316,7 @@ pub(crate) struct AgentContext {
     pub warm: bool,
     /// The first instant `warm` answers false for the pin, Unix milliseconds.
     pub warm_until: i64,
-    /// The pin's typed burn per hour in `burn_unit`, priced as the row's `burn` is for this pin.
+    /// The pin's typed burn per hour in `burn_unit`, priced as the row's `burn` is for this pin, nulls included.
     pub burn: Option<f64>,
     /// `window_share` or `usd` for this pin, as the row's `burn_unit`.
     #[schema(value_type = Option<String>, example = "window_share")]
@@ -939,9 +940,7 @@ fn price_pin_burn(p: &phoebis_store::PinRow, unit: BurnUnit, pricing: &BurnPrici
     } = pricing;
     let (burn, window, equivalent, usd) = match unit {
         BurnUnit::Usd => (
-            rates
-                .price_pin(BurnUnit::Usd, p, FIVE_HOUR)
-                .map(|b| b * 3_600.0),
+            rates.price_listed_pin(p).map(|b| b * 3_600.0),
             None,
             None,
             None,

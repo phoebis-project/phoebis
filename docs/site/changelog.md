@@ -150,6 +150,10 @@ the first release, 0.1.0.
   behind the park's ceiling, stops under `idle_limit` ([The ceilings](keepalive.md#the-ceilings)). Its unanswered
   probes stay pending until their entry lapses, so a return inside the last entry earns its credit. The releases up to
   0.5.6 stop such a recipe at the same instant under `parked_limit` and write its probes off as wasted at the stop.
+- `burn` of `GET /admin/sessions` and of a pool's pins (`GET /admin/pools/{id}/pins`) reads null for a pin billed in
+  dollars whose model the price list in force lacks ([Pricing](statistics.md#pricing)), and for one that carries the
+  client's own classifier calls on such a model. The releases up to 0.5.6 price such a model there at the dearest listed
+  rates. A shedding round in dollars still orders the pin by those rates.
 
 ## 0.5.6
 
