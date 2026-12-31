@@ -3,6 +3,13 @@
 This page is for the operator reading what a release holds before an upgrade, with one section per release starting at
 the first release, 0.1.0.
 
+## Unreleased
+
+- The release builds its bundled SQLite without SQLite's memory statistics, which take one lock of the whole process at
+  each allocation and which nothing in the router reads. A build from source takes the same setting from
+  `.cargo/config.toml` ([Build](installation.md#build)). An operator who builds with `LIBSQLITE3_FLAGS` set in the
+  environment keeps that value, and the setting then does not apply.
+
 ## 0.5.6
 
 - A pin that ends with the rejection of its session's first request ([Moves](routing.md#moves)) is released also where

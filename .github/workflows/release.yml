@@ -8,9 +8,11 @@ on:
   # run. A member's manifest stays in it, since a feature change can pull in C code with no change to Cargo.lock, and
   # a workspace member outside crates/ adds its own line. The three web/ files stay in it, since the image runs npm ci
   # from the two package files under the node stage's Node and the binary job takes its Node from web/.nvmrc. The
-  # license stays in it, since the image and each archive carry it and no step of Tests reads it.
+  # license stays in it, since the image and each archive carry it and no step of Tests reads it. Cargo's configuration
+  # stays in it, since it changes the C code that both builds compile and no step of Tests builds the image.
   pull_request:
     paths:
+      - .cargo/config.toml
       - .dockerignore
       - .github/workflows/release.yml
       - Cargo.lock
