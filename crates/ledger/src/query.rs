@@ -19,8 +19,8 @@ use serde_json::Value;
 
 use crate::db::{
     event_select, fill_guardrails, iterations_of, newest_landing_stamp, on_one_snapshot, opt_u64,
-    request_guardrails, row_to_event, row_to_extra_usage_sample, row_to_quota_sample,
-    row_to_request, with_attempts, LedgerDb, REQUEST_SELECT,
+    row_to_event, row_to_extra_usage_sample, row_to_quota_sample, row_to_request, with_attempts,
+    LedgerDb, REQUEST_SELECT,
 };
 use crate::histogram::Histogram;
 use crate::pattern::{literal_like, Patterns, ESCAPE};
@@ -981,7 +981,7 @@ fn passes_request_patterns(
     passes(user_agents, user_agent, fold_user_agent_of) && passes(clients, client, fold_client_of)
 }
 
-/// The same three queries `LedgerDb::request` runs, over a connection the caller already holds.
+/// `LedgerDb::request` over a connection the caller already holds.
 pub fn request_by_id(
     conn: &Connection,
     id: &str,
@@ -996,11 +996,9 @@ pub fn request_by_id(
         let Some(request) = row else {
             return Ok(None);
         };
-        let (mut request, attempts) = with_attempts(conn, vec![request])?
-            .pop()
-            .expect("with_attempts answers one row per request");
-        request.guardrails = request_guardrails(conn, id)?;
-        Ok(Some((request, attempts)))
+        let mut page = with_attempts(conn, vec![request])?;
+        fill_guardrails(conn, &mut page)?;
+        Ok(page.pop())
     })
 }
 

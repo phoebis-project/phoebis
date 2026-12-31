@@ -5,6 +5,7 @@
 //! waiting for the other's transaction under the busy timeout.
 
 use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 use std::path::Path;
 #[cfg(any(test, feature = "debug-hooks"))]
 use std::sync::atomic::AtomicUsize;
@@ -1319,24 +1320,6 @@ pub(crate) fn row_to_landed_request(
     Ok((row_to_request(r)?, r.get(73)?))
 }
 
-/// The request's matches in evaluation order.
-pub(crate) fn request_guardrails(
-    conn: &Connection,
-    id: &str,
-) -> rusqlite::Result<Vec<GuardrailMatchRecord>> {
-    let mut stmt = conn.prepare_cached(
-        "SELECT guardrail_id, position, blocked FROM request_guardrails WHERE request_id = ?1 ORDER BY position",
-    )?;
-    let rows = stmt.query_map(params![id], |r| {
-        Ok(GuardrailMatchRecord {
-            guardrail_id: r.get(0)?,
-            position: r.get(1)?,
-            blocked: r.get(2)?,
-        })
-    })?;
-    rows.collect()
-}
-
 pub(crate) fn row_to_attempt(r: &rusqlite::Row<'_>) -> rusqlite::Result<AttemptRecord> {
     Ok(AttemptRecord {
         request_id: r.get(0)?,
@@ -1409,6 +1392,34 @@ fn row_to_iteration(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Ite
     })
 }
 
+/// The rows of `select` whose `request_id` is one of `ids`, in `order`, each filed under the key that `row` answers. A
+/// read by id binds one id, whose text never changes, so it takes the statement from the cache. A page's text changes
+/// with its length, so it compiles apart rather than evicting the cached statements.
+fn filed<K: Eq + Hash, V>(
+    conn: &Connection,
+    select: &str,
+    order: &str,
+    ids: &[String],
+    row: impl Fn(&rusqlite::Row<'_>) -> rusqlite::Result<(K, V)>,
+) -> Result<HashMap<K, Vec<V>>, LedgerError> {
+    let mut args: Vec<Value> = Vec::with_capacity(ids.len());
+    let marks = bind_all(ids, &mut args);
+    let sql = format!("{select} WHERE request_id IN ({marks}) ORDER BY {order}");
+    let file = |stmt: &mut Statement<'_>| -> Result<_, LedgerError> {
+        let mut filed: HashMap<K, Vec<V>> = HashMap::new();
+        for read in stmt.query_map(params_from_iter(args), row)? {
+            let (key, value) = read?;
+            filed.entry(key).or_default().push(value);
+        }
+        Ok(filed)
+    };
+    if ids.len() == 1 {
+        file(&mut *conn.prepare_cached(&sql)?)
+    } else {
+        file(&mut conn.prepare(&sql)?)
+    }
+}
+
 /// The advisor turns of the attempts of the requests `ids`, each attempt's turns under its `(request_id, attempt)` in
 /// their order in the answer's list, through one statement per `SIDE_CHUNK` ids.
 pub(crate) fn iterations_of(
@@ -1417,29 +1428,19 @@ pub(crate) fn iterations_of(
 ) -> Result<HashMap<(String, u32), Vec<IterationRecord>>, LedgerError> {
     let mut turns = HashMap::new();
     for chunk in ids.chunks(SIDE_CHUNK) {
-        let mut args: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len());
-        let marks = bind_all(chunk, &mut args);
-        let sql = format!(
-            "SELECT request_id, attempt, {} FROM attempt_iterations WHERE request_id IN ({marks}) \
-             ORDER BY request_id, attempt, place",
-            iteration_columns!()
-        );
-        let filed = on_statement(conn, &sql, chunk.len() == 1, |stmt| {
-            let rows = stmt.query_map(params_from_iter(&args), |r| {
-                Ok((
-                    (r.get::<_, String>(0)?, r.get::<_, u32>(1)?),
-                    row_to_iteration(r, 2)?,
-                ))
-            })?;
-            let mut filed: HashMap<(String, u32), Vec<IterationRecord>> = HashMap::new();
-            for row in rows {
-                let (attempt, iteration) = row?;
-                filed.entry(attempt).or_default().push(iteration);
-            }
-            Ok(filed)
-        })?;
-        // A request with several attempts can stand in two chunks, and its turns replace themselves there.
-        turns.extend(filed);
+        // A caller can name a request once per attempt, so an id can stand in two chunks: the later one replaces its
+        // turns rather than adding them again.
+        turns.extend(filed(
+            conn,
+            concat!(
+                "SELECT request_id, attempt, ",
+                iteration_columns!(),
+                " FROM attempt_iterations"
+            ),
+            "request_id, attempt, place",
+            chunk,
+            |r| Ok(((r.get(0)?, r.get(1)?), row_to_iteration(r, 2)?)),
+        )?);
     }
     Ok(turns)
 }
@@ -1454,24 +1455,12 @@ pub(crate) fn with_attempts(
         return Ok(Vec::new());
     }
     let ids: Vec<String> = requests.iter().map(|r| r.id.clone()).collect();
-    let mut args: Vec<rusqlite::types::Value> = Vec::with_capacity(ids.len());
-    let marks = bind_all(&ids, &mut args);
-    let sql =
-        format!("{ATTEMPT_SELECT} WHERE request_id IN ({marks}) ORDER BY request_id, attempt");
-    let file = |stmt: &mut Statement<'_>| -> Result<_, LedgerError> {
-        let mut filed: HashMap<String, Vec<AttemptRecord>> = HashMap::new();
-        for attempt in stmt.query_map(params_from_iter(&args), row_to_attempt)? {
-            let attempt = attempt?;
-            filed
-                .entry(attempt.request_id.clone())
-                .or_default()
-                .push(attempt);
-        }
-        Ok(filed)
-    };
-    let mut filed = on_statement(conn, &sql, ids.len() == 1, file)?;
+    let mut by_request = filed(conn, ATTEMPT_SELECT, "request_id, attempt", &ids, |r| {
+        let attempt = row_to_attempt(r)?;
+        Ok((attempt.request_id.clone(), attempt))
+    })?;
     for ((request_id, attempt), iterations) in iterations_of(conn, &ids)? {
-        if let Some(a) = filed
+        if let Some(a) = by_request
             .get_mut(&request_id)
             .and_then(|attempts| attempts.iter_mut().find(|a| a.attempt == attempt))
         {
@@ -1481,24 +1470,10 @@ pub(crate) fn with_attempts(
     Ok(requests
         .into_iter()
         .map(|request| {
-            let attempts = filed.remove(&request.id).unwrap_or_default();
+            let attempts = by_request.remove(&request.id).unwrap_or_default();
             (request, attempts)
         })
         .collect())
-}
-
-/// Runs `f` on `sql`, through the statement cache where `cached` is set. A read by id binds one id, whose text never
-/// changes, so it takes the statement from the cache. A page's text changes with its length, so it compiles apart
-/// rather than evicting the cached statements.
-fn on_statement<T, F>(conn: &Connection, sql: &str, cached: bool, f: F) -> Result<T, LedgerError>
-where
-    F: FnOnce(&mut Statement<'_>) -> Result<T, LedgerError>,
-{
-    if cached {
-        f(&mut *conn.prepare_cached(sql)?)
-    } else {
-        f(&mut conn.prepare(sql)?)
-    }
 }
 
 /// Each request of `page` given its matches in evaluation order, through one statement over the page's ids rather
@@ -1511,29 +1486,24 @@ pub(crate) fn fill_guardrails(
         return Ok(());
     }
     let ids: Vec<String> = page.iter().map(|(r, _)| r.id.clone()).collect();
-    let mut args: Vec<rusqlite::types::Value> = Vec::with_capacity(ids.len());
-    let marks = bind_all(&ids, &mut args);
-    let mut stmt = conn.prepare(&format!(
-        "SELECT request_id, guardrail_id, position, blocked FROM request_guardrails WHERE request_id IN ({marks}) \
-         ORDER BY request_id, position"
-    ))?;
-    let mut filed: HashMap<String, Vec<GuardrailMatchRecord>> = HashMap::new();
-    let rows = stmt.query_map(params_from_iter(args), |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            GuardrailMatchRecord {
-                guardrail_id: r.get(1)?,
-                position: r.get(2)?,
-                blocked: r.get(3)?,
-            },
-        ))
-    })?;
-    for row in rows {
-        let (request_id, matched) = row?;
-        filed.entry(request_id).or_default().push(matched);
-    }
+    let mut matches = filed(
+        conn,
+        "SELECT request_id, guardrail_id, position, blocked FROM request_guardrails",
+        "request_id, position",
+        &ids,
+        |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                GuardrailMatchRecord {
+                    guardrail_id: r.get(1)?,
+                    position: r.get(2)?,
+                    blocked: r.get(3)?,
+                },
+            ))
+        },
+    )?;
     for (request, _) in page {
-        request.guardrails = filed.remove(&request.id).unwrap_or_default();
+        request.guardrails = matches.remove(&request.id).unwrap_or_default();
     }
     Ok(())
 }
