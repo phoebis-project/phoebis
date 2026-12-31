@@ -276,8 +276,9 @@ export function PoolsPage() {
   const pageRef = useRef<HTMLDivElement>(null);
   const { notify, notifyFailure } = useSession();
 
-  // The dialog reads both lists, so the address's edit waits for the accounts too.
-  useAddressEdit(accounts.data ? pools.data : null, 'Pool', (pool, group) => setDialog({ initialGroup: oneOf(POOL_GROUPS, group) ?? 'identity', pool }));
+  // The dialog reads both lists, so the address's edit waits for the accounts too. They can land while a create is out,
+  // whose answer would then land in the named pool's dialog, so a dialog that stands stays.
+  useAddressEdit(accounts.data ? pools.data : null, 'Pool', (pool, group) => setDialog((d) => d ?? { initialGroup: oneOf(POOL_GROUPS, group) ?? 'identity', pool }));
 
   // `/pools#<pool id>` lands on the card once the pools have drawn it.
   useHashLanding(pageRef, '.pool', () => pools.data !== null, [pools.data]);

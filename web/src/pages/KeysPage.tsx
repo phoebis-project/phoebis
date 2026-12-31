@@ -101,7 +101,9 @@ export function KeysPage() {
   const keys = useAsync(() => api.listKeys(), [], { paused, refreshMs: intervalMs });
   const pools = useAsync(() => api.listPools(), [], { paused, refreshMs: intervalMs });
 
-  useAddressEdit(keys.data, 'Key', (key, group) => setDialog({ initialGroup: oneOf(KEY_GROUPS, group) ?? 'key', key }));
+  // The list can land while a create is out, whose answer would then land in the named key's dialog, so a dialog that
+  // stands stays.
+  useAddressEdit(keys.data, 'Key', (key, group) => setDialog((d) => d ?? { initialGroup: oneOf(KEY_GROUPS, group) ?? 'key', key }));
 
   const poolList = useMemo(() => pools.data ?? [], [pools.data]);
   const poolById = useMemo(() => new Map(poolList.map((p) => [p.id, p])), [poolList]);

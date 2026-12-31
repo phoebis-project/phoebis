@@ -683,3 +683,15 @@ test('a pool dialog reopened after a 30-day pick reads its return rate once, ove
   await openDialog(container, pool);
   assert.deepEqual(ranges, ['7d'], 'the reopening reads once, over 7 days');
 });
+
+test('an edit that the address names opens nothing over a dialog that stands', async () => {
+  // The address's edit waits for the account list, so the read stays out until Create pool stands open.
+  let answerAccounts;
+  api.listAccounts = () => new Promise((resolve) => (answerAccounts = resolve));
+  const container = await mountPage('/pools?edit=all');
+  const dialog = await openDialog(container, null);
+  answerAccounts(accounts);
+  await settled();
+  assert.equal(dialog.hasAttribute('open'), true, 'the dialog stands');
+  assert.equal(dialog.querySelector('.dialog__title')?.textContent, 'Create pool');
+});
