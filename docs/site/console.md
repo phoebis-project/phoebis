@@ -54,8 +54,8 @@ it: from a removed condition or rule to the next row or the Add button, from a r
 from a closed label or end editor to the button that opened it, and from Submit of the pairing dialog to the identity
 that it answers. Confirm of that dialog gives its place to Disconnect where the router refuses it over a credential
 sealed under another storage key, and the focus moves to Cancel. The focus falls to the page behind the delete of a key
-or an account, Clear of a cooldown and "Replay parked records". Enter held down presses Next under a paged table, or a
-row's move up or move down, once.
+or an account, Clear of a cooldown and "Replay parked records". Enter held down presses Previous or Next under a paged
+table, or a row's move up or move down, once.
 
 The sidebar reads the brand "Phoebis Router" over the views in this order: Dashboard, Quota, Accounts, Pools, Keys,
 Guardrails, Requests, Analytics, Sessions, Settings. Under them a group headed "Diagnostics" holds Routing log and
