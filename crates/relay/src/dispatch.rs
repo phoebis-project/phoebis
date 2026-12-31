@@ -10,7 +10,6 @@ use phoebis_oauth::Clock;
 use phoebis_transport::pool::{Conn, Pool, PoolKey};
 use phoebis_transport::request::{write_request, RawRequest, WriteProgress};
 use phoebis_transport::response::{read_head, ResponseHead};
-use phoebis_transport::TransportError;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::sync::CancellationToken;
 
@@ -20,10 +19,10 @@ use crate::messages::Relay;
 /// and the pool key's host are the bare name.
 pub(crate) const UPSTREAM_AUTHORITY: &str = phoebis_store::INFERENCE_HOST;
 
-/// The wait before the one retry of a request whose connection could not be opened: it gives a listener that
-/// refused, or a handshake that failed, a moment to come back. A reused connection that died on the write is retried
-/// at once, because the host answered on it a moment before, and so is a head that the transport refused ahead of its
-/// first byte.
+/// The wait before the one retry of a request whose connection could not be opened: it gives a lookup that found no
+/// address, a listener that refused, or a handshake that failed, a moment to come back. A reused connection that died
+/// on the write is retried at once, because the host answered on it a moment before, and so is a head that the
+/// transport refused ahead of its first byte.
 pub(crate) const CONNECT_RETRY_WAIT: Duration = Duration::from_secs(1);
 
 pub(crate) struct Sent<C> {
@@ -42,9 +41,6 @@ pub(crate) enum AttemptFailure {
     /// The upstream may have received the whole request and acted on it, so it must not be sent again.
     #[error("the response was lost: {0}")]
     Lost(String),
-    /// No address came for the upstream's host at a pool miss, so no connection was tried.
-    #[error("the upstream host does not resolve")]
-    Unresolved,
     /// The request was never written whole into a live connection, so nothing upstream can have acted on it.
     /// `connect` says no connection was opened at all (the checkout's error, the handshake's error or the connect
     /// bound's expiry), as against a checked-out connection that died on the write or a head that the transport
@@ -89,7 +85,7 @@ pub(crate) async fn attempt(
                     .checkout(key)
                     .await
                     .map(|(conn, _)| conn)
-                    .map_err(not_checked_out)
+                    .map_err(unsent)
             }
         };
         // The connect and the handshake have their own bound: a stalled handshake would otherwise wait out the
@@ -156,19 +152,11 @@ async fn send_and_read<C: AsyncRead + AsyncWrite + Unpin>(
 /// just been failed by a connection that was already idle, so handing it another one would repeat the failure.
 async fn checkout_fresh(pool: &Pool, key: &PoolKey) -> Result<Conn, AttemptFailure> {
     loop {
-        let (conn, reused) = pool.checkout(key).await.map_err(not_checked_out)?;
+        let (conn, reused) = pool.checkout(key).await.map_err(unsent)?;
         if !reused {
             return Ok(conn);
         }
         drop(conn);
-    }
-}
-
-/// One mapping for both checkouts, so a retry's lookup that gives no address fails as the first attempt's does.
-fn not_checked_out(error: TransportError) -> AttemptFailure {
-    match error {
-        TransportError::Unresolved(_) => AttemptFailure::Unresolved,
-        other => unsent(other),
     }
 }
 

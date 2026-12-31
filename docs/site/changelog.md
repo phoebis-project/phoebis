@@ -56,6 +56,12 @@ the first release, 0.1.0.
   session stays usable, as before: it takes its callback, and a confirm behind the exchange completes the pairing. A
   confirmed, canceled or failed session, and one that another confirm holds, still answers
   `409 pairing session already consumed`.
+- A request whose lookup of the upstream's host finds no address stays on its account
+  ([Cooldowns and failover](routing.md#cooldowns-and-failover)). The router looks the host up once more after about a
+  second and answers `502 upstream_unreachable` where that try fails too. The releases up to 0.5.6 move the request to
+  the next account and answer `503 accounts_unavailable` where each lookup fails. The `warn` line of the failed request
+  reads `the upstream did not answer` and names the host in its field `failure`, where those releases write
+  `the upstream host does not resolve`.
 
 ## 0.5.6
 

@@ -550,10 +550,9 @@ impl Relay {
                 cache_ttl_ms(ttl),
             )
         };
-        let authority = dispatch::UPSTREAM_AUTHORITY;
         let pool_key = PoolKey {
             account_id: account.id.clone(),
-            host: authority.to_string(),
+            host: dispatch::UPSTREAM_AUTHORITY.to_string(),
         };
         let mut fresh = false;
         let mut retried = false;
@@ -684,14 +683,6 @@ impl Relay {
                         self.answer_failure(admitted.trace, ACCOUNT_CANCELED, outcome)
                             .await,
                     );
-                }
-                Err(AttemptFailure::Unresolved) => {
-                    tracing::warn!(
-                        target: LOG_TARGET,
-                        host = %authority,
-                        "the upstream host does not resolve"
-                    );
-                    Next::FailOver { auth_marked: false }
                 }
                 Err(failure) => {
                     let written = matches!(failure, AttemptFailure::Lost(_));

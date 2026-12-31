@@ -553,7 +553,7 @@ async fn the_wire_submission_index_ends_the_request_at_255_with_the_exhaustion_a
 }
 
 #[tokio::test]
-async fn a_lookup_that_fails_at_a_pool_miss_fails_over_to_the_next_account() {
+async fn a_lookup_that_fails_at_a_pool_miss_is_tried_again_on_the_same_account() {
     let up = FakeUpstream::start(vec![Rule {
         path_prefix: "/v1/messages".into(),
         respond: json_200(),
@@ -575,7 +575,7 @@ async fn a_lookup_that_fails_at_a_pool_miss_fails_over_to_the_next_account() {
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    assert_eq!(credentials_seen(&up), ["tok-2"]);
+    assert_eq!(credentials_seen(&up), ["tok-1"]);
     up.shutdown().await;
 }
 

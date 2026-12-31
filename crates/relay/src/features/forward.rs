@@ -447,7 +447,7 @@ async fn pooled(
                 return Ok(Held::Pooled(sent, checkin));
             }
             Err(AttemptFailure::Unsent { connect: false, .. }) if !fresh => fresh = true,
-            Err(AttemptFailure::Unresolved | AttemptFailure::Unsent { .. }) => {
+            Err(AttemptFailure::Unsent { .. }) => {
                 return Err(Unanswered::Failed("unreachable", None));
             }
             Err(AttemptFailure::Lost(text)) => return Err(Unanswered::Failed("cut", Some(text))),
