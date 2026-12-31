@@ -6,15 +6,14 @@ use axum::response::Response;
 use bytes::Bytes;
 use phoebis_bus::{DiagnosticsSource, Kind};
 use phoebis_routing::{
-    AccountTicket, BurnUnit, ConversationLookup, CreditAccount, PredecessorQuery, Selection,
-    MAIN_AGENT,
+    BurnUnit, ConversationLookup, CreditAccount, PredecessorQuery, Selection, MAIN_AGENT,
 };
 use phoebis_store::{AccountKind, AccountRow};
 use phoebis_transport::pool::PoolKey;
 use phoebis_transport::request::RawRequest;
 use phoebis_transport::response::lists;
-use tokio_util::sync::CancellationToken;
 
+use super::attempts::Placed;
 use super::credential::NoCredential;
 use super::guards::{ending, EndGuard, HeadGuard, REFUSED, TRANSPORT_ERROR};
 use super::respond::{Next, Responding};
@@ -455,29 +454,29 @@ impl Relay {
     /// One account's leg of the request. `attempt` is the wire-submission index every bus event and attempt row
     /// carries. `seq` is the selecting decision's, which every pass of the leg reports its cache map under.
     /// `end_guard` is the request's own end report, which a committed stream takes into its body and every pass of
-    /// the leg re-arms with its attempt. `selected` is the ticket the selection charged for the leg's first pass.
-    /// `credit` is the issuer of the body's fallback credit token that the selection read, `None` for a body without a
-    /// token or a token the relay does not remember.
+    /// the leg re-arms with its attempt.
     ///
     /// An OAuth 401 runs the refresh ladder on this account: a refresh, and after one that failed without a conclusive
     /// answer a second once the account's backoff clears, the ticket held through the wait. The token endpoint's floor
     /// is waited out once per request, through `Admitted::floor_held`, since a second account's bad minute is the same
     /// minute. Every wait ends at `Admitted::deadline`, past which the attempt loop answers the exhaustion.
-    #[allow(clippy::too_many_arguments)]
     pub(super) async fn dispatch_to(
         &self,
         admitted: &Admitted<'_>,
-        selection: &Selection,
-        credit: Option<&CreditAccount>,
+        placed: Placed,
         seq: u32,
-        cancel: &CancellationToken,
-        mut selected: Option<AccountTicket>,
-        funding_ordinal: Option<u64>,
         attempt: &mut u8,
         end_guard: &mut Option<EndGuard>,
     ) -> Leg {
+        let Placed {
+            cancel,
+            credit,
+            funding_ordinal,
+            selection,
+            ticket: mut selected,
+        } = placed;
         if let Some(response) = self
-            .pool_moved(admitted, selection, *attempt, end_guard)
+            .pool_moved(admitted, &selection, *attempt, end_guard)
             .await
         {
             return Leg::Respond(response);
@@ -506,7 +505,7 @@ impl Relay {
         if let Some(key) = memory_key {
             self.memory.restore(key, (self.clock)()).await;
         }
-        let cut_credit_token = self.cuts_credit_token(admitted, account, credit);
+        let cut_credit_token = self.cuts_credit_token(admitted, account, credit.as_ref());
         let leg_build = LegBuild {
             account,
             admitted,
@@ -515,7 +514,7 @@ impl Relay {
             // account leaves the generation out.
             holder: MemoryHolder::of(account, credential.generation),
             relay: self,
-            selection,
+            selection: &selection,
             uuid_edit,
         };
         // Seeded from what this account has already refused, so a leg the operator has not touched since the
@@ -602,7 +601,7 @@ impl Relay {
                 .trace
                 .selected(
                     *attempt,
-                    selection,
+                    &selection,
                     (self.clock)(),
                     cache_ttl_ms(built.ttl),
                     built.prev_req.clone(),
@@ -623,7 +622,7 @@ impl Relay {
                 body: &built.body,
                 cache_ttl_ms: cache_ttl_ms(built.ttl),
                 can_retry_in_place: !retried_in_place,
-                cancel,
+                cancel: &cancel,
                 credential_generation: credential.generation,
                 diagnostics: head.diagnostics,
                 diagnostics_named: head.diagnostics_named,
@@ -633,7 +632,7 @@ impl Relay {
                 holder: leg_build.holder,
                 injected: &head.injected,
                 replayed,
-                selection,
+                selection: &selection,
                 seq,
                 stripped: &stripped,
                 thinking_diagnostics: head.thinking_diagnostics,
@@ -645,7 +644,7 @@ impl Relay {
                 headers: head.headers,
                 body: wire_body.clone(),
             };
-            let next = match dispatch::attempt(self, &request, &pool_key, fresh, cancel).await {
+            let next = match dispatch::attempt(self, &request, &pool_key, fresh, &cancel).await {
                 Ok(sent) => {
                     self.respond(
                         responding,
@@ -667,7 +666,7 @@ impl Relay {
                     );
                     // A cancellation that ends the wait answers as one during the attempt, since nothing was written.
                     if connect
-                        && until_canceled(tokio::time::sleep(dispatch::CONNECT_RETRY_WAIT), cancel)
+                        && until_canceled(tokio::time::sleep(dispatch::CONNECT_RETRY_WAIT), &cancel)
                             .await
                             .is_none()
                     {
@@ -728,7 +727,7 @@ impl Relay {
                 }
                 // The same account and the same credential once the throttle has passed.
                 Next::RetryInPlace(delay) => {
-                    if until_canceled(tokio::time::sleep(delay), cancel)
+                    if until_canceled(tokio::time::sleep(delay), &cancel)
                         .await
                         .is_none()
                     {

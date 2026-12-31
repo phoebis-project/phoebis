@@ -89,12 +89,15 @@ enum Unplaced {
 }
 
 /// A selection's account with what its leg takes.
-struct Placed {
-    cancel: CancellationToken,
-    credit: Option<CreditAccount>,
-    funding_ordinal: Option<u64>,
-    selection: Selection,
-    ticket: Option<AccountTicket>,
+pub(super) struct Placed {
+    pub(super) cancel: CancellationToken,
+    /// The issuer of the body's fallback credit token that the selection read, `None` for a body without a token or a
+    /// token the relay does not remember.
+    pub(super) credit: Option<CreditAccount>,
+    pub(super) funding_ordinal: Option<u64>,
+    pub(super) selection: Selection,
+    /// The ticket the selection charged for the leg's first pass.
+    pub(super) ticket: Option<AccountTicket>,
 }
 
 impl Relay {
@@ -470,24 +473,15 @@ impl Relay {
         placed: Placed,
         now: i64,
     ) -> Option<Response> {
-        let Placed {
-            cancel,
-            credit,
-            funding_ordinal,
-            selection,
-            ticket,
-        } = placed;
-        passes.attempted.push(selection.account.id.clone());
+        let account_kind = placed.selection.account.kind;
+        let usage_based = placed.selection.usage_based;
+        passes.attempted.push(placed.selection.account.id.clone());
         passes.dialed = true;
         match self
             .dispatch_to(
                 admitted,
-                &selection,
-                credit.as_ref(),
+                placed,
                 passes.selections,
-                &cancel,
-                ticket,
-                funding_ordinal,
                 &mut passes.attempt,
                 end_guard,
             )
@@ -511,8 +505,8 @@ impl Relay {
                 // itself after the selection carries the attempt's account kind and class too, the facts the
                 // ledger files the attempt's funding from.
                 if let Some(outcome) = response.extensions_mut().get_mut::<RelayOutcome>() {
-                    outcome.account_kind = Some(selection.account.kind);
-                    outcome.usage_based = selection.usage_based;
+                    outcome.account_kind = Some(account_kind);
+                    outcome.usage_based = usage_based;
                 }
                 Some(response)
             }
