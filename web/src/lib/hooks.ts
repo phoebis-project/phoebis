@@ -356,9 +356,9 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
     // changes.
   }, [latest, paused, refreshMs, settle]);
 
-  // A page can draw no failed state for options it reads once, or for a table that still shows the rows of the filter
-  // before, so a read that the ended session refused runs again behind the login, whatever the period and the pause.
-  // Where the hook holds an answer for its deps it does not, since a second one could land under an open form.
+  // A page can draw no failed state for options it reads once, so a read that the ended session refused runs again
+  // behind the login, whatever the period and the pause. Where the hook holds an answer for its deps it does not, since
+  // a second one could land under an open form.
   useEffect(
     () =>
       onPollsRest(() => {

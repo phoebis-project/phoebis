@@ -1112,7 +1112,8 @@ and a dash under Billed dollars, while on an overage or API-key account it reads
 The table pages by "Rows" (10, 25, 50 or 100, 25 by default) with First, Previous and Next, holds the requests up to the
 moment you opened it so paging does not shift, and the split Refresh button's body brings it up to now. An empty table
 reads "No requests match" with "Widen the range or clear a filter." and "Reset filters", which clears the filters, the
-search and the range. What each figure means is on [Statistics](statistics.md).
+search and the range. A failed read of the list draws "Could not load the request log" with the error and Try again,
+which reads the list again, in place of the rows. What each figure means is on [Statistics](statistics.md).
 
 Auto reload is off when the view opens. The split Refresh button's dropdown sets it to Off, 5 s, 10 s, 30 s or 1 min,
 and the choice stays with the open page, out of its address. At each interval it reads the list again, a preset's range
@@ -1913,7 +1914,8 @@ minute", "this session" (an hour either side) and "this account" (a quarter hour
 direction live in the page's address (a preset range by its name as in `range=6h`, a custom range as `from` and `to`,
 two UTC instants, the lists as comma lists), so a filtered view is a link and Back returns to the view before it. A
 `kinds` value names exactly the kinds listed, so `kinds=probe` lists probe decisions alone. An empty range reads "No
-decisions or events in this range." with "Widen the range or clear a filter."
+decisions or events in this range." with "Widen the range or clear a filter." A failed read draws "Could not load the
+routing log" with the error and Try again, which reads the log again, in place of the rows.
 
 Auto reload is off when the view opens, and its poll is the log's own: the split Refresh button's dropdown sets it to
 Off, 5 s, 10 s, 30 s or 1 min, out of the page's address, and each read takes every row that arrived since the read

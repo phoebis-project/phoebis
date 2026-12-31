@@ -121,7 +121,7 @@ export function RoutingLogPage() {
   };
 
   const now = clock.now();
-  const counts = log.data?.counts ?? null;
+  const counts = log.current?.counts ?? null;
   // The request chip keeps its id form and carries the route's counts for the request in its title.
   const dimensions = useMemo(
     () =>
@@ -195,7 +195,7 @@ export function RoutingLogPage() {
                 </tr>
               </thead>
               <tbody>
-                {log.loading && !log.data
+                {log.loading && rows.length === 0
                   ? <SkeletonRows count={8} colSpan={9} />
                   : rows.map((row) => {
                       const id = identityOf(row);

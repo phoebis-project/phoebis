@@ -455,7 +455,7 @@ export function RequestsPage() {
                       {/* A list read in flight over a stand-in page (the poll's newest page holding the place of a read
                           that failed) keeps the stand-in's rows drawn, so the skeleton rows are the empty table's
                           alone. */}
-                      {requests.loading && !requests.data && rows.length === 0
+                      {requests.loading && rows.length === 0
                         ? <SkeletonRows count={8} colSpan={shown.size + 1} />
                         : rows.map((r) => (
                             <tr

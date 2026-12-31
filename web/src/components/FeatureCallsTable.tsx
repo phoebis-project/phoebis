@@ -107,7 +107,9 @@ export function FeatureCallsTable({
   );
   // The rows under the reader would move on an older page, so its cursor holds the reload until the first page returns.
   const calls = useAsync(() => api.listFeatureCalls(query), [query], { paused: holdCause !== null || cursor !== undefined, refreshMs: effectiveInterval(intervalMs, refresh.disabled !== undefined) });
-  const rows = calls.data?.featureCalls ?? [];
+  // The answer held beside an error can be another query's, so a failed read, an auto reload's too, draws its error row
+  // alone.
+  const rows = (calls.error === null ? calls.data?.featureCalls : null) ?? [];
   // The drawn page can be the last query's while the current one loads, and its cursor would walk the current filters
   // on from the last query's place, so Next offers a cursor only once the current query returned its page.
   const nextCursor = calls.current?.nextCursor ?? null;
@@ -162,7 +164,7 @@ export function FeatureCallsTable({
               </tr>
             </thead>
             <tbody>
-              {calls.loading && calls.data === null
+              {calls.loading && rows.length === 0
                 ? <SkeletonRows count={8} colSpan={COLUMNS} />
                 : rows.map((c) => (
                     <tr key={c.id}>

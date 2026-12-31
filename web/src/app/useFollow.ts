@@ -13,6 +13,9 @@ import { armPoll, counted, readQuiet, type Streak, streakFailed, streakLanded, u
  * answer, its error and its paging state, and reads back the rows to draw, the error to show, the pager's next cursor
  * and the pager's Next handler, so nothing the caller passes depends on the hook's own state.
  *
+ * A list whose read failed hands on no row and an empty count, since the rows it still holds can be another query's.
+ * The followed rows and a poll's page that stands in for the list stay drawn while their address is in force.
+ *
  * A list that answers `landedThrough` runs the poll under a watermark: every page of a poll reads the rows written
  * after it (`read`'s `landedAfter`), the list's own stamp first and then each poll's first page's, so a request that
  * finished below the rows shown lands among them. A list that answers none keeps the page walk from the newest page.
@@ -46,6 +49,9 @@ export function useFollow<R>(input: {
     setIntervalSeen(intervalMs);
     if (intervalMs === 0) setFollowed((f) => f && { ...f, fresh: new Set() });
   }
+  // Dropped in the render that brings another address, so a filter changed away and back draws its new list rather than
+  // the rows a poll brought before the change.
+  if (followed !== null && followed.for !== address) setFollowed(null);
   // A cursor page draws the list's own rows, and the followed ones return with the first page.
   const following = followed !== null && followed.for === address && cursor === undefined ? followed : null;
   // A stand-in only holds the place of a list read that failed, so the list's answer under this query takes over with
@@ -152,14 +158,15 @@ export function useFollow<R>(input: {
     // interval or the pause changes.
   }, [intervalMs, latest, polling]);
 
-  const rows = following?.rows ?? list?.rows ?? [];
+  const failure = standIn === null ? error : null;
+  const rows = following?.rows ?? (error === null ? list?.rows : null) ?? [];
   const fresh = following?.fresh ?? new Set<string>();
   // Past an overrun, Next walks on from the last row the poll read, so the rows it left are the next page. A poll that
   // stood in for the list walks on from its own page, under the end it read to.
   const walk = overrun ?? standIn;
   // The count line says whether more rows stand behind the drawn ones, which the stored cursor says while stale too.
   const shownCursor = walk === null ? (list?.nextCursor ?? null) : walk.cursor;
-  const count = shownCount(rows, shownCursor, list !== null);
+  const count = shownCount(rows, shownCursor, list !== null && failure === null);
   // A stale list's cursor is another query's, so Next waits for this query's own.
   const nextCursor = walk === null && stale ? null : shownCursor;
   const goNext = () => {
@@ -168,7 +175,7 @@ export function useFollow<R>(input: {
     setFollowed((f) => f && { ...f, fresh: new Set() });
     next(nextCursor, walk?.to);
   };
-  return { count, error: standIn === null ? error : null, fresh, goNext, nextCursor, overrun, rows, setFollowed };
+  return { count, error: failure, fresh, goNext, nextCursor, overrun, rows, setFollowed };
 }
 
 /**

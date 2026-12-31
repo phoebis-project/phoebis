@@ -35,4 +35,6 @@ export { useAsync, useAttention, useCommittedText, useNow, useQueryFilters, useR
 export { AccountsPage } from '@/pages/AccountsPage';
 export { MeterPage } from '@/pages/MeterPage';
 export { PoolsPage } from '@/pages/PoolsPage';
+export { RequestsPage } from '@/pages/RequestsPage';
+export { RoutingLogPage } from '@/pages/RoutingLogPage';
 export { fakeClock } from '../smoke/clock';

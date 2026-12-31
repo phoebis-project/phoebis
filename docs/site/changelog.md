@@ -190,6 +190,11 @@ the first release, 0.1.0.
   ([Download a release](installation.md#download-a-release)), and in the image at
   `/usr/share/doc/phoebis/THIRD-PARTY-LICENSES.txt`. The admin listener serves the console's own list at
   `/third-party-licenses.txt`, without a session. The releases up to 0.5.6 ship `LICENSE` alone.
+- A list of the console whose read fails draws its error with "Try again" in place of the rows, on the
+  [Requests](console.md#requests) view, in its [Feature calls](console.md#feature-calls) section and on the
+  [Routing log](console.md#routing-log). In the releases up to 0.5.6 the table keeps the rows that it read before a
+  change of a filter, the order, the page or the range. In the Feature calls section a failed auto reload draws the
+  error too, until the next read answers.
 
 ## 0.5.6
 
