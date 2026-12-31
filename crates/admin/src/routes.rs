@@ -3535,9 +3535,10 @@ fn oauth_detail(what: &str, error: OauthError) -> String {
 
 fn pairing_failure(error: PairingError) -> Response {
     let status = match &error {
-        PairingError::AlreadyConsumed | PairingError::Busy | PairingError::Expired => {
-            StatusCode::CONFLICT
-        }
+        PairingError::AlreadyConsumed
+        | PairingError::Busy
+        | PairingError::Expired
+        | PairingError::NotExchanged => StatusCode::CONFLICT,
         PairingError::NotFound => StatusCode::NOT_FOUND,
         PairingError::Invalid(_) | PairingError::RedirectMismatch | PairingError::StateMismatch => {
             StatusCode::BAD_REQUEST

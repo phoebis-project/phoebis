@@ -119,6 +119,8 @@ pub enum PairingError {
     RedirectMismatch,
     #[error("pairing session already consumed")]
     AlreadyConsumed,
+    #[error("pairing session has no exchanged credential")]
+    NotExchanged,
     #[error("invalid callback: {0}")]
     Invalid(String),
 }
@@ -274,12 +276,14 @@ impl PairingSessions {
     ) -> Result<(), PairingError> {
         let mut sessions = self.sessions.lock().expect(LOCK_POISONED);
         let session = owned_session(&mut sessions, id, admin_session_id, now)?;
-        let PairingStatus::Exchanged { pending } = &session.status else {
-            return Err(PairingError::AlreadyConsumed);
+        let pending = match &session.status {
+            PairingStatus::Exchanged { pending } => pending.clone(),
+            PairingStatus::CodeReceived { .. } | PairingStatus::Pending => {
+                return Err(PairingError::NotExchanged)
+            }
+            _ => return Err(PairingError::AlreadyConsumed),
         };
-        session.status = PairingStatus::Confirming {
-            pending: pending.clone(),
-        };
+        session.status = PairingStatus::Confirming { pending };
         Ok(())
     }
 

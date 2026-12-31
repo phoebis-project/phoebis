@@ -284,6 +284,28 @@ fn a_session_walks_from_a_code_through_the_exchange_to_confirmed() {
 }
 
 #[test]
+fn a_confirm_ahead_of_the_callback_is_refused_and_the_session_takes_its_callback() {
+    let s = PairingSessions::new();
+    let redirect = "http://localhost:4567/callback";
+    let sess = s
+        .start("business", "admin-1", redirect, 1_000)
+        .unwrap()
+        .session;
+    assert!(matches!(
+        s.claim_confirm(&sess.id, "admin-1", 1_001),
+        Err(PairingError::NotExchanged)
+    ));
+    let url = format!("{redirect}?code=CODE123&state={}", sess.state);
+    let after = s
+        .accept_callback(&sess.id, "admin-1", CallbackInput::Url(url), 1_002)
+        .unwrap();
+    assert!(matches!(
+        after.status,
+        PairingStatus::CodeReceived { ref code } if code == "CODE123"
+    ));
+}
+
+#[test]
 fn an_exchange_that_sat_past_the_deadline_cannot_be_confirmed() {
     let s = PairingSessions::new();
     let redirect = "http://localhost:4567/callback";

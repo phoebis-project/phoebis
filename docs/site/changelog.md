@@ -50,6 +50,12 @@ the first release, 0.1.0.
   and a `poll_failed` event with the status 200 ([Account states](pairing.md#account-states)). The releases up to 0.5.6
   write no line for such a usage answer and a `debug` line for such a profile answer. The account's state and the poll's
   interval stay as they are.
+- A confirm of a pairing (`POST /admin/oauth/sessions/{id}/confirm`) that arrives ahead of the callback, or while the
+  router still exchanges the code, answers `409 pairing session has no exchanged credential`
+  ([With curl](pairing.md#with-curl)), where the releases up to 0.5.6 answer `409 pairing session already consumed`. The
+  session stays usable, as before: it takes its callback, and a confirm behind the exchange completes the pairing. A
+  confirmed, canceled or failed session, and one that another confirm holds, still answers
+  `409 pairing session already consumed`.
 
 ## 0.5.6
 
