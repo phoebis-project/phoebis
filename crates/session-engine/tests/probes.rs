@@ -2384,11 +2384,19 @@ async fn fast_probe_served(served: &str, speed: phoebis_ledger::Speed) -> (Rig, 
     r.advance_attended(270_000).await;
     r.step().await;
     assert_eq!(r.view("main").probes_today, 1);
-    let cost = phoebis_ledger::PriceRevisions::shipped()
-        .in_force(r.now())
-        .estimate(
+    let cost = usd_of_the_read_back(r.now(), speed);
+    (r, cost)
+}
+
+/// The 2,000 cache reads of a fast recipe's probe at the shipped cells in force at `at` for `speed`.
+fn usd_of_the_read_back(at: i64, speed: phoebis_ledger::Speed) -> f64 {
+    let shipped = phoebis_ledger::PriceRevisions::shipped();
+    let table = shipped.in_force(at);
+    table
+        .estimate_banded(
             FAST_PRICED,
             speed,
+            table.band_of(FAST_PRICED, 2_000),
             phoebis_routing::PinUsage {
                 input: 0,
                 cache_read: 2_000,
@@ -2398,8 +2406,7 @@ async fn fast_probe_served(served: &str, speed: phoebis_ledger::Speed) -> (Rig, 
             },
         )
         .expect("a priced model")
-        .total();
-    (r, cost)
+        .total()
 }
 
 /// A fast-mode request draws usage credits and no plan window, and its probe replays the body as sent, so the
@@ -2408,21 +2415,7 @@ async fn fast_probe_served(served: &str, speed: phoebis_ledger::Speed) -> (Rig, 
 #[tokio::test]
 async fn a_fast_recipes_probe_settles_in_dollars_at_the_fast_cells_on_a_plan_funded_account() {
     let (r, fast) = fast_probe_served("fast", phoebis_ledger::Speed::Fast).await;
-    let standard = phoebis_ledger::PriceRevisions::shipped()
-        .in_force(r.now())
-        .estimate(
-            FAST_PRICED,
-            phoebis_ledger::Speed::Standard,
-            phoebis_routing::PinUsage {
-                input: 0,
-                cache_read: 2_000,
-                write_5m: 0,
-                write_1h: 0,
-                output: 0,
-            },
-        )
-        .unwrap()
-        .total();
+    let standard = usd_of_the_read_back(r.now(), phoebis_ledger::Speed::Standard);
     assert!(
         fast > standard,
         "the fast cells are dearer: {fast} against {standard}"

@@ -7725,18 +7725,20 @@ mod tests {
             .expect("the test list carries the model")
             .total();
         let standard = prices.in_force(r.received_at).models[OPUS].standard.input;
-        let attempt_usd = prices
-            .in_force(r.received_at)
-            .estimate(
+        let counts = PinUsage {
+            input: 1_000_000,
+            cache_read: 0,
+            write_5m: 0,
+            write_1h: 0,
+            output: 0,
+        };
+        let table = prices.in_force(r.received_at);
+        let attempt_usd = table
+            .estimate_banded(
                 OPUS,
                 Speed::of(answered.speed.as_deref()),
-                PinUsage {
-                    input: 1_000_000,
-                    cache_read: 0,
-                    write_5m: 0,
-                    write_1h: 0,
-                    output: 0,
-                },
+                table.band_of(OPUS, counts.prompt_tokens()),
+                counts,
             )
             .expect("the test list carries the model")
             .total();

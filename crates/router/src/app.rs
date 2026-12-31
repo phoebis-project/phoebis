@@ -1708,9 +1708,10 @@ mod tests {
             "the dollar table keeps its dearest-price fallback"
         );
         let usd = prices
-            .estimate(
+            .estimate_banded(
                 "claude-sonnet-5",
                 phoebis_ledger::Speed::Standard,
+                prices.band_of("claude-sonnet-5", prompt),
                 phoebis_routing::PinUsage {
                     input: 1_000,
                     cache_read: 10_000,
@@ -1733,9 +1734,10 @@ mod tests {
             "the dollar table prices a usage as the price table estimates it"
         );
         let fast_usd = prices
-            .estimate(
+            .estimate_banded(
                 "claude-opus-5-5",
                 phoebis_ledger::Speed::Fast,
+                prices.band_of("claude-opus-5-5", prompt),
                 phoebis_routing::PinUsage {
                     input: 1_000,
                     cache_read: 10_000,

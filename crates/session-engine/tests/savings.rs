@@ -66,13 +66,12 @@ fn unpriced_body() -> String {
     BODY.replace("claude-sonnet-4-5", UNPRICED)
 }
 
-/// The cells `model` prices at for an answer served at `speed` on a prompt under any threshold, in the table the
-/// rig prices through.
-fn rig_cells(model: &str, speed: phoebis_ledger::Speed) -> phoebis_ledger::ModelPrice {
+/// The standard cells of `model` in the table that the rig prices through.
+fn rig_cells(model: &str) -> phoebis_ledger::ModelPrice {
     phoebis_ledger::PriceRevisions::shipped()
         .in_force(NOW)
-        .price_at(model, speed, 0)
-        .expect("the rig's table prices the model")
+        .models[model]
+        .standard
         .clone()
 }
 
@@ -4085,9 +4084,7 @@ async fn the_canonical_model_prices_a_probe_whatever_the_caller_spelled() {
     let rows = rollups(&r, |rows| tokens(probe_rows(rows).usage()) > 0).await;
     let row = rows.iter().find(|row| row.kind == "probe").unwrap();
     assert_eq!(row.canonical_model, "claude-sonnet-5");
-    let expected = 2_000.0
-        * rig_cells("claude-sonnet-5", phoebis_ledger::Speed::Standard).cache_read
-        / 1_000_000.0;
+    let expected = 2_000.0 * rig_cells("claude-sonnet-5").cache_read / 1_000_000.0;
     let (cost, _) = read_dollars(&r, &rows);
     assert!(
         (cost - expected).abs() < 1e-12,
@@ -4326,7 +4323,7 @@ async fn an_aggregate_only_cache_write_is_charged_as_a_five_minute_write() {
     r.step().await;
     assert_eq!(r.view("main").probes_today, 1);
     // Sonnet 5: 2,000 read at its cache read and 500 written at its five-minute write.
-    let cells = rig_cells(PRICED, phoebis_ledger::Speed::Standard);
+    let cells = rig_cells(PRICED);
     let expected = (2_000.0 * cells.cache_read + 500.0 * cells.cache_write_5m) / 1_000_000.0;
     let rows = rollups(&r, |rows| tokens(probe_rows(rows).usage()) > 0).await;
     let (cost, _) = read_dollars(&r, &rows);

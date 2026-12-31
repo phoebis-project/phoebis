@@ -9,7 +9,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use indexmap::IndexMap;
-use phoebis_routing::PinUsage;
 
 use crate::rollup::{CostSplit, LONG_BAND, STANDARD_BAND, STANDARD_SPEED};
 use crate::LedgerError;
@@ -298,21 +297,8 @@ fn sorted_instants(texts: &[&str]) -> Result<Vec<i64>, String> {
         .collect()
 }
 
-fn band_in(row: &ModelRow, prompt_tokens: u64) -> Band {
-    if row
-        .long_context
-        .as_ref()
-        .is_some_and(|l| prompt_tokens > l.over)
-    {
-        Band::LongContext
-    } else {
-        Band::Standard
-    }
-}
-
-/// The one cell selection `price_at` and `estimate_banded` share, so the cells a test reads are the ones production
-/// prices at: the `fast` block for a fast answer on a row that has one, else the long-context cells for
-/// `LongContext` on a row that carries them, else the standard cells.
+/// The cells that `speed` and `band` select, in this order: the `fast` block for a fast answer on a row that has one,
+/// else the long-context cells for `LongContext` on a row that carries them, else the standard cells.
 fn cells(row: &ModelRow, speed: Speed, band: Band) -> &ModelPrice {
     match (speed, row.fast.as_ref(), band, row.long_context.as_ref()) {
         (Speed::Fast, Some(fast), _, _) => fast,
@@ -403,27 +389,21 @@ impl PriceTable {
         self.entry(canonical_model).map(|(_, row)| &row.standard)
     }
 
-    /// The cells `speed` and `prompt_tokens` select, in this order: the `fast` block for a fast answer on a row
-    /// that has one, else the `long_context` cells when the row has the block and the prompt is longer than its
-    /// `over`, else the standard cells.
-    pub fn price_at(
-        &self,
-        canonical_model: &str,
-        speed: Speed,
-        prompt_tokens: u64,
-    ) -> Option<&ModelPrice> {
-        self.entry(canonical_model)
-            .map(|(_, row)| cells(row, speed, band_in(row, prompt_tokens)))
-    }
-
     /// `LongContext` when the row carries `long_context` and the prompt is longer than its `over`, else `Standard`.
     pub fn band_of(&self, canonical_model: &str, prompt_tokens: u64) -> Band {
-        self.entry(canonical_model)
-            .map_or(Band::Standard, |(_, row)| band_in(row, prompt_tokens))
+        let long_context = self
+            .entry(canonical_model)
+            .and_then(|(_, row)| row.long_context.as_ref());
+        if long_context.is_some_and(|l| prompt_tokens > l.over) {
+            Band::LongContext
+        } else {
+            Band::Standard
+        }
     }
 
-    /// The cells `speed` and `band` select in `price_at`'s order: the `fast` block for a fast answer, else the
-    /// long-context cells for `LongContext` on a row that carries them, else the standard cells.
+    /// `counts` at the cells that `speed` and `band` select, in this order: the `fast` block for a fast answer on a
+    /// row that has one, else the long-context cells for `LongContext` on a row that carries them, else the standard
+    /// cells.
     pub fn estimate_banded(
         &self,
         canonical_model: &str,
@@ -490,9 +470,8 @@ impl PriceTable {
 
     /// Dollars per token at the fast cells, which a fast answer reads whatever its prompt, so a row with a `fast`
     /// block carries no long-context set here. A row without one reads its standard and long-context rates as
-    /// `rate_table` carries them, the cells `price_at` selects for a fast answer on it, and the fallback is
-    /// `rate_table`'s, so a pin's fast usage on a model the table lacks prices at the same fallback as the pin's
-    /// dollar copy.
+    /// `rate_table` carries them, the cells that a fast answer on it prices at, and the fallback is `rate_table`'s, so
+    /// a pin's fast usage on a model the table lacks prices at the same fallback as the pin's dollar copy.
     pub fn fast_rate_table(&self) -> phoebis_routing::RateTable {
         let dollars = self.rate_table();
         let long_context = dollars
@@ -515,13 +494,6 @@ impl PriceTable {
             .iter()
             .map(|(model, row)| (model.clone(), per_token(cells(row))))
             .collect()
-    }
-
-    /// The entry point for one attempt's counts: the band `band_of` reads from the prompt they sum to, then
-    /// `estimate_banded`.
-    pub fn estimate(&self, model: &str, speed: Speed, counts: PinUsage) -> Option<CostSplit> {
-        let band = self.band_of(model, counts.prompt_tokens());
-        self.estimate_banded(model, speed, band, counts)
     }
 }
 
@@ -595,6 +567,7 @@ impl Pricing {
 mod tests {
     use super::*;
     use crate::test_tables::{FEBRUARY_2026, JANUARY_2026};
+    use phoebis_routing::PinUsage;
 
     /// The refusal `from_yaml` answers for a file whose one revision's one model carries `standard` and, when given,
     /// `fast` cells and a `long_context` block.
@@ -915,24 +888,35 @@ mod tests {
         );
     }
 
+    /// `counts` priced at the band that their own prompt selects.
+    fn estimate(
+        table: &PriceTable,
+        model: &str,
+        speed: Speed,
+        counts: PinUsage,
+    ) -> Option<CostSplit> {
+        let band = table.band_of(model, counts.prompt_tokens());
+        table.estimate_banded(model, speed, band, counts)
+    }
+
     // The test table's Sonnet 5.5 row: input 3, cache read 0.3, 5-minute write 3.75, output 15 per million.
     #[test]
     fn an_estimate_is_the_list_price_per_million_tokens_of_each_type() {
         let revisions = crate::test_tables::api_prices();
         let table = revisions.in_force(JANUARY_2026);
-        let split = table
-            .estimate(
-                "claude-sonnet-5-5",
-                Speed::Standard,
-                PinUsage {
-                    input: 1_000_000,
-                    cache_read: 500_000,
-                    write_5m: 100_000,
-                    write_1h: 0,
-                    output: 10_000,
-                },
-            )
-            .unwrap();
+        let split = estimate(
+            table,
+            "claude-sonnet-5-5",
+            Speed::Standard,
+            PinUsage {
+                input: 1_000_000,
+                cache_read: 500_000,
+                write_5m: 100_000,
+                write_1h: 0,
+                output: 10_000,
+            },
+        )
+        .unwrap();
         let usd = split.total();
         assert!(
             (split.input_usd - 3.0).abs() < 1e-9
@@ -942,19 +926,19 @@ mod tests {
             "{split:?}"
         );
         assert!((usd - 3.675).abs() < 1e-9, "{usd}");
-        assert!(table
-            .estimate(
-                "gpt-5",
-                Speed::Standard,
-                PinUsage {
-                    input: 1,
-                    cache_read: 0,
-                    write_5m: 0,
-                    write_1h: 0,
-                    output: 1,
-                },
-            )
-            .is_none());
+        assert!(estimate(
+            table,
+            "gpt-5",
+            Speed::Standard,
+            PinUsage {
+                input: 1,
+                cache_read: 0,
+                write_5m: 0,
+                write_1h: 0,
+                output: 1,
+            },
+        )
+        .is_none());
         assert_eq!(
             (
                 table.model_label("claude-opus-5"),
@@ -970,20 +954,20 @@ mod tests {
         let revisions = crate::test_tables::api_prices();
         let table = revisions.in_force(JANUARY_2026);
         let input = |model: &str, speed: Speed| {
-            table
-                .estimate(
-                    model,
-                    speed,
-                    PinUsage {
-                        input: 1_000_000,
-                        cache_read: 0,
-                        write_5m: 0,
-                        write_1h: 0,
-                        output: 0,
-                    },
-                )
-                .unwrap()
-                .total()
+            estimate(
+                table,
+                model,
+                speed,
+                PinUsage {
+                    input: 1_000_000,
+                    cache_read: 0,
+                    write_5m: 0,
+                    write_1h: 0,
+                    output: 0,
+                },
+            )
+            .unwrap()
+            .total()
         };
         assert_eq!(input("claude-opus-5-5", Speed::Standard), 10.0);
         assert_eq!(input("claude-opus-5-5", Speed::Fast), 20.0);
@@ -1029,39 +1013,7 @@ mod tests {
     }
 
     #[test]
-    fn price_at_selects_the_fast_cells_then_the_long_context_cells_then_the_standard_ones() {
-        // The test table's Haiku 5.5 row: input 1 up to 1,000 prompt tokens and 5 over them, no fast cells.
-        let revisions = crate::test_tables::api_prices();
-        let table = revisions.in_force(JANUARY_2026);
-        let input = |speed, prompt| {
-            table
-                .price_at("claude-haiku-5-5", speed, prompt)
-                .unwrap()
-                .input
-        };
-        assert_eq!(
-            input(Speed::Standard, 1_000),
-            1.0,
-            "a prompt of exactly `over` tokens prices at the standard cells"
-        );
-        assert_eq!(
-            input(Speed::Standard, 1_001),
-            5.0,
-            "one token more prices at the long-context cells"
-        );
-        assert_eq!(
-            input(Speed::Fast, 1_001),
-            5.0,
-            "a fast answer on a row without fast cells prices by its prompt"
-        );
-        assert_eq!(
-            table
-                .price_at("claude-sonnet-5-5", Speed::Standard, u64::MAX)
-                .unwrap()
-                .input,
-            3.0,
-            "a row without the block prices a prompt of any length at its standard cells"
-        );
+    fn the_fast_rate_table_keeps_a_rows_fast_cells_with_no_long_context_set_beside_them() {
         // A row the test writes with both blocks: the fast cells win whatever the prompt.
         let both = PriceRevisions::from_yaml(
             "revisions:\n  - effective: 2026-01-01\n    models:\n      m: {input: 1, cache_write_5m: 1, cache_write_1h: 1, \
@@ -1073,9 +1025,6 @@ mod tests {
         .unwrap()
         .latest()
         .clone();
-        assert_eq!(both.price_at("m", Speed::Fast, 11).unwrap().input, 2.0);
-        assert_eq!(both.price_at("m", Speed::Standard, 11).unwrap().input, 3.0);
-        assert_eq!(both.price_at("m", Speed::Standard, 10).unwrap().input, 1.0);
         let fast = both.fast_rate_table();
         assert_eq!(
             (
@@ -1101,19 +1050,19 @@ mod tests {
         let revisions = crate::test_tables::api_prices();
         let table = revisions.in_force(JANUARY_2026);
         let at = |input| {
-            table
-                .estimate(
-                    "claude-haiku-5-5",
-                    Speed::Standard,
-                    PinUsage {
-                        input,
-                        cache_read: 250,
-                        write_5m: 250,
-                        write_1h: 250,
-                        output: 100,
-                    },
-                )
-                .unwrap()
+            estimate(
+                table,
+                "claude-haiku-5-5",
+                Speed::Standard,
+                PinUsage {
+                    input,
+                    cache_read: 250,
+                    write_5m: 250,
+                    write_1h: 250,
+                    output: 100,
+                },
+            )
+            .unwrap()
         };
         let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
         let split = at(250);
@@ -1308,7 +1257,7 @@ mod tests {
             fast.price("claude-haiku-5-5", one(|u| u.input = 1), 1_001),
             Some(5.0 / 1_000_000.0),
             "a row without fast cells carries its long-context set in the fast table, so a fast answer on it \
-             prices by its prompt as `price_at` does"
+             prices by its prompt"
         );
         assert_eq!(
             fast.price("claude-opus-5-5", one(|u| u.input = 1), u64::MAX),

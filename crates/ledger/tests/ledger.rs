@@ -6122,9 +6122,10 @@ fn a_fast_attempt_prices_at_the_fast_cells_beside_a_standard_one() {
     let (input, output) = (1_000_000_u64, 100_000_u64);
     let estimate = |speed: Speed| {
         table
-            .estimate(
+            .estimate_banded(
                 "claude-opus-5-5",
                 speed,
+                table.band_of("claude-opus-5-5", input),
                 phoebis_routing::PinUsage {
                     input,
                     cache_read: 0,
@@ -7207,14 +7208,12 @@ fn plant_funded(
 /// through the loader so a revision edits no test.
 fn opus_5_million() -> (f64, f64) {
     let shipped = PriceRevisions::shipped();
-    let table = shipped.in_force(ms(2026, 1, 15, 1, 0));
-    let input = |speed| {
-        table
-            .price_at("claude-opus-5", speed, 0)
-            .expect("the shipped list prices Opus 5")
-            .input
-    };
-    (input(Speed::Standard), input(Speed::Fast))
+    let row = &shipped.in_force(ms(2026, 1, 15, 1, 0)).models["claude-opus-5"];
+    let fast = row
+        .fast
+        .as_ref()
+        .expect("the shipped list prices a fast Opus 5");
+    (row.standard.input, fast.input)
 }
 
 /// The five funding cases on one member in one hour: overage in use, the plan, and three fast answers, one with no
@@ -11169,9 +11168,10 @@ fn a_request_with_two_answered_attempts_books_each_at_the_set_its_own_prompt_sel
     let attempts = vec![attempt(1, 1_000), attempt(2, 1_001)];
     let estimate = |input: u64| {
         table
-            .estimate(
+            .estimate_banded(
                 "claude-haiku-5-5",
                 Speed::Standard,
+                table.band_of("claude-haiku-5-5", input),
                 phoebis_routing::PinUsage {
                     input,
                     cache_read: 0,

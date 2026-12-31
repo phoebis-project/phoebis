@@ -68,9 +68,15 @@ fn usage(input: u64, output: u64) -> PinUsage {
 
 /// What a reader prices one attempt at: its counts at the shipped revision in force at `at`.
 fn shipped_usd(at: i64, model: &str, speed: Speed, counts: PinUsage) -> f64 {
-    PriceRevisions::shipped()
-        .in_force(at)
-        .estimate(model, speed, counts)
+    let shipped = PriceRevisions::shipped();
+    let table = shipped.in_force(at);
+    table
+        .estimate_banded(
+            model,
+            speed,
+            table.band_of(model, counts.prompt_tokens()),
+            counts,
+        )
         .expect("the shipped list carries the model")
         .total()
 }
@@ -10507,11 +10513,12 @@ fn a_members_spend_prices_every_group_from_its_band_rows_counts_exactly() {
             .spent_usd
     };
     let input_usd = |prices: &PriceRevisions, model: &str, input: u64| {
-        prices
-            .in_force(phoebis_ledger::test_tables::JANUARY_2026)
-            .estimate(
+        let table = prices.in_force(phoebis_ledger::test_tables::JANUARY_2026);
+        table
+            .estimate_banded(
                 model,
                 Speed::Standard,
+                table.band_of(model, input),
                 PinUsage {
                     input,
                     cache_read: 0,
