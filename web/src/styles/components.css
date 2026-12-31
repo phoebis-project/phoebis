@@ -3329,6 +3329,7 @@ textarea.input {
 }
 
 .section-bar {
+  top: calc(var(--main-top) + var(--filters-height, 0px));
   z-index: calc(var(--z-sticky) - 1);
 }
 

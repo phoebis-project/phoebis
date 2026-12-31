@@ -419,6 +419,21 @@ export function PageNotFound(): JSX.Element {
  */
 export const FieldHint = createContext<string | undefined>(undefined);
 
+/** A control followed by its hint, whose id the control reads from `FieldHint`. */
+function Hinted({ children, hint }: { children: ReactNode; hint?: ReactNode }) {
+  const hintId = useId();
+  return (
+    <>
+      <FieldHint.Provider value={hint ? hintId : undefined}>{children}</FieldHint.Provider>
+      {hint && (
+        <div id={hintId} className="field__hint">
+          {hint}
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * The hint is a block outside the label, so label and hint never share a line. `beside` puts the control before its
  * label on one line (a switch); `plain` frames without a label element, for a control a label click would press.
@@ -427,21 +442,15 @@ export const FieldHint = createContext<string | undefined>(undefined);
  */
 export function Field({ label, hint, children, beside = false, plain = false, className, ...rest }: Omit<HTMLAttributes<HTMLDivElement>, 'children'> & { beside?: boolean; children: ReactNode; hint?: ReactNode; label: ReactNode; plain?: boolean }) {
   const Frame = plain ? 'div' : 'label';
-  const hintId = useId();
   const text = <span className="field__label">{label}</span>;
   return (
     <div {...rest} className={`field ${beside ? 'field--beside' : ''} ${className ?? ''}`}>
-      <FieldHint.Provider value={hint ? hintId : undefined}>
+      <Hinted hint={hint}>
         <Frame className="field__control">
           {beside ? children : text}
           {beside ? text : children}
         </Frame>
-      </FieldHint.Provider>
-      {hint && (
-        <div id={hintId} className="field__hint">
-          {hint}
-        </div>
-      )}
+      </Hinted>
     </div>
   );
 }
@@ -531,7 +540,6 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
 export function SwitchedNumber({ checked, disabled, hint, input, label, numberLabel, onChange }: { checked: boolean; disabled?: boolean; hint?: ReactNode; input: NumberInputProps; label: string; numberLabel?: string; onChange: (v: boolean) => void }) {
   // After the spread, so a `disabled` the caller put in `input` can never reopen a gated number.
   const number = <NumberInput {...input} disabled={disabled || !checked} />;
-  const hintId = useId();
   return (
     <div className="switched">
       <Field label={label} beside>
@@ -543,12 +551,7 @@ export function SwitchedNumber({ checked, disabled, hint, input, label, numberLa
         </Field>
       ) : (
         <div className="field">
-          <FieldHint.Provider value={hint ? hintId : undefined}>{number}</FieldHint.Provider>
-          {hint && (
-            <div id={hintId} className="field__hint">
-              {hint}
-            </div>
-          )}
+          <Hinted hint={hint}>{number}</Hinted>
         </div>
       )}
     </div>

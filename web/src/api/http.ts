@@ -35,7 +35,7 @@ export class SessionNotKept extends Error {
 export interface Failure {
   message: string | null;
   path: string;
-  /** 0 when the router never answered, so a caller can word a transport error differently. */
+  /** 0 when the router never answered, and such a report carries a message. */
   status: number;
 }
 

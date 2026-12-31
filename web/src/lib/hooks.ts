@@ -24,7 +24,10 @@ export interface Loaded<T> {
   /** When the answer in `data` landed, as an ISO instant; null until the first one. */
   fetchedAt: string | null;
   loading: boolean;
-  /** Reads again, and settles once that read has landed or failed, so a caller can order a step behind it. */
+  /**
+   * Reads again, and settles once that read has landed or failed, so a caller can order a step behind it. One function
+   * for the mount, so it ends no memo of a component that takes it.
+   */
   reload: () => Promise<void>;
   /**
    * `data` does not answer the current deps, which `data` is kept through for a caller that tolerates an older answer.
@@ -399,12 +402,15 @@ export function useAsync<T>(load: () => Promise<T>, deps: readonly unknown[] = [
   );
 
   const stale = error !== null || (loadedFor !== null && !sameDeps(loadedFor, deps));
-  const reload = () =>
-    new Promise<void>((resolve) => {
-      bumps.current += 1;
-      reloads.current.push({ nonce: bumps.current, settle: resolve });
-      setNonce(bumps.current);
-    });
+  const reload = useCallback(
+    () =>
+      new Promise<void>((resolve) => {
+        bumps.current += 1;
+        reloads.current.push({ nonce: bumps.current, settle: resolve });
+        setNonce(bumps.current);
+      }),
+    [],
+  );
   return { current: stale ? null : data, data, error, fetchedAt, loading, reload, stale };
 }
 
@@ -553,20 +559,18 @@ export function useHashSection<T extends string>(sections: readonly { id: T }[],
  * that has ended, and a chip, the search or a view control, which leave the range as it stands, keep it reading on.
  */
 export function useRangeTakenAt(range: RangeValue): number {
-  const key = `${range.preset} ${range.from} ${range.to}`;
-  const [taken, setTaken] = useState(() => ({ at: clock.now(), for: key }));
-  if (taken.for !== key) setTaken({ at: clock.now(), for: key });
-  return taken.at;
+  return useLoadedAt(`${range.preset} ${range.from} ${range.to}`)[0];
 }
 
 /**
- * The instant a log's list was loaded, where a preset's range ends: the mount, the render that brings another address,
- * since the new list pages from its own start, and each call of the function beside it, which Refresh makes.
+ * The instant `key` was last taken: the mount, the render that brings another key, and each call of the function beside
+ * it. A log's key is its address, since the list of another address pages from its own start. Its preset's range ends
+ * at this instant, and its Refresh makes the call.
  */
-export function useLoadedAt(address: string): [number, () => void] {
-  const [loaded, setLoaded] = useState(() => ({ at: clock.now(), for: address }));
-  if (loaded.for !== address) setLoaded({ at: clock.now(), for: address });
-  return [loaded.at, () => setLoaded({ at: clock.now(), for: address })];
+export function useLoadedAt(key: string): [number, () => void] {
+  const [loaded, setLoaded] = useState(() => ({ at: clock.now(), for: key }));
+  if (loaded.for !== key) setLoaded({ at: clock.now(), for: key });
+  return [loaded.at, () => setLoaded({ at: clock.now(), for: key })];
 }
 
 const attention = createAttentionPoll(() => api.getAttention());

@@ -18,7 +18,7 @@ import { SpeedChip } from '@/components/ui/SpeedChip';
 import { sumTileOf } from '@/components/ui/Tile';
 import { accountHref, requestHref } from '@/lib/address';
 import { dollarsOf, dollarsUnder, equivalentOrDash, nativeSidesOf, UNIT_TILE_LABEL, type WeekReading } from '@/lib/analytics';
-import { fmtAbsolute, fmtCompact, fmtInt, fmtMiB, fmtMs, fmtPct, fmtRelative, fmtTime, fmtUsd, shortModel, tokensTotal } from '@/lib/format';
+import { fmtAbsolute, fmtCompact, fmtInt, fmtMiB, fmtMs, fmtPct, fmtRelative, fmtTime, fmtUsd, pctOrDash, shortModel, tokensTotal } from '@/lib/format';
 import { failedFirst, refreshAttention, useAsync, useAttention, useNow, useWeekReading, type Loaded } from '@/lib/hooks';
 import { isFinished, lineTotals, recipeFiler, sessionLines } from '@/lib/keepalive';
 import { STATUS_LABEL, STATUS_TONE, accountCooldown, planExtraUsage, slowedOf } from '@/lib/quota';
@@ -152,7 +152,7 @@ export function DashboardPage() {
           <StatTile label={`${UNIT_TILE_LABEL[dollarsOf(unit)]}, 24h`} value={costTile?.value ?? null} note={costTile?.note ?? null} spark={costTile?.spark ?? []} title={costTile?.title} failure={costTile?.failure} color={ink.series[1]} />
           <StatTile
             label="Error rate, 24h"
-            value={o ? (o.errorRate24h === null ? '-' : fmtPct(o.errorRate24h, 1)) : null}
+            value={o ? pctOrDash(o.errorRate24h, 1) : null}
             note={o ? (o.errorRate24h === null ? 'No requests' : o.topErrorCode ? `Most common: ${o.topErrorCode}` : 'No errors') : null}
             spark={sparks.errors}
             title="Errors among the requests the router asked an account for, the refused requests left out"

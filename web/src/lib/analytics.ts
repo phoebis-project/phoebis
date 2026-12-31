@@ -3,7 +3,7 @@ import type { Account, AccountRollup, AnalyticsGroup, AnalyticsPoint, AnalyticsQ
 import type { AnalyticsAddress } from '@/lib/address';
 import { MODEL_WEEK_TIERS, type FiguredPoint } from '@/lib/costs';
 import { has, lookup } from '@/lib/counts';
-import { earlierHolderLabel, fmtCompact, fmtInt, fmtPct, fmtShare, fmtUsd, fmtWeek, joinPresent, parseKeyLifetime, plural, weekShort } from '@/lib/format';
+import { earlierHolderLabel, fmtCompact, fmtInt, fmtShare, fmtUsd, fmtWeek, joinPresent, parseKeyLifetime, pctOrDash, plural, weekShort } from '@/lib/format';
 import { planLabel, pricedTier } from '@/lib/quota';
 import { ageWord, HOUR, hourCeil, hourFloor } from '@/lib/time';
 import { UNIT_LABEL, type UnitPosition, type WeekPosition } from '@/lib/unit';
@@ -338,10 +338,7 @@ export const hitRatioOf = (g: Pick<AnalyticsGroup, 'cacheHits' | 'cacheMisses' |
 };
 /** A cache hit ratio's text: a dash for a group in which no request could hit, since a ratio over no base has no
  *  value, and `fmtPct`'s percent otherwise, 0% for a base with no hit. */
-export const hitRatioText = (g: Pick<AnalyticsGroup, 'cacheHits' | 'cacheMisses' | 'uncacheable' | 'uncached'>): string => {
-  const ratio = hitRatioOf(g);
-  return ratio === null ? '-' : fmtPct(ratio);
-};
+export const hitRatioText = (g: Pick<AnalyticsGroup, 'cacheHits' | 'cacheMisses' | 'uncacheable' | 'uncached'>): string => pctOrDash(hitRatioOf(g));
 /**
  * Whether the reported count covers a fold of request rows. The fold names no instant, so no bucket may hold a
  * dropped-block count (a key, the moved count or the count of answers with nothing dropped) beside a reported count of
@@ -847,7 +844,7 @@ export const placementRungLabel = (rung: string): string => lookup(PLACEMENT_RUN
 export const placementCells = (row: PlacementRow): string[] => [
   fmtInt(row.placements),
   fmtInt(row.hits),
-  row.hitShare === null ? '-' : fmtPct(row.hitShare),
+  pctOrDash(row.hitShare),
   fmtCompact(row.cacheReadTokens),
   row.rung === 'with_main' ? '-' : fmtCompact(row.promisedTokens),
 ];

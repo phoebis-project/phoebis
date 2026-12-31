@@ -3,6 +3,9 @@ import { clock } from '@/lib/clock';
 import { type Followed, followPages, merged, type Overrun, type Paging, pagingFor, shownCount } from '@/lib/follow';
 import { armPoll, counted, readQuiet, type Streak, streakFailed, streakLanded, useLatest } from '@/lib/hooks';
 
+// One array for each render that has no list to draw, since a page's memos key on `rows`.
+const NO_ROWS: never[] = [];
+
 /**
  * The auto reload poll both logs run: every `intervalMs` while the polls do not rest (`pollsRest`), the page's `paused`
  * is false and the first page shows, read the newest pages up to now over the rows shown under `address` (the followed
@@ -159,7 +162,7 @@ export function useFollow<R>(input: {
   }, [intervalMs, latest, polling]);
 
   const failure = standIn === null ? error : null;
-  const rows = following?.rows ?? (error === null ? list?.rows : null) ?? [];
+  const rows = following?.rows ?? (error === null ? list?.rows : null) ?? NO_ROWS;
   const fresh = following?.fresh ?? new Set<string>();
   // Past an overrun, Next walks on from the last row the poll read, so the rows it left are the next page. A poll that
   // stood in for the list walks on from its own page, under the end it read to.

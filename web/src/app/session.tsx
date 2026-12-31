@@ -86,7 +86,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setHooks({
       // The route is named because a page draws several lists, and the operator has to know which one is gone.
-      onFailure: ({ message, path, status }) => push(`${path} failed: ${message ?? (status === 0 ? 'the router did not answer' : `the router answered ${status}`)}`, 'failure', path),
+      onFailure: ({ message, path, status }) => push(`${path} failed: ${message ?? `the router answered ${status}`}`, 'failure', path),
       // The server's own wording: the origin check is what answers this status, and its message names the cause.
       onForbidden: notifyFailure,
       onRecovered: dismiss,

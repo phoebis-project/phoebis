@@ -62,6 +62,8 @@ export const shortModel = (id: string) => undatedModel(id).replace(/^claude-/, '
 /** The id as sent on hover where the cell shows less of it. */
 export const modelTitle = (model: string): string | undefined => (shortModel(model) === model ? undefined : model);
 export const fmtPct = (ratio: number, digits = 0) => `${(ratio * 100).toFixed(digits)}%`;
+/** A ratio as `fmtPct` prints it, a dash where it has nothing to divide by. */
+export const pctOrDash = (ratio: number | null, digits = 0) => (ratio === null ? '-' : fmtPct(ratio, digits));
 /**
  * A figure already in percent to the whole point, a dash without one, and the sign of a lead where `signed` asks. The
  * sign follows the rounded figure, since `toFixed` prints -0.4 as "-0" and a lead that rounds to zero is no lead.
@@ -102,11 +104,18 @@ export const fmtWeek = (share: number, week: WeekPosition): string => (share ===
 export const weekShort = (share: number, week: WeekPosition): string => `${fmtShare(share)} ${WEEK_LABEL[week]}`;
 export const fmtMs = (ms: number | null) => (ms === null ? '-' : ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)} s` : `${Math.round(ms)} ms`);
 const minorDecimal = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// A formatter costs far more to build than to use, and the Quota page prints its accounts' amounts on every poll.
+const currencyFormats = new Map<string, Intl.NumberFormat>();
 /** An amount in minor units, printed in its own currency at its exponent, since an account may be billed in any. */
 export const fmtMinor = (minor: number, currency: string, exponent: number) => {
   const amount = minor / 10 ** exponent;
   try {
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
+    let f = currencyFormats.get(currency);
+    if (f === undefined) {
+      f = new Intl.NumberFormat('en-US', { style: 'currency', currency });
+      currencyFormats.set(currency, f);
+    }
+    return f.format(amount);
   } catch (e) {
     // The router passes the provider's code on unchecked, and a throw in render would blank the view drawing it.
     if (!(e instanceof RangeError)) throw e;

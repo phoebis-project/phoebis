@@ -1141,14 +1141,17 @@
 }
 
 /* Under the panel stays the content's 48 px bottom padding: at the page's end the row stops that far above the
-   window's bottom, and a panel that reached lower would be pushed up off its dock. */
+   window's bottom, and a panel that reached lower would be pushed up off its dock. The section bar above the request
+   list docks under the shell's block as a panel does, so the drawer docks under that bar, ahead of its own 20 px, and
+   its greatest height gives up the bar's height too. The drawer inherits that height through `.requests`, which
+   follows the bar. */
 .accounts__list,
 .drawer {
   position: sticky;
-  top: calc(var(--main-top) + var(--drawer-dock, 0px) + 20px);
+  top: calc(var(--main-top) + var(--section-height, 0px) + 20px);
   display: flex;
   flex-direction: column;
-  max-height: calc(100vh - var(--main-top) - var(--drawer-dock, 0px) - 20px - 48px);
+  max-height: calc(100vh - var(--main-top) - var(--section-height, 0px) - 20px - 48px);
   overflow: auto;
   background: var(--surface);
   border: 1px solid var(--hairline);
@@ -1782,14 +1785,7 @@
   grid-column: 1 / -1;
 }
 
-/* The section bar above the list docks under the shell's block as the drawer does, so where the drawer sticks beside
-   the list it docks under the bar, ahead of the drawer's own 20 px, and its greatest height gives up the bar's height
-   too. The drawer inherits that height through `.requests`, which follows the bar. */
 @media (min-width: 1100.02px) {
-  .requests > .drawer {
-    --drawer-dock: var(--section-height);
-  }
-
   /* The head sticks in the drawer, which scrolls on its own here, so a focus on one of its controls with a margin would
      scroll the details under it. */
   .drawer__head * {

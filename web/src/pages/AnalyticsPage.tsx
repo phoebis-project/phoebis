@@ -36,7 +36,7 @@ import { addCounts, countOf, groupInto, lookup } from '@/lib/counts';
 import { REASON_HIT_PERCENT } from '@/lib/dimensions';
 import { ANALYTICS_DIMENSIONS, chipText, escapePattern } from '@/lib/filterBar';
 import { effectiveInterval, ENDED_RANGE, readEnd, spanEnded } from '@/lib/follow';
-import { SESSION_CHARS, fmtAbsolute, fmtBytes, fmtCompact, fmtDayTick, fmtDuration, fmtInt, fmtMs, fmtPct, fmtPeriodEnd, fmtShare, fmtShortTime, fmtUsd, fmtUsdTick, fmtWeek, keyLifetime, pct, plural, shortId, shortModel, upperFirst, usdTickDigits, weekShort } from '@/lib/format';
+import { SESSION_CHARS, fmtAbsolute, fmtBytes, fmtCompact, fmtDayTick, fmtDuration, fmtInt, fmtMs, fmtPct, fmtPeriodEnd, fmtShare, fmtShortTime, fmtUsd, fmtUsdTick, fmtWeek, keyLifetime, pct, pctOrDash, plural, shortId, shortModel, upperFirst, usdTickDigits, weekShort } from '@/lib/format';
 import { BUCKET_COUNT, BUCKET_EDGES, PERCENTILE_HINT, histogramCount } from '@/lib/histogram';
 import { armPoll, useAsync, useHashSection, useQueryFilters, useRangeTakenAt, useResizeObserver, useWeekReading, type Loaded } from '@/lib/hooks';
 import { accountBound, transformationLabel, transformationOrder } from '@/lib/inputTransformations';
@@ -88,8 +88,6 @@ const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof Latenc
 
 /** A dollar position's requests in the Cost split's, the cache cost card's and the Probe cost tile's shorter form. */
 const UNIT_SPLIT: Record<DollarPosition, string> = { all: 'all requests', equivalent: "the subscription requests' equivalent", usd: 'billed' };
-/** A rate as text, a dash where it has nothing to divide by. */
-const pctOrDash = (rate: number | null, digits = 1) => (rate === null ? '-' : fmtPct(rate, digits));
 /** An error rate in a Traffic cell, a muted dash for a group with no request to rate. */
 const rateCell = (rate: number | null): ReactNode => (rate === null ? <span className="muted">-</span> : fmtPct(rate, 1));
 
@@ -102,6 +100,16 @@ const usdOrDash = (v: number | null | undefined) => (v === null || v === undefin
 const per = (v: number | null, count: number | null, scale: number) => (v === null || count === null || !(count > 0) ? null : (v / count) * scale);
 /** The billed rows' count, the whole less the plan rows, unknown where the plan count is. */
 const billedCount = (plan: number | null, whole: number) => (plan === null ? null : whole - plan);
+/** The counts a native ratio divides by: the plan rows' side, the billed rows' side and the whole count. */
+type RatioBase = { billed: number | null; plan: number | null; whole: number };
+/**
+ * A group's bases. The plan side counts the plan requests that an account served, so the two request sides can sum to
+ * less than the whole.
+ */
+const ratioBasesOf = (g: AnalyticsGroup): { perRequest: RatioBase; perThousand: RatioBase } => ({
+  perRequest: { billed: billedCount(g.planRequests, g.requests), plan: servedPlanRequests(g), whole: g.requests },
+  perThousand: { billed: billedCount(g.planOutputTokens, g.tokens.output), plan: g.planOutputTokens, whole: g.tokens.output },
+});
 /**
  * A dollar axis's tick labels, all at the one precision the largest figure the axis draws sets, and a width that
  * holds the longest of them: the chart's box clips a label wider than its axis. At the axis's 11 px a digit or the
@@ -130,24 +138,25 @@ type NativeRatio = { figures: CostFigure[]; note: string };
  * route priced the plan rows nothing.
  */
 function nativeRatiosOf(totals: AnalyticsGroup, week: WeekPosition, weekFactor: number): { perRequest: NativeRatio; perThousand: NativeRatio } {
+  const bases = ratioBasesOf(totals);
   const sides = sidesOf(totals);
-  const ratio = (count: number | null, billed: number | null, whole: number, scale: number, word: string, note: (n: number) => string): NativeRatio => {
-    const equivalent = sides.equivalent === undefined ? null : per(sides.equivalent, count, scale);
+  const ratio = ({ billed, plan, whole }: RatioBase, scale: number, word: string, note: (n: number) => string): NativeRatio => {
+    const equivalent = sides.equivalent === undefined ? null : per(sides.equivalent, plan, scale);
     return {
       figures: [...(sides.equivalent === undefined ? [] : [{ text: equivalentOrDash(equivalent, week, weekFactor), word: 'subscription' }]), ...(sides.billed === undefined ? [] : [{ text: usdOrDash(per(sides.billed, billed, scale)), word: 'billed' }])],
       note:
-        count === null || billed === null
+        plan === null || billed === null
           ? `${note(whole)} ${word}`
           : sides.billed === undefined
-            ? `${note(count)} subscription ${word}`
+            ? `${note(plan)} subscription ${word}`
             : sides.equivalent === undefined
               ? `${note(billed)} billed ${word}`
-              : `${note(count)} subscription ${word}, ${note(billed)} billed`,
+              : `${note(plan)} subscription ${word}, ${note(billed)} billed`,
     };
   };
   return {
-    perRequest: ratio(servedPlanRequests(totals), billedCount(totals.planRequests, totals.requests), totals.requests, 1, 'requests', fmtInt),
-    perThousand: ratio(totals.planOutputTokens, billedCount(totals.planOutputTokens, totals.tokens.output), totals.tokens.output, 1000, 'output tokens', fmtCompact),
+    perRequest: ratio(bases.perRequest, 1, 'requests', fmtInt),
+    perThousand: ratio(bases.perThousand, 1000, 'output tokens', fmtCompact),
   };
 }
 
@@ -176,16 +185,17 @@ const nativeCell = (cell: { main: string; sub: string; title: string }): ReactNo
  * with no rows left out and a figure with no count a dash.
  */
 function nativeRowOf(g: AnalyticsGroup, week: WeekPosition, weekFactor: number, hint: string | null): { cells: ReactNode[]; figures: Partial<Record<string, SortFigure>>; key: string; label: string } {
+  const bases = ratioBasesOf(g);
   const sides = sidesOf(g);
   const figure = sides.equivalent === undefined ? null : g.costEquivalent;
   // Undefined leaves a side with no rows out of the cell, as the tiles leave it out.
   const both = (equivalent: number | null, billed: number | null, shown: string | null = null) => nativeCell(nativeCellOf(sides.equivalent === undefined ? undefined : equivalent, sides.billed === undefined ? undefined : billed, week, weekFactor, shown));
-  const ratio = (planPer: number | null, planCount: number | null, whole: number, scale: number) => both(planPer, per(sides.billed ?? null, billedCount(planCount, whole), scale));
-  const perRequest = per(figure, servedPlanRequests(g), 1);
-  const perThousand = per(figure, g.planOutputTokens, 1000);
+  const ratio = (planPer: number | null, billed: number | null, scale: number) => both(planPer, per(sides.billed ?? null, billed, scale));
+  const perRequest = per(figure, bases.perRequest.plan, 1);
+  const perThousand = per(figure, bases.perThousand.plan, 1000);
   // The route labels every group, the model grouping's empty key included, since the ledger labels that key itself.
   return {
-    cells: [fmtInt(g.requests), both(figure, sides.billed ?? null, hint), ratio(perRequest, g.planRequests, g.requests, 1), ratio(perThousand, g.planOutputTokens, g.tokens.output, 1000)],
+    cells: [fmtInt(g.requests), both(figure, sides.billed ?? null, hint), ratio(perRequest, bases.perRequest.billed, 1), ratio(perThousand, bases.perThousand.billed, 1000)],
     // The Cost key reads the plan rows' figure, 0 for a group of billed rows alone and null where a plan row priced
     // nothing, so an unpriced group files last under either direction.
     figures: { cost: g.costEquivalent, per_1k_output: perThousand, per_request: perRequest, requests: g.requests },
@@ -831,7 +841,7 @@ export function AnalyticsPage() {
           </p>
         )}
 
-        <SectionBar sections={SECTIONS} shown={tab} onChoose={chooseTab} offset={filtersHeight} />
+        <SectionBar sections={SECTIONS} shown={tab} onChoose={chooseTab} />
 
         {/* The shown tab names this panel, so a screen reader reads the failure as that tab's content. The panel takes
             no class, which leaves the failure's box where the page's stack puts it. */}
@@ -843,7 +853,7 @@ export function AnalyticsPage() {
         {empty && <div className="empty">No traffic in this range.</div>}
 
         {tab === 'traffic' && (
-          <Section id="traffic" shown={shown} title="Traffic" meta={sourced(loading ? undefined : `${fmtInt(totals.requests)} requests, ${pctOrDash(errorRateOf(totals))} errors`)}>
+          <Section id="traffic" shown={shown} title="Traffic" meta={sourced(loading ? undefined : `${fmtInt(totals.requests)} requests, ${pctOrDash(errorRateOf(totals), 1)} errors`)}>
             <div className="grid-2 traffic-grid">
               <ChartCard title="Requests by outcome" subtitle={noted('Per bucket, stacked', partial)} loading={loading} legend={OUTCOME_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(totals[s.key]) }))}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
@@ -991,7 +1001,7 @@ export function AnalyticsPage() {
         )}
 
         {tab === 'cache' && (
-          <Section id="cache" shown={shown} title="Cache" meta={sourced(loading ? undefined : `${hitRatioText(totals)} hit ratio, ${fmtInt(totals.expiredBetweenTurns)} expired between turns, ${pctOrDash(cachedShareOf(totals), 0)} of input read from cache`)}>
+          <Section id="cache" shown={shown} title="Cache" meta={sourced(loading ? undefined : `${hitRatioText(totals)} hit ratio, ${fmtInt(totals.expiredBetweenTurns)} expired between turns, ${pctOrDash(cachedShareOf(totals))} of input read from cache`)}>
             <div className="grid-2">
               <ChartCard title="Tokens" subtitle="Per bucket, stacked by kind" loading={loading} legend={TOKEN_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtCompact(totals.tokens[s.key]) }))}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
@@ -1009,7 +1019,7 @@ export function AnalyticsPage() {
                 loading={loading}
                 legend={[
                   { color: ink.series[0], label: 'Cache hit ratio', shape: 'line', value: hitRatioText(totals) },
-                  { color: ink.series[2], label: 'Cached share of input', shape: 'line', value: pctOrDash(cachedShareOf(totals), 0) },
+                  { color: ink.series[2], label: 'Cached share of input', shape: 'line', value: pctOrDash(cachedShareOf(totals)) },
                 ]}
               >
                 <LineChart data={buckets} margin={CHART_MARGIN}>
@@ -1766,7 +1776,7 @@ function wastedTilesOf(unit: UnitPosition, group: AnalyticsGroup, billed: Analyt
     const of = nativeFiguresOf(cost, week, weekFactor).figures.map((f) => f.text);
     return {
       cost: { note: NATIVE_SUBSET, value: figuresValue(nativeFiguresOf(wasted, week, weekFactor).figures) },
-      share: { note: `of ${of.join(' and ')} on probes`, value: share === null ? '-' : fmtPct(share, 1) },
+      share: { note: `of ${of.join(' and ')} on probes`, value: pctOrDash(share, 1) },
     };
   }
   const dollars = dollarsOf(unit);
@@ -2061,7 +2071,7 @@ function CacheByModel({ failure, funded, groups, loading, reading, unit }: { fai
           : rows.map((g) => ({
               key: g.key,
               label: g.label,
-              cells: [fmtCompact(g.tokens.cacheRead), fmtCompact(g.tokens.cacheWrite5m), fmtCompact(g.tokens.cacheWrite1h), hitRatioText(g), pctOrDash(cachedShareOf(g), 0), ...costsOf(g, factor)],
+              cells: [fmtCompact(g.tokens.cacheRead), fmtCompact(g.tokens.cacheWrite5m), fmtCompact(g.tokens.cacheWrite1h), hitRatioText(g), pctOrDash(cachedShareOf(g)), ...costsOf(g, factor)],
             }))
       }
     />
