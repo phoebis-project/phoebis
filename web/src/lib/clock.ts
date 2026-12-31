@@ -8,8 +8,8 @@ export interface Clock {
 }
 
 // The window is read inside each interval arrow, so a bundle that loads this module without a DOM never touches it.
-// The timeout pair reads the global, since the mock's answers wait on this timeout under Node's test runner too: there
-// the handle is a timer object, and the global clear takes its number form.
+// The timeout pair reads the global, since `withinDeadline` (api/http.ts) arms a read's deadline on it under Node too,
+// in `test/http.test.mjs`: there the handle is a timer object, and the global clear takes its number form.
 export const wallClock: Clock = {
   clearInterval: (id) => window.clearInterval(id),
   clearTimeout: (id) => globalThis.clearTimeout(id),

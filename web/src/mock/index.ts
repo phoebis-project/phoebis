@@ -50,10 +50,10 @@ let mockClock: MockClock = wallClock;
 
 /**
  * The test seam: a harness that moves time hands the mock its clock, so a step of it lands the mock's answers and
- * moves its landings. `null` puts the wall clock back.
+ * moves its landings.
  */
-export function installMockClock(next: MockClock | null): void {
-  mockClock = next ?? wallClock;
+export function installMockClock(next: MockClock): void {
+  mockClock = next;
 }
 
 // A short delay keeps loading states honest without making the mock feel slow.
