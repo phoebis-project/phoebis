@@ -1160,13 +1160,9 @@ async fn build(
     let mut catalog_cb =
         phoebis_transport::connector_builder(p, phoebis_transport::Plane::Inference).unwrap();
     trust_fake_ca(&mut catalog_cb, &catalog_up);
-    let catalog_addr = catalog_up.addr();
-    let catalog_resolver: phoebis_transport::control::Resolver = Arc::new(move |_: &str| {
-        Box::pin(async move { vec![catalog_addr] }) as phoebis_transport::control::ResolveFuture
-    });
     let catalog_pool = Arc::new(phoebis_transport::pool::Pool::new(
         catalog_cb.build(),
-        catalog_resolver,
+        phoebis_transport::control::resolving_to(catalog_up.addr()),
         max_idle_per_key,
         Duration::from_secs(60),
     ));
