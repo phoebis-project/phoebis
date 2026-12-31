@@ -31,7 +31,7 @@ pub use bodies::{
     run_retention, run_retention_blocking, Purged, MAX_CAPTURED_BODY, PURGE_SLICE,
     PURGE_SLICE_BYTES,
 };
-pub use db::{backfill_serving_facts, Backfilled, LedgerDb, WriterRead, BACKFILL_SLICE, READERS};
+pub use db::{LedgerDb, WriterRead, READERS};
 pub use events::{
     agent_registered, event_of, limit_reset_claimed, plan_ended, plan_restored, poll_backoff,
     poll_failed, MirrorBaseline,

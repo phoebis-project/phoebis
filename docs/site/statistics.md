@@ -69,10 +69,7 @@ the upstream compared: the client, the router, or none. It records the same for 
 the router, or none where no token went out. It records whether the body carried a `cache_control` marker or the pool's
 cache TTL policy added one, so the hit ratio can leave out a request that could not read a cache. The request row
 carries its serving attempt's account, speed, outcome, token counts and the thinking blocks its answer listed, written
-when the request lands. A row an earlier version wrote fills in slices of up to 10,000 rows, the newest first. Each
-start fills one slice, and its log line names the rows it filled and the rows left. While the router runs, the hourly
-purge fills the rest, slice after slice, each ending after the row in progress once a write is waiting, and a log line
-names the rows it filled once no row is left.
+when the request lands.
 
 The attempt row names the account and its kind, whether the account is a usage-based seat, the upstream status, request
 id and message id, the outcome, the cooldown the attempt set, the stop reason, the model the answer names when it

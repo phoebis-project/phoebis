@@ -257,15 +257,6 @@ pub async fn run_until(
             "cleared the session totals whose prompt-length band moved, for the ledger task to sum again"
         );
     }
-    let backfilled = phoebis_ledger::backfill_serving_facts(&ledger_db)
-        .context("filling the serving attempt's facts on the request rows written before the columns existed")?;
-    if backfilled.written > 0 || backfilled.left > 0 {
-        tracing::info!(
-            written = backfilled.written,
-            left = backfilled.left,
-            "filled the serving attempt's facts on request rows written before the columns existed"
-        );
-    }
     let metrics = Arc::new(Metrics::new());
     let session_expiry = Duration::from_secs(config.sessions.expire_after_seconds);
     let ledger = phoebis_ledger::spawn(

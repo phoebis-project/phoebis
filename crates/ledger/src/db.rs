@@ -5,7 +5,6 @@
 //! waiting for the other's transaction under the busy timeout.
 
 use std::collections::{BTreeMap, HashMap};
-use std::iter::once;
 use std::path::Path;
 #[cfg(any(test, feature = "debug-hooks"))]
 use std::sync::atomic::AtomicUsize;
@@ -106,8 +105,8 @@ pub(crate) struct ParkedRow {
 /// busy timeout its batch fails into the writer's retries. So a slice starts only once every write begun before it
 /// has ended, and a batch waits one slice at most. The handoff works in one direction: after its wait the purge's
 /// `BEGIN IMMEDIATE` competes with the next batch under SQLite's busy backoff, so a writer landing batches back to
-/// back can push a slice past the 5 s busy timeout, and the pass ends logged until the next hour. Two slices give way
-/// to a write that began after their handoff: a bodies slice between two bodies, and a backfill slice between two rows.
+/// back can push a slice past the 5 s busy timeout, and the pass ends logged until the next hour. A bodies slice also
+/// gives way between two bodies to a write that began after its handoff.
 #[derive(Default)]
 struct Writes {
     begun: AtomicU64,
@@ -873,8 +872,7 @@ pub(crate) fn newest_landing_stamp(conn: &Connection) -> Result<i64, LedgerError
         .query_row([], |r| r.get(0))?)
 }
 
-/// The serving facts' columns of the request row, in the order `serving_values` binds them, so the landing and the
-/// backfill write one list.
+/// The serving facts' columns of the request row, in the order `serving_values` binds them.
 const SERVING_COLUMNS: [&str; 12] = [
     "serving_account_id",
     "reached_upstream",
@@ -1144,153 +1142,6 @@ pub(crate) fn land_request_in(
     insert_request_in(tx, request, attempts, bodies, now)?;
     crate::rollup::fold_request(tx, request, attempts, prices)?;
     crate::session_totals::land(tx, request, attempts, prices)
-}
-
-/// Request rows one slice of the backfill writes at most, the newest first, so the most recent history reads complete
-/// soonest. One slice read chunk by chunk through `requests_serving_pending` beside ten filled slices holds the write
-/// lock for about 33 ms in a release build on a 32-core server host, and for about 92 ms in an unoptimized build. A
-/// start writes one slice and a pass of the purge task the rest, slice after slice, each going on where the last one
-/// stopped.
-pub const BACKFILL_SLICE: usize = 10_000;
-
-/// Pending rows one read of a slice takes, so a landing batch that begins during a slice waits for one chunk's read and
-/// one row rather than the whole slice's read, and a slice that yields discards one chunk at most.
-const BACKFILL_CHUNK: usize = 500;
-
-/// What one slice of the backfill did: the rows it wrote and the rows still null with attempts, read after the slice
-/// committed. The rare row whose trail lost every attempt stays in the pending index and counts in neither.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Backfilled {
-    pub written: usize,
-    pub left: usize,
-}
-
-/// The rows the backfill fills, appended to a `FROM requests`: the pending index's own predicate, which the
-/// `INDEXED BY` holds the read to, and the attempt rows the facts derive from.
-const SERVING_PENDING: &str = " INDEXED BY requests_serving_pending \
-    WHERE serving_account_id IS NULL AND attempts > 0 \
-    AND EXISTS (SELECT 1 FROM attempts a WHERE a.request_id = requests.id)";
-
-/// Fills `ServingFacts` on up to `BACKFILL_SLICE` request rows whose `serving_account_id` is null and whose attempts
-/// exist, newest first through `requests_serving_pending`, the facts through `ServingFacts::of`, the one rule the
-/// landing runs, so a row landed after the step and a backfilled row with the same attempts read alike. The slice is
-/// one transaction under the purge handoff, as a retention slice is: it starts once every write begun before it has
-/// ended, and it ends after the row in progress once a write is waiting, so a batch waits for one chunk's read and one
-/// row at most. The start calls it once before the ledger task writes, where nothing waits and the slice runs whole.
-/// `left` counts the same rows through the same index on the slice's connection after its transaction commits, with no
-/// write lock held. A pass of the purge task runs the same slice through `backfill_serving_slice`, slice after slice
-/// until no row is left.
-pub fn backfill_serving_facts(db: &LedgerDb) -> Result<Backfilled, LedgerError> {
-    db.purge_yielding(counted_serving_slice)
-}
-
-/// One slice of the purge task's pass, answering the rows it wrote and whether a row is left, asked through the
-/// count's own predicate on the slice's connection after its commit. The pass reads nothing past whether to go on, so
-/// the probe stops at the first pending row rather than counting them all after every slice.
-pub(crate) fn backfill_serving_slice(db: &LedgerDb) -> Result<(usize, bool), LedgerError> {
-    db.purge_yielding(|conn, waiting| {
-        let written = fill_serving_slice(conn, waiting)?;
-        let left = conn.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM requests{SERVING_PENDING})"),
-            [],
-            |r| r.get::<_, bool>(0),
-        )?;
-        Ok((written, left))
-    })
-}
-
-/// The slice on `conn`, then the count of the rows it left.
-fn counted_serving_slice(
-    conn: &mut Connection,
-    waiting: &dyn Fn() -> bool,
-) -> Result<Backfilled, LedgerError> {
-    let written = fill_serving_slice(conn, waiting)?;
-    // Counted after the commit on the slice's own connection: no write lock is held, and no blocking worker of the
-    // runtime waits on the reader pool.
-    let left = conn.query_row(
-        &format!("SELECT COUNT(*) FROM requests{SERVING_PENDING}"),
-        [],
-        |r| r.get::<_, i64>(0),
-    )? as usize;
-    Ok(Backfilled { written, left })
-}
-
-/// The slice on `conn`: the reads chunk by chunk, the fills until `waiting` answers true past the first row, and the
-/// commit. Answers the rows it wrote.
-fn fill_serving_slice(
-    conn: &mut Connection,
-    waiting: &dyn Fn() -> bool,
-) -> Result<usize, LedgerError> {
-    let tx = begin_write(conn)?;
-    let mut written = 0;
-    {
-        // `ServingFacts::of` reads the request's asked speed and its last attempt alone, so the slice joins each row's
-        // serving attempt and reads those columns, every other field of the two records at its default.
-        let mut pending = tx.prepare(
-            "SELECT r.id, r.requested_speed, a.account_id, a.upstream_status, a.outcome, a.speed, \
-             a.cache_miss_reason, a.stop_reason, a.refusal_category, a.input_tokens, a.output_tokens, \
-             a.cache_read_tokens, a.cache_write_5m_tokens, a.cache_write_1h_tokens, a.input_transformations \
-             FROM requests r INDEXED BY requests_serving_pending \
-             JOIN attempts a ON a.request_id = r.id \
-             AND a.attempt = (SELECT MAX(x.attempt) FROM attempts x WHERE x.request_id = r.id) \
-             WHERE r.serving_account_id IS NULL AND r.attempts > 0 ORDER BY r.received_at DESC LIMIT ?1",
-        )?;
-        let set = SERVING_COLUMNS
-            .iter()
-            .enumerate()
-            .map(|(i, column)| format!("{column} = ?{}", i + 2))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let mut fill = tx.prepare(&format!("UPDATE requests SET {set} WHERE id = ?1"))?;
-        // A filled row leaves the pending index, so each chunk starts after the rows the one before it filled.
-        'slice: while written < BACKFILL_SLICE {
-            let chunk = pending
-                .query_map(
-                    params![BACKFILL_CHUNK.min(BACKFILL_SLICE - written) as i64],
-                    |r| {
-                        let request = RequestRecord {
-                            id: r.get(0)?,
-                            requested_speed: r.get(1)?,
-                            ..Default::default()
-                        };
-                        let last = AttemptRecord {
-                            account_id: r.get(2)?,
-                            upstream_status: r.get::<_, Option<i64>>(3)?.map(|n| n as u16),
-                            outcome: r.get(4)?,
-                            speed: r.get(5)?,
-                            cache_miss_reason: r.get(6)?,
-                            stop_reason: r.get(7)?,
-                            refusal_category: r.get(8)?,
-                            input_tokens: opt_u64(r, 9)?,
-                            output_tokens: opt_u64(r, 10)?,
-                            cache_read_tokens: opt_u64(r, 11)?,
-                            cache_write_5m_tokens: opt_u64(r, 12)?,
-                            cache_write_1h_tokens: opt_u64(r, 13)?,
-                            input_transformations: transformations_at(r, 14)?,
-                            ..Default::default()
-                        };
-                        Ok((request, last))
-                    },
-                )?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            if chunk.is_empty() {
-                break;
-            }
-            for (request, last) in &chunk {
-                // The first row lands whatever waits, so a slice under steady writes still moves the backfill on.
-                if written > 0 && waiting() {
-                    break 'slice;
-                }
-                let facts = ServingFacts::of(request, std::slice::from_ref(last));
-                fill.execute(params_from_iter(
-                    once(Value::from(request.id.clone())).chain(serving_values(&facts)),
-                ))?;
-                written += 1;
-            }
-        }
-    }
-    tx.commit()?;
-    Ok(written)
 }
 
 pub(crate) fn insert_event_in(conn: &Connection, e: &EventRecord) -> Result<(), LedgerError> {
@@ -2873,52 +2724,6 @@ mod tests {
         assert!(
             db.request("r1").await.unwrap().is_some(),
             "and its row is there"
-        );
-    }
-
-    #[test]
-    fn a_write_begun_after_the_handoff_ends_a_backfill_slice_after_the_row_in_progress() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap();
-        db.write(|c| {
-            c.execute_batch(
-                "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 5) \
-                 INSERT INTO requests (id, received_at, model, canonical_model, stream, kind, origin, outcome, attempts) \
-                 SELECT 'old-' || i, i, 'm', 'm', 0, 'inference', 'client', 'succeeded', 1 FROM n; \
-                 INSERT INTO attempts (request_id, attempt, account_id, account_kind, started_at, outcome) \
-                 SELECT id, 1, 'a', 'oauth', received_at, 'succeeded' FROM requests;",
-            )?;
-            Ok(())
-        })
-        .unwrap();
-        // On a file ledger the write takes the writer's mutex, apart from the purger's the slice holds. The slice fills
-        // inside the write's closure, so the write has begun and not ended while it fills, as a batch blocked on the
-        // slice's lock has.
-        let slice = |write: bool| {
-            db.purge_yielding(|conn, waiting| {
-                if write {
-                    db.write(|_| counted_serving_slice(conn, waiting))
-                } else {
-                    counted_serving_slice(conn, waiting)
-                }
-            })
-            .unwrap()
-        };
-        assert_eq!(
-            slice(true),
-            Backfilled {
-                written: 1,
-                left: 4
-            },
-            "the write waits for one row, and the other four wait for the next slice"
-        );
-        assert_eq!(
-            slice(false),
-            Backfilled {
-                written: 4,
-                left: 0
-            },
-            "with no write begun, the next slice fills the rest"
         );
     }
 

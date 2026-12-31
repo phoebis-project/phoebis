@@ -22,9 +22,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 use crate::assemble::{Assembler, Record};
 use crate::bodies::{request_cutoff, run_retention};
 use crate::db::{
-    backfill_serving_slice, begin_write, delete_parked_in, insert_decision_in, insert_event_in,
-    insert_samples_in, land_request_in, newest_row_at, stamp_stop_in, take_stop_in,
-    update_cache_map_in,
+    begin_write, delete_parked_in, insert_decision_in, insert_event_in, insert_samples_in,
+    land_request_in, newest_row_at, stamp_stop_in, take_stop_in, update_cache_map_in,
 };
 use crate::events::{account_row, catalog_changed, spawn_event_mirror, MirrorBaseline};
 use crate::metrics::Metrics;
@@ -530,7 +529,6 @@ pub fn spawn(
         // the fold waits for its commit, at most one purge interval, since a writer held on a full disk must not keep
         // the purge that frees room waiting.
         let _ = tokio::time::timeout(purge_config.purge_interval, start_committed).await;
-        let mut backfill = Some(0usize);
         // The shutdown joins this task, so the stop is read between its units and the join waits for one in flight.
         loop {
             if stop_set(&purge_stop) {
@@ -565,9 +563,6 @@ pub fn spawn(
                 (purging.clock)(),
             )
             .await;
-            if let Some(written) = backfill {
-                backfill = continue_backfill(&purging.db, written, &purge_stop).await;
-            }
         }
     });
     *ledger.ends.lock().expect(ENDS_POISONED) = Some(Ends {
@@ -1984,49 +1979,6 @@ async fn run_purge(
     match purged {
         Ok(purged) => tracing::debug!(?purged, ?history, ?facts, "ledger retention ran"),
         Err(error) => tracing::warn!(%error, ?history, ?facts, "ledger retention failed"),
-    }
-}
-
-/// The rest of the serving facts' backfill in one pass, so a ledger whose router stays up fills the rows a start left
-/// before they age out: slice after slice, each a write of its own under the purge handoff, until a slice leaves none.
-/// `written` is what this task filled since the start. Answers `None` once none is left, logging that count where it
-/// is above zero, and the task then asks no more until the next start. Answers the count so far where the ledger
-/// refused a slice, which ends the pass, and the next pass goes on from it. It answers the same where the stop is set,
-/// and the next start's backfill takes the rows that are left.
-async fn continue_backfill(
-    db: &Arc<LedgerDb>,
-    mut written: usize,
-    stopped: &watch::Receiver<bool>,
-) -> Option<usize> {
-    loop {
-        // One blocking call per slice, with the stop read ahead of each, so the shutdown waits for the slice in flight
-        // and no further one starts.
-        if stop_set(stopped) {
-            return Some(written);
-        }
-        match blocking(db, backfill_serving_slice).await {
-            Ok((filled, left)) => {
-                written += filled;
-                if left {
-                    continue;
-                }
-                // A start whose own slice left none leaves this task nothing to report.
-                if written > 0 {
-                    tracing::info!(
-                        written,
-                        "filled the serving attempt's facts on request rows written before the columns existed"
-                    );
-                }
-                return None;
-            }
-            Err(error) => {
-                tracing::warn!(
-                    %error,
-                    "a slice of the serving attempt's facts could not be written, so the next pass goes on"
-                );
-                return Some(written);
-            }
-        }
     }
 }
 

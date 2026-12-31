@@ -62,8 +62,8 @@ const FILL_WALK: usize = 1_000;
 
 /// What the totals read of one request: the parts of its record and of its serving attempt, the attempt with the
 /// highest number, whatever the order of the trail's list. The landing builds it from the record it writes and the
-/// fill from the stored rows, each from the attempt's own row and from no serving column of the request's row, so a
-/// row reads alike before and after the backfill.
+/// fill from the stored rows, each from the attempt's own row and from no serving column of the request's row, since
+/// those read null on a row from before step 3 of the schema.
 #[derive(Clone, Debug)]
 pub(crate) struct SessionRequest {
     /// `None` for a request with no key or no session, which no session's totals count.

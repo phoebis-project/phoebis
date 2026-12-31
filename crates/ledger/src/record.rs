@@ -117,14 +117,13 @@ pub struct RequestRecord {
     /// Every guardrail that matched, in evaluation order, empty on a row from before the table.
     pub guardrails: Vec<GuardrailMatchRecord>,
     /// The router refused the request before it asked any account, for the client's or a policy's cause, so the
-    /// figures leave it out and the logs keep it. A row from before the column reads what the step's backfill set.
+    /// figures leave it out and the logs keep it.
     pub refused: bool,
     /// The SHA-256 of the fallback credit token the body presented, lowercase hex, `None` where it presented none and
     /// on a row from before the column.
     pub fallback_digest: Option<String>,
-    /// The serving attempt's facts as the landing wrote them, every field `None` on a row from before the columns
-    /// until the backfill reaches it. The assembler leaves them at their default, and the landing derives them from
-    /// the attempts it writes.
+    /// The serving attempt's facts as the landing wrote them, every field `None` on a row from before the columns.
+    /// The assembler leaves them at their default, and the landing derives them from the attempts it writes.
     pub serving: ServingFacts,
     /// The selection's `marker` fact: the body carried a `cache_control` marker, or the pool's TTL policy added one.
     /// `None` on a row from before the column.
