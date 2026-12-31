@@ -2272,32 +2272,22 @@ pub fn add_figures(sum: Option<f64>, figure: Option<f64>) -> Option<f64> {
     sum.zip(figure).map(|(sum, figure)| sum + figure)
 }
 
-/// One part of a row priced for a reader that sums across models, its figures as `shared_of` reads them.
-fn shared_figures(
-    row: &RollupRow,
-    part: Part,
-    prices: &PriceRevisions,
-    costs: &PlanTables,
-    now: i64,
-) -> (f64, f64, Option<f64>) {
-    shared_of(
-        &priced(row, part, prices, costs, now),
-        row.funding_kind(),
-        part.counts.usage,
-    )
-}
-
 /// A priced usage's dollars, the billed part of them, and its Pro-week figure as a sum of one row, so a billed row
 /// reads zero and a plan row with tokens the cost model cannot price `None`. A billed row's figure is `None` too,
-/// since dollars fund it, and adds nothing.
-fn shared_of(priced: &Priced, funding: Funding, usage: PinUsage) -> (f64, f64, Option<f64>) {
+/// since dollars fund it, and adds nothing. The answer counts no request and no token, since a row that prices in
+/// several parts counts them once, from the row.
+fn shared_of(priced: &Priced, funding: Funding, usage: PinUsage) -> Totals {
     let usd = priced.usd.as_ref().map_or(0.0, |usd| usd.total());
     let mut equivalent = EquivalentSum::default();
     if funding == Funding::Plan {
         equivalent.add(priced.equivalent, tokens_of(usage));
     }
-    let billed = if funding == Funding::Plan { 0.0 } else { usd };
-    (usd, billed, equivalent.figure())
+    Totals {
+        cost_usd: usd,
+        billed_usd: if funding == Funding::Plan { 0.0 } else { usd },
+        equivalent: equivalent.figure(),
+        ..Totals::default()
+    }
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -2663,7 +2653,7 @@ pub fn apply_filter(rows: Vec<RollupRow>, f: &RollupFilter) -> Vec<RollupRow> {
 }
 
 /// One part of a rollup row priced through `price_with_searches` at the row's own key with no tier and the part's
-/// instant. Its reader, `shared_figures`, reads its `usd` and `equivalent` and not its `shares`, since the shares a
+/// instant. Its reader, `row_totals`, reads its `usd` and `equivalent` and not its `shares`, since the shares a
 /// route answers come from `ShareSums::add` where the read's groups each hold one account's rows. So the key carries no
 /// tier, as `price_group`'s does, and `price_row` prices no share window.
 fn priced(
@@ -4352,7 +4342,7 @@ pub struct Totals {
     pub equivalent: Option<f64>,
 }
 
-/// No row, so the figure is the sum of no plan row: zero, which `add` keeps until a row that priced nothing joins.
+/// No row, so the figure is the sum of no plan row: zero, which a sum keeps until a row that priced nothing joins.
 impl Default for Totals {
     fn default() -> Self {
         Totals {
@@ -4429,13 +4419,10 @@ fn price_group(
     let usage = summed_usage(r, offset + 9)?;
     let key = group.price_key(last_millisecond(group.hour), now);
     let priced = price_with_searches(prices, costs, &key, usage, clamped_count(r, offset + 14)?);
-    let (cost_usd, billed_usd, equivalent) = shared_of(&priced, key.funding, usage);
     let totals = Totals {
-        cost_usd,
         requests: clamped_count(r, offset + 8)?,
         tokens: tokens_of(usage),
-        billed_usd,
-        equivalent,
+        ..shared_of(&priced, key.funding, usage)
     };
     Ok((
         group.hour,
@@ -4457,20 +4444,18 @@ fn row_totals(
     costs: &PlanTables,
     now: i64,
 ) -> Totals {
-    let (mut cost_usd, mut billed_usd, mut equivalent) = (0.0, 0.0, Some(0.0));
-    for part in row_parts(row, sides) {
-        let (usd, billed, figure) = shared_figures(row, part, prices, costs, now);
-        cost_usd += usd;
-        billed_usd += billed;
-        equivalent = add_figures(equivalent, figure);
-    }
-    let totals = Totals {
-        cost_usd,
+    let mut totals = Totals {
         requests: row.requests,
         tokens: tokens_of(row.usage()),
-        billed_usd,
-        equivalent,
+        ..Totals::default()
     };
+    for part in row_parts(row, sides) {
+        totals += &shared_of(
+            &priced(row, part, prices, costs, now),
+            row.funding_kind(),
+            part.counts.usage,
+        );
+    }
     if row.kind == Kind::Probe.as_str() {
         totals.dollars_only()
     } else {
@@ -4487,20 +4472,15 @@ impl Totals {
             ..Totals::default()
         }
     }
-
-    pub fn add(&mut self, o: &Totals) {
-        self.cost_usd += o.cost_usd;
-        self.requests += o.requests;
-        self.tokens += o.tokens;
-        self.billed_usd += o.billed_usd;
-        self.equivalent = add_figures(self.equivalent, o.equivalent);
-    }
 }
 
-/// `equivalent` reads null when a part is unpriced, as `Totals::add` keeps it.
 impl std::ops::AddAssign<&Totals> for Totals {
     fn add_assign(&mut self, other: &Totals) {
-        Totals::add(self, other);
+        self.cost_usd += other.cost_usd;
+        self.requests += other.requests;
+        self.tokens += other.tokens;
+        self.billed_usd += other.billed_usd;
+        self.equivalent = add_figures(self.equivalent, other.equivalent);
     }
 }
 
@@ -4595,7 +4575,7 @@ fn grouped_totals<K: Ord>(
                     })?;
                     for row in rows {
                         if let Some((key, totals)) = row? {
-                            out.entry(key).or_default().add(&totals);
+                            *out.entry(key).or_default() += &totals;
                         }
                     }
                 }
@@ -4612,9 +4592,8 @@ fn grouped_totals<K: Ord>(
                     })?;
                     for row in rows {
                         if let Some((key, row)) = row? {
-                            out.entry(key)
-                                .or_default()
-                                .add(&row_totals(&row, &sides, prices, costs, now));
+                            *out.entry(key).or_default() +=
+                                &row_totals(&row, &sides, prices, costs, now);
                         }
                     }
                 }

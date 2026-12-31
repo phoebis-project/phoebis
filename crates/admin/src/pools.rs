@@ -1562,13 +1562,13 @@ pub(crate) fn pool_json_from(context: &PoolContext, row: &PoolRow) -> Pool {
     let day = traffic
         .iter()
         .fold(phoebis_ledger::Totals::default(), |mut day, bucket| {
-            day.add(&phoebis_ledger::Totals {
+            day += &phoebis_ledger::Totals {
                 cost_usd: bucket.cost_usd,
                 requests: bucket.requests,
                 tokens: bucket.tokens,
                 billed_usd: bucket.billed_usd,
                 equivalent: bucket.equivalent,
-            });
+            };
             day
         });
     let mut moves: BTreeMap<String, u64> = BTreeMap::new();
