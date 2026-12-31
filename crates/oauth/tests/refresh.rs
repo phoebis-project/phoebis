@@ -383,7 +383,50 @@ async fn a_reconnected_slot_answers_its_new_bundle_under_the_restarted_generatio
 }
 
 #[tokio::test]
-async fn invalid_grant_marks_reauth_required_and_stops_retrying() {
+async fn a_dead_refresh_token_marks_reauth_required_and_stops_retrying() {
+    for (status, body) in [
+        (
+            400,
+            r#"{"error":"invalid_grant","error_description":"revoked"}"#,
+        ),
+        (401, ""),
+    ] {
+        let now = Arc::new(AtomicI64::new(1_000_000));
+        let rule = Rule {
+            path_prefix: "/v1/oauth/token".into(),
+            respond: Respond::Json {
+                status,
+                headers: vec![],
+                body: body.into(),
+            },
+        };
+        let (mgr, store, up) = manager_with(vec![rule], now).await;
+        store
+            .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+            .unwrap();
+        for _ in 0..2 {
+            let answer = mgr.acquire("a").await;
+            assert!(
+                matches!(answer, Err(AcquireError::ReauthRequired(..))),
+                "behind a {status}: {answer:?}"
+            );
+        }
+        assert_eq!(
+            up.requests().len(),
+            1,
+            "no retry after a {status} that ends the refresh token"
+        );
+        assert_eq!(
+            store.account("a").unwrap().unwrap().state,
+            AccountState::ReauthRequired,
+            "behind a {status}"
+        );
+        up.shutdown().await;
+    }
+}
+
+#[tokio::test]
+async fn a_marked_account_with_a_new_bundle_is_acquired_once_it_is_invalidated() {
     let now = Arc::new(AtomicI64::new(1_000_000));
     let rule = Rule {
         path_prefix: "/v1/oauth/token".into(),
@@ -394,40 +437,24 @@ async fn invalid_grant_marks_reauth_required_and_stops_retrying() {
         },
     };
     let (mgr, store, up) = manager_with(vec![rule], now).await;
+    let marked = store
+        .commit_credentials("a", 1, 1, None, None, &expired_bundle("rt"))
+        .unwrap()
+        .generation;
+    assert!(matches!(
+        mgr.acquire("a").await,
+        Err(AcquireError::ReauthRequired(Some(_)))
+    ));
+
+    // The operator pairs the slot again without a disconnect, so the new bundle stands under the refused sign-in.
     store
-        .commit_credentials(
-            "a",
-            1,
-            1,
-            None,
-            None,
-            &NewBundle {
-                access_token: Secret::new("old"),
-                refresh_token: Some(Secret::new("rt")),
-                issued_at: 0,
-                expires_at: 1,
-                refresh_expires_at: None,
-                scopes: "user:profile user:inference".into(),
-            },
-        )
+        .commit_pairing("a", 1, 1, Some(marked), &bundle_past_the_margin("paired"))
         .unwrap();
-    assert!(matches!(
-        mgr.acquire("a").await,
-        Err(AcquireError::ReauthRequired(..))
-    ));
-    assert!(matches!(
-        mgr.acquire("a").await,
-        Err(AcquireError::ReauthRequired(..))
-    ));
-    assert_eq!(
-        up.requests().len(),
-        1,
-        "no retry after an explicit invalid_grant"
-    );
-    assert!(matches!(
-        store.account("a").unwrap().unwrap().state,
-        AccountState::ReauthRequired
-    ));
+    store
+        .set_state("a", AccountState::Ready, StateCause::Paired)
+        .unwrap();
+    mgr.invalidate("a");
+    assert_eq!(mgr.acquire("a").await.unwrap().secret.expose(), "paired");
     up.shutdown().await;
 }
 
@@ -1084,6 +1111,20 @@ async fn an_unreachable_upstream_does_not_quarantine() {
         "a request that never left resolves its attempt instead of quarantining the account"
     );
 
+    now.store(1_004_000, Ordering::SeqCst);
+    assert!(matches!(
+        mgr.acquire("a").await,
+        Err(AcquireError::Unavailable(_))
+    ));
+    assert_eq!(
+        store
+            .refresh_attempts_resolved_after(0, 0, 10)
+            .unwrap()
+            .len(),
+        1,
+        "a call inside the backoff of a transport failure opens no attempt of its own"
+    );
+
     // Past the backoff the first failure armed, with 100 ms left of a 210 s lifetime, so the refresh runs
     // again and still cannot reach anything. The bundle is committed from outside the manager, which drops the
     // cached one as a pairing confirm does, or the call would answer the newer generation without a refresh.
@@ -1114,7 +1155,7 @@ async fn an_unreachable_upstream_does_not_quarantine() {
     assert_eq!(
         store.refresh_attempts_resolved_after(0, 0, 10).unwrap().len(),
         2,
-        "the second call read the committed bundle and opened a refresh of its own, rather than answering the \
+        "the last call read the committed bundle and opened a refresh of its own, rather than answering the \
          stored generation as a refresh that moved past the cached one"
     );
 }
@@ -1164,56 +1205,49 @@ async fn a_panicking_refresh_does_not_poison_the_account() {
 }
 
 #[tokio::test]
-async fn a_server_error_from_the_token_endpoint_backs_off_a_minute() {
-    let now = Arc::new(AtomicI64::new(1_000_000));
-    let rule = Rule {
-        path_prefix: "/v1/oauth/token".into(),
-        respond: Respond::Json {
-            status: 502,
-            headers: vec![],
-            body: b"{}".to_vec(),
-        },
-    };
-    let (mgr, store, up) = manager_with(vec![rule], now.clone()).await;
-    // 80 s left of a 400 s lifetime: inside the 100 s margin, so every acquire below drives the refresh path
-    // while the stored token still works.
-    now.store(1_120_000, Ordering::SeqCst);
-    store
-        .commit_credentials(
-            "a",
-            1,
-            1,
-            None,
-            None,
-            &NewBundle {
-                access_token: Secret::new("old"),
-                refresh_token: Some(Secret::new("rt")),
-                issued_at: 800_000,
-                expires_at: 1_200_000,
-                refresh_expires_at: None,
-                scopes: "user:profile user:inference".into(),
+async fn the_token_endpoint_is_asked_again_only_once_the_wait_behind_its_answer_ends() {
+    for (status, retry_after, last_quiet_second) in
+        [(502, "5", 59), (429, "120", 119), (429, "86400", 899)]
+    {
+        let now = Arc::new(AtomicI64::new(1_120_000));
+        let rule = Rule {
+            path_prefix: "/v1/oauth/token".into(),
+            respond: Respond::Json {
+                status,
+                headers: vec![("Retry-After".into(), retry_after.into())],
+                body: b"{}".to_vec(),
             },
-        )
-        .unwrap();
-    assert_eq!(mgr.acquire("a").await.unwrap().secret.expose(), "old");
-    assert_eq!(up.requests().len(), 1);
-    assert!(
-        store.pending_refresh_attempts().unwrap().is_empty(),
-        "a 5xx fails its attempt rather than quarantining the account"
-    );
+        };
+        let (mgr, store, up) = manager_with(vec![rule], now.clone()).await;
+        // 80 s left of a 400 s lifetime: inside the 100 s margin, so each acquire below drives the refresh path. The
+        // token ends inside the longer waits, so the rows count the requests and read no answer.
+        store
+            .commit_credentials("a", 1, 1, None, None, &old_bundle(1_200_000))
+            .unwrap();
+        let _ = mgr.acquire("a").await;
+        assert_eq!(token_posts(&up), 1);
+        assert!(
+            store.pending_refresh_attempts().unwrap().is_empty(),
+            "a {status} fails its attempt rather than quarantining the account"
+        );
 
-    now.store(1_120_000 + 59_000, Ordering::SeqCst);
-    assert_eq!(mgr.acquire("a").await.unwrap().secret.expose(), "old");
-    assert_eq!(
-        up.requests().len(),
-        1,
-        "a 5xx waits out a minute, not the five seconds a 4xx gets"
-    );
+        now.fetch_add(last_quiet_second * 1_000, Ordering::SeqCst);
+        let _ = mgr.acquire("a").await;
+        assert_eq!(
+            token_posts(&up),
+            1,
+            "{last_quiet_second} s behind a {status} with a Retry-After of {retry_after}"
+        );
 
-    now.store(1_120_000 + 60_000, Ordering::SeqCst);
-    assert_eq!(mgr.acquire("a").await.unwrap().secret.expose(), "old");
-    assert_eq!(up.requests().len(), 2, "the backoff ends after the minute");
-    up.shutdown().await;
+        now.fetch_add(1_000, Ordering::SeqCst);
+        let _ = mgr.acquire("a").await;
+        assert_eq!(
+            token_posts(&up),
+            2,
+            "one second later, behind a {status} with a Retry-After of {retry_after}"
+        );
+        up.shutdown().await;
+    }
 }
 
 #[tokio::test]
