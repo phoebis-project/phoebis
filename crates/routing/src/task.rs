@@ -66,7 +66,7 @@ pub const WRITER_DEPTH: usize = 1_024;
 /// The state writer as the system page and the scrape read it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct WriterStatus {
-    /// Batches waiting in the writer's channel now.
+    /// Batches waiting in the writer's channel now, 0 once a stopping loop has dropped its sender.
     pub depth: usize,
     /// Writes held in memory because the channel was full, one per row.
     pub deferred: usize,
@@ -1515,13 +1515,11 @@ impl ReportSequence {
     }
 }
 
-/// The state writer's figures: the loop moves `deferred` and `degraded` and counts a batch into `depth`, the writer
-/// counts it out and counts `failed_batches`.
+/// The state writer's figures: the loop moves `deferred` and `degraded`, and the writer counts `failed_batches`.
 #[derive(Default)]
 struct WriterShared {
     deferred: AtomicUsize,
     degraded: AtomicBool,
-    depth: AtomicUsize,
     failed_batches: AtomicU64,
 }
 
@@ -1946,6 +1944,9 @@ pub struct RouterHandle {
     tx: mpsc::Sender<Command>,
     /// The state writer's figures, kept by the loop and the writer.
     writer: Arc<WriterShared>,
+    /// The state writer's channel, read for its depth. Weak, since `drain_writer` waits for the channel to close, which
+    /// a strong sender here would hold open.
+    writer_channel: mpsc::WeakSender<Vec<StateWrite>>,
 }
 
 impl RouterHandle {
@@ -2360,7 +2361,10 @@ impl RouterHandle {
 
     pub fn writer_status(&self) -> WriterStatus {
         WriterStatus {
-            depth: self.writer.depth.load(Ordering::Relaxed),
+            depth: self
+                .writer_channel
+                .upgrade()
+                .map_or(0, |channel| WRITER_DEPTH - channel.capacity()),
             deferred: self.writer.deferred.load(Ordering::Relaxed),
             degraded: self.writer.degraded.load(Ordering::Relaxed),
             failed_batches: self.writer.failed_batches.load(Ordering::Relaxed),
@@ -2598,6 +2602,7 @@ pub fn spawn(
         snapshot: snapshot.clone(),
         tx: tx.clone(),
         writer: writer_status.clone(),
+        writer_channel: writer.downgrade(),
     };
     let writer_store = store.clone();
     let writer_figures = writer_status.clone();
@@ -2614,12 +2619,10 @@ pub fn spawn(
         // One batch at a time, in order: two blocking writes racing on separate threads could land a delete
         // before the upsert it was meant to follow.
         while let Some(first) = writes.recv().await {
-            writer.figures.depth.fetch_sub(1, Ordering::Relaxed);
             // Everything queued since the last wake lands in one commit, so the registry pays one commit per
             // wake, and wakes coalesce under load.
             let mut batch = first;
             while let Ok(more) = writes.try_recv() {
-                writer.figures.depth.fetch_sub(1, Ordering::Relaxed);
                 batch.extend(more);
             }
             // An account-state mark that landed changes what the snapshot has to say, so the loop is asked for a
@@ -4087,9 +4090,7 @@ impl Task {
             let backlog = self.deferred.take();
             // Awaited: the channel is bounded and the writer is still draining it, so the backlog takes the next
             // slot it frees, and a shutdown after a full channel still lands every acknowledged pin and cooldown.
-            self.writer_status.depth.fetch_add(1, Ordering::Relaxed);
             if let Err(mpsc::error::SendError(lost)) = self.writer.send(backlog).await {
-                self.writer_status.depth.fetch_sub(1, Ordering::Relaxed);
                 let rekeys = lost
                     .iter()
                     .filter(|write| matches!(write, StateWrite::Rekey(_)))
@@ -6961,8 +6962,6 @@ impl Task {
         if self.deferred.is_empty() {
             match self.writer.try_reserve() {
                 Ok(permit) => {
-                    // Counted in before the send, so the writer never counts out a batch this has not counted in.
-                    self.writer_status.depth.fetch_add(1, Ordering::Relaxed);
                     permit.send(writes);
                     return;
                 }
@@ -6991,7 +6990,6 @@ impl Task {
         }
         match self.writer.try_reserve() {
             Ok(permit) => {
-                self.writer_status.depth.fetch_add(1, Ordering::Relaxed);
                 permit.send(self.deferred.take());
                 self.writer_status.deferred.store(0, Ordering::Relaxed);
                 self.writer_status.degraded.store(false, Ordering::Relaxed);
@@ -7461,6 +7459,7 @@ mod tests {
             )))),
             tx,
             writer: Arc::default(),
+            writer_channel: tokio::sync::mpsc::channel(1).0.downgrade(),
         }
     }
 
