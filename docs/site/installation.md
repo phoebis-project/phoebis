@@ -109,10 +109,10 @@ sudo bash -c 'set -a; . /etc/phoebis/phoebis.env; set +a; exec phoebis check-con
 
 With both price files left uninstalled, `check-config` names the shipped revisions on its two table lines, and its
 `account tiers` count names the tiers the base rows size, leaving out a tier only a regime sizes. The two lines below
-are from a run on 2026-12-23, and a later day or another release can print other revisions and dates:
+are from a run on 2026-12-31, and a later day or another release can print other revisions and dates:
 
 ```text
-api prices: built in (4 revisions, in force 2026-12-21, 14 models), since /etc/phoebis/api_prices.yaml was not found
+api prices: built in (4 revisions, in force 2026-12-21, 17 models), since /etc/phoebis/api_prices.yaml was not found
 subscription costs: built in (3 revisions, in force 2026-12-21T19:00:00Z, next 2027-01-04T00:00:00Z, 13 weighted models, 3 account tiers, 1 regime: interactive), since /etc/phoebis/subscription_costs.yaml was not found
 ```
 

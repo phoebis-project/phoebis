@@ -54,9 +54,9 @@ fn inference_rows(rows: &[RollupRow]) -> RollupRow {
 
 // BODY asks for claude-sonnet-4-5, and the harness serves it under that id alone. A test that names a cost serves
 // and requests claude-sonnet-5, which the table prices, so the cost is a number its assertions can name, and a test
-// on a model the table does not price requests claude-opus-4-7.
+// on a model the table does not price requests claude-unlisted-1, an id that no release lists.
 const PRICED: &str = "claude-sonnet-5";
-const UNPRICED: &str = "claude-opus-4-7";
+const UNPRICED: &str = "claude-unlisted-1";
 
 fn priced_body() -> String {
     BODY.replace("claude-sonnet-4-5", PRICED)

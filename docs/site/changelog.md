@@ -21,6 +21,14 @@ the first release, 0.1.0.
   request once. The first start of a build with a new fold rule, or a start behind an edited price list that moves a
   prompt-length threshold, therefore opens the listeners after a time that grows with the count of the requests. In the
   releases up to 0.5.6 that time grows with the square of the count.
+- The shipped price table lists Claude Opus 4.7, Claude Opus 4.6 and Claude Opus 4.5 ([Pricing](statistics.md#pricing)).
+  Each costs 5 dollars per million input tokens, 6.25 for a 5-minute cache write, 10 for a 1-hour cache write, 0.50 for
+  a cache read and 25 for output. Their billed requests read dollars from 2026-10-01 on, the past ones at their next
+  read, where the releases up to 0.5.6 read no cost for them. A pool member with a budget serves the three models
+  ([Pools](routing.md#pools)), where the releases 0.5.4 to 0.5.6 read it as `budget_unknown` for a request that its
+  budget counts. A running budget period counts its past requests on them at the next read, so a member can reach its
+  budget right behind the upgrade. The shipped subscription cost model holds no weight for the three. An operator with a
+  file at `stats.api_prices_path` adds the rows to that file, since it replaces the whole list.
 
 ## 0.5.6
 

@@ -317,8 +317,8 @@ after that instant. A correction of a figure the file had wrong edits every entr
 entry, since the correction says what was always true, while a provider's price change, a new model or a moved threshold
 adds one.
 
-The fourteen rows of the shipped revision in force, in USD per million tokens, in the file's order (the fast cells of
-Fable 5.2 and the four Opus models are twice each figure):
+The seventeen rows of the shipped revision in force, in USD per million tokens, in the file's order (the fast cells of
+Fable 5.2 and of Opus 5.6, 5.5, 5 and 4.8 are twice each figure):
 
 | Model | Input | Cache read | Cache write 5m | Cache write 1h | Output |
 | --- | --- | --- | --- | --- | --- |
@@ -329,6 +329,9 @@ Fable 5.2 and the four Opus models are twice each figure):
 | `claude-opus-5-5` | 4.00 | 0.20 | 5.00 | 8.00 | 20.00 |
 | `claude-opus-5` | 5.00 | 0.50 | 6.25 | 10.00 | 25.00 |
 | `claude-opus-4-8` | 5.00 | 0.50 | 6.25 | 10.00 | 25.00 |
+| `claude-opus-4-7` | 5.00 | 0.50 | 6.25 | 10.00 | 25.00 |
+| `claude-opus-4-6` | 5.00 | 0.50 | 6.25 | 10.00 | 25.00 |
+| `claude-opus-4-5` | 5.00 | 0.50 | 6.25 | 10.00 | 25.00 |
 | `claude-sonnet-5-6` | 2.00 | 0.10 | 2.50 | 4.00 | 10.00 |
 | `claude-sonnet-5-5` | 2.00 | 0.10 | 2.50 | 4.00 | 10.00 |
 | `claude-sonnet-5` | 2.00 | 0.20 | 2.50 | 4.00 | 10.00 |
@@ -340,7 +343,7 @@ Fable 5.2 and the four Opus models are twice each figure):
 
 `GET /admin/sessions/costs` adds a sixth figure per model, `reads_per_write_5m`, the 5-minute cache write price over
 the cache read price of the standard cells: 50 for `claude-fable-5-2` and `claude-fable-5-1`, 25 for `claude-opus-5-6`,
-`claude-opus-5-5`, `claude-sonnet-5-6` and `claude-sonnet-5-5`, and 12.5 for the other eight.
+`claude-opus-5-5`, `claude-sonnet-5-6` and `claude-sonnet-5-5`, and 12.5 for the other eleven.
 
 A model that serves fast mode carries a second set of five cells at the fast rates under the same date. An attempt
 whose answer reports `speed: fast` is priced at them, in dollars, as spend from usage credits, and one on a model
@@ -491,8 +494,8 @@ The entry of 2026-12-21T19:00:00Z holds half of each weight, and so half of each
 counts plan usage at half its rate for its [holiday 2026 usage
 promotion](https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion).
 
-Every priced model of the shipped table but one carries a weight. `claude-sonnet-4-5`, priced and tiered, has no weight
-row and prices nothing.
+Every priced model of the shipped table but four carries a weight. `claude-opus-4-7`, `claude-opus-4-6`,
+`claude-opus-4-5` and `claude-sonnet-4-5`, priced and tiered, have no weight row and price nothing.
 
 Under the interactive regime a request spends half the table's 5-hour share and 0.8 of its 7-day share, since the regime
 doubles the 5-hour capacity and raises the 7-day by a quarter while the weights stay the same.

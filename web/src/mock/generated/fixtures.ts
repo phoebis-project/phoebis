@@ -23481,6 +23481,27 @@ export const FIXTURES: Record<string, Fixture> = {
                 "output": 50
               }
             },
+            "claude-opus-4-7": {
+              "input": 5,
+              "cache_write_5m": 6.25,
+              "cache_write_1h": 10,
+              "cache_read": 0.5,
+              "output": 25
+            },
+            "claude-opus-4-6": {
+              "input": 5,
+              "cache_write_5m": 6.25,
+              "cache_write_1h": 10,
+              "cache_read": 0.5,
+              "output": 25
+            },
+            "claude-opus-4-5": {
+              "input": 5,
+              "cache_write_5m": 6.25,
+              "cache_write_1h": 10,
+              "cache_read": 0.5,
+              "output": 25
+            },
             "claude-sonnet-5-5": {
               "input": 2,
               "cache_write_5m": 2.5,
@@ -23595,6 +23616,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "output": 50
                   }
                 },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
                 "claude-sonnet-5-5": {
                   "input": 2,
                   "cache_write_5m": 2.5,
@@ -23693,6 +23735,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "cache_read": 1,
                     "output": 50
                   }
+                },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
                 },
                 "claude-sonnet-5-5": {
                   "input": 2,
@@ -23821,6 +23884,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "cache_read": 1,
                     "output": 50
                   }
+                },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
                 },
                 "claude-sonnet-5-5": {
                   "input": 2,
@@ -23963,6 +24047,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "cache_read": 1,
                     "output": 50
                   }
+                },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
                 },
                 "claude-sonnet-5-6": {
                   "input": 2,
@@ -38869,6 +38974,39 @@ export const FIXTURES: Record<string, Fixture> = {
           "long_context": null
         },
         {
+          "model": "claude-opus-4-7",
+          "input_per_m": 5,
+          "cache_write_5m_per_m": 6.25,
+          "cache_write_1h_per_m": 10,
+          "cache_read_per_m": 0.5,
+          "output_per_m": 25,
+          "reads_per_write_5m": 12.5,
+          "fast": null,
+          "long_context": null
+        },
+        {
+          "model": "claude-opus-4-6",
+          "input_per_m": 5,
+          "cache_write_5m_per_m": 6.25,
+          "cache_write_1h_per_m": 10,
+          "cache_read_per_m": 0.5,
+          "output_per_m": 25,
+          "reads_per_write_5m": 12.5,
+          "fast": null,
+          "long_context": null
+        },
+        {
+          "model": "claude-opus-4-5",
+          "input_per_m": 5,
+          "cache_write_5m_per_m": 6.25,
+          "cache_write_1h_per_m": 10,
+          "cache_read_per_m": 0.5,
+          "output_per_m": 25,
+          "reads_per_write_5m": 12.5,
+          "fast": null,
+          "long_context": null
+        },
+        {
           "model": "claude-sonnet-5-5",
           "input_per_m": 2,
           "cache_write_5m_per_m": 2.5,
@@ -39014,6 +39152,27 @@ export const FIXTURES: Record<string, Fixture> = {
                 "output": 50
               }
             },
+            "claude-opus-4-7": {
+              "input": 5,
+              "cache_write_5m": 6.25,
+              "cache_write_1h": 10,
+              "cache_read": 0.5,
+              "output": 25
+            },
+            "claude-opus-4-6": {
+              "input": 5,
+              "cache_write_5m": 6.25,
+              "cache_write_1h": 10,
+              "cache_read": 0.5,
+              "output": 25
+            },
+            "claude-opus-4-5": {
+              "input": 5,
+              "cache_write_5m": 6.25,
+              "cache_write_1h": 10,
+              "cache_read": 0.5,
+              "output": 25
+            },
             "claude-sonnet-5-5": {
               "input": 2,
               "cache_write_5m": 2.5,
@@ -39128,6 +39287,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "output": 50
                   }
                 },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
                 "claude-sonnet-5-5": {
                   "input": 2,
                   "cache_write_5m": 2.5,
@@ -39226,6 +39406,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "cache_read": 1,
                     "output": 50
                   }
+                },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
                 },
                 "claude-sonnet-5-5": {
                   "input": 2,
@@ -39354,6 +39555,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "cache_read": 1,
                     "output": 50
                   }
+                },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
                 },
                 "claude-sonnet-5-5": {
                   "input": 2,
@@ -39496,6 +39718,27 @@ export const FIXTURES: Record<string, Fixture> = {
                     "cache_read": 1,
                     "output": 50
                   }
+                },
+                "claude-opus-4-7": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-6": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
+                },
+                "claude-opus-4-5": {
+                  "input": 5,
+                  "cache_write_5m": 6.25,
+                  "cache_write_1h": 10,
+                  "cache_read": 0.5,
+                  "output": 25
                 },
                 "claude-sonnet-5-6": {
                   "input": 2,
