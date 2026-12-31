@@ -243,8 +243,8 @@ pub struct RigSpec {
     /// The shipped tables by default; a test naming a model the cost model has no weight for (though the price
     /// table prices it) overrides this so the gap is deliberate rather than a coincidence of the shipped tables.
     pub tables: PlanTables,
-    /// The subscription tier every OAuth account's stored profile names, `None` to store none: a plan-funded
-    /// probe settles in the share of the tier's window, and in dollars on an account without one.
+    /// The subscription tier every OAuth account's stored profile names, `None` to store none: a probe on plan quota
+    /// files under this account tier, and under none where the profile names none.
     pub tier: Option<&'static str>,
     pub timing: KeepaliveTiming,
 }

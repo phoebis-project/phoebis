@@ -4367,8 +4367,8 @@ async fn the_credit_follows_only_a_re_arming_request() {
 
 const OAUTH_SECRET: &str = "sk-ant-oat01-OOOO";
 
-/// A subscription account on plan quota under a tier the shipped tables price, so its standard probes on a model they
-/// weigh settle in a share of the 7-day window.
+/// A subscription account on plan quota under a tier the shipped tables price, so a standard probe of its sessions
+/// files under the plan funding and the account's tier.
 fn plan_funded_spec() -> RigSpec {
     RigSpec {
         accounts: vec![oauth("o", OAUTH_SECRET, 0)],

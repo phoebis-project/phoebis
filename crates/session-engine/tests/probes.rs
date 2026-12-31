@@ -2344,7 +2344,8 @@ const OAUTH_SECRET: &str = "sk-ant-oat01-OOOO";
 /// A model whose price row carries fast cells.
 const FAST_PRICED: &str = "claude-opus-5";
 
-/// A subscription account on plan quota, so a standard probe of its sessions would settle in a window share.
+/// A subscription account on plan quota under a tier the shipped tables price, so a standard probe of its sessions
+/// files under the plan funding and the account's tier.
 fn plan_funded_spec() -> RigSpec {
     RigSpec {
         accounts: vec![oauth("o", OAUTH_SECRET, 0)],
