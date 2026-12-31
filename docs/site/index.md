@@ -21,7 +21,7 @@ One `phoebis` process serves three listeners, and a fourth where the bootstrap f
 
 | Listener | Bootstrap key | Serves |
 | --- | --- | --- |
-| Proxy | `proxy.listen` | `/v1/messages` and its companions, the key's own usage page, plus the events route |
+| Proxy | `proxy.listen` | `/v1/messages` and its companions, the key's own usage page, the models listing and the companion mod's routes |
 | Admin | `admin.listen` | The console and `/admin/*` (see [API reference](api-reference.md)) |
 | Metrics | `stats.metrics_listen` | `/metrics` in Prometheus text format, no credential, plain HTTP |
 | Feature | `features.listen`, optional | The calls of Artifacts and the claude.ai connectors, which Claude Code sends to two fixed hosts (see [claude.ai features](claude-ai-features.md)) |
@@ -30,10 +30,7 @@ The proxy and the admin listener terminate TLS natively or run plain HTTP by the
 plain HTTP, and the feature listener terminates TLS under a CA of the router's own ([TLS on the
 listeners](installation.md#tls-on-the-listeners)).
 
-The proxy listener answers `HEAD /api/hello`, `HEAD` and `GET /api/ready`, `POST /v1/messages`,
-`POST /v1/messages/count_tokens`, `GET /v1/usage`, `GET /v1/models`, `GET /v1/models/{*id}` and
-`POST /v0/companion/events`, and on a router with the `features` block `GET /v0/features/ca.pem` ([What the proxy
-accepts](client.md#what-the-proxy-accepts)).
+[What the proxy accepts](client.md#what-the-proxy-accepts) on the client page lists each route of the proxy listener.
 
 ## How a request travels
 
