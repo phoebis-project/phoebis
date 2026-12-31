@@ -930,6 +930,43 @@ async fn a_stale_account_state_never_replaces_a_current_pending_one() {
     .await;
 }
 
+#[tokio::test]
+async fn a_repeated_mark_without_a_sentence_leaves_the_pending_ones() {
+    let store = seeded(&["a"]);
+    store
+        .set_api_key_secret("a", &phoebis_store::Secret::new("k1"))
+        .unwrap();
+    let now = Arc::new(AtomicI64::new(1_000));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let credential = handle.snapshot().credential_generation("a").unwrap();
+    let park = handle.park_loop().await;
+    for detail in [Some("Invalid bearer token"), None] {
+        handle
+            .report(Report::AccountState {
+                account_id: "a".into(),
+                state: AccountState::ReauthRequired,
+                generations: Generations {
+                    incarnation: 1,
+                    lifecycle: 1,
+                    credential,
+                },
+                cause: StateCause::AuthFailed,
+                detail: detail.map(String::from),
+                dispatched_ordinal: None,
+            })
+            .await;
+    }
+    drop(park);
+    let marked = wait_for(WRITTEN, || {
+        store
+            .account("a")
+            .unwrap()
+            .filter(|account| account.state == AccountState::ReauthRequired)
+    })
+    .await;
+    assert_eq!(marked.state_detail.as_deref(), Some("Invalid bearer token"));
+}
+
 /// The handle counts a dropped report by looking its kind up in `Report::KINDS` and panics on a name the list lacks,
 /// so one report of every variant pins `kind()` against the list.
 #[tokio::test]

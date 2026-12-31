@@ -1287,17 +1287,23 @@ impl Report {
             // A reconnect restarts the credential generation at 1 under a new lifecycle, so the lifecycle is read
             // first, and under one lifecycle a stale credential's verdict never replaces a current one's. A refusal
             // held under the same generations is stamped when the loop drains it, after any retry already queued
-            // beside it went out, so that retry's success clears nothing and never replaces it.
+            // beside it went out, so that retry's success clears nothing and never replaces it. A leg that met the
+            // credential cache's refusal repeats, with no sentence, the mark that the relay reports with the upstream's
+            // words, and the store keeps the sentence of a state's first write alone, so the repeat leaves the words.
             (
                 Report::AccountState {
                     state,
                     generations,
+                    cause,
+                    detail,
                     dispatched_ordinal,
                     ..
                 },
                 Report::AccountState {
                     state: held_state,
                     generations: held,
+                    cause: held_cause,
+                    detail: held_detail,
                     ..
                 },
             ) => {
@@ -1307,7 +1313,11 @@ impl Report {
                     && *held_state == AccountState::FundingRequired
                     && *state != AccountState::FundingRequired
                     && dispatched_ordinal.is_some();
-                !stale_retry && generations >= held_generations
+                let bare_repeat = (generations, state, cause)
+                    == (held_generations, held_state, held_cause)
+                    && detail.is_none()
+                    && held_detail.is_some();
+                !stale_retry && !bare_repeat && generations >= held_generations
             }
             (Report::Credits { state, .. }, Report::Credits { state: held, .. }) => {
                 state.observed_at >= held.observed_at
