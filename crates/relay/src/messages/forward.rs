@@ -129,10 +129,9 @@ impl Relay {
         };
         let builder = forward_head(head, rate_limit_event);
         let decoder = (!matches!(coding, Encoding::Identity)).then(|| decoder(coding));
-        let event_stream = is_event_stream(head);
         // A held stream was decoded and parsed up to its commit by the hold, so the bus copy goes on from there
-        // with the hold's parser.
-        let handover = match held {
+        // with the hold's parser. A copy that stopped following the stream, and a body no hold read, are read afresh.
+        let (parser, held) = match held {
             Some(Inspect {
                 decoder: hold_decoder,
                 parser,
@@ -142,15 +141,18 @@ impl Relay {
                     Some(_) => read.text.freeze(),
                     None => prefix.clone(),
                 };
-                Some((
-                    parser,
-                    HeldText {
+                (
+                    Some(parser.into_skipping()),
+                    Some(HeldText {
                         text,
                         events: read.events,
-                    },
-                ))
+                    }),
+                )
             }
-            _ => None,
+            _ => (
+                is_event_stream(head).then(|| SkippingParser::new(INSPECT_BUFFER)),
+                None,
+            ),
         };
         // The body completes on its own path, a client that leaves mid-body included, so the handler's guard stands
         // down here, before the body takes its copy of the trace.
@@ -164,17 +166,6 @@ impl Relay {
             || head.status == 200
             || renewal.is_some())
         .then(|| {
-            // A copy that stopped following the stream, and a body no hold read, are read afresh.
-            let (parser, held) = match handover {
-                Some((parser, held)) => (
-                    event_stream.then_some(parser.into_skipping(INSPECT_BUFFER)),
-                    Some(held),
-                ),
-                None => (
-                    event_stream.then(|| SkippingParser::new(INSPECT_BUFFER)),
-                    None,
-                ),
-            };
             Publish {
                 trace: trace.detached(),
                 clock: self.clock.clone(),

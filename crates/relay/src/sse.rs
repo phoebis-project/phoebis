@@ -111,9 +111,8 @@ impl SseParser {
 
     /// The same parser in the skipping mode, its buffered bytes kept: the hold's parser goes on as the bus copy's
     /// past the commit, where an oversized event must be skipped rather than fail the copy.
-    pub fn into_skipping(self, limit: usize) -> SkippingParser {
+    pub fn into_skipping(self) -> SkippingParser {
         SkippingParser(SseParser {
-            limit,
             skip: Some(Skip::default()),
             ..self
         })
@@ -199,14 +198,11 @@ impl SkippingParser {
     /// including the next event boundary, counts the event with the bytes it discarded and parses on. The bus
     /// copy's parser past the commit, so a stream's later events still reach the completion.
     pub fn new(limit: usize) -> SkippingParser {
-        SkippingParser(SseParser {
-            skip: Some(Skip::default()),
-            ..SseParser::new(limit)
-        })
+        SseParser::new(limit).into_skipping()
     }
 
     pub fn feed(&mut self, bytes: &[u8]) {
-        // Both constructors set the skip, so the inner parser drops an oversized event rather than answer `Overflow`.
+        // `into_skipping` set the skip, so the inner parser drops an oversized event rather than answer `Overflow`.
         let _ = self.0.feed(bytes);
     }
 
@@ -449,7 +445,7 @@ mod tests {
     fn a_parser_switched_to_skipping_keeps_what_it_buffered() {
         let mut p = SseParser::new(16);
         p.feed(b"data:").unwrap();
-        let mut p = p.into_skipping(16);
+        let mut p = p.into_skipping();
         let mut rest = vec![b" a\n\n".to_vec()];
         rest.extend(reads(oversized("\n\n").as_bytes(), &[]));
         rest.push(b"data: b\n\n".to_vec());
