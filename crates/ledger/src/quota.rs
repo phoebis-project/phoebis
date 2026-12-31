@@ -951,7 +951,7 @@ impl QuotaPoll {
         ledger.record(poll_failed(account_id, usage.now(), fault));
     }
 
-    /// Reports the reauth mark the service's last acquisition for the account landed, as the relay reports its own:
+    /// Reports the reauth mark the service's last acquisition for the account carried, as the relay reports its own:
     /// the manager's store write starts no reload, so without the report the routing would select the account until
     /// the next one. Every caller of the service's reads and claims sends it after its call, since the poll drops an
     /// account in `reauth_required` and no later slot of it takes the mark.
@@ -961,7 +961,8 @@ impl QuotaPoll {
         }
     }
 
-    /// A mark the manager landed, a refresh's or a usage 401's, reported to the routing with no detail.
+    /// A mark the manager answered, a refresh's, a refused replay's or a usage 401's, reported to the routing with no
+    /// detail.
     async fn report_mark(router: &RouterHandle, mark: LandedMark) {
         router.report(Report::from(&mark)).await;
     }

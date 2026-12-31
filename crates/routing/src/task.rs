@@ -1070,8 +1070,8 @@ pub enum Report {
     },
 }
 
-/// A mark the credential manager landed, a refresh's or a usage 401's, as the routing hears it: no upstream detail,
-/// and no funding ordinal, which a funding retry's success alone carries.
+/// A mark the credential manager answered, a refresh's, a refused replay's or a usage 401's, as the routing hears it:
+/// no upstream detail, and no funding ordinal, which a funding retry's success alone carries.
 impl From<&LandedMark> for Report {
     fn from(mark: &LandedMark) -> Report {
         Report::AccountState {

@@ -850,7 +850,7 @@ struct Inner {
     cache: Mutex<HashMap<String, CachedEntry>>,
     inflight: Mutex<HashMap<String, SharedFetch>>,
     resets_inflight: Mutex<HashMap<String, SharedResetsRead>>,
-    /// The reauth mark an account's last failed acquisition landed, until a caller takes it: a call answers a
+    /// The reauth mark an account's last failed acquisition carried, until a caller takes it: a call answers a
     /// snapshot, a profile, a block or a claim, none of which carries the mark, and the routing hears of it only from
     /// a report.
     landed_marks: Mutex<HashMap<String, LandedMark>>,
@@ -1252,7 +1252,7 @@ impl UsageService {
             .windows_at_limit_of(&account.id, Identity::of(account))
     }
 
-    /// The reauth mark the account's last failed acquisition landed, once: the quota poll's reads and the admin's
+    /// The reauth mark the account's last failed acquisition carried, once: the quota poll's reads and the admin's
     /// reads and claims take it after their call to report it to the routing.
     pub fn take_landed_mark(&self, account_id: &str) -> Option<LandedMark> {
         self.inner
@@ -1860,7 +1860,7 @@ impl Inner {
         }
     }
 
-    /// The account's token, keeping the mark a failed acquisition landed for the caller's report.
+    /// The account's token, keeping the mark a failed acquisition carried for the caller's report.
     async fn acquire_token(&self, account_id: &str) -> Result<AccessToken, String> {
         self.manager.acquire(account_id).await.map_err(|error| {
             self.keep_landed_mark(account_id, &error);

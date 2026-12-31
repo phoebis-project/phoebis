@@ -95,9 +95,10 @@ pub enum AcquireError {
     Quarantined,
     /// Carries the mark when this acquisition's refresh landed it, on the caller's own sign-in or on the one that
     /// replaced it. An acquisition that meets the cache's refusal of the marked lineage carries the mark too, whoever
-    /// landed it. The mark names the sign-in that it landed on, which is the row that the report marks. The store
-    /// holds the mark from then on, but the routing snapshot only learns of it from a report, and the caller whose
-    /// refresh landed it may have left, so each caller that gets the mark sends it.
+    /// caused it. The mark names the sign-in that it is about, which is the row that the report marks. The store holds
+    /// a mark that a refresh or a usage 401 landed, but the routing snapshot only learns of it from a report, and the
+    /// caller whose refresh landed it may have left, so each caller that gets the mark sends it. The mark of a refused
+    /// replay reaches the store through that report too.
     #[error("account has to be paired again")]
     ReauthRequired(Option<LandedMark>),
     /// The stored account is of another sign-in than the row the caller holds, so the call hands back nothing of the

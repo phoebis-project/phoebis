@@ -782,7 +782,7 @@ impl Relay {
 /// exhaustion. The account is already in `attempted` in every case.
 pub(super) enum Leg {
     AtCap,
-    /// `auth_marked` is whether the leg marked its account `reauth_required`.
+    /// `auth_marked` is whether the leg reported a `reauth_required` mark on its account.
     FailOver {
         auth_marked: bool,
     },

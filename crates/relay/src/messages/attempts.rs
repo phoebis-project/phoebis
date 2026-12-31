@@ -56,7 +56,7 @@ pub(super) struct Selecting<'a> {
 struct Passes {
     attempt: u8,
     attempted: Vec<String>,
-    /// Whether a leg of this request marked its account for re-authentication, which a probe's exhaustion
+    /// Whether a leg of this request reported a re-authentication mark on its account, which a probe's exhaustion
     /// answer names so the keepalive pauses under the authentication reason. Never cleared: a later leg's
     /// failover of another kind does not undo the mark.
     auth_marked: bool,
@@ -556,7 +556,7 @@ impl Relay {
             Exhaustion::Pinned { obstacle } => Some((*obstacle).into()),
             _ => None,
         };
-        // A probe held on the mark its leg wrote is refused for the probe alone, as one held on its pinned member's
+        // A probe held on the mark its leg reported is refused for the probe alone, as one held on its pinned member's
         // standing is, so the pool's exhaustion gauge and rollups never count it.
         if matches!(outcome.obstacle, Some(ProbeObstacle::ReauthRequired)) {
             failure.class = FailureClass::Rejected;
