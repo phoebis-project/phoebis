@@ -4561,7 +4561,6 @@ fn grouped_totals<K: Ord>(
     on_one_snapshot(conn, |conn| {
         let sides = Sides::on(conn, prices, Some(&costs.revisions), since_hour, to_hour)?;
         let mut stmt = conn.prepare(&format!("SELECT {group_columns}, {PRICE_GROUP_COLUMNS}, {PRICE_GROUP_SUMS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2 GROUP BY {group_columns}, {PRICE_GROUP_COLUMNS} ORDER BY {group_columns}, {PRICE_GROUP_COLUMNS}"))?;
-        let mut rows_stmt: Option<rusqlite::Statement<'_>> = None;
         let mut out: BTreeMap<K, Totals> = BTreeMap::new();
         sides.split_sum(since_hour, to_hour, |piece| {
             match piece {
@@ -4580,10 +4579,7 @@ fn grouped_totals<K: Ord>(
                     }
                 }
                 Piece::Stored(hour) => {
-                    let stmt = match rows_stmt.as_mut() {
-                        Some(stmt) => stmt,
-                        None => rows_stmt.insert(conn.prepare(&format!("SELECT {group_columns}, {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2"))?),
-                    };
+                    let mut stmt = conn.prepare_cached(&format!("SELECT {group_columns}, {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2"))?;
                     let rows = stmt.query_map(params![hour, hour_end(hour)], |r| {
                         let Some(key) = key_of(r)? else {
                             return Ok(None);
@@ -4966,7 +4962,6 @@ pub fn member_spends(
          FROM rollups_hourly WHERE {MEMBER_SPEND_FILTER} GROUP BY canonical_model, speed, band",
         priced_sums!()
     ))?;
-    let mut rows_stmt: Option<rusqlite::Statement<'_>> = None;
     // A model the revision cannot price contributes nothing: the analytics already read such a row as unpriced, and a
     // budget must not be tripped by a sum it cannot itself account for.
     let usd_of = |table: &PriceTable,
@@ -5016,13 +5011,10 @@ pub fn member_spends(
                         }
                     }
                     Piece::Stored(hour) => {
-                        let rows_stmt = match rows_stmt.as_mut() {
-                            Some(stmt) => stmt,
-                            None => rows_stmt.insert(conn.prepare(&format!(
-                                "SELECT {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {MEMBER_SPEND_FILTER}"
-                            ))?),
-                        };
-                        let rows = rows_stmt.query_map(
+                        let mut stmt = conn.prepare_cached(&format!(
+                            "SELECT {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {MEMBER_SPEND_FILTER}"
+                        ))?;
+                        let rows = stmt.query_map(
                             params![pool_id, account_id, hour, hour_end(hour), metered_only],
                             |r| row_to_rollup_at(r, 0),
                         )?;
@@ -5310,8 +5302,6 @@ pub fn pools_traffic(
              FROM rollups_hourly WHERE {filter} GROUP BY pool_id, {PRICE_GROUP_COLUMNS} \
              ORDER BY pool_id, {PRICE_GROUP_COLUMNS}"
         ))?;
-        let mut rows_args = args.clone();
-        let mut rows: Option<rusqlite::Statement<'_>> = None;
         fold.sides.split_sum(from_hour, to_hour, |piece| {
             match piece {
                 Piece::Hours { from_hour, to_hour } => {
@@ -5331,16 +5321,13 @@ pub fn pools_traffic(
                     }
                 }
                 Piece::Stored(hour) => {
-                    let rows = match rows.as_mut() {
-                        Some(rows) => rows,
-                        None => rows.insert(conn.prepare(&format!(
-                            "SELECT {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {filter}"
-                        ))?),
-                    };
-                    (rows_args[0], rows_args[1]) = (hour.into(), hour_end(hour).into());
-                    for row in
-                        rows.query_map(params_from_iter(&rows_args), |r| row_to_rollup_at(r, 0))?
-                    {
+                    (args[0], args[1]) = (hour.into(), hour_end(hour).into());
+                    let mut stmt = conn.prepare_cached(&format!(
+                        "SELECT {ROLLUP_COLUMNS} FROM rollups_hourly WHERE {filter}"
+                    ))?;
+                    let rows =
+                        stmt.query_map(params_from_iter(&args), |r| row_to_rollup_at(r, 0))?;
+                    for row in rows {
                         let row = row?;
                         if let Some(buckets) = out.get_mut(&row.pool_id) {
                             fold.add(buckets, &row);
