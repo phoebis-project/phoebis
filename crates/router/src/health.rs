@@ -13,20 +13,6 @@ use phoebis_transport::ALPN_HTTP1;
 /// check instead of stalling it.
 pub const TIMEOUT: Duration = Duration::from_secs(3);
 
-/// The instant source the probe's budget reads, the real clock in production.
-pub trait Clock {
-    fn now(&self) -> Instant;
-}
-
-/// The monotonic clock the `health` and `status` subcommands pass.
-pub struct SystemClock;
-
-impl Clock for SystemClock {
-    fn now(&self) -> Instant {
-        Instant::now()
-    }
-}
-
 /// Where a listener bound on every interface is reached: the loopback of the same family, since an
 /// unspecified address is a bind target and not a destination.
 pub fn target(listen: SocketAddr) -> SocketAddr {
@@ -48,10 +34,10 @@ pub fn probe(
     listen: SocketAddr,
     tls: bool,
     timeout: Duration,
-    clock: &dyn Clock,
+    clock: &dyn Fn() -> Instant,
 ) -> Result<SocketAddr, String> {
     let addr = target(listen);
-    let deadline = clock.now() + timeout;
+    let deadline = clock() + timeout;
     let stream = TcpStream::connect_timeout(&addr, remaining(addr, deadline, timeout, clock)?)
         .map_err(|error| format!("proxy does not answer on {addr}: {error}"))?;
     let mut socket = Deadlined {
@@ -93,7 +79,7 @@ pub fn probe(
 struct Deadlined<'c> {
     stream: TcpStream,
     deadline: Instant,
-    clock: &'c dyn Clock,
+    clock: &'c dyn Fn() -> Instant,
 }
 
 impl Deadlined<'_> {
@@ -142,13 +128,13 @@ fn remaining(
     addr: SocketAddr,
     deadline: Instant,
     timeout: Duration,
-    clock: &dyn Clock,
+    clock: &dyn Fn() -> Instant,
 ) -> Result<Duration, String> {
     time_left(deadline, clock).ok_or_else(|| out_of_time(addr, timeout))
 }
 
-fn time_left(deadline: Instant, clock: &dyn Clock) -> Option<Duration> {
-    Some(deadline.saturating_duration_since(clock.now())).filter(|left| !left.is_zero())
+fn time_left(deadline: Instant, clock: &dyn Fn() -> Instant) -> Option<Duration> {
+    Some(deadline.saturating_duration_since(clock())).filter(|left| !left.is_zero())
 }
 
 /// `HEAD /api/ready` through `stream` and the status line it answers. `stream` sets each read's and write's timeout
@@ -158,7 +144,7 @@ fn exchange<S: Read + Write>(
     addr: SocketAddr,
     deadline: Instant,
     timeout: Duration,
-    clock: &dyn Clock,
+    clock: &dyn Fn() -> Instant,
 ) -> Result<(), String> {
     remaining(addr, deadline, timeout, clock)?;
     let request = format!("HEAD /api/ready HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n\r\n");

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::time::Instant;
 
 use hyper::Method;
 use jiff::tz::TimeZone;
@@ -97,11 +98,9 @@ pub async fn read(client: &AdminClient, proxy: Option<(SocketAddr, bool)>) -> Re
     let probe = async move {
         let (listen, tls) = proxy?;
         Some(
-            tokio::task::spawn_blocking(move || {
-                health::probe(listen, tls, budget, &health::SystemClock)
-            })
-            .await
-            .unwrap_or_else(|error| Err(format!("the proxy probe did not finish: {error}"))),
+            tokio::task::spawn_blocking(move || health::probe(listen, tls, budget, &Instant::now))
+                .await
+                .unwrap_or_else(|error| Err(format!("the proxy probe did not finish: {error}"))),
         )
     };
     let admin = async {

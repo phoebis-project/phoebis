@@ -6,7 +6,7 @@ mod common;
 use std::path::{Path, PathBuf};
 use std::process::Output;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::free_port;
 use fake_upstream::FakeUpstream;
@@ -161,7 +161,7 @@ async fn start(secret_env: &str) -> Running {
                     proxy,
                     false,
                     Duration::from_secs(1),
-                    &phoebis_router::health::SystemClock,
+                    &Instant::now,
                 )
             })
             .await

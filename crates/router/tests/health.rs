@@ -8,8 +8,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use phoebis_router::health::{Clock, SystemClock};
-
 fn config_file(dir: &Path, name: &str, proxy: SocketAddr) -> PathBuf {
     let key = dir.join("storage.key");
     std::fs::write(
@@ -100,7 +98,7 @@ fn answering_tls(status: &'static str) -> (SocketAddr, std::thread::JoinHandle<O
 fn a_listener_answering_200_passes_and_is_asked_for_ready_by_head() {
     let (addr, served) = answering("200 OK");
     assert_eq!(
-        phoebis_router::health::probe(addr, false, phoebis_router::health::TIMEOUT, &SystemClock),
+        phoebis_router::health::probe(addr, false, phoebis_router::health::TIMEOUT, &Instant::now),
         Ok(addr)
     );
     let request = served.join().unwrap();
@@ -121,7 +119,7 @@ fn a_closed_port_fails_within_the_timeout() {
         .unwrap();
     let started = Instant::now();
     let reason =
-        phoebis_router::health::probe(addr, false, phoebis_router::health::TIMEOUT, &SystemClock)
+        phoebis_router::health::probe(addr, false, phoebis_router::health::TIMEOUT, &Instant::now)
             .unwrap_err();
     assert!(
         reason.starts_with(&format!(
@@ -147,7 +145,7 @@ fn a_listener_that_accepts_and_never_writes_fails_within_the_budget() {
         drop(stream);
     });
     let started = Instant::now();
-    let reason = phoebis_router::health::probe(addr, false, SHORT, &SystemClock).unwrap_err();
+    let reason = phoebis_router::health::probe(addr, false, SHORT, &Instant::now).unwrap_err();
     assert!(
         started.elapsed() < SHORT + Duration::from_millis(500),
         "{:?}",
@@ -157,27 +155,6 @@ fn a_listener_that_accepts_and_never_writes_fails_within_the_budget() {
     held.join().unwrap();
 }
 
-/// The spent-budget case's clock, keyed on the probe's own reads rather than on the listener's accept, which the
-/// kernel's connect races: the probe reads the clock twice before the connect (the deadline, then the remainder the
-/// connect gets), so those two reads answer the start and every later read answers the budget spent.
-struct SpentAfterConnect {
-    start: Instant,
-    budget: Duration,
-    reads: Cell<u32>,
-}
-
-impl Clock for SpentAfterConnect {
-    fn now(&self) -> Instant {
-        let read = self.reads.get();
-        self.reads.set(read + 1);
-        if read < 2 {
-            self.start
-        } else {
-            self.start + self.budget
-        }
-    }
-}
-
 #[test]
 fn a_listener_that_accepts_and_whose_budget_is_spent_before_the_first_read_fails_naming_the_deadline(
 ) {
@@ -185,10 +162,18 @@ fn a_listener_that_accepts_and_whose_budget_is_spent_before_the_first_read_fails
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap();
     let budget = phoebis_router::health::TIMEOUT;
-    let clock = SpentAfterConnect {
-        start: Instant::now(),
-        budget,
-        reads: Cell::new(0),
+    let start = Instant::now();
+    let reads = Cell::new(0);
+    // Keyed on the probe's own reads rather than on the listener's accept, which the kernel's connect races: the probe
+    // reads the clock twice before the connect (the deadline, then the remainder the connect gets), so those two reads
+    // answer the start and every later read answers the budget spent.
+    let clock = || {
+        let read = reads.replace(reads.get() + 1);
+        if read < 2 {
+            start
+        } else {
+            start + budget
+        }
     };
     let reason = phoebis_router::health::probe(addr, true, budget, &clock).unwrap_err();
     assert_eq!(
@@ -218,7 +203,7 @@ fn a_listener_that_trickles_the_status_line_fails_within_the_budget() {
         }
     });
     let started = Instant::now();
-    let reason = phoebis_router::health::probe(addr, false, SHORT, &SystemClock).unwrap_err();
+    let reason = phoebis_router::health::probe(addr, false, SHORT, &Instant::now).unwrap_err();
     assert!(
         started.elapsed() < SHORT + Duration::from_millis(500),
         "{:?}",
@@ -239,7 +224,7 @@ fn a_tls_listener_that_accepts_and_never_answers_the_handshake_fails_within_the_
         drop(stream);
     });
     let started = Instant::now();
-    let reason = phoebis_router::health::probe(addr, true, SHORT, &SystemClock).unwrap_err();
+    let reason = phoebis_router::health::probe(addr, true, SHORT, &Instant::now).unwrap_err();
     assert!(
         started.elapsed() < SHORT + Duration::from_millis(500),
         "{:?}",
@@ -272,7 +257,7 @@ fn a_tls_listener_that_trickles_its_handshake_fails_within_the_budget() {
         }
     });
     let started = Instant::now();
-    let reason = phoebis_router::health::probe(addr, true, SHORT, &SystemClock).unwrap_err();
+    let reason = phoebis_router::health::probe(addr, true, SHORT, &Instant::now).unwrap_err();
     assert!(
         started.elapsed() < SHORT + Duration::from_millis(500),
         "{:?}: {reason}",
@@ -307,7 +292,7 @@ fn an_unspecified_listen_is_probed_on_the_loopback_of_its_family() {
             unspecified,
             false,
             phoebis_router::health::TIMEOUT,
-            &SystemClock
+            &Instant::now
         ),
         Ok(addr)
     );
@@ -500,7 +485,7 @@ fn a_status_line_an_eof_cut_short_is_no_status_line() {
 fn the_probe_speaks_tls_to_a_tls_listener() {
     let (addr, served) = answering_tls("200 OK");
     assert_eq!(
-        phoebis_router::health::probe(addr, true, phoebis_router::health::TIMEOUT, &SystemClock),
+        phoebis_router::health::probe(addr, true, phoebis_router::health::TIMEOUT, &Instant::now),
         Ok(addr)
     );
     let request = served.join().unwrap().expect("the handshake finished");
@@ -514,7 +499,7 @@ fn the_probe_speaks_tls_to_a_tls_listener() {
 fn a_plain_probe_against_a_tls_listener_reads_no_status_line() {
     let (addr, served) = answering_tls("200 OK");
     let reason =
-        phoebis_router::health::probe(addr, false, phoebis_router::health::TIMEOUT, &SystemClock)
+        phoebis_router::health::probe(addr, false, phoebis_router::health::TIMEOUT, &Instant::now)
             .unwrap_err();
     assert!(
         reason.contains("sent no status line") || reason.contains("took no request"),
@@ -537,7 +522,7 @@ fn a_tls_probe_against_a_plain_listener_fails_the_handshake() {
             .unwrap();
     });
     let reason =
-        phoebis_router::health::probe(addr, true, phoebis_router::health::TIMEOUT, &SystemClock)
+        phoebis_router::health::probe(addr, true, phoebis_router::health::TIMEOUT, &Instant::now)
             .unwrap_err();
     assert!(reason.contains("refused the TLS handshake"), "{reason}");
     served.join().unwrap();
