@@ -17188,19 +17188,14 @@ fn an_unpriced_pin_is_never_marked_and_stays_out_of_the_rounds_burn_sum() {
 }
 
 /// The share table the router builds from the subscription cost model prices a model it has no weight for at no
-/// rate, so a pin on such a model reads no burn, adds nothing to the account's sum and is never marked beside a
-/// priced pin.
+/// rate, so a pin on such a model reads no burn and is never marked beside a priced pin.
 #[test]
 fn a_pin_on_a_model_the_share_table_does_not_list_burns_nothing_and_is_never_marked() {
     let s = tiered(shedding_pool(Shedding::default()));
-    let mut st = rounding(vec![
-        PinRow {
-            model: "claude-opus-4-8".into(),
-            ..burning("cold-unlisted", "a", 9.0, false, T)
-        },
-        burning("cold-3", "a", 3.0, false, T),
-        burning("warm-1", "a", 1.0, true, T),
-    ]);
+    let unlisted = PinRow {
+        model: "claude-opus-4-8".into(),
+        ..burning("cold-unlisted", "a", 9.0, false, T)
+    };
     let none = Rates {
         input: None,
         cache_read: None,
@@ -17208,7 +17203,7 @@ fn a_pin_on_a_model_the_share_table_does_not_list_burns_nothing_and_is_never_mar
         write_1h: None,
         output: None,
     };
-    st.set_rates(BurnRates {
+    let rates = BurnRates {
         five_hour: RegimeRates {
             base: RateTable {
                 fallback: none,
@@ -17217,22 +17212,18 @@ fn a_pin_on_a_model_the_share_table_does_not_list_burns_nothing_and_is_never_mar
             ..RegimeRates::unit()
         },
         ..BurnRates::default()
-    });
-    over_a_fitting_b(&mut st, T - 500);
-    let (pins, sum) = st.burn_of("a", &|_| true, BurnUnit::WindowShare, FIVE_HOUR, T, HOUR);
-    let unlisted = pins
-        .iter()
-        .find(|(p, _)| p.model == "claude-opus-4-8")
-        .map(|(_, burn)| *burn);
+    };
     assert_eq!(
+        rates.price_pin(BurnUnit::WindowShare, &unlisted, FIVE_HOUR),
+        None,
+        "the unlisted pin reads no burn"
+    );
+    let mut st = rounding(vec![
         unlisted,
-        Some(None),
-        "the unlisted pin is one of the account's pins and reads no burn"
-    );
-    assert_eq!(
-        sum, 4.0,
-        "the sum is the priced pins' alone, cold-3's 3 and warm-1's 1 input tokens a second at 1"
-    );
+        burning("cold-3", "a", 3.0, false, T),
+        burning("warm-1", "a", 1.0, true, T),
+    ]);
+    over_a_fitting_b(&mut st, T - 500);
     past_the_wait(&mut st, &s, "p", "a", T);
     assert_eq!(
         landed(select(&mut st, &s, &main_turn(&s, "warm-1", T), &mut rng()).0),
@@ -20394,7 +20385,7 @@ fn a_pin_whose_last_prompt_was_over_the_threshold_prices_its_burn_at_the_long_co
         last_input_tokens: 1_000,
         ..burning("short", "a", 2.0, false, T)
     };
-    let mut st = rounding(vec![long, short]);
+    let mut st = rounding(vec![long.clone(), short.clone()]);
     st.set_rates(BurnRates {
         dollars: long_context_input_prices(
             &[("claude-sonnet-5", Some(1.0))],
@@ -20407,16 +20398,9 @@ fn a_pin_whose_last_prompt_was_over_the_threshold_prices_its_burn_at_the_long_co
         seven_day: RegimeRates::unit(),
         fast: RateTable::unit(),
     });
-    let (pins, sum) = st.burn_of("a", &|_| true, BurnUnit::Usd, FIVE_HOUR, T, HOUR);
-    let burn = |session: &str| {
-        pins.iter()
-            .find(|(p, _)| p.session_id == session)
-            .map(|(_, burn)| *burn)
-            .expect("the account holds the pin")
-    };
     assert_eq!(
-        (burn("long"), burn("short"), sum),
-        (Some(5.0), Some(2.0), 7.0),
+        (st.burn_usd(&long, T, HOUR), st.burn_usd(&short, T, HOUR)),
+        (Some(5.0), Some(2.0)),
         "the long pin's burn reads at the long-context rate, five times its token rate, the short pin's at the \
          standard rate"
     );
@@ -20457,8 +20441,7 @@ fn a_pins_fast_usage_prices_at_the_fast_cells_in_the_round_and_counts_toward_no_
         burn_fast: input_rate(2.0),
         ..burning("short", "a", 1.0, false, T)
     };
-    let mut st = loaded(vec![long, short]);
-    st.set_rates(BurnRates {
+    let rates = BurnRates {
         dollars: long_context_input_prices(
             &[("claude-sonnet-5", Some(1.0))],
             &[("claude-sonnet-5", 1_000, 5.0)],
@@ -20469,26 +20452,19 @@ fn a_pins_fast_usage_prices_at_the_fast_cells_in_the_round_and_counts_toward_no_
         },
         seven_day: RegimeRates::unit(),
         fast: input_prices(&[("claude-sonnet-5", Some(3.0))]),
-    });
-    let burn = |unit| {
-        let (pins, sum) = st.burn_of("a", &|_| true, unit, FIVE_HOUR, T, HOUR);
-        let of = |session: &str| {
-            pins.iter()
-                .find(|(p, _)| p.session_id == session)
-                .map(|(_, burn)| *burn)
-                .expect("the account holds the pin")
-        };
-        (of("long"), of("short"), sum)
     };
+    let mut st = loaded(Vec::new());
+    st.set_rates(rates.clone());
     assert_eq!(
-        burn(BurnUnit::Usd),
-        (Some(11.0), Some(7.0), 18.0),
+        (st.burn_usd(&long, T, HOUR), st.burn_usd(&short, T, HOUR)),
+        (Some(11.0), Some(7.0)),
         "in dollars each pin reads its standard token at the set its last prompt selects plus its two fast tokens \
          at the fast cell, 5 + 6 and 1 + 6"
     );
+    let share = |pin| rates.price_pin(BurnUnit::WindowShare, pin, FIVE_HOUR);
     assert_eq!(
-        burn(BurnUnit::WindowShare),
-        (Some(1.0), Some(1.0), 2.0),
+        (share(&long), share(&short)),
+        (Some(1.0), Some(1.0)),
         "as a window share the banded copy alone counts, since fast usage draws usage credits and never the plan's \
          window"
     );

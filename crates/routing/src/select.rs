@@ -6095,19 +6095,18 @@ fn shed_round(
     let in_pool = in_pool(ctx.snapshot, pool);
     let average_ms = burn_average_ms(pool);
     // A window-share round orders by the walk's own figure, filled in below, so it lists its pins unpriced.
-    let pins: Vec<(PinRow, Option<f64>)> = match unit {
-        BurnUnit::WindowShare => ctx
-            .state
-            .pins_on(account_id, &in_pool)
-            .into_iter()
-            .map(|p| (p.clone(), None))
-            .collect(),
-        BurnUnit::Usd => {
-            ctx.state
-                .burn_of(account_id, &in_pool, unit, FIVE_HOUR, now, average_ms)
-                .0
-        }
-    };
+    let pins: Vec<(PinRow, Option<f64>)> = ctx
+        .state
+        .pins_on(account_id, &in_pool)
+        .into_iter()
+        .map(|p| {
+            let burn = match unit {
+                BurnUnit::Usd => ctx.state.burn_usd(p, now, average_ms),
+                BurnUnit::WindowShare => None,
+            };
+            (p.clone(), burn)
+        })
+        .collect();
     let is_pin = |p: &PinRow, key: &PinKey| p.key_parts() == key.parts();
     let current_key = current.key();
     let is_current = |p: &PinRow| is_pin(p, &current_key);
