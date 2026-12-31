@@ -2065,7 +2065,8 @@ impl Inner {
                     spend: parsed.spend,
                     fable_week_share: parsed.fable_week_share,
                 };
-                let edge = cache.get(account_id).and_then(|entry| {
+                let previous = cache.get(account_id);
+                let edge = previous.and_then(|entry| {
                     entry.backoff_since.map(|since| BackoffEdge::Ended {
                         account_id: account_id.to_string(),
                         at: fetched_at,
@@ -2077,10 +2078,9 @@ impl Inner {
                 });
                 // A hold armed while this fetch was out belongs to the account rather than to the snapshot it is
                 // stored beside, so replacing the entry never shortens it.
-                let (held, held_by) = cache
-                    .get(account_id)
-                    .map(|entry| (entry.not_before, entry.held_by))
-                    .unwrap_or((None, USAGE_ENDPOINT));
+                let (held, held_by) = previous.map_or((None, USAGE_ENDPOINT), |entry| {
+                    (entry.not_before, entry.held_by)
+                });
                 cache.insert(
                     account_id.to_string(),
                     CachedEntry {

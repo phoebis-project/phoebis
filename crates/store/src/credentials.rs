@@ -920,7 +920,7 @@ impl Store {
         // it has its answer. One in flight left open would block every later refresh of the new credential and
         // quarantine the account at the next start.
         let own_attempt = match kind {
-            CommitKind::Refresh { attempt_id } => attempt_id.map(|id| id as i64),
+            CommitKind::Refresh { attempt_id } => attempt_id,
             CommitKind::Pairing => None,
         };
         settle_open_in(
@@ -928,13 +928,10 @@ impl Store {
             now,
             &AttemptOutcome::Superseded,
             "account_id = ?5 AND id IS NOT ?6",
-            &[&account_id, &own_attempt],
+            &[&account_id, &own_attempt.map(|id| id as i64)],
         )?;
 
-        if let CommitKind::Refresh {
-            attempt_id: Some(id),
-        } = kind
-        {
+        if let Some(id) = own_attempt {
             // Scoped by account_id, not just id: an attempt_id that belongs to another account must not
             // be resolved by this commit, even by accident.
             let updated = settle_open_in(

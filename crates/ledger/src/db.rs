@@ -16,7 +16,7 @@ use std::time::Duration;
 use phoebis_store::migrations::{self, VersionError};
 use rusqlite::types::Value;
 use rusqlite::{
-    params, params_from_iter, Connection, OptionalExtension, Statement, ToSql, Transaction,
+    params, params_from_iter, Connection, OptionalExtension, Statement, Transaction,
     TransactionBehavior,
 };
 
@@ -873,29 +873,6 @@ pub(crate) fn newest_landing_stamp(conn: &Connection) -> Result<i64, LedgerError
         .query_row([], |r| r.get(0))?)
 }
 
-/// `facts` as the binds of the request row's twelve serving columns, in the order of `request_columns!`.
-fn serving_values(facts: &ServingFacts) -> [Value; 12] {
-    let tokens = |n: Option<u64>| Value::from(n.map(|n| n as i64));
-    [
-        facts.account_id.clone().into(),
-        facts.reached_upstream.into(),
-        facts.outcome_class.clone().into(),
-        facts.speed.clone().into(),
-        facts.cache_miss_reason.clone().into(),
-        facts.stop_reason.clone().into(),
-        facts.refusal_category.clone().into(),
-        tokens(facts.input_tokens),
-        tokens(facts.output_tokens),
-        tokens(facts.cache_read_tokens),
-        tokens(facts.cache_write_tokens),
-        facts
-            .input_transformations
-            .as_ref()
-            .map(crate::rollup::map_json)
-            .into(),
-    ]
-}
-
 /// The landing's insert, a mark for each column of `request_columns!` and the last one for `landed_at`.
 static INSERT_REQUEST: LazyLock<String> = LazyLock::new(|| {
     format!(
@@ -951,83 +928,86 @@ pub(crate) fn insert_request_in(
         .is_some();
     let kept_warm = request.kept_warm || marked;
     let landed_at = landing_stamp(tx, now, request.received_at)?;
-    let serving = serving_values(&ServingFacts::of(request, attempts));
-    tx.prepare_cached(&INSERT_REQUEST)?
-        .execute(params_from_iter(
-            params![
-                request.id,
-                request.received_at,
-                request.finished_at,
-                request.key_id,
-                request.key_generation,
-                request.pool_id,
-                request.session_id,
-                request.agent_id,
-                request.parent_agent_id,
-                request.model,
-                request.canonical_model,
-                request.stream,
-                request.kind,
-                request.origin,
-                request.status.map(i64::from),
-                request.outcome,
-                request.attempts,
-                request.request_bytes.map(|n| n as i64),
-                request.response_bytes.map(|n| n as i64),
-                request.ttfb_ms,
-                request.ttfc_ms,
-                request.duration_ms,
-                request.error_code,
-                request.client_drift,
-                kept_warm,
-                request.bodies_captured,
-                request.user_agent,
-                request.effort,
-                request.thinking_type,
-                request.thinking_budget.map(|n| n as i64),
-                request.max_tokens.map(|n| n as i64),
-                i64::from(request.tool_count),
-                i64::from(request.system_blocks),
-                i64::from(request.message_count),
-                request.context_edits,
-                request.temperature,
-                request.requested_speed,
-                request.requested_service_tier,
-                request.presented_retired,
-                request.rotation_at,
-                request.response_truncated,
-                request.client,
-                request.agent_type,
-                request.compaction,
-                request.context_compacted,
-                request.prev_tool_ms,
-                request.turn_origin,
-                request.request_class,
-                request.forked_from,
-                request.fork_depth.map(|n| n as i64),
-                request.auto_mode,
-                request.held,
-                request.stream_end_at,
-                request.diagnostics_source,
-                request.guardrail_id,
-                request.classifier,
-                request.client_contract,
-                request.refused,
-                request.fallback_digest,
-            ]
-            .iter()
-            .copied()
-            .chain(serving.iter().map(|v| v as &dyn ToSql))
-            .chain(
-                params![
-                    request.cache_marker,
-                    request.thinking_diagnostics_source,
-                    landed_at,
-                ]
-                .iter()
-                .copied(),
-            ),
-        ))?;
+    let serving = ServingFacts::of(request, attempts);
+    tx.prepare_cached(&INSERT_REQUEST)?.execute(params![
+        request.id,
+        request.received_at,
+        request.finished_at,
+        request.key_id,
+        request.key_generation,
+        request.pool_id,
+        request.session_id,
+        request.agent_id,
+        request.parent_agent_id,
+        request.model,
+        request.canonical_model,
+        request.stream,
+        request.kind,
+        request.origin,
+        request.status.map(i64::from),
+        request.outcome,
+        request.attempts,
+        request.request_bytes.map(|n| n as i64),
+        request.response_bytes.map(|n| n as i64),
+        request.ttfb_ms,
+        request.ttfc_ms,
+        request.duration_ms,
+        request.error_code,
+        request.client_drift,
+        kept_warm,
+        request.bodies_captured,
+        request.user_agent,
+        request.effort,
+        request.thinking_type,
+        request.thinking_budget.map(|n| n as i64),
+        request.max_tokens.map(|n| n as i64),
+        i64::from(request.tool_count),
+        i64::from(request.system_blocks),
+        i64::from(request.message_count),
+        request.context_edits,
+        request.temperature,
+        request.requested_speed,
+        request.requested_service_tier,
+        request.presented_retired,
+        request.rotation_at,
+        request.response_truncated,
+        request.client,
+        request.agent_type,
+        request.compaction,
+        request.context_compacted,
+        request.prev_tool_ms,
+        request.turn_origin,
+        request.request_class,
+        request.forked_from,
+        request.fork_depth.map(|n| n as i64),
+        request.auto_mode,
+        request.held,
+        request.stream_end_at,
+        request.diagnostics_source,
+        request.guardrail_id,
+        request.classifier,
+        request.client_contract,
+        request.refused,
+        request.fallback_digest,
+        serving.account_id,
+        serving.reached_upstream,
+        serving.outcome_class,
+        serving.speed,
+        serving.cache_miss_reason,
+        serving.stop_reason,
+        serving.refusal_category,
+        serving.input_tokens.map(|n| n as i64),
+        serving.output_tokens.map(|n| n as i64),
+        serving.cache_read_tokens.map(|n| n as i64),
+        serving.cache_write_tokens.map(|n| n as i64),
+        serving
+            .input_transformations
+            .as_ref()
+            .map(crate::rollup::map_json),
+        request.cache_marker,
+        request.thinking_diagnostics_source,
+        landed_at,
+    ])?;
     for a in attempts {
         tx.prepare_cached(&INSERT_ATTEMPT)?.execute(params![
             a.request_id,
