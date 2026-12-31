@@ -3662,7 +3662,7 @@ textarea.input {
 /* The band's color at a third of its strength with a solid edge, wherever the band is drawn. */
 .cost-ref__swatch,
 .cost-ref__band-run,
-.cost-ref__factor-bar--band {
+.cost-ref__factor-bar.cost-ref__factor-bar--band {
   background: color-mix(in srgb, var(--series-7) 34%, transparent);
   border: 1px solid var(--series-7);
 }

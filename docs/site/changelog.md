@@ -248,6 +248,9 @@ the first release, 0.1.0.
   the key table stands below the card "Lifetime cost by key" and takes the page's width. In the releases up to 0.5.6
   those columns can shrink to nothing on a phone, and at 1440 px, where the key table stands beside that card, the state
   of each key is cut.
+- The Peak band card of the [cost reference](console.md#the-cost-reference) draws the bar of a window that the band
+  reaches in the tint of the band's hours in the card's week. In the releases up to 0.5.6 the bar has the fill of a
+  window that the band leaves whole, with a border in the band's color.
 
 ## 0.5.6
 
