@@ -4754,6 +4754,15 @@ test("each attempt of a token count that fails over ahead of nightly's first hea
   await assertCountAmongTies(await countFailsOver, 'req_f94da325-943');
 });
 
+// Catches a pass that orders the counts of one attempt alone between the raise and nightly's first head. This load
+// raises the cap at 02:30:12, and primary answers the count req_9171f359-e4d with a 429 at 03:58:57, ahead of that
+// head. Its draw read nightly in overage and sent the second attempt to secondary, where its record picks nightly.
+const countFailsOverInGap = (loading = loading.then(() => storyAt('2026-09-17T05:30:00Z')));
+
+test("a drawn token count that fails over between nightly's spend cap raise and its first head lands each attempt on its record's pick, at 2026-09-17T05:30:00Z", async () => {
+  await assertCountAmongTies(await countFailsOverInGap, 'req_9171f359-e4d');
+});
+
 // An instant half an hour ahead of the band's close.
 const bandClosing = (loading = loading.then(() => storyAt('2026-09-16T17:30:00Z')));
 

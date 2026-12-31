@@ -684,6 +684,13 @@ const rateLimitCooldown = (windows: AttemptWindow[], answeredAt: number, retryAf
   return spent?.resetsAt ? { reason: `429 on ${spent.id} window`, until: spent.resetsAt } : { reason: `429, retry after ${retryAfterS} s`, until: iso(answeredAt + retryAfterS * 1_000) };
 };
 
+/**
+ * What an account that reads `windows` answers an attempt that no draw placed on it with, where the attempt fails the
+ * request over: a 429 with a retry-after of 30 s, or its refusal of the model where it `refuses` one.
+ */
+const legAnswer = (windows: AttemptWindow[], answeredAt: number, refuses: boolean): Pick<Attempt, 'cooldownSet' | 'outcome' | 'upstreamStatus'> =>
+  refuses ? { cooldownSet: { reason: 'model_rejected', until: iso(answeredAt + HOUR) }, outcome: 'upstream_error', upstreamStatus: 404 } : { cooldownSet: rateLimitCooldown(windows, answeredAt, 30), outcome: 'rate_limited', upstreamStatus: 429 };
+
 /** Where the attempts a 429 added after a request's draws begin, by request id. */
 const CHAIN_FROM = new Map<string, number>();
 /**
@@ -819,17 +826,8 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       const accountId = untried.find((id) => openFor(oauthWindows(id, cursor, () => SERVED_FACTOR), asked, stillFast)) ?? untried[0];
       if (accountId === undefined) break;
       const leg = onAccount(tail, accountId, cursor);
-      const refuses = accountId === UNPRICED_ACCOUNT && !sonnet45;
-      attempts.push({
-        ...leg,
-        cooldownSet: refuses ? { reason: 'model_rejected', until: iso(cursor + 300 + HOUR) } : rateLimitCooldown(leg.windows, cursor + 300, 30),
-        durationMs: 300,
-        index: attempts.length,
-        outcome: refuses ? 'upstream_error' : 'rate_limited',
-        startedAt: iso(cursor),
-        upstreamRequestId: upstreamId('req_011C'),
-        upstreamStatus: refuses ? 404 : 429,
-      });
+      // Secondary takes a leg only where no draw put the request on it, so it refuses the model of each one.
+      attempts.push({ ...leg, ...legAnswer(leg.windows, cursor + 300, accountId === UNPRICED_ACCOUNT), durationMs: 300, index: attempts.length, startedAt: iso(cursor), upstreamRequestId: upstreamId('req_011C') });
       added += 1;
       cursor += 400;
     }
@@ -2558,31 +2556,39 @@ export const RENEWED_ON_PIN: ReadonlySet<string> = (() => {
   return renewed;
 })();
 
-// A drawn token count that starts behind nightly's spend cap raise and ahead of the first head on nightly behind it
-// reads nightly outside its overage, as the router does, where its draw read the raise. A count of one attempt that set
-// no cooldown moves to the first account of the engine's order at its start, as a renewal moves a head. The pass runs
-// ahead of nightly's overage instant, which reads the moved attempts.
+// An attempt of a drawn token count that starts behind nightly's spend cap raise and ahead of the first head on nightly
+// behind it reads nightly outside its overage, as the router does, where its draw read the raise. Each attempt of such
+// a count behind the raise goes to the first account of the engine's order at its start that the count has not tried, as
+// a renewal moves a head. An attempt that failed the count over answers as its account does. The pass runs ahead of
+// nightly's overage instant, which reads the moved attempts.
 {
   let firstHead = firstNightlyHead() ?? Number.POSITIVE_INFINITY;
   for (const r of byArrival()) {
-    const head = r.attempts[0] as Attempt | undefined;
-    if (head === undefined) continue;
-    const at = Date.parse(head.startedAt);
-    if (!drawnRow(r) || r.kind !== 'count_tokens' || r.attempts.length > 1 || head.cooldownSet !== null || at < NIGHTLY_CAP_RAISED || at >= firstHead) continue;
+    if (!drawnRow(r) || r.kind !== 'count_tokens') continue;
+    const starts = r.attempts.map((a) => Date.parse(a.startedAt));
+    if (!starts.some((at) => at >= NIGHTLY_CAP_RAISED && at < firstHead)) continue;
     const lane = LANES.find((l) => l.keyId === r.keyId)!;
     const lanePool = poolById.get(lane.poolId);
-    const fast = fastTurn(r.keyId, r.canonicalModel, r.kind);
     const members = (lanePool?.members ?? []).map((m) => m.accountId);
-    // The head set no cooldown, so it answered no 429 and the record reads its own windows.
-    const to = countOrder(members.filter((id) => servable(lanePool, id, at, r.canonicalModel, fast)), lane.poolId, at, r.canonicalModel, head.accountId, false, head.windows)[0];
-    if (to === head.accountId) continue;
-    r.attempts = [onAccount(head, to, at)];
-    r.accountId = to;
-    // Where the count stands on its drawn account, this order reads the windows that the draw read and differs from it
-    // in nightly's tier alone, so the count lands on nightly, and each later count reads its overage. Where the draw
-    // handed the count to another member, this order reads the drawn account by the walk back where the draw read its
-    // own windows (`countOrder`), so a move could land off nightly, which no count of the day makes.
-    firstHead = at;
+    const legsFrom = CHAIN_FROM.get(r.id) ?? r.attempts.length;
+    const tried: string[] = [];
+    r.attempts = r.attempts.map((a, i) => {
+      const at = starts[i];
+      const untried = members.filter((id) => !tried.includes(id) && servable(lanePool, id, at, r.canonicalModel, false));
+      // The record reads the drawn account by its own windows unless the attempt answered a 429.
+      const to = at < NIGHTLY_CAP_RAISED ? a.accountId : countOrder(untried, lane.poolId, at, r.canonicalModel, a.accountId, at > firstHead, a.upstreamStatus === 429 ? null : a.windows)[0];
+      tried.push(to);
+      if (to === a.accountId) return a;
+      // Where the attempt stands on its drawn account, this order reads the windows that the draw read and differs from
+      // it in nightly's tier alone, so the first attempt that moves lands on nightly, and each later count reads its
+      // overage. Where the draw handed the attempt to another member, this order reads the drawn account by the walk
+      // back where the draw read its own windows (`countOrder`), so a move could land off nightly, which no count of
+      // the day makes.
+      if (to === 'nightly') firstHead = Math.min(firstHead, at);
+      const moved = onAccount(a, to, at);
+      return a.cooldownSet === null ? moved : { ...moved, ...legAnswer(moved.windows, attemptEnd(a), i >= legsFrom && to === UNPRICED_ACCOUNT) };
+    });
+    r.accountId = tried[tried.length - 1];
   }
 }
 
