@@ -1117,6 +1117,7 @@ story of the pin above them:
 | The wait for a client that takes no byte of its answer | 600 seconds, from each piece | A suspended client would else hold the upstream connection and the account's in-flight place with no bound. Behind the wait the request closes as canceled with the code `client_gone`, and the client's connection is cut |
 | The pre-commit hold | 30 seconds and 64 KiB | The client is waiting, and a longer hold buys no better verdict |
 | A retry in place | The pool's `retry_in_place_seconds`, 0 to 300, default 60 | The operator's bound on waiting out a throttle on the same account |
+| The hold for a slot or for a window's reset | The pool's `retry_in_place_seconds`, one bound for every such hold of a request, counted from the first | Before the head, so the client's first-byte window covers it |
 | The slow-down's hold | The pool's `slow_down_hold_seconds`, 1 to 300, default 120 | Before the head, so the client's first-byte window covers it |
 | The wait for a moved pin's first head | The pool's `slow_down_hold_seconds` from the first request's dispatch, never past the request's deadline | Before the head, so the client's first-byte window covers it |
 
@@ -1128,14 +1129,15 @@ again ([Slow-down](routing.md#slow-down)). A reset wait and the slow-down and re
 whatever its length: at the request's deadline where the guard leaves one, else at the guard itself.
 
 Beneath these sit Claude Code's own waits. The client cuts a stream that has gone silent for 180 seconds with its
-watchdog on, and gives the first byte of an answer a window of at least 180 seconds ([The client](client.md)). The four
+watchdog on, and gives the first byte of an answer a window of at least 180 seconds ([The client](client.md)). The five
 relay waits that meet them differ. The head and idle guards sit above the client's window, so a dead upstream stream is
 the client's cut at 180 seconds, and the router's 600 seconds stand behind the client's window while the watchdog is on.
 A retry in place holds the head back for the throttle's delay, up to the pool's bound, so a bound above the client's
-first-byte window makes the client end the request and send it again. The slow-down's hold holds the head back too,
-served before any slot or reset wait and under its own bound, the pin's cycle times the slow-down up to
-`slow_down_hold_seconds`, whose default of 120 seconds leaves 60 of the window for the upstream's head and the
-pre-commit hold. The wait for a moved pin's first head holds the head back too, under the same bound counted from the
-first request's dispatch and never past the request's own deadline, with the pool's `slow_down` on or off. The
-operator's choice is to keep each bound at or under the window, or to switch the watchdog off for a client whose
-requests may wait that long ([The client](client.md)).
+first-byte window makes the client end the request and send it again. The hold for a slot or for a window's reset holds
+the head back as well, for at most the pool's `retry_in_place_seconds` from the request's first such hold ([In-flight
+caps](routing.md#in-flight-caps)). The slow-down's hold holds the head back too, served before any slot or reset wait
+and under its own bound, the pin's cycle times the slow-down up to `slow_down_hold_seconds`, whose default of 120
+seconds leaves 60 of the window for the upstream's head and the pre-commit hold. The wait for a moved pin's first head
+holds the head back too, under the same bound counted from the first request's dispatch and never past the request's own
+deadline, with the pool's `slow_down` on or off. The operator's choice is to keep each bound at or under the window, or
+to switch the watchdog off for a client whose requests may wait that long ([The client](client.md)).
