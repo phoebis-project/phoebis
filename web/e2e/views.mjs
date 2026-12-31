@@ -3629,9 +3629,9 @@ async function poolKeyMenus(theme) {
 }
 
 /**
- * The Keys page's two cards against the viewport: stacked in one column at the pass's 1280 by 800, so the key table
- * takes the page's width, and side by side from 1440 by 900, where the table keeps its room beside the lifetime cost
- * card. The viewport then returns to the pass's 1280 by 800.
+ * The Keys page's two cards against the viewport: stacked in one column at the pass's 1280 by 800 and at 1440 by 900,
+ * so the key table takes the page's width, and side by side at 1680 by 1050, where the table keeps its room beside the
+ * lifetime cost card. The viewport then returns to the pass's 1280 by 800.
  */
 async function keysLayout(theme) {
   const say = (what) => failures.push(`${theme} /keys: ${what}`);
@@ -3640,15 +3640,15 @@ async function keysLayout(theme) {
       const layout = document.querySelector('.keys-layout');
       return layout ? getComputedStyle(layout).gridTemplateColumns.split(' ').filter(Boolean) : null;
     });
-  const narrow = await tracks();
-  await page.setViewportSize({ height: 900, width: 1440 });
-  await settle();
-  const wide = await tracks();
+  for (const [width, height, columns] of [[1280, 800, 1], [1440, 900, 1], [1680, 1050, 2]]) {
+    await page.setViewportSize({ height, width });
+    await settle();
+    const got = await tracks();
+    measurements.push(`${theme} /keys layout tracks ${JSON.stringify(got)} at ${width} by ${height}`);
+    if (got?.length !== columns) say(`the cards sit in ${got?.length ?? 'no'} columns at ${width} by ${height}, not ${columns === 1 ? 'stacked in one' : 'side by side'}`);
+  }
   await page.setViewportSize({ height: 800, width: 1280 });
   await settle();
-  measurements.push(`${theme} /keys layout tracks ${JSON.stringify(narrow)} at 1280 by 800, ${JSON.stringify(wide)} at 1440 by 900`);
-  if (narrow?.length !== 1) say(`the cards sit in ${narrow?.length ?? 'no'} columns at 1280 by 800, not stacked in one`);
-  if (wide?.length !== 2) say(`the cards sit in ${wide?.length ?? 'no'} columns at 1440 by 900, not side by side`);
 }
 
 /**
@@ -3700,33 +3700,44 @@ async function dialogControls(theme) {
 
 /**
  * The badge of the Keys table's fill cells, the Status pill: a badge is an atomic box the cell's ellipsis cannot
- * reach, so each one ends inside its cell's content box and cuts its own label with the ellipsis instead. Whether a
- * label is cut is recorded rather than asserted, since the fills' room differs between the mock's story and the
- * router's seed.
+ * reach, so each one ends inside its cell's content box and cuts its own label with the ellipsis instead. At the pass's
+ * 1280 by 800 a cut label is recorded rather than asserted, since the fills' room differs between the mock's story and
+ * the router's seed. At 1440 by 900, and at 1024 by 768 where the fill columns stand on their floor, each label is
+ * whole. The viewport then returns to the pass's 1280 by 800.
  */
 async function keyBadges(theme) {
   const say = (what) => failures.push(`${theme} /keys badges: ${what}`);
-  const read = await page.evaluate(() =>
-    [...document.querySelectorAll('.card--table tbody tr.key-row td.col-fill .badge')].map((badge) => {
-      const cell = badge.closest('td');
-      const label = badge.querySelector('.key-row__badge-label');
-      const hundredths = (n) => Math.round(n * 100) / 100;
-      return {
-        cut: label ? label.scrollWidth > label.clientWidth : null,
-        edge: hundredths(cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight)),
-        ellipsis: label ? getComputedStyle(label).textOverflow === 'ellipsis' : null,
-        right: hundredths(badge.getBoundingClientRect().right),
-        text: badge.textContent?.trim() ?? '',
-      };
-    }),
-  );
-  measurements.push(`${theme} /keys badges ${JSON.stringify(read)}`);
-  if (read.length === 0) return say('no badge in a fill cell to measure');
-  for (const b of read) {
-    if (b.right > b.edge + 1) say(`the ${b.text} badge ends at ${b.right}px, past its cell's content edge at ${b.edge}px`);
-    if (b.cut === null) say(`the ${b.text} badge wraps no label for the ellipsis to cut`);
-    else if (b.cut && !b.ellipsis) say(`the ${b.text} badge cuts its label without an ellipsis`);
+  const read = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('.card--table tbody tr.key-row td.col-fill .badge')].map((badge) => {
+        const cell = badge.closest('td');
+        const label = badge.querySelector('.key-row__badge-label');
+        const hundredths = (n) => Math.round(n * 100) / 100;
+        return {
+          cut: label ? label.scrollWidth > label.clientWidth : null,
+          edge: hundredths(cell.getBoundingClientRect().right - parseFloat(getComputedStyle(cell).paddingRight)),
+          ellipsis: label ? getComputedStyle(label).textOverflow === 'ellipsis' : null,
+          right: hundredths(badge.getBoundingClientRect().right),
+          text: badge.textContent?.trim() ?? '',
+        };
+      }),
+    );
+  for (const [width, height, whole] of [[1280, 800, false], [1440, 900, true], [1024, 768, true]]) {
+    const at = `at ${width} by ${height}`;
+    await page.setViewportSize({ height, width });
+    await settle();
+    const badges = await read();
+    measurements.push(`${theme} /keys badges ${at} ${JSON.stringify(badges)}`);
+    if (badges.length === 0) say(`no badge in a fill cell to measure ${at}`);
+    for (const b of badges) {
+      if (b.right > b.edge + 1) say(`the ${b.text} badge ends at ${b.right}px ${at}, past its cell's content edge at ${b.edge}px`);
+      if (b.cut === null) say(`the ${b.text} badge wraps no label for the ellipsis to cut ${at}`);
+      else if (b.cut && !b.ellipsis) say(`the ${b.text} badge cuts its label without an ellipsis ${at}`);
+      else if (b.cut && whole) say(`the ${b.text} badge cuts its label ${at}`);
+    }
   }
+  await page.setViewportSize({ height: 800, width: 1280 });
+  await settle();
 }
 
 /**

@@ -242,6 +242,12 @@ the first release, 0.1.0.
   nothing, one such expiry fails the whole key list, and the hint opens with "Off" under a switch that is on. The
   details of a lapsed prefix in the [Routing log](console.md#routing-log) lose the line "Listed", which is wrong in
   those releases.
+- The columns of names and states on [Keys](console.md#keys), on [Guardrails](console.md#guardrails) and in the member
+  table of a [pool's card](console.md#pools) keep a least width, and a table wider than its card scrolls sideways inside
+  it. The state of a key, such as "disabled", reads whole from a window of 390 px up. In a window under about 1600 px
+  the key table stands below the card "Lifetime cost by key" and takes the page's width. In the releases up to 0.5.6
+  those columns can shrink to nothing on a phone, and at 1440 px, where the key table stands beside that card, the state
+  of each key is cut.
 
 ## 0.5.6
 

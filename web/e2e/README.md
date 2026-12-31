@@ -428,11 +428,12 @@ drawn in Confirm's place, on Cancel still behind a repeat of the Enter held sinc
 saved label of `primary`, and on the head's button behind a pause of `primary` that lands, which then reads Resume), the
 focus behind a removed condition on the Guardrails page (mock pass, after the view's shot, by Enter on Remove of the
 first of two conditions: on the subject of the condition that is left), the catalog popup and its columns (Model and
-Name the fills), the Keys table's columns (Name, Models and Status the fills) and the badges of its fill cells
-(each ending inside its cell and cutting its own label with the ellipsis), the key dialog's claude.ai features
-group (mock pass: on the story's `laptop`, the Artifacts and Connectors selects against the Expiry select in box
-and type, reading `contract (contract)` and `Inherit (reserve)`), the Keys bar's pool chip against its status
-chip (26 px, on an address that holds both), the lifetime cost card on the story (mock pass, on a load of its
+Name the fills), the Keys page's two cards (one column at 1280 by 800 and 1440 by 900, side by side at 1680 by 1050),
+the Keys table's columns (Name, Models and Status the fills) and the badges of its fill cells (each ending inside its
+cell and cutting its own label with the ellipsis, and each label whole at 1440 by 900 and 1024 by 768), the key dialog's
+claude.ai features group (mock pass: on the story's `laptop`, the Artifacts and Connectors selects against the Expiry
+select in box and type, reading `contract (contract)` and `Inherit (reserve)`), the Keys bar's pool chip against its
+status chip (26 px, on an address that holds both), the lifetime cost card on the story (mock pass, on a load of its
 own: each key whose requests priced nothing reads a dash beside its billed dollars under the unpriced title, the first
 one's figure in the type and ink of a neighbor's that reads a number and its track as wide), the Sessions lead and its
 disclosure at 1280 by 800 and 1440 by 900 (the head under the bar's bottom, its height closed and open, the button on

@@ -1672,12 +1672,20 @@
   align-items: start;
 }
 
-/* Beside the lifetime cost card the key table cuts its pills at a content of 992 px, so it takes the page's width until
-   the content is 1152 px wide. */
-@container content (max-width: 1151.98px) {
+/* Beside the lifetime cost card the key table has room for its pills whole, with nothing to scroll sideways, from a
+   content of 1303 px, so it takes the page's width until the content is 1304 px wide. */
+@container content (max-width: 1303.98px) {
   .keys-layout {
     grid-template-columns: 1fr;
   }
+}
+
+/* The key, guardrail and serving tables keep room in each fill column for the widest Status pill, "disabled", which
+   takes 103 px with the cell's padding. A table wider than its card scrolls inside its wrap. */
+.guardrails__table .col-fill,
+.keys-layout .col-fill,
+.serving .col-fill {
+  min-width: 104px;
 }
 
 .hbars {
