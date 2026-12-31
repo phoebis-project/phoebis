@@ -106,7 +106,8 @@ wrote absolute to those places, since `ProtectHome=true` keeps the service out o
 `stats.ledger_path: /var/lib/phoebis/ledger.sqlite`, `stats.api_prices_path: /etc/phoebis/api_prices.yaml` and
 `stats.subscription_costs_path: /etc/phoebis/subscription_costs.yaml`. The registry opens under the key that sealed it
 wherever the file names it, and the environment file is `deploy/phoebis.env.example` with the secret you export today in
-place of its placeholder, at `0600` owned by root.
+place of its placeholder, at `0600` owned by root. Without a checkout, take the file of that name at the release's tag,
+`https://raw.githubusercontent.com/phoebis-project/phoebis/<version>/deploy/phoebis.env.example`.
 
 Then validate the file before enabling the service:
 
