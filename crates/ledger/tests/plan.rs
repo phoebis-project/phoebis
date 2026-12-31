@@ -5,8 +5,8 @@
 
 use phoebis_ledger::test_tables::{self, JANUARY_2026, SUBSCRIPTION_COSTS};
 use phoebis_ledger::{
-    entrypoint_of_client, funding_of, price_shares, CostRevisions, Funding, LedgerError,
-    PlanTables, Speed, SubscriptionCosts, BILLED_FUNDING, FAST_FUNDING,
+    funding_of, price_shares, CostRevisions, Funding, LedgerError, PlanTables, Speed,
+    SubscriptionCosts, BILLED_FUNDING, FAST_FUNDING,
 };
 use phoebis_routing::{PinUsage, Rates, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_FABLE};
 use phoebis_store::{AccountKind, PinBurn};
@@ -895,16 +895,6 @@ fn regime_of_names_the_regime_for_a_listed_token_and_none_otherwise() {
     }
     assert_eq!(tables.regime_of(Some("sdk-cli")), None);
     assert_eq!(tables.regime_of(None), None);
-}
-
-// The relay labels a Claude Code request `claude-code/<entrypoint>`, so that token names the row's regime, and every
-// other label, the rollups' `-` among them, prices at the base.
-#[test]
-fn entrypoint_of_client_reads_the_claude_code_token_and_none_for_any_other_label() {
-    assert_eq!(entrypoint_of_client("claude-code/desk"), Some("desk"));
-    for label in ["other", "sdk/py", "-"] {
-        assert_eq!(entrypoint_of_client(label), None, "{label}");
-    }
 }
 
 #[test]

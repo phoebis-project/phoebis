@@ -1375,6 +1375,21 @@ pub fn free_equivalent() -> f64 {
 
 /// `Some(token)` for the relay's `claude-code/<token>` label, `None` for `other`, any other stored label and the
 /// rollups' `-`, so a ledger row prices under the regime its own `client` column names, history included.
-pub fn entrypoint_of_client(client: &str) -> Option<&str> {
+pub(crate) fn entrypoint_of_client(client: &str) -> Option<&str> {
     client.strip_prefix("claude-code/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // The relay labels a Claude Code request `claude-code/<entrypoint>`, so that token names the row's regime, and
+    // every other label, the rollups' `-` among them, prices at the base.
+    #[test]
+    fn entrypoint_of_client_reads_the_claude_code_token_and_none_for_any_other_label() {
+        assert_eq!(entrypoint_of_client("claude-code/desk"), Some("desk"));
+        for label in ["other", "sdk/py", "-"] {
+            assert_eq!(entrypoint_of_client(label), None, "{label}");
+        }
+    }
 }

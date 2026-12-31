@@ -5143,7 +5143,7 @@ async fn the_burn_files_an_agent_under_the_user_agent_group_its_pattern_names() 
     );
     assert_eq!(
         json(refused).await["error"],
-        phoebis_ledger::PATTERNS_TOO_LONG
+        "patterns are at most 256 characters, at most 32 of them"
     );
 }
 

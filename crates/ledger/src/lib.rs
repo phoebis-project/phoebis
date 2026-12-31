@@ -41,11 +41,11 @@ pub use metrics::{
     gather, metrics_router, AttentionGaugeSource, AttentionGauges, KeepaliveAgents,
     KeepaliveGaugeSource, Metrics, RoutingGauges, FAMILIES,
 };
-pub use pattern::{Patterns, PATTERNS_TOO_LONG};
+pub use pattern::Patterns;
 pub use plan::{
-    entrypoint_of_client, funding_of, price_shares, Capacity, CostRevisions, Funding, ModelWindow,
-    Override, Peak, PerWindow, PlanTables, Regime, RegimePeak, SubscriptionCosts, TypeMultiplier,
-    TypeOverride, Unit, WindowShares,
+    funding_of, price_shares, Capacity, CostRevisions, Funding, ModelWindow, Override, Peak,
+    PerWindow, PlanTables, Regime, RegimePeak, SubscriptionCosts, TypeMultiplier, TypeOverride,
+    Unit, WindowShares,
 };
 pub use price::{price_row, price_usd, Priced, RowKey, SHARE_REASON_CLIENT_CLASSIFIER};
 pub use pricing::{

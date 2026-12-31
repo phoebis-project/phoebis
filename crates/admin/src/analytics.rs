@@ -36,7 +36,7 @@ use crate::AdminState;
 /// The same list, split on newlines instead of commas: a pattern of the wildcard grammar carries no newline, and the
 /// request log's raw agents carry a comma (`claude-cli/2.1.269 (external, sdk-cli)`) that a pattern written against
 /// them keeps.
-/// The route's 400 with `PATTERNS_TOO_LONG` for a list past the bounds.
+/// The route's 400 with the refusal of `Patterns::new` for a list past the bounds.
 fn agent_list(value: Option<&str>) -> Result<Patterns, Response> {
     Patterns::new(
         value
