@@ -1424,7 +1424,7 @@ pub(crate) async fn pool_context(
         } else {
             let ids = pool_ids.clone();
             // One snapshot for the pair, so the traffic and the migrations are one state of the ledger.
-            state
+            let read = state
                 .ledger
                 .db()
                 .read_snapshot(move |c| {
@@ -1439,8 +1439,14 @@ pub(crate) async fn pool_context(
                         )?,
                     ))
                 })
-                .await
-                .unwrap_or_default()
+                .await;
+            match read {
+                Ok(read) => read,
+                Err(error) => {
+                    tracing::warn!(%error, "the pool view could not read the ledger, so traffic and moves are empty");
+                    Default::default()
+                }
+            }
         }
     };
     let projections = async {

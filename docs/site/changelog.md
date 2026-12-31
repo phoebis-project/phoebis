@@ -140,6 +140,12 @@ the first release, 0.1.0.
   error's text as `detail` for a refused or failed connection, for each cut and for a failed refresh. Those releases
   write `detail` for a call to an MCP server alone, behind a cut or a head whose length lines frame no body. A log
   filter or an alert that matches a whole line takes the added fields.
+- The router's read of an account's models list ([What the router sends on its
+  own](relay.md#what-the-router-sends-on-its-own)) that fails at the upstream writes the `warn` line
+  `the account's models list could not be read` with the fields `account` and `error`, one for each try. A failed read
+  of the ledger behind `GET /admin/pools` or behind the answer to a pool's write ([Pools](console.md#pools)) writes the
+  `warn` line `the pool view could not read the ledger, so traffic and moves are empty` with the field `error`, and the
+  answer shows no traffic and no moves, as before. The releases up to 0.5.6 write no line for either.
 
 ## 0.5.6
 

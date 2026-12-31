@@ -306,11 +306,18 @@ impl CatalogService {
                 fetched_at,
                 error: None,
             },
-            Err(error) => Catalog {
-                models: Vec::new(),
-                fetched_at,
-                error: Some(error.to_string()),
-            },
+            Err(error) => {
+                // `credential_headers` writes the line of a credential that it could not obtain. A missing key reaches
+                // an operator's read alone, whose answer carries the error.
+                if !matches!(error, DiscoveryError::NoCredential) {
+                    tracing::warn!(account = %account.id, %error, "the account's models list could not be read");
+                }
+                Catalog {
+                    models: Vec::new(),
+                    fetched_at,
+                    error: Some(error.to_string()),
+                }
+            }
         };
         // The commit-time fence: a slot read or filled for one credential must never answer for the next, so
         // the row is re-read and both the generation (bumped independently of a slot's existence, so a fill
