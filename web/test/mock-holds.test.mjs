@@ -112,14 +112,41 @@ test('a renewal behind an untouched one reads the refresh and the lane of the re
 });
 
 // The story's probe `req_0b7c2d94-e61` renews the pin of the subagent `e90b` on secondary at 10:59:30, and its answer
-// lands 900 ms on. The router's renewal report of an answered probe stamps the refresh and the pin's last use then
-// (crates/routing/src/task.rs), so the subagent's turn behind it reads that instant for both.
-test("a turn behind an answered probe reads the refresh at the probe's answer", async () => {
+// lands 900 ms on with a cache read. The router's renewal report of such a probe stamps the refresh and the pin's last
+// use then (crates/routing/src/task.rs), so the subagent's turn behind it reads that instant for both.
+test("a turn behind a probe that read the cache reads the refresh at the probe's answer", async () => {
   const api = new (await storyAt('2026-09-16T14:30:00Z')).MockApi();
   const [probe, turn] = await Promise.all([api.getDecision('req_0b7c2d94-e61', 1), api.getDecision('req_1eaa9bc1-a18', 1)]);
   assert.deepEqual([probe?.pin.warmthCause, probe?.pin.epoch], ['probe', turn?.pin.epoch], "the probe renews the turn's pin");
   assert.equal(turn.pin.lastRefreshAt, '2026-09-16T10:59:30.900Z');
   assert.deepEqual([turn.pin.lastUsedAt, turn.pin.idleMs, turn.pin.refreshAgeMs], ['2026-09-16T10:59:30.900Z', 29_100, 29_100], "the pin's last use and its idle age read the probe's answer");
+});
+
+// Catches a mock that refreshes a pin at each answered probe, by both rows, and one that reads the answer's status in
+// place of its usage, by the second. The router reports a probe's renewal only where the answer's usage names a cache
+// read or a cache write (`Renewal::send` in crates/relay/src/stream.rs). The probe `req_4ea9f4b6-4a2` was answered 502
+// after 157 ms, and `req_f4d009ea-05d` was answered 200 after 17,046 ms with no cache figure. Each leaves the refresh
+// at the selection of the placement ahead of it, and its own selection is the pin's last use.
+for (const [at, probeId, turnId, refreshedAt, usedAt] of [
+  ['2026-09-16T22:30:00Z', 'req_4ea9f4b6-4a2', 'req_4cd14acd-7fb', '2026-09-16T18:00:05.488Z', '2026-09-16T18:04:23.288Z'],
+  ['2026-09-20T05:30:00Z', 'req_f4d009ea-05d', 'req_a577b42c-ab9', '2026-09-20T00:46:56.351Z', '2026-09-20T00:51:04.219Z'],
+]) {
+  test(`a turn behind a probe that touched no cache reads the refresh of the request ahead of the probe, at ${at}`, async () => {
+    const api = new (await storyAt(at)).MockApi();
+    const [probe, turn] = await Promise.all([api.getDecision(probeId, 1), api.getDecision(turnId, 1)]);
+    assert.deepEqual([probe?.pin.warmthCause, probe?.pin.epoch], ['probe', turn?.pin.epoch], "the probe was sent on the turn's pin");
+    assert.deepEqual([turn.pin.lastRefreshAt, turn.pin.lastUsedAt], [refreshedAt, usedAt]);
+  });
+}
+
+// Catches a walk of the session's turns that stamps the refresh at a probe whose answer touched no cache. The turn
+// `req_4cd14acd-7fb` selects at 18:07:36.517, 451,029 ms behind the selection of the placement that last refreshed its
+// pin and 193,229 ms behind the probe's. The pin's entries live for 300,000 ms, so the router counts the turn's entry
+// past its lifetime (`handed_row` in crates/routing/src/select/walk.rs).
+test('a turn past the lifetime of the entry that a probe did not refresh reads the entry expired', async () => {
+  const api = new (await storyAt('2026-09-16T22:30:00Z')).MockApi();
+  const turn = (await api.getRequest('req_4cd14acd-7fb'))?.request;
+  assert.deepEqual(turn?.attempts.map((a) => a.entryExpired), [true]);
 });
 
 // Catches a record that judges its pin's window from the selection's stamp alone. The turn `req_5cc1245b-60f` selects

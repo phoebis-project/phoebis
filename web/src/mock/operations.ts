@@ -12,7 +12,7 @@ import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './
 import { ceilingOn, horizonOf, windowFitOf } from './fit';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, keyById, poolById, slowedFiguresOf } from './pools';
-import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, attemptEnd, boundTurnAt, drawnWindows, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, requestById } from './requests';
+import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, boundTurnAt, drawnWindows, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, renewalEndOf, requestById } from './requests';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
 import { HOUR, MINUTE, NOW, ago, ahead, iso, startOfHour } from './time';
@@ -581,14 +581,16 @@ function storyRequest(id: string): RequestLog {
 }
 
 /**
- * The end of the newest request, a probe among them, that the main agent of a session had answered on an account. The
- * router's renewal report of an answered probe stamps the pin's refresh with its last use.
+ * The end of the newest answer on an account that renewed the pin of a session's main agent (`renewalEndOf`), a probe's
+ * among them where it touched the cache. The router stamps the pin's refresh with its last use at the renewal report of
+ * such a probe.
  */
 function newestAnswerOn(keyId: string, sessionId: string, accountId: string): string | null {
   const ends = REQUESTS.flatMap((r) => {
     const last = servingAttempt(r);
     const answered = r.keyId === keyId && r.sessionId === sessionId && r.agentId === 'main' && last?.accountId === accountId && last.upstreamStatus === 200;
-    return answered ? [attemptEnd(last)] : [];
+    const end = answered ? renewalEndOf(r, true) : undefined;
+    return end === undefined ? [] : [end];
   });
   return ends.length === 0 ? null : iso(Math.max(...ends));
 }

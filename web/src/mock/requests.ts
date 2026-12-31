@@ -2309,22 +2309,24 @@ const RELEASING_STATUSES: readonly (number | null)[] = [400, 401, 403, 404];
 const answeredByRelay = (r: Pick<RequestLog, 'attempts' | 'status'>): boolean => servingAttempt(r)?.upstreamStatus === 200 && r.status !== 200;
 /**
  * Whether the relay reports a renewal at the end of a request's last attempt, where `renews` says the pin stood before
- * the request: where it committed that attempt's answer, whatever the status, a 529 and a 502 among them. It commits no
- * answer for an attempt with no upstream status and for one that fails over (`failsOver`). A releasing client error on
- * a pin the request placed releases that pin instead. A token count sends no report, and neither does a request that
- * the relay answered itself (`answeredByRelay`), since each call of `Relay::unreadable` returns ahead of
- * `Renewal::send`.
+ * the request: where it committed that attempt's answer, a turn's whatever the status, a 529 and a 502 among them, and
+ * a probe's where the usage names a cache read or a cache write (`Renewal::send` of `crates/relay/src/stream.rs`),
+ * since a probe that touched no cache refreshed nothing. It commits no answer for an attempt with no upstream status
+ * and for one that fails over (`failsOver`). A releasing client error on a pin the request placed releases that pin
+ * instead. A token count sends no report, and neither does a request that the relay answered itself
+ * (`answeredByRelay`), since each call of `Relay::unreadable` returns ahead of `Renewal::send`.
  */
-const reportsRenewal = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): boolean => {
+const reportsRenewal = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status' | 'usage'>, renews: boolean): boolean => {
   const last = r.attempts[r.attempts.length - 1];
   if (r.kind === 'count_tokens' || answeredByRelay(r) || last.upstreamStatus === null || failsOver(last)) return false;
+  if (r.kind === 'probe' && r.usage.cacheRead + r.usage.cacheWrite5m + r.usage.cacheWrite1h === 0) return false;
   return renews || !RELEASING_STATUSES.includes(last.upstreamStatus);
 };
 /**
  * The end of a request's last attempt where the relay reports a renewal there (`reportsRenewal`), with `renews` as that
  * function reads it, and none where the request holds no attempt or the relay reports none.
  */
-export const renewalEndOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): number | undefined => {
+export const renewalEndOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status' | 'usage'>, renews: boolean): number | undefined => {
   const last = r.attempts.at(-1);
   return last !== undefined && reportsRenewal(r, renews) ? attemptEnd(last) : undefined;
 };
@@ -2333,7 +2335,7 @@ export const renewalEndOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>
  * its committed answer where the relay reports a renewal there (`renewalEndOf`), since the router stamps the pin again
  * with that report, and the start of its last attempt otherwise, the selection's own stamp.
  */
-export const pinStampOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status'>, renews: boolean): number =>
+export const pinStampOf = (r: Pick<RequestLog, 'attempts' | 'kind' | 'status' | 'usage'>, renews: boolean): number =>
   renewalEndOf(r, renews) ?? Date.parse(r.attempts[r.attempts.length - 1].startedAt);
 /** The row under `key` as a selection at `at` reads it (`pinReadAt`), where a row the read finds swept is gone. */
 function readPinRow<T extends { at: number }>(rows: Map<string, T>, key: string, ttlMs: number, at: number): { read: PinRead; row: T | undefined } {

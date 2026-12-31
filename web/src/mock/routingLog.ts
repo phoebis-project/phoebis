@@ -1516,9 +1516,9 @@ interface PinState {
   /** The pool of the key that wrote the row, whose sweeps a dated stamp reads. */
   poolId: string;
   /**
-   * Where a probe renewed the row, the end of its committed answer. The router's renewal report of the probe stamps the
-   * refresh then, whatever the answer's status, so a request that starts ahead of that end reads the refresh before the
-   * probe.
+   * The end of the newest probe answer that touched the cache. The router's renewal report of such a probe stamps the
+   * refresh then, so a request that starts ahead of that end reads the refresh before the probe. A probe whose answer
+   * names no cache read and no cache write sends no report (`renewalEndOf`) and refreshes nothing.
    */
   probeAnsweredAt?: number;
   /**
@@ -1910,7 +1910,7 @@ function pinWriteOf(spec: Spec, pinning: boolean, pinKey: string, stamps: { hash
   const endedAt = renewalEndOf(r, action === 'renewed');
   const reports = [...(kept?.reports ?? []), ...(endedAt === undefined ? [] : [endedAt])];
   // The router's `renew` moves the lane and the refresh only where its verdict stamps the refresh, and the renewal
-  // report of a probe's committed answer stamps the refresh at that answer's end, on the row's lane.
+  // report of a probe whose answer touched the cache stamps the refresh at that answer's end, on the row's lane.
   const probeAnsweredAt = r.kind === 'probe' ? endedAt : undefined;
   const refresh =
     kept === undefined || stamps.refresh

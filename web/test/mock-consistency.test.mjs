@@ -4639,9 +4639,9 @@ test("a pinned row's runway reads its account's held windows against the ceiling
 });
 
 // Catches a last use read off a request's start, by studio's rows, and a refresh that leaves the probes out, by the row
-// of the session that failed over at 14:02:11. The router stamps a pin's last use at the end of each committed answer,
-// and the refresh with it at the end of a probe's. The session's last answered probe (req_e4a92c17-b60) went out at
-// 14:20:40 and ran 900 ms.
+// of the session that failed over at 14:02:11. The router stamps a pin's last use at the end of each committed answer
+// of a turn, and the refresh with it at the end of a probe's that touched the cache. The session's last answered probe
+// (req_e4a92c17-b60) went out at 14:20:40, ran 900 ms and read the cache.
 test("a pin's last use on the sessions route is the newest stamp of its requests", async () => {
   const s = await pinned;
   const onStudio = s.sessions.filter((x) => x.keyId === 'notebook' && x.accountId === 'studio');
