@@ -75,6 +75,7 @@ impl Relay {
                 tracing::warn!(
                     target: LOG_TARGET,
                     account = %ctx.account.id,
+                    request_id = %ctx.admitted.trace.request_id,
                     %error,
                     "the answer's length lines frame no body",
                 );
@@ -403,6 +404,7 @@ impl Relay {
                 tracing::warn!(
                     target: LOG_TARGET,
                     account = %ctx.account.id,
+                    request_id = %ctx.admitted.trace.request_id,
                     %error,
                     "the rejection body was not readable",
                 );
@@ -440,6 +442,7 @@ impl Relay {
                 tracing::warn!(
                     target: LOG_TARGET,
                     account = %ctx.account.id,
+                    request_id = %ctx.admitted.trace.request_id,
                     %error,
                     "the stream ended before it committed",
                 );
@@ -576,6 +579,7 @@ impl Relay {
                     tracing::warn!(
                         target: LOG_TARGET,
                         account = %ctx.account.id,
+                        request_id = %ctx.admitted.trace.request_id,
                         %error,
                         "the rejected token could not be refreshed",
                     );

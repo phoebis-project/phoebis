@@ -91,6 +91,8 @@ impl Relay {
     ) -> Response {
         tracing::warn!(
             target: LOG_TARGET,
+            account = %outcome.account_id,
+            request_id = %trace.request_id,
             %error,
             "the upstream response cannot be {stage}",
         );

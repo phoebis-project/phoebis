@@ -48,8 +48,11 @@ pub(crate) enum Unanswered {
     /// longer stands in the sign-in the call was admitted under.
     Refused(Failure),
     /// A failure ahead of the upstream's answer head, or at a pooled head whose length lines frame no body, by the word
-    /// the WARN line names its case with, and the text a pooled connection's loss or such a head carries, since the
-    /// word of a loss takes in a cut, a late head and an unreadable one.
+    /// the WARN line names its case with, and the error's text, which the line takes as `detail`, since the word of a
+    /// pooled connection's loss takes in a cut, a late head and an unreadable one. The text of a failed refresh can
+    /// name the status and the error code of the token endpoint's answer, a code that the manager cuts to 64 printable
+    /// bytes. No byte of the call's own answer goes on, so the text of `StreamFailure::Undecodable`, which can describe
+    /// that answer's head, stays out.
     Failed(&'static str, Option<String>),
 }
 
@@ -168,7 +171,9 @@ async fn answer_of(
                 AcquireError::NotRefreshed
                 | AcquireError::ShuttingDown
                 | AcquireError::Store(_)
-                | AcquireError::Unavailable(_) => Unanswered::Failed("refresh_failed", None),
+                | AcquireError::Unavailable(_) => {
+                    Unanswered::Failed("refresh_failed", Some(error.to_string()))
+                }
             });
         }
     };
@@ -412,7 +417,7 @@ async fn send(
             )
             .await
             .map(Held::Control)
-            .map_err(|failure| Unanswered::Failed(case_of(&failure), None)),
+            .map_err(|failure| Unanswered::Failed(case_of(&failure), detail_of(&failure))),
     }
 }
 
@@ -447,8 +452,8 @@ async fn pooled(
                 return Ok(Held::Pooled(sent, checkin));
             }
             Err(AttemptFailure::Unsent { connect: false, .. }) if !fresh => fresh = true,
-            Err(AttemptFailure::Unsent { .. }) => {
-                return Err(Unanswered::Failed("unreachable", None));
+            Err(AttemptFailure::Unsent { detail, .. }) => {
+                return Err(Unanswered::Failed("unreachable", Some(detail)));
             }
             Err(AttemptFailure::Lost(text)) => return Err(Unanswered::Failed("cut", Some(text))),
             // The token above never fires, so this cannot arise, and it answers as a loss would.
@@ -720,5 +725,14 @@ pub(super) fn case_of(failure: &StreamFailure) -> &'static str {
         StreamFailure::Stalled => "stalled",
         StreamFailure::Undecodable(_) => "undecodable",
         StreamFailure::Unreachable(_) => "unreachable",
+    }
+}
+
+/// The text of a failed send for the WARN line, `None` for a stall, which has none, and for a head that could not be
+/// read, whose text can describe that head.
+pub(super) fn detail_of(failure: &StreamFailure) -> Option<String> {
+    match failure {
+        StreamFailure::Cut(text) | StreamFailure::Unreachable(text) => Some(text.clone()),
+        StreamFailure::Stalled | StreamFailure::Undecodable(_) => None,
     }
 }

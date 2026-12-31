@@ -59,6 +59,7 @@ impl Relay {
     pub(super) async fn credential(
         &self,
         account: &AccountRow,
+        request_id: &str,
     ) -> Result<Credential, NoCredential> {
         let expected = self.router.snapshot().credential_generation(&account.id);
         let credential = match account.kind {
@@ -67,7 +68,9 @@ impl Relay {
                 Err(error) => {
                     tracing::warn!(
                         target: LOG_TARGET,
-                        account = %account.id, %error,
+                        account = %account.id,
+                        request_id = %request_id,
+                        %error,
                         "no credential for the selected account",
                     );
                     if report_landed(&self.router, &error).await {
@@ -90,6 +93,7 @@ impl Relay {
                     tracing::warn!(
                         target: LOG_TARGET,
                         account = %account.id,
+                        request_id = %request_id,
                         "the account has no API key stored",
                     );
                     return Err(NoCredential::Unavailable);
@@ -97,7 +101,9 @@ impl Relay {
                 Err(error) => {
                     tracing::error!(
                         target: LOG_TARGET,
-                        account = %account.id, %error,
+                        account = %account.id,
+                        request_id = %request_id,
+                        %error,
                         "the stored API key is unreadable",
                     );
                     return Err(NoCredential::Unavailable);
@@ -123,6 +129,7 @@ impl Relay {
                 tracing::warn!(
                     target: LOG_TARGET,
                     account = %account.id,
+                    request_id = %request_id,
                     "the account changed while its credential was being acquired",
                 );
                 Err(NoCredential::Stale)

@@ -22,7 +22,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadHalf, Wr
 use tokio::sync::watch;
 use tokio::time::{Instant, MissedTickBehavior};
 
-use super::forward::{answered, bodiless, case_of, Call, Ending};
+use super::forward::{answered, bodiless, case_of, detail_of, Call, Ending};
 use super::{no_body, plain_path, Listener};
 use crate::errors::UPSTREAM_UNREACHABLE;
 use crate::headers::Hop;
@@ -275,7 +275,13 @@ pub(crate) async fn open(
         }
         Err(failure) => {
             ending.unanswered();
-            Ok(unreachable(&call, &key.label, case_of(&failure), None))
+            let detail = detail_of(&failure);
+            Ok(unreachable(
+                &call,
+                &key.label,
+                case_of(&failure),
+                detail.as_deref(),
+            ))
         }
     }
 }

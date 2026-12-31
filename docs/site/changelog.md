@@ -131,6 +131,15 @@ the first release, 0.1.0.
   probe has to read back, and the cache TTL, from the stream's start. The releases up to 0.5.6 take both from the
   stream's end, whose counts are the sums of the turns around the call, so they pause the recipe at its first probe
   under `partial_cache_coverage` ([The five states](keepalive.md#the-five-states)) until the agent's next request.
+- The `warn` and `error` lines on a model request's failure at an account, such as `the upstream did not answer` and
+  `no credential for the selected account`, hold the request's id as `request_id` behind the field `account`. The
+  releases up to 0.5.6 write the id on the line `the upstream body ended short after the head` alone ([How a head is
+  classified](relay.md#how-a-head-is-classified)). The lines `the upstream response cannot be forwarded` and
+  `the upstream response cannot be decoded` gain `account` too. The `warn` line
+  `a feature call failed ahead of the upstream's answer` ([The records](claude-ai-features.md#the-records)) holds the
+  error's text as `detail` for a refused or failed connection, for each cut and for a failed refresh. Those releases
+  write `detail` for a call to an MCP server alone, behind a cut or a head whose length lines frame no body. A log
+  filter or an alert that matches a whole line takes the added fields.
 
 ## 0.5.6
 

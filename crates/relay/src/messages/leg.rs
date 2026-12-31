@@ -489,7 +489,7 @@ impl Relay {
         // No wire submission, so the index does not move: the account is already in `attempted`, and the next
         // selection skips it. The outer loop is bounded by the pool size, because each account is selected
         // at most once per request.
-        let mut credential = match self.credential(account).await {
+        let mut credential = match self.credential(account, &admitted.trace.request_id).await {
             Ok(credential) => credential,
             Err(NoCredential::Marked) => return Leg::FailOver { auth_marked: true },
             Err(NoCredential::Stale | NoCredential::Unavailable) => {
@@ -695,6 +695,7 @@ impl Relay {
                     tracing::warn!(
                         target: LOG_TARGET,
                         account = %account.id,
+                        request_id = %admitted.trace.request_id,
                         %failure,
                         "the upstream did not answer"
                     );
@@ -755,6 +756,7 @@ impl Relay {
                             tracing::error!(
                                 target: LOG_TARGET,
                                 account = %account.id,
+                                request_id = %admitted.trace.request_id,
                                 %error,
                                 "a strip retry could not rebuild the body it just stripped from"
                             );
