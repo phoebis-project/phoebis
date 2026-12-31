@@ -119,9 +119,9 @@ twins in the models listing, and the sidebar a Diagnostics group of its own. Wit
 fields closes on `{n} more settings in the expert view` (`1 more setting` for one), whose link turns the mode on, and a
 hidden field that holds a refusal shows anyway. Closing a dialog with unsaved changes asks "Discard changes?" with "This
 dialog has changes that are not saved.", "Keep editing" and "Discard". "Add account", "Move key" and the guardrail, key,
-pairing, pool and reset dialogs stay open while a write that you send from one of them is out: Cancel is disabled, and
-the X, Escape and a click beside the dialog do nothing until the answer lands. A dialog draws its fields afresh at each
-opening, so a picker's search text starts empty.
+pairing, pool and reset dialogs stay open while the write of their own button, such as Save pool or Confirm, is out:
+Cancel is disabled, and the X, Escape and a click beside the dialog do nothing until the answer lands. A dialog draws
+its fields afresh at each opening, so a picker's search text starts empty.
 
 ## Dashboard
 
