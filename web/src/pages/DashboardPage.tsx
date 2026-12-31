@@ -152,7 +152,7 @@ export function DashboardPage() {
           <StatTile label={`${UNIT_TILE_LABEL[dollarsOf(unit)]}, 24h`} value={costTile?.value ?? null} note={costTile?.note ?? null} spark={costTile?.spark ?? []} title={costTile?.title} failure={costTile?.failure} color={ink.series[1]} />
           <StatTile
             label="Error rate, 24h"
-            value={o ? fmtPct(o.errorRate24h ?? 0, 1) : null}
+            value={o ? (o.errorRate24h === null ? '-' : fmtPct(o.errorRate24h, 1)) : null}
             note={o ? (o.errorRate24h === null ? 'No requests' : o.topErrorCode ? `Most common: ${o.topErrorCode}` : 'No errors') : null}
             spark={sparks.errors}
             title="Errors among the requests the router asked an account for, the refused requests left out"

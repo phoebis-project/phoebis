@@ -88,8 +88,8 @@ const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof Latenc
 
 /** A dollar position's requests in the Cost split's, the cache cost card's and the Probe cost tile's shorter form. */
 const UNIT_SPLIT: Record<DollarPosition, string> = { all: 'all requests', equivalent: "the subscription requests' equivalent", usd: 'billed' };
-/** An error rate in the Traffic head's line, a dash where the range rated no request. */
-const pctOrDash = (rate: number | null) => (rate === null ? '-' : fmtPct(rate, 1));
+/** A rate as text, to one decimal unless `digits` says otherwise, and a dash where it has nothing to divide by. */
+const pctOrDash = (rate: number | null, digits = 1) => (rate === null ? '-' : fmtPct(rate, digits));
 /** An error rate in a Traffic cell, a muted dash for a group with no request to rate. */
 const rateCell = (rate: number | null): ReactNode => (rate === null ? <span className="muted">-</span> : fmtPct(rate, 1));
 
@@ -991,7 +991,7 @@ export function AnalyticsPage() {
         )}
 
         {tab === 'cache' && (
-          <Section id="cache" shown={shown} title="Cache" meta={sourced(loading ? undefined : `${hitRatioText(totals)} hit ratio, ${fmtInt(totals.expiredBetweenTurns)} expired between turns, ${fmtPct(cachedShareOf(totals) ?? 0)} of input read from cache`)}>
+          <Section id="cache" shown={shown} title="Cache" meta={sourced(loading ? undefined : `${hitRatioText(totals)} hit ratio, ${fmtInt(totals.expiredBetweenTurns)} expired between turns, ${pctOrDash(cachedShareOf(totals), 0)} of input read from cache`)}>
             <div className="grid-2">
               <ChartCard title="Tokens" subtitle="Per bucket, stacked by kind" loading={loading} legend={TOKEN_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtCompact(totals.tokens[s.key]) }))}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
@@ -1009,7 +1009,7 @@ export function AnalyticsPage() {
                 loading={loading}
                 legend={[
                   { color: ink.series[0], label: 'Cache hit ratio', shape: 'line', value: hitRatioText(totals) },
-                  { color: ink.series[2], label: 'Cached share of input', shape: 'line', value: fmtPct(cachedShareOf(totals) ?? 0) },
+                  { color: ink.series[2], label: 'Cached share of input', shape: 'line', value: pctOrDash(cachedShareOf(totals), 0) },
                 ]}
               >
                 <LineChart data={buckets} margin={CHART_MARGIN}>
@@ -1121,8 +1121,8 @@ export function AnalyticsPage() {
                 </>
               ) : (
                 <>
-                  <Tile label="Cost per request" value={costLoading ? null : fmtUsd(per(costTotals.costUsd, requestsUnder(dollars, costTotals), 1) ?? 0)} note={`${fmtInt(requestsUnder(dollars, costTotals))} requests`} failure={costFailure} />
-                  <Tile label="Cost per 1k output tokens" value={costLoading ? null : fmtUsd(per(costTotals.costUsd, costTotals.tokens.output, 1000) ?? 0)} note={`${fmtCompact(costTotals.tokens.output)} output tokens`} failure={costFailure} />
+                  <Tile label="Cost per request" value={costLoading ? null : usdOrDash(per(costTotals.costUsd, requestsUnder(dollars, costTotals), 1))} note={`${fmtInt(requestsUnder(dollars, costTotals))} requests`} failure={costFailure} />
+                  <Tile label="Cost per 1k output tokens" value={costLoading ? null : usdOrDash(per(costTotals.costUsd, costTotals.tokens.output, 1000))} note={`${fmtCompact(costTotals.tokens.output)} output tokens`} failure={costFailure} />
                 </>
               )}
               <Tile label="Fast mode spend" value={speedError !== null ? '-' : speedLoading ? null : fmtUsd(fastSpend)} note="usage credits, at the fast cells" />
@@ -2061,7 +2061,7 @@ function CacheByModel({ failure, funded, groups, loading, reading, unit }: { fai
           : rows.map((g) => ({
               key: g.key,
               label: g.label,
-              cells: [fmtCompact(g.tokens.cacheRead), fmtCompact(g.tokens.cacheWrite5m), fmtCompact(g.tokens.cacheWrite1h), hitRatioText(g), fmtPct(cachedShareOf(g) ?? 0), ...costsOf(g, factor)],
+              cells: [fmtCompact(g.tokens.cacheRead), fmtCompact(g.tokens.cacheWrite5m), fmtCompact(g.tokens.cacheWrite1h), hitRatioText(g), pctOrDash(cachedShareOf(g), 0), ...costsOf(g, factor)],
             }))
       }
     />
