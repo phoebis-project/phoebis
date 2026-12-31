@@ -1968,7 +1968,7 @@ def _self_test_mask_hello() -> None:
     ciphers = b"\x13\x01"
     compression = b"\x00"
     key_share_body = (
-        b"\x00\x09"  # key-share list length prefix, unused by mask_hello's own walk
+        b"\x00\x09"  # key-share list length prefix, which hello_lib's walk does not read
         + b"\x00\x1d"  # group id (x25519)
         + struct.pack("!H", 40)  # declared key length: 40 bytes
         + b"\x01\x02\x03\x04\x05"  # only 5 bytes actually present
