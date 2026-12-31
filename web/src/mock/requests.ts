@@ -2669,44 +2669,6 @@ walkLivePins((r, live, read, rowOn) => {
 });
 
 /**
- * The move rule that takes a pin on `from` to the row's account in the engine's order, or null where none would. The
- * pin must be live on `from`, where an earlier request of the day left it. A spent window moves a standard request to
- * an account holding allowance outside plan overage, nightly's overage hands a standard request back to a plan-funded
- * subscription, and an API key's pin returns to one once it has sat its dwell there. The first rule whose reason holds
- * decides, so a move to an account that rule would not take is no move. A drain needs a cold pin and a shed a mark,
- * which no drawn pin carries, and a token count follows its pin without walking the rules.
- */
-function supportedRule(r: RequestLog, from: string): PinMigrationReason | null {
-  const pool = poolById.get(r.poolId ?? '');
-  const head = r.attempts[0];
-  const pinned = LIVE_PIN.get(r.id);
-  if (!pool || !head || r.kind === 'count_tokens' || pinned?.accountId !== from || !serves(from, r.canonicalModel)) return null;
-  const at = Date.parse(head.startedAt);
-  const fast = r.shape.requestedSpeed === 'fast';
-  const registryKind = (id: string) => accountById.get(id)?.kind;
-  const spent = (windows: AttemptWindow[]) => spentWindows(windows).length > 0;
-  const known = head.windows.some((w) => w.id === '5h' && w.utilization !== null) && head.windows.some((w) => w.id === '7d' && w.utilization !== null);
-  const headHolds = registryKind(head.accountId) === 'api_key' || (known && !spent(head.windows));
-  // The gate answers a destination that does not fit where no sibling at room fits, so any sibling the rule keeps can
-  // take the move, and the record reads its fitting rivals full.
-  const toPlan = registryKind(head.accountId) === 'oauth' && !inOverageAt(head.accountId, at) && headHolds;
-  if (!fast && pool.migrateWhenSpent && spent(oauthWindows(from, at, () => SERVED_FACTOR))) return headHolds && !(pool.overagePolicy === 'prefer_plan' && inOverageAt(head.accountId, at)) ? 'spent' : null;
-  if (!fast && pool.overagePolicy === 'prefer_plan' && registryKind(from) === 'oauth' && inOverageAt(from, at)) return toPlan ? 'overage' : null;
-  if (registryKind(from) === 'api_key') return toPlan && at - pinned.createdAt >= pool.shedDwellSeconds * 1_000 ? 'return_to_plan' : null;
-  return null;
-}
-
-/** The move reasons the stream draws for a single-attempt row. The draw is kept so every later row keeps its own. */
-const MIGRATION_REASONS: { value: PinMigrationReason; weight: number }[] = [
-  { value: 'drain', weight: 1 },
-  { value: 'fast_lane', weight: 1 },
-  { value: 'overage', weight: 2 },
-  { value: 'return_to_plan', weight: 1 },
-  { value: 'shed', weight: 3 },
-  { value: 'spent', weight: 3 },
-];
-
-/**
  * The reasons the router's release names for the row on `accountId` a request's first selection read, in the router's
  * order, as the account readers answer at the first attempt's start: an account that the registry no longer holds, an
  * account that does not serve the model or a request with no pool, the operator's pause, the account's state where it
@@ -2744,11 +2706,7 @@ function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
 const MOVE_CAUSE_ORDER = ['deleted', 'paused', 'disconnected', 'funding_required', 'reauth_required', 'unpaired', 'subscription_ended', 'unserved', 'cooldown', 'fast_rate_limit', 'fast_credits', 'budget_unknown', 'budget', 'overage', 'attempted', 'spent', 'released'];
 
 function buildRequestEvents(): Map<string, RequestEvent[]> {
-  const h = createRng(8_080);
   const out = new Map<string, RequestEvent[]>();
-  // The first eligible row skips the draws below, as it did when it carried the drawer's spent move, so every later
-  // row keeps its draws.
-  let spentOwed = true;
   for (const r of DRAWN_ORDER) {
     if (r.sessionId === null || r.kind === 'probe' || !drawnRow(r)) continue;
     const events: RequestEvent[] = [];
@@ -2766,21 +2724,8 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
       if (a.cooldownSet?.reason !== 'model_rejected') continue;
       events.push({ ...pin, accountId: a.accountId, at: iso(attemptEnd(a)), detail: { attempt: a.index + 1, request_id: a.upstreamRequestId, source_request_id: r.id, wire_model: r.model }, kind: 'model_rejected' });
     }
-    // A few single-attempt rows moved on selection instead: the migrate rule read a sample, not a 429. The reason is
-    // drawn and set aside so the stream stays where it was. The move stands where a rule takes the pin there.
-    const lane = LANES.find((l) => l.keyId === r.keyId);
-    // One draw either way for this seed only. The chance the forced row skips comes up false here, and a seed where it
-    // came up true would spend a weighted draw as well and shift every later row.
-    if (events.length === 0 && r.status === 200 && lane && lane.accountIds.length > 1 && (spentOwed || h.chance(0.07))) {
-      const from = h.pick(lane.accountIds.filter((id) => id !== r.accountId));
-      if (!spentOwed) h.weighted(MIGRATION_REASONS);
-      const reason = supportedRule(r, from);
-      if (reason) events.push({ ...pin, accountId: r.accountId, at: r.at, detail: { agent_id: r.agentId, epoch: 2, from_account: from, reason }, kind: 'pin_migrated' });
-      spentOwed = false;
-    }
     // A placement that finds its row idle past the window and not yet purged releases it first. A token count places
-    // no pin, so it releases none. The release and the moves below join after the draws above, which read the events a
-    // drawn row holds.
+    // no pin, so it releases none.
     const expiredOn = EXPIRED_ROW.get(r.id);
     if (expiredOn !== undefined && r.kind !== 'count_tokens') events.unshift({ ...pin, accountId: expiredOn, at: r.at, detail: { agent_id: r.agentId, reasons: ['expired', ...releaseReasonsOf(r, expiredOn)] }, kind: 'pin_expired' });
     // A row off its live pin takes the router's cause where one holds: the pin's account standing against the request
@@ -3020,9 +2965,9 @@ function identifyRequests() {
 }
 
 /**
- * The drawer lines the draws above leave out, each on an answered single-attempt inference: a placement beside the
- * move that led to it, a placement with the main conversation and no hold, and a hold on the strategy's choice,
- * which names no cohort. Nothing is drawn, so every seeded stream keeps its values.
+ * The drawer lines the draws above leave out, each on an answered single-attempt inference: a placement with the main
+ * conversation and no hold, and a hold on the strategy's choice, which names no cohort. Nothing is drawn, so every
+ * seeded stream keeps its values.
  */
 function seedDrawerBranches() {
   const taken = new Set<string>();
@@ -3033,14 +2978,9 @@ function seedDrawerBranches() {
     r.attempts = [{ ...r.attempts[0], selection: trace(r.attempts[0].selection as SelectionTrace, r) }];
   };
   // A placement ranks nothing, so it names no tier and passes nobody over as ranked.
-  const placed = (s: SelectionTrace, placement: Placement): SelectionTrace => ({ ...s, placement, skipped: s.skipped.filter((x) => x.obstacle !== 'ranked'), tier: null });
-  seed(
-    (s) => s.moved === 'spent' && s.placement === null,
-    (s) => placed(s, { depth: 2, prefixTokens: s.cacheRead !== null && s.cacheRead > 0 ? Math.round(s.cacheRead * 0.9) : 30_000, rung: 'static' }),
-  );
   seed(
     (s, r) => r.agentId !== 'main' && s.moved === null && s.placement === null && s.cohortHold === null && (s.cacheRead ?? 0) > 0 && !REQUEST_EVENTS.has(r.id),
-    (s) => ({ ...placed(s, { depth: 0, prefixTokens: 0, rung: 'with_main' }), renewed: false }),
+    (s) => ({ ...s, placement: { depth: 0, prefixTokens: 0, rung: 'with_main' }, renewed: false, skipped: s.skipped.filter((x) => x.obstacle !== 'ranked'), tier: null }),
   );
   const strategyHold = (r: RequestLog): CohortHold => slotHold(null, 1250, [r.attempts[0].accountId]);
   seed(
