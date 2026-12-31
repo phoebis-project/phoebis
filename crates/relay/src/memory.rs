@@ -40,8 +40,8 @@ struct RecordV1 {
     prompt_id: Option<String>,
 }
 
-/// The holder's members stand beside the others. A record of a release up to 0.5.6 has none of them, so its ids are read
-/// for no holder.
+/// The holder's members stand beside the others. A record of a release up to 0.5.6 has none of them, so its ids are
+/// read for no holder.
 #[derive(Debug, Default, serde::Deserialize)]
 struct AccountRecordV1 {
     #[serde(default, flatten)]

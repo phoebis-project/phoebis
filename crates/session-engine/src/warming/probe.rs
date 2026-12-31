@@ -68,8 +68,9 @@ pub(crate) struct ProbeResult {
     /// The relay's own code for an answer it built itself, `accounts_exhausted` and `accounts_unavailable` among them,
     /// and `None` for an upstream answer forwarded as it came.
     pub error_code: Option<String>,
-    /// The body as JSON, parsed where it is read, so no parse runs under the engine's lock. `None` when the read crossed
-    /// the usage bound or failed, since nothing past the bound is a usage block, or when the body did not parse.
+    /// The body as JSON, parsed where it is read, so no parse runs under the engine's lock. `None` when the read
+    /// crossed the usage bound or failed, since nothing past the bound is a usage block, or when the body did not
+    /// parse.
     pub answer: Option<Value>,
     /// The TTL the relay dispatched the probe's body with, off `RelayOutcome::cache_ttl_ms`; `None` when the
     /// body went as sent.
