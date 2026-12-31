@@ -3917,7 +3917,7 @@ impl RoutingState {
         now: i64,
         average_ms: i64,
     ) -> BTreeMap<String, f64> {
-        self.shares(account_id, keep, &|_| true, tier, now, average_ms, 1.0)
+        self.demand_shares(account_id, keep, tier, now, average_ms, 1.0)
     }
 
     /// The twin of `burn_shares` that the slow-down's readers take: the kept pins' sum on every window over `speed`,
@@ -3933,7 +3933,24 @@ impl RoutingState {
         average_ms: i64,
         speed: f64,
     ) -> BTreeMap<String, f64> {
-        self.shares(account_id, keep, &|_| true, tier, now, average_ms, speed)
+        let mut shares = BTreeMap::new();
+        self.pin_rates(
+            account_id,
+            keep,
+            tier,
+            now,
+            average_ms,
+            &mut |window, _, rate, _| {
+                *shares.entry(window.to_string()).or_insert(0.0) += rate;
+            },
+        );
+        for share in shares.values_mut() {
+            *share /= speed;
+        }
+        for (_, window, burn) in self.booked_burns(account_id) {
+            *shares.entry(window.to_string()).or_insert(0.0) += burn;
+        }
+        shares
     }
 
     /// `demand_shares`, and beside it the same sums with every pin whose model draws a model week and every live
@@ -3967,18 +3984,10 @@ impl RoutingState {
         for share in demand.values_mut().chain(off_model_weeks.values_mut()) {
             *share /= speed;
         }
-        // As in `shares`: a booking made before a poll dropped a window still names it.
-        for reservation in self.live_bookings(account_id) {
-            let draws_week = model_week(&reservation.model).is_some();
-            for (window, burn) in reservation
-                .burn
-                .iter()
-                .filter(|(window, _)| self.has_window(account_id, window))
-            {
-                *demand.entry(window.clone()).or_insert(0.0) += burn;
-                if !draws_week {
-                    *off_model_weeks.entry(window.clone()).or_insert(0.0) += burn;
-                }
+        for (reservation, window, burn) in self.booked_burns(account_id) {
+            *demand.entry(window.to_string()).or_insert(0.0) += burn;
+            if model_week(&reservation.model).is_none() {
+                *off_model_weeks.entry(window.to_string()).or_insert(0.0) += burn;
             }
         }
         (demand, off_model_weeks)
@@ -4035,8 +4044,8 @@ impl RoutingState {
             .fold(0.0, f64::max)
     }
 
-    /// The account's rates as `shares` sums them, each over `[now, horizon(window))` as the band weighs it, for the
-    /// windows `horizon` names: each kept pin's at its own regime's segments, the pins' sum over `speed`, then each
+    /// The account's rates as `demand_shares` sums them, each over `[now, horizon(window))` as the band weighs it, for
+    /// the windows `horizon` names: each kept pin's at its own regime's segments, the pins' sum over `speed`, then each
     /// live booking's undivided at its own regime's segments, its plain rate read under the band of its `booked_at`,
     /// since its `burn` was priced there. An unpriced pin adds nothing. `keep` decides which of the account's rows
     /// count, as `pin_rates` reads it.
@@ -4080,67 +4089,21 @@ impl RoutingState {
         for sum in banded.values_mut() {
             *sum = sum.divided(speed);
         }
-        for reservation in self.live_bookings(account_id) {
+        for (reservation, window, burn) in self.booked_burns(account_id) {
+            let Some(to) = horizon(window) else {
+                continue;
+            };
             let entrypoint = reservation.entrypoint.as_deref();
-            // As in `shares`: a booking made before a poll dropped a window still names it.
-            for (window, burn) in reservation
-                .burn
-                .iter()
-                .filter(|(window, _)| self.has_window(account_id, window))
-            {
-                let Some(to) = horizon(window) else {
-                    continue;
-                };
-                let piece = Banded::read_at(
-                    *burn,
-                    self.share
-                        .band_weight_at(window, entrypoint, reservation.booked_at),
-                    &self.share.band_segments(window, entrypoint, now, to),
-                );
-                let sum = banded.entry(window.clone()).or_default();
-                *sum = sum.plus(&piece);
-            }
+            let piece = Banded::read_at(
+                burn,
+                self.share
+                    .band_weight_at(window, entrypoint, reservation.booked_at),
+                &self.share.band_segments(window, entrypoint, now, to),
+            );
+            let sum = banded.entry(window.to_string()).or_default();
+            *sum = sum.plus(&piece);
         }
         banded
-    }
-
-    /// `booked` decides which of the account's live bookings count, as `keep` does for its pins.
-    #[allow(clippy::too_many_arguments)]
-    fn shares(
-        &self,
-        account_id: &str,
-        keep: &dyn Fn(&PinRow) -> bool,
-        booked: &dyn Fn(&Reservation) -> bool,
-        tier: &str,
-        now: i64,
-        average_ms: i64,
-        speed: f64,
-    ) -> BTreeMap<String, f64> {
-        let mut shares = BTreeMap::new();
-        self.pin_rates(
-            account_id,
-            keep,
-            tier,
-            now,
-            average_ms,
-            &mut |window, _, rate, _| {
-                *shares.entry(window.to_string()).or_insert(0.0) += rate;
-            },
-        );
-        for share in shares.values_mut() {
-            *share /= speed;
-        }
-        // A booking made before a poll dropped a window still names it, and the account no longer has it.
-        for reservation in self.live_bookings(account_id).filter(|r| booked(r)) {
-            for (window, burn) in reservation
-                .burn
-                .iter()
-                .filter(|(window, _)| self.has_window(account_id, window))
-            {
-                *shares.entry(window.clone()).or_insert(0.0) += burn;
-            }
-        }
-        shares
     }
 
     /// Folds `add` over each kept pin's decayed rate at `now` on every plan window its model draws that the account's
@@ -4197,6 +4160,21 @@ impl RoutingState {
         self.reservations
             .values()
             .filter(move |reservation| reservation.account_id == account_id)
+    }
+
+    /// Each window that a live booking of the account burns and the account holds, with the booking and its burn.
+    fn booked_burns<'a>(
+        &'a self,
+        account_id: &'a str,
+    ) -> impl Iterator<Item = (&'a Reservation, &'a str, f64)> {
+        self.live_bookings(account_id).flat_map(move |reservation| {
+            reservation
+                .burn
+                .iter()
+                // A booking made before a poll dropped a window still names it, and the account no longer has it.
+                .filter(move |(window, _)| self.has_window(account_id, window))
+                .map(move |(window, burn)| (reservation, window.as_str(), *burn))
+        })
     }
 
     /// The rows of `account_id`'s keys in `pins_by_account`, in the set's order.
