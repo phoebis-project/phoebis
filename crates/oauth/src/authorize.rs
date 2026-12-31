@@ -10,11 +10,6 @@ pub fn loopback_redirect_uri(port: u16) -> String {
     format!("http://localhost:{port}/callback")
 }
 
-/// A port from the IANA dynamic range, which is where `listen(0)` lands on every platform the client runs on.
-pub fn ephemeral_port() -> u16 {
-    crate::random::ephemeral_port()
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoginKind {
     ClaudeAi,

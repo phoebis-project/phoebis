@@ -10,7 +10,7 @@ pub mod random;
 mod session;
 mod usage;
 
-pub use authorize::{authorization_url, ephemeral_port, loopback_redirect_uri, LoginKind};
+pub use authorize::{authorization_url, loopback_redirect_uri, LoginKind};
 pub use exchange::{
     control_request, exchange_body, parse_profile, parse_token_response, refresh_body, ControlKind,
     OauthError, ProfileResponse, TokenAccount, TokenOrg, TokenResponse,
@@ -26,6 +26,7 @@ pub use limit_resets::parse_limit_resets;
 pub use manager::{AccessToken, AcquireError, Backoff, Clock, CredentialManager, LandedMark};
 pub use manager::{SERVER_ERROR_BACKOFF_MS, TRANSIENT_BACKOFF_MS};
 pub use pkce::{generate_pkce, generate_state, Pkce};
+pub use random::ephemeral_port;
 pub use session::{
     CallbackInput, PairingError, PairingSession, PairingSessions, PairingStatus, PendingIdentity,
     Started, SESSION_TTL_MS,

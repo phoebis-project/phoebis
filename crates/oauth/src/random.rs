@@ -27,7 +27,8 @@ pub fn fill(bytes: &mut [u8]) {
     rand::rng().fill_bytes(bytes);
 }
 
-/// A port of the IANA dynamic range, from the same source.
+/// A port of the IANA dynamic range, which is where `listen(0)` lands on every platform the client runs on, drawn from
+/// the same source.
 pub fn ephemeral_port() -> u16 {
     #[cfg(any(test, feature = "test-support"))]
     if let Some(rng) = seeded().as_mut() {
