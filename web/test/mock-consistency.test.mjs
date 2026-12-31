@@ -4709,6 +4709,12 @@ test('a fast turn that ran out behind the cooldowns of its lane answers fast_lan
 // Fable line while secondary and nightly are open.
 test('the member a placement, a move or a hold names is one the partitions kept, at 2026-11-03T20:30:00Z', async () => assertKept(await chained));
 
+// Catches a drawn placement that leaves the account of the idle row it released free, where the ladder takes that
+// account ahead of the drawn one: req_05a88e80-f01 released its idle row on primary, which fits, and landed on
+// secondary, whose 5-hour window stands past the ceiling.
+const overIdleRow = (loading = loading.then(() => storyAt('2026-09-28T20:30:00Z')));
+test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-28T20:30:00Z', async () => assertKept(await overIdleRow));
+
 // Loaded at 21:30, the day draws the count req_17a650c0-3be at 19:24:58, behind nightly's spend cap raise at 18:30:12
 // and ahead of each head that the draws place on nightly behind it, so its selection reads nightly outside its
 // overage. Its record reads primary's windows at 0.15 and 0.71, under all's ceilings of 0.75 and 0.78, nightly's

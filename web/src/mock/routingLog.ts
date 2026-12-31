@@ -140,8 +140,8 @@ interface Spec {
    */
   reasons?: string[];
   refusal?: Refusal;
-  /** The expired row a first placement released, with the reasons its release names. */
-  replaced?: { accountId: string; reasons: string[] };
+  /** The reasons that a first placement's release of the expired row it found names. */
+  replaced?: string[];
   request: RequestLog;
   round?: ShedRound;
   rule?: string;
@@ -1335,7 +1335,7 @@ function fillDrawnRivals(spec: Spec, candidates: RecordCandidate[], pool: PoolSe
   const placed = spec.kind === 'placed' ? stepOf(winner) : null;
   const ahead = (c: RecordCandidate) => placed !== null && outranks(stepOf(c), placed, narrowsByRunway(LADDER[placed.index]));
   for (const c of candidates) {
-    if (c === winner || c.obstacle !== null || c.accountId === (spec.from ?? spec.replaced?.accountId)) continue;
+    if (c === winner || c.obstacle !== null || c.accountId === spec.from) continue;
     const picked = !spec.rung && outranksOnChoose(spec, pool, c, winner);
     if (picked || ahead(c)) c.inFlight = c.inFlightCap;
   }
@@ -1692,7 +1692,7 @@ function pinStepOf(spec: Spec, pool: PoolSeed, pinKey: string): { pin: RecordPin
       const refreshAt = refreshAtOf(held, spec.at);
       const pin: RecordPin = {
         accountId: held.accountId, createdAt: iso(held.createdAt), cycleMs: null, epoch: held.epoch, found: 'expired_idle', idleMs, incarnation: 1, lane: held.lane, lastRefreshAt: iso(refreshAt), lastUsedAt: iso(lastUsedAt),
-        marked: false, markedAt: null, markedOn: null, markedWindow: null, refreshAgeMs: spec.at - refreshAt, released: spec.replaced?.reasons ?? [],
+        marked: false, markedAt: null, markedOn: null, markedWindow: null, refreshAgeMs: spec.at - refreshAt, released: spec.replaced ?? [],
         shed: recordShedOf(held.shed), slowDownUntil: null, warmth: null, warmthCause: null,
       };
       return { pin, pinReason: null, steps: [step('pin', 'none', [fact('found', 'expired_idle'), ...pinFacts(held, idleMs, spec.at - refreshAt)])] };
@@ -2372,11 +2372,10 @@ function derivedSpecs(r: RequestLog): Spec[] {
     const rule = moved !== null && failover === undefined ? moved : undefined;
     // A request that can hold no pin renews none and moves none: it is placed.
     const kind: DecisionKind = !pinning ? 'placed' : s?.renewed ? 'renewed' : rule && reasons === undefined ? 'moved' : 'placed';
-    // A first placement that released an expired pin at its selection carries that account and the release's reasons
-    // for its Pin step. A 400's release follows the answer, so it is none of these.
+    // A first placement that released an expired pin at its selection carries the release's reasons for its Pin step. A
+    // 400's release follows the answer, so it is none of these.
     const expired = i === 0 && kind === 'placed' ? REQUEST_EVENTS.get(r.id)?.find((e) => e.kind === 'pin_expired' && Date.parse(e.at) <= start) : undefined;
-    const replacedOn = expired?.accountId ?? null;
-    const replaced = replacedOn === null ? undefined : { accountId: replacedOn, reasons: releasedReasons(expired) };
+    const replaced = expired && releasedReasons(expired);
     const from = failover ? attempted[attempted.length - 1] : rule ? (String(REQUEST_EVENTS.get(r.id)?.find((e) => e.kind === 'pin_migrated')?.detail?.from_account ?? '') || undefined) : undefined;
     // The reload's purge takes the pin of an account the registry no longer holds before any selection reads it, so the
     // move off such an account lands on the trace the purge kept and finds no pin.
