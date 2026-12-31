@@ -773,15 +773,10 @@ mod tests {
     #[test]
     fn a_tagged_repeat_of_a_model_key_is_refused_by_name() {
         match PriceRevisions::from_yaml(&with_tagged_row("claude-haiku-4-5"), "file") {
-            Err(error) => {
-                let message = error.to_string();
-                assert!(
-                    message.starts_with("pricing table: ")
-                        && message.contains("duplicate")
-                        && message.contains("claude-haiku-4-5"),
-                    "{message}"
-                );
-            }
+            Err(error) => assert_eq!(
+                error.to_string(),
+                "pricing table: revisions[1].models.!price claude-haiku-4-5: a key is an untagged string"
+            ),
             Ok(revisions) => panic!("a tagged repeat loads: {revisions:?}"),
         }
     }

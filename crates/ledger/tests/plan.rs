@@ -1252,14 +1252,15 @@ fn a_repeated_model_weight_key_is_refused_by_name() {
 
 /// The typed map reads a tagged key as its plain text, so a tagged repeat would load as the model's last row.
 #[test]
-fn a_tagged_repeat_of_a_model_weight_key_is_refused_as_a_repeat() {
+fn a_tagged_repeat_of_a_model_weight_key_is_refused_by_name() {
     let message = refused(
         "      claude-opus-5-5: 2\n",
         "      claude-opus-5-5: 2\n      !weight claude-opus-5-5: null\n",
     );
-    assert_names(&message, "duplicate");
-    assert_names(&message, "revisions[0].model_weight");
-    assert_names(&message, "claude-opus-5-5");
+    assert_eq!(
+        message,
+        "revisions[0].model_weight.!weight claude-opus-5-5: a key is an untagged string",
+    );
 }
 
 #[test]
