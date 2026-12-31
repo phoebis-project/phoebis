@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { Area, AreaChart, Bar, BarChart, CartesianGrid, Dot, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Link } from 'react-router-dom';
@@ -799,7 +799,7 @@ export function AnalyticsPage() {
 
   return (
     <PopoverHost.Provider value={host}>
-      <div className="stack">
+      <div className="stack" style={{ '--filters-height': `${filtersHeight}px` } as CSSProperties}>
         <FilterBar
           address={address}
           dimensions={dimensions}

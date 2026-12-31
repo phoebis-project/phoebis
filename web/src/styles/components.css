@@ -3328,6 +3328,20 @@ textarea.input {
   z-index: calc(var(--z-sticky) - 1);
 }
 
+/* The bar sticks over what follows it on its page: its 53.3 px, rounded up. */
+.section-bar ~ * {
+  --section-height: 54px;
+}
+
+/* A focus from the keyboard scrolls its control to the edge of the window, under the bars that stick there, so the
+   control's margin clears them. A table's wrap is on the list since Chromium gives a box that scrolls a Tab stop where
+   it holds no control. The Analytics page hands over the height of its filter bar, which wraps. The controls of a
+   sticky bar take no margin, since a focus on one would scroll the page up by it, and neither do those of a dialog,
+   which scrolls on its own. `:where()` leaves the margins of an anchored pool card and key row in force. */
+:where(.content :is(.table-wrap, a[href], button, input, select, summary, textarea, [tabindex]):not(dialog *, .filter-bar--sticky *, .section-bar *)) {
+  scroll-margin-top: calc(var(--main-top) + var(--filters-height, 0px) + var(--section-height, 0px) + 20px);
+}
+
 /* Columns control */
 .cols-popover {
   display: grid;

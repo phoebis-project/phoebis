@@ -1782,6 +1782,12 @@
   .requests > .drawer {
     --drawer-dock: 54px;
   }
+
+  /* The head sticks in the drawer, which scrolls on its own here, so a focus on one of its controls with a margin would
+     scroll the details under it. */
+  .drawer__head * {
+    scroll-margin-top: 0;
+  }
 }
 
 /* Guardrails: the sentence under the bar, a switched-off row in the secondary ink, and the create menu's rows. */
