@@ -9,6 +9,11 @@ the first release, 0.1.0.
   each allocation and which nothing in the router reads. A build from source takes the same setting from
   `.cargo/config.toml` ([Build](installation.md#build)). An operator who builds with `LIBSQLITE3_FLAGS` set in the
   environment keeps that value, and the setting then does not apply.
+- A SIGTERM or an interrupt, such as Ctrl-C, that arrives inside the start waits for the start's end, and the router
+  then drains and ends with exit status 0 ([Commands](installation.md#commands)), where the releases up to 0.5.6 end at
+  once by the signal's default action. A stop inside a long walk of the ledger
+  ([Upgrades and renewals](operations.md#upgrades)) waits for the walk too, and the service manager's kill bounds that
+  wait, 40 seconds behind the stop under the documented service unit and the example `compose.yaml`.
 
 ## 0.5.6
 

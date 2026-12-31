@@ -304,17 +304,14 @@ fn main() -> anyhow::Result<()> {
                 .enable_all()
                 .build()?;
             let deadline = phoebis_router::app::ShutdownDeadline::default();
-            // Ahead of the start, whose fetches can take a while: a hangup inside it waits here for the stop future and
-            // drains, where the signal's default action would end the process.
-            let hangup = (!hangup_ignored()).then(|| {
+            // Ahead of the start, whose fetches and ledger walks can take a while: a hangup, an interrupt or a SIGTERM
+            // inside it waits here for the stop future and drains, where the signal's default action would end the
+            // process.
+            let stop = {
                 let _context = runtime.enter();
-                signal(SignalKind::hangup())
-            });
-            let served = runtime.block_on(phoebis_router::app::run_until(
-                config,
-                stop_signal(hangup),
-                &deadline,
-            ));
+                stop_signal()
+            };
+            let served = runtime.block_on(phoebis_router::app::run_until(config, stop, &deadline));
             // A writer the budget cut still runs on a blocking thread, which a plain drop of the runtime would wait
             // for without a bound.
             runtime.shutdown_timeout(deadline.remaining_at(std::time::Instant::now()));
@@ -323,10 +320,11 @@ fn main() -> anyhow::Result<()> {
     }
 }
 
-/// Resolves at the first signal that asks the router to stop. A handler that could not be installed is not a request to
-/// stop, so its arm says why the signal will not drain and the router keeps serving. `hangup` is `None` for a process
-/// that ignores the signal, and its failed install is logged here because the log opens with the start.
-async fn stop_signal(hangup: Option<std::io::Result<Signal>>) {
+/// Registers the handlers of the signals that ask the router to stop and returns the future that resolves at the first
+/// of them. The call has to run inside the runtime. A process that ignores SIGHUP gets no handler for it. A handler that
+/// could not be installed is not a request to stop, so its arm says why the signal will not drain and the router keeps
+/// serving.
+fn stop_signal() -> impl std::future::Future<Output = ()> {
     let interrupted = received(
         signal(SignalKind::interrupt()),
         "no interrupt handler, so stop this process by other means",
@@ -335,27 +333,30 @@ async fn stop_signal(hangup: Option<std::io::Result<Signal>>) {
         signal(SignalKind::terminate()),
         "no SIGTERM handler, so a service manager's stop will not drain",
     );
-    let hung_up = async {
-        match hangup {
-            Some(installed) => {
-                received(
-                    installed,
-                    "no SIGHUP handler, so a closed terminal will not drain",
-                )
-                .await
+    let hangup = (!hangup_ignored()).then(|| {
+        received(
+            signal(SignalKind::hangup()),
+            "no SIGHUP handler, so a closed terminal will not drain",
+        )
+    });
+    async move {
+        let hung_up = async {
+            match hangup {
+                Some(hung_up) => hung_up.await,
+                None => std::future::pending().await,
             }
-            None => std::future::pending().await,
+        };
+        tokio::select! {
+            () = interrupted => {}
+            () = terminated => {}
+            () = hung_up => {}
         }
-    };
-    tokio::select! {
-        () = interrupted => {}
-        () = terminated => {}
-        () = hung_up => {}
     }
 }
 
-/// Resolves at the signal's first delivery. For a handler that could not be installed it logs `missing` and never
-/// resolves.
+/// Resolves at the signal's first delivery behind the registration, one ahead of the first poll included. For a handler
+/// that could not be installed it logs `missing` and never resolves. The line waits for the first poll, because the log
+/// opens with the start.
 async fn received(installed: std::io::Result<Signal>, missing: &'static str) {
     match installed {
         Ok(mut signal) => {

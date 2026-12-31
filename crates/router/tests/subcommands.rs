@@ -16,7 +16,7 @@ use fake_upstream::{
 use hyper::Method;
 use phoebis_router::admin_client::{AdminClient, Common};
 use serde_json::Value;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::TcpStream;
 
 /// `app::run_until` and `from_flags_with_file` read the admin secret from the process environment, so each test holds
@@ -405,7 +405,7 @@ async fn tls_reload_with_a_refused_secret_exits_1_and_prints_no_secret() {
 struct Serving {
     child: tokio::process::Child,
     client: AdminClient,
-    _files: Configured,
+    files: Configured,
 }
 
 impl Serving {
@@ -425,10 +425,9 @@ impl Serving {
     }
 }
 
-/// Serves with the binary, which inherits `hangup` as its disposition of SIGHUP whatever the test runner's own is. It
-/// returns once the admin listener accepts.
-async fn serve(hangup: libc::sighandler_t, secret_env: &str) -> Serving {
-    let files = configure(None, secret_env).await;
+/// Starts the binary on `files`. The process inherits `hangup` as its disposition of SIGHUP whatever the test runner's
+/// own is.
+fn spawn(files: Configured, hangup: libc::sighandler_t, secret_env: &str) -> Serving {
     let client = {
         let _env = env_lock();
         std::env::set_var(secret_env, ADMIN_SECRET);
@@ -460,18 +459,24 @@ async fn serve(hangup: libc::sighandler_t, secret_env: &str) -> Serving {
             _ => Ok(()),
         });
     }
-    let mut child = command.spawn().unwrap();
+    Serving {
+        child: command.spawn().unwrap(),
+        client,
+        files,
+    }
+}
+
+/// `spawn` on files of its own. It returns once the admin listener accepts.
+async fn serve(hangup: libc::sighandler_t, secret_env: &str) -> Serving {
+    let mut serving = spawn(configure(None, secret_env).await, hangup, secret_env);
+    let admin = serving.files.admin;
     tokio::select! {
-        ended = child.wait() => panic!("the router ended before it listened: {ended:?}"),
+        ended = serving.child.wait() => panic!("the router ended before it listened: {ended:?}"),
         _ = fake_upstream::wait_for_async(SETTLE, || async {
-            TcpStream::connect(("127.0.0.1", files.admin)).await.ok()
+            TcpStream::connect(("127.0.0.1", admin)).await.ok()
         }) => {}
     }
-    Serving {
-        child,
-        client,
-        _files: files,
-    }
+    serving
 }
 
 #[tokio::test]
@@ -497,5 +502,33 @@ async fn a_hangup_that_was_ignored_at_the_start_leaves_the_router_serving() {
     })
     .await;
     serving.signal(libc::SIGTERM);
+    assert_eq!(serving.exit_code().await, Some(0));
+}
+
+#[tokio::test]
+async fn a_sigterm_inside_the_start_drains_the_router() {
+    const SECRET_ENV: &str = "TEST_SUB_SIGTERM_IN_START";
+    let files = configure(None, SECRET_ENV).await;
+    // The start cannot pass the ledger's open while this transaction holds the file's write lock. In a file that is not
+    // in WAL mode yet, the open's switch to it would fail at the lock instead of waiting.
+    let ledger = rusqlite::Connection::open(files.dir.path().join("ledger.sqlite")).unwrap();
+    ledger.pragma_update(None, "journal_mode", "WAL").unwrap();
+    ledger.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let mut serving = spawn(files, libc::SIG_DFL, SECRET_ENV);
+    let mut log = BufReader::new(serving.child.stdout.take().unwrap()).lines();
+    tokio::time::timeout(SETTLE, async {
+        while let Some(line) = log.next_line().await.unwrap() {
+            if line.contains("store opened") {
+                return;
+            }
+        }
+        panic!("the router ended before it opened its store");
+    })
+    .await
+    .unwrap();
+    // Read on to the end, so each line of the drain meets an open pipe.
+    tokio::spawn(async move { while let Ok(Some(_)) = log.next_line().await {} });
+    serving.signal(libc::SIGTERM);
+    ledger.execute_batch("ROLLBACK").unwrap();
     assert_eq!(serving.exit_code().await, Some(0));
 }
