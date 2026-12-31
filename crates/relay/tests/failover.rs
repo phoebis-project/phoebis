@@ -2701,6 +2701,61 @@ async fn a_dispatch_whose_refresh_lands_a_reauth_mark_reports_it_to_routing_at_o
     up.shutdown().await;
 }
 
+/// A refresh runs on where the request that started it leaves, so its refusal lands the reauth mark with nobody to
+/// report it. The next request that meets the refusal in the credential cache reports the mark, and the account leaves
+/// the selection.
+#[tokio::test]
+async fn a_refusal_whose_caller_left_takes_the_account_out_at_the_next_request() {
+    let up = FakeUpstream::start(vec![
+        Rule {
+            path_prefix: "/v1/messages".into(),
+            respond: expired(),
+        },
+        Rule {
+            path_prefix: "/v1/oauth/token".into(),
+            respond: Respond::Gated(Box::new(invalid_grant())),
+        },
+    ])
+    .await;
+    up.set_rule_after(1, "/v1/messages", json_200());
+    let h = two_accounts(&up).await;
+    let left = spawned(&h, request_for(KEY, "claude-sonnet-4-5", "s1"));
+    wait_for(Duration::from_secs(5), || {
+        (token_posts(&up) == 1).then_some(())
+    })
+    .await;
+    left.abort();
+    assert!(left.await.unwrap_err().is_cancelled());
+    up.release();
+    wait_for(Duration::from_secs(5), || {
+        (h.store.account("a").unwrap().unwrap().state == AccountState::ReauthRequired).then_some(())
+    })
+    .await;
+    assert_eq!(
+        h.router.snapshot().account("a").unwrap().state,
+        AccountState::Ready,
+        "nobody reported the mark"
+    );
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s2"))
+        .await
+        .unwrap();
+    assert_eq!(
+        (resp.status().as_u16(), outcome(&resp).account_id.as_str()),
+        (200, "b"),
+        "the next request fails over to b"
+    );
+    resp.into_body().collect().await.unwrap();
+    wait_for(Duration::from_secs(5), || {
+        (h.router.snapshot().account("a").unwrap().state == AccountState::ReauthRequired)
+            .then_some(())
+    })
+    .await;
+    up.shutdown().await;
+}
+
 #[tokio::test]
 async fn six_accounts_with_lost_refresh_answers_hold_once_and_answer_within_the_deadline() {
     const D: &str = "sk-ant-oat01-DDDD";

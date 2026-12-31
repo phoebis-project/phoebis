@@ -73,8 +73,8 @@ impl Clone for AccessToken {
     }
 }
 
-/// A `reauth_required` mark an acquisition landed, for the caller to report: the state, its cause and the three
-/// generations the fenced write carried, as the relay reports its own mark.
+/// A `reauth_required` mark that a failed acquisition or a usage 401 answers, for the caller to report: the state, its
+/// cause and the three generations that fence its write, as the relay reports its own mark.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LandedMark {
     pub account_id: String,
@@ -94,9 +94,10 @@ pub enum AcquireError {
     #[error("account is quarantined after a refresh of unknown outcome")]
     Quarantined,
     /// Carries the mark when this acquisition's refresh landed it, on the caller's own sign-in or on the one that
-    /// replaced it. The mark names the sign-in that it landed on, which is the row that the report marks. The store
-    /// holds the mark from then on, but the routing snapshot only learns of it from a report, so the caller that got
-    /// the mark sends it.
+    /// replaced it. An acquisition that meets the cache's refusal of the marked lineage carries the mark too, whoever
+    /// landed it. The mark names the sign-in that it landed on, which is the row that the report marks. The store
+    /// holds the mark from then on, but the routing snapshot only learns of it from a report, and the caller whose
+    /// refresh landed it may have left, so each caller that gets the mark sends it.
     #[error("account has to be paired again")]
     ReauthRequired(Option<LandedMark>),
     /// The stored account is of another sign-in than the row the caller holds, so the call hands back nothing of the
@@ -116,7 +117,7 @@ pub enum AcquireError {
 }
 
 impl AcquireError {
-    /// The mark this acquisition landed, for the caller to report.
+    /// The mark this acquisition landed or met, for the caller to report.
     pub fn landed_mark(&self) -> Option<&LandedMark> {
         match self {
             AcquireError::ReauthRequired(mark) => mark.as_ref(),
@@ -315,18 +316,23 @@ struct CacheSlot {
     epoch: u64,
     /// The bundle the account's acquisitions answer from while its lineage holds, so a leg pays no registry read.
     entry: Option<BundleEntry>,
-    /// The lineage whose refresh the token endpoint refused for good. The mark is the store's alone until the next
-    /// reload, while the rows the legs carry still read `ready`, and the bundle stored under the lineage is the one
-    /// the mark is about: a miss on it is refused rather than read. A credential committed past it, by a pairing or a
-    /// disconnect, ends the refusal.
-    refused: Option<Refused>,
+    /// The lineage whose refresh the token endpoint refused for good, with the cause of its mark, so that a miss
+    /// answers the mark for its caller to report. The mark is the store's alone until the next reload, while the rows
+    /// the legs carry still read `ready`, and the bundle stored under the lineage is the one the mark is about: a miss
+    /// on it is refused rather than read. A credential committed past it, by a pairing or a disconnect, ends the
+    /// refusal.
+    refused: Option<(Refused, StateCause)>,
 }
 
 impl CacheSlot {
-    /// Whether a miss for the row answers the recorded refusal: the row is the refused holder and slot, and the
+    /// The recorded refusal where a miss for the row answers it: the row is the refused holder and slot, and the
     /// caller expects no generation past the refused one, which only a pairing committed since could have produced.
-    fn refuses(&self, account: &AccountRow, expected: Option<u64>) -> bool {
-        self.refused.is_some_and(|refused| {
+    fn refuses(
+        &self,
+        account: &AccountRow,
+        expected: Option<u64>,
+    ) -> Option<(Refused, StateCause)> {
+        self.refused.filter(|(refused, _)| {
             refused.of_row(account)
                 && expected.is_none_or(|expected| expected <= refused.credential_generation)
         })
@@ -343,8 +349,8 @@ impl CacheSlot {
 enum Lookup {
     Hit(Arc<CredentialBundle>),
     Miss,
-    /// A miss on a lineage a re-authentication mark refused.
-    Refused,
+    /// A miss on a lineage a re-authentication mark refused, with that mark.
+    Refused(LandedMark),
 }
 
 /// The answer of `remember`, whose doc says what each value means.
@@ -448,8 +454,8 @@ impl CredentialManager {
                 // sign-in started answers it, and so does a job that finds the stored credential under another sign-in
                 // when it publishes.
                 Err((AcquireError::Stale, _)) => {}
-                // A landed mark stands in the store whichever sign-in it names, and the routing learns of it from this
-                // call's report alone, so no pass drops it.
+                // A landed mark stands in the store whichever sign-in it names, and the routing learns of it from a
+                // report alone, so no pass drops it.
                 Err((failure @ AcquireError::ReauthRequired(Some(_)), _)) => break Err(failure),
                 Ok(AccessToken { sign_in: named, .. }) | Err((_, Some(named))) if named != own => {
                     if replaced {
@@ -518,7 +524,8 @@ impl CredentialManager {
     /// is the one a refresh just committed, valid to its expiry, so a leg that still carries the pre-mark row would be
     /// handed it again from the cache or the store until the relay's report reaches the snapshot. A credential
     /// committed past `credential_generation`, by a pairing, ends the refusal, and one committed while the replay was
-    /// upstream supersedes it: the slot's newer bundle or refusal stays as it is.
+    /// upstream supersedes it: the slot's newer bundle or refusal stays as it is. The refusal's cause is the word of
+    /// the relay's report, since a leg that meets the refusal can report the mark ahead of it.
     pub async fn refuse_rejected(&self, account: &AccountRow, credential_generation: u64) {
         // Read ahead of the hop to the store, so an invalidation that lands during it supersedes the refusal as well.
         let epoch = self.inner.epoch(&account.id);
@@ -538,6 +545,7 @@ impl CredentialManager {
             self.inner.refuse(
                 &account.id,
                 Refused::of(account, credential_generation),
+                StateCause::AuthFailed,
                 Some(epoch),
             );
         }
@@ -785,7 +793,7 @@ impl Inner {
             let (epoch, found) = self.lookup(account, expected);
             match found {
                 Lookup::Hit(bundle) => return Ok(bundle),
-                Lookup::Refused => return Err(AcquireError::ReauthRequired(None)),
+                Lookup::Refused(mark) => return Err(AcquireError::ReauthRequired(Some(mark))),
                 Lookup::Miss => {}
             }
             let id = account.id.clone();
@@ -804,7 +812,7 @@ impl Inner {
             if retried {
                 return match self.lookup(account, expected).1 {
                     Lookup::Hit(bundle) => Ok(bundle),
-                    Lookup::Refused => Err(AcquireError::ReauthRequired(None)),
+                    Lookup::Refused(mark) => Err(AcquireError::ReauthRequired(Some(mark))),
                     Lookup::Miss => Err(AcquireError::Unavailable(
                         "the credential changed while it was read".into(),
                     )),
@@ -830,10 +838,12 @@ impl Inner {
                         .is_none_or(|expected| entry.lineage.credential_generation >= expected)
             })
             .map(|entry| entry.bundle.clone());
-        let found = match hit {
-            Some(bundle) => Lookup::Hit(bundle),
-            None if slot.refuses(account, expected) => Lookup::Refused,
-            None => Lookup::Miss,
+        let found = match (hit, slot.refuses(account, expected)) {
+            (Some(bundle), _) => Lookup::Hit(bundle),
+            (None, Some((lineage, cause))) => {
+                Lookup::Refused(reauth_mark(&account.id, lineage, cause))
+            }
+            (None, None) => Lookup::Miss,
         };
         (slot.epoch, found)
     }
@@ -871,7 +881,7 @@ impl Inner {
             return Remembered::AnotherSignIn;
         }
         let lineage = Refused::of(account, bundle.generation);
-        if let Some(refused) = slot.refused.filter(|refused| refused.of_row(account)) {
+        if let Some((refused, _)) = slot.refused.filter(|(refused, _)| refused.of_row(account)) {
             if lineage.credential_generation <= refused.credential_generation {
                 return Remembered::NotServed;
             }
@@ -905,7 +915,9 @@ impl Inner {
         }
         match self.lookup(account, None).1 {
             Lookup::Hit(current) => Ok(access_token(account, &current)),
-            Lookup::Refused => Err(RefreshFailure::ReauthRequired(None)),
+            // Without its mark: a refusal recorded under a running refresh is a usage 401's or a refused replay's,
+            // which the poll and the relay report themselves.
+            Lookup::Refused(_) => Err(RefreshFailure::ReauthRequired(None)),
             Lookup::Miss => Err(RefreshFailure::Unavailable(
                 "the credential changed while it was refreshed".into(),
             )),
@@ -1335,28 +1347,33 @@ impl Inner {
         if !landed {
             return None;
         }
-        self.refuse(account_id, fence, None);
-        Some(LandedMark {
-            account_id: account_id.to_string(),
-            state: AccountState::ReauthRequired,
-            cause,
-            incarnation: fence.incarnation,
-            lifecycle_generation: fence.lifecycle_generation,
-            credential_generation: fence.credential_generation,
-        })
+        self.refuse(account_id, fence, cause, None);
+        Some(reauth_mark(account_id, fence, cause))
     }
 
-    /// Drops the account's cached bundle and refuses `lineage`, so a miss on it answers the refusal rather than reading
-    /// the refused bundle back from the store. With `since`, the epoch a caller read before its own store read, an
-    /// invalidation that moved the epoch meanwhile leaves the slot as it is.
-    fn refuse(&self, account_id: &str, lineage: Refused, since: Option<u64>) {
+    /// Drops the account's cached bundle and refuses `lineage` under the mark's `cause`, so a miss on it answers the
+    /// refusal rather than reading the refused bundle back from the store. With `since`, the epoch a caller read before
+    /// its own store read, an invalidation that moved the epoch meanwhile leaves the slot as it is.
+    fn refuse(&self, account_id: &str, lineage: Refused, cause: StateCause, since: Option<u64>) {
         let mut bundles = self.bundles.lock().expect(LOCK_POISONED);
         let slot = bundles.entry(account_id.to_string()).or_default();
         if since.is_some_and(|epoch| epoch != slot.epoch) {
             return;
         }
         slot.outrun();
-        slot.refused = Some(lineage);
+        slot.refused = Some((lineage, cause));
+    }
+}
+
+/// The re-authentication mark of `account_id` for the credential that `lineage` names.
+fn reauth_mark(account_id: &str, lineage: Refused, cause: StateCause) -> LandedMark {
+    LandedMark {
+        account_id: account_id.to_string(),
+        state: AccountState::ReauthRequired,
+        cause,
+        incarnation: lineage.incarnation,
+        lifecycle_generation: lineage.lifecycle_generation,
+        credential_generation: lineage.credential_generation,
     }
 }
 
@@ -1848,7 +1865,7 @@ mod tests {
         let epoch = {
             let mut bundles = manager.inner.bundles.lock().unwrap();
             let slot = bundles.entry("a".into()).or_default();
-            slot.refused = Some(refused);
+            slot.refused = Some((refused, StateCause::RefreshFailed));
             slot.epoch
         };
         let bundle = Arc::new(store.credentials("a").unwrap().unwrap());

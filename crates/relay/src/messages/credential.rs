@@ -184,8 +184,8 @@ impl Relay {
     }
 }
 
-/// Reports the mark a failed acquisition's refresh landed on the account, and answers whether one had landed. The
-/// manager's store write starts no reload, so the mark reaches the routing through this report.
+/// Reports the mark that a failed acquisition carries, and answers whether it carried one. The manager's store write
+/// starts no reload, so the mark reaches the routing through this report.
 pub(crate) async fn report_landed(router: &RouterHandle, error: &AcquireError) -> bool {
     let Some(mark) = error.landed_mark() else {
         return false;
@@ -197,7 +197,7 @@ pub(crate) async fn report_landed(router: &RouterHandle, error: &AcquireError) -
 /// Why a selected account produced nothing to dispatch with. No answer reaches the caller: the account is
 /// already in `attempted`, so each sends the loop back to select without a wire submission.
 pub(super) enum NoCredential {
-    /// The acquisition's refresh landed the account's `reauth_required` mark, which is already reported.
+    /// The acquisition answered the account's `reauth_required` mark, which is already reported.
     Marked,
     /// The account row moved between the selection and the acquisition.
     Stale,

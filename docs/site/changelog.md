@@ -41,6 +41,10 @@ the first release, 0.1.0.
   `phoebis_pricing_unknown_model_total` and `pricing_unknown_models` of `GET /admin/system` count a request once where
   the price entry in force lacks its own model or the model of an advisor's turn with a token, where those releases look
   at the request's own model alone.
+- An account whose refresh token the token endpoint refused leaves the selection at the next request that selects it,
+  also where the client that started the refresh had left
+  ([Cooldowns and failover](routing.md#cooldowns-and-failover)). The releases up to 0.5.6 try such an account first for
+  each new session, ahead of the failover to another one, until another write of the registry.
 
 ## 0.5.6
 
