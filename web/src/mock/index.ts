@@ -5,8 +5,8 @@ import { decodeStreamCut } from '@/api/decode';
 import { clientLeft } from '@/api/fold';
 import { ApiError, catalogUnion, NO_ANSWER, noteBuild, slug } from '@/api/http';
 import type {
-  Account, AccountCatalog, AccountInput, AccountRollup, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, DecisionRecord, FeatureAccountIds, FeatureCall, FeatureCallPage, FeatureCallQuery, FeatureWord, KeepaliveOverview, KeyFeatureAccount, KeyModels, LimitResetsRead, MemberEligibility,
-  ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, PoolMember, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestEvent, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
+  Account, AccountCatalog, AccountInput, AccountRollup, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, DecisionRecord, FeatureAccountIds, FeatureCall, FeatureCallPage, FeatureCallQuery, FeatureWord, KeepaliveOverview, KeyFeatureAccount, KeyModels, LimitResetsRead,
+  ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestEvent, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
   Subscription,
 } from '@/api/types';
 import type { Guardrail, GuardrailAttachment, GuardrailCounts, GuardrailRef, GuardrailTestResult } from '@/api/types';
@@ -29,7 +29,7 @@ import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpirin
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf, warmPinOn } from './operations';
-import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type Funding, type KeyRow, type PoolRow, type ServedFigures } from './pools';
+import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type Funding, type KeyRow, type MemberSeed, type PoolSeed } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
@@ -474,16 +474,16 @@ const reportsPlan = (a: Pick<Account, 'subscription'>): boolean => a.subscriptio
  */
 const holdsReading = (a: Account): boolean => readWindows(a).length > 0 || ledger().quotaHistory.some((h) => h.accountId === a.id && h.samples.length > 0);
 
-/** A member as the mock stores it. Each answer reads its pins and its figures afresh. */
-type StoredMember = Omit<PoolMember, 'activePins' | keyof ServedFigures>;
-
 /**
- * A written member as the mock stores it: the kind read off the account, and no spend, since the mock keeps no ledger
- * to price one from. A member sent without a budget field has no budget over that period.
+ * A written member as the mock stores it over `stored`, the pool's member of the account ahead of the write. It keeps
+ * the stored spend of each period that the write budgets, as the router keeps a report while its member carries a
+ * budget over the period. A new member and a budget over a new period read no spend, since the mock holds no ledger to
+ * price one from. A member sent without a budget field has no budget over that period.
  */
-const writtenMember = (m: PoolInput['members'][number], account: Account | undefined, eligible: (member: Omit<StoredMember, 'eligible'>) => MemberEligibility): StoredMember => {
-  const member = { accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd ?? null, budgetMonthlyUsd: m.budgetMonthlyUsd ?? null, budgetUntil: null, kind: account?.kind ?? 'oauth', priority: m.priority, spends: [] };
-  return { ...member, eligible: eligible(member) };
+const writtenMember = (m: PoolInput['members'][number], stored?: MemberSeed): MemberSeed => {
+  const [budgetDailyUsd, budgetMonthlyUsd] = [m.budgetDailyUsd ?? null, m.budgetMonthlyUsd ?? null];
+  const spends = stored?.spends.filter((s) => (s.period === 'day' ? budgetDailyUsd : budgetMonthlyUsd) !== null) ?? [];
+  return { accountId: m.accountId, budgetDailyUsd, budgetMonthlyUsd, priority: m.priority, spends };
 };
 
 /**
@@ -625,8 +625,6 @@ function dropsAfterReset(a: Account, after: Pick<Account, 'fableWindow' | 'windo
   });
 }
 
-type StoredPool = PoolRow<StoredMember>;
-
 export class MockApi implements Api {
   private accounts = ACCOUNTS.map((a) => ({ ...a }));
   /** The incarnation each deleted id reached, which its next account starts above. */
@@ -651,16 +649,8 @@ export class MockApi implements Api {
   private pairings = new Map<string, { accountId: string; label?: string; state: string }>();
   /** Set by the first replay, which lands the story's parked records. */
   private parkedLanded = false;
-  // The route reads every member's kind and verdict afresh on each answer; the story's are read once, at load.
-  private pools: StoredPool[] = POOLS.map((p) => ({
-    ...p,
-    // Every pool of the story is its id's first.
-    revision: stampToken(1, p.updatedAt),
-    members: p.members.map((m) => {
-      const account = this.accounts.find((a) => a.id === m.accountId);
-      return { ...m, budgetUntil: budgetUntilOf(m, Date.now()), eligible: eligibilityOf(account, p.overagePolicy, m, Date.now()), kind: account?.kind ?? 'oauth' };
-    }),
-  }));
+  // Every pool of the story is its id's first.
+  private pools: PoolSeed[] = POOLS.map((p) => ({ ...p, revision: stampToken(1, p.updatedAt) }));
   /** The story's limit reset blocks, each use's answer folded in as the router's store folds it. */
   private resetBlocks: Record<string, MockBlock> = { ...RESET_BLOCKS };
   private secretRng = createRng(MOCK_SEED);
@@ -755,12 +745,14 @@ export class MockApi implements Api {
   }
 
   /**
-   * The pool as the route answers it, with its keys listed from the key registry at the time of the read, its members by
-   * priority and then account id, each member's figures worked out off its account's row as it stands and the pins under
-   * the pool's keys, and its warnings the route's checks on the saved settings and the largest cohort among those pins.
-   * The figures are read at `NOW`, the instant at which the sessions route reads a pin's runway.
+   * The pool as the route answers it, with its keys listed from the key registry at the read, its members by priority
+   * and then account id, each member's kind, verdict and figures worked out off its account's row as it stands and the
+   * pins under the pool's keys, its status folded from the verdicts, and its warnings the route's checks on the saved
+   * settings and the largest cohort among those pins. The verdicts and the figures are read at `NOW`, the instant at
+   * which the sessions route reads a pin's runway, so a cooldown that the accounts route lists holds its member here
+   * however late the read is.
    */
-  private poolView(p: StoredPool): Pool {
+  private poolView(p: PoolSeed): Pool {
     const keys = this.keys.filter((k) => k.poolId === p.id).sort(byName).map((k) => ({ enabled: k.enabled, id: k.id, label: k.name, prefix: k.prefix }));
     const ids = keyIdsOf(this.keys, p.id);
     const cohort = largestCohort(ids);
@@ -768,12 +760,15 @@ export class MockApi implements Api {
     // A member's pins are read under the keys the pool holds at the read, as its figure is, so a key that moved here
     // counts its pins on the member cells too.
     const members = p.members.map((m) => {
+      const account = this.accounts.find((a) => a.id === m.accountId);
       const activePins = memberPins(ids, m.accountId);
       const pins = { keyed: activePins > 0, regime: burnRegimeOf(ids, m.accountId), warm };
-      return { ...m, activePins, ...servedFigures(this.accounts.find((a) => a.id === m.accountId), NOW, p, pins) };
+      return { ...m, activePins, budgetUntil: budgetUntilOf(m, NOW), eligible: eligibilityOf(account, p.overagePolicy, m, NOW), kind: account?.kind ?? 'oauth', ...servedFigures(account, NOW, p, pins) };
     }).sort((a, b) => a.priority - b.priority || byteOrder(a.accountId, b.accountId));
-    // The route answers `exhausted` for an enabled pool with no member, whatever status the pool was saved with.
-    return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), keys, members, status: p.status !== 'disabled' && p.members.length === 0 ? 'exhausted' : p.status, warnings: poolWarnings(p, cohort) };
+    const eligible = members.filter((m) => m.eligible === 'eligible').length;
+    // An enabled pool with no member has none eligible, so it reads exhausted as the route answers it.
+    const status = p.status === 'disabled' ? 'disabled' : eligible === 0 ? 'exhausted' : eligible < members.length ? 'degraded' : 'active';
+    return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), keys, members, status, warnings: poolWarnings(p, cohort) };
   }
 
   /**
@@ -969,7 +964,7 @@ export class MockApi implements Api {
         ).flatMap(([budgetPeriod, budgetUsd]) => {
           if (budgetUsd === null) return [];
           const spend = m.spends.find((s) => s.period === budgetPeriod);
-          return [{ accountId: m.accountId, budgetPeriod, budgetUsd, kind: m.kind, periodEnd: spend?.periodEnd ?? null, poolId: p.id, spentUsd: spend?.spentUsd ?? null }];
+          return [{ accountId: m.accountId, budgetPeriod, budgetUsd, kind: this.accounts.find((a) => a.id === m.accountId)?.kind ?? 'oauth', periodEnd: spend?.periodEnd ?? null, poolId: p.id, spentUsd: spend?.spentUsd ?? null }];
         }),
       ),
     );
@@ -1175,7 +1170,7 @@ export class MockApi implements Api {
     if (unselectable) throw unselectable;
     const held = heldElsewhere(input.members, this.pools, id);
     if (held) throw new ApiError(409, held, null);
-    const pool: StoredPool = {
+    const pool: PoolSeed = {
       ...POOL_SAMPLE,
       ...input,
       ...UNTIL_DRAWN,
@@ -1184,10 +1179,7 @@ export class MockApi implements Api {
       id,
       // From the members' fundings, as the router composes them, and nothing for a pool with no member.
       keepaliveResolved: this.resolvedOf(input),
-      members: input.members.map((m) => {
-        const account = this.accounts.find((a) => a.id === m.accountId);
-        return writtenMember(m, account, (member) => eligibilityOf(account, input.overagePolicy, member, Date.now()));
-      }),
+      members: input.members.map((m) => writtenMember(m)),
       // The route starts a pool with no list when the body leaves it out, whatever the sample row holds.
       modelRules: input.modelRules ?? [],
       movesPerHour: {},
@@ -1904,21 +1896,14 @@ export class MockApi implements Api {
     if (held) return Promise.reject(new ApiError(409, held, null));
     const missing = guardrailIds?.find((g) => !this.guardrails.some((x) => x.id === g));
     if (missing !== undefined) return Promise.reject(new ApiError(404, `guardrail ${missing} not found`, null));
-    const verdict = new Map(current.members.map((m) => [m.accountId, m.eligible]));
-    const next: StoredPool = {
+    const next: PoolSeed = {
       ...current,
       ...fields,
       // A word the body leaves out keeps its stored account, as the route keeps it, and a member change moves none.
       featureAccounts: { ...current.featureAccounts, ...fields.featureAccounts },
       // From the saved members' fundings, as the router composes them on every save.
       keepaliveResolved: this.resolvedOf(input),
-      // Eligibility is the router's reading of live cooldowns and overages, not something a save can set. A save
-      // does rewrite the budget, and a write answers no spend here, so a budget verdict is read again.
-      members: input.members.map((m) => {
-        const account = this.accounts.find((a) => a.id === m.accountId);
-        const kept = verdict.get(m.accountId) ?? 'eligible';
-        return writtenMember(m, account, (member) => (kept === 'budget' ? eligibilityOf(account, input.overagePolicy, member, Date.now()) : kept));
-      }),
+      members: input.members.map((m) => writtenMember(m, current.members.find((x) => x.accountId === m.accountId))),
       ...restamp(current),
     };
     this.pools = this.pools.map((p, i) => (i === idx ? next : p));

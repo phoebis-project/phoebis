@@ -9753,9 +9753,9 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   const card = [...m.container.querySelectorAll('.pool')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'jobs');
   results.push({
     name: '/pools an idle window left in a block whose warming is off is not sent and holds nothing',
-    // The dialog offers active and disabled alone, so the save turns the exhausted pool active, and the write clears
-    // the spend that held its member: the sentence reads what the save left.
-    ok: heldWhileOn && freedWhenOff && !(open?.textContent ?? '').includes('Edit pool jobs') && card?.querySelector('.pool__status')?.textContent?.replace(/\s+/g, ' ').trim() === 'Active: Research workspace takes every fresh session.',
+    // The save keeps the day's spend beside the budget it keeps, so the pool's one member stays at its budget and the
+    // sentence reads the pool exhausted still.
+    ok: heldWhileOn && freedWhenOff && !(open?.textContent ?? '').includes('Edit pool jobs') && card?.querySelector('.pool__status')?.textContent?.replace(/\s+/g, ' ').trim().startsWith("Exhausted: no member can take a request until Research workspace's daily budget resets at ") === true,
     missing: [String(heldWhileOn), String(freedWhenOff), open?.querySelector('.callout--critical')?.textContent ?? 'no callout', card?.querySelector('.pool__status')?.textContent ?? 'no jobs card'],
   });
   if ((open?.textContent ?? '').includes('Edit pool jobs')) {

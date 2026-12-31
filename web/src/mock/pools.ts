@@ -14,11 +14,11 @@ import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, HOUR, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay, startOfHour } from './time';
 
 /**
- * A member as the story seeds it. The mock reads its kind, its eligibility, its burn, its Fable line, the line that
- * closes it, its Pace score, its factor, its speed and the list of its fit and its runway under each regime off the
- * account, as the route does, and its pins off the recipes once they are drawn.
+ * A member as the story seeds it and the mock stores it. The mock reads its kind, its eligibility, its burn, its Fable
+ * line, the line that closes it, its Pace score, its factor, its speed and the list of its fit and its runway under
+ * each regime off the account, as the route does, and its pins off the recipes once they are drawn.
  */
-type MemberSeed = Omit<PoolMember, 'activePins' | 'budgetUntil' | 'eligible' | 'kind' | keyof ServedFigures>;
+export type MemberSeed = Omit<PoolMember, 'activePins' | 'budgetUntil' | 'eligible' | 'kind' | keyof ServedFigures>;
 
 /** The worst live bucket of each API-key account, which the router reads as its room. */
 export const WORST_BUCKET: Readonly<Record<string, number>> = { annex: 0.02, overflow: 0.04, research: 0.1 };
@@ -210,13 +210,12 @@ export const eligibilityOf = (a: Account | undefined, policy: PoolInput['overage
   return 'eligible';
 };
 /**
- * A pool as the story seeds it and the mock stores it, over its kind of member. The route lists a pool's keys from the
- * key registry, so the story seeds none on the pool itself. Its pins are its members' sum, which the pool view reads,
- * so the seed holds no figure of its own. Its guardrails are the attachments' and its warnings the route's checks on
- * its settings, both of which the pool view reads as the route does.
+ * A pool as the story seeds it and the mock stores it. The route lists a pool's keys from the key registry, so the
+ * story seeds none on the pool itself. Its pins are its members' sum, which the pool view reads, so the seed holds no
+ * figure of its own. Its guardrails are the attachments' and its warnings the route's checks on its settings, both of
+ * which the pool view reads as the route does.
  */
-export type PoolRow<M> = Omit<Pool, 'activePins' | 'guardrails' | 'keys' | 'members' | 'warnings'> & { members: M[] };
-export type PoolSeed = PoolRow<MemberSeed>;
+export type PoolSeed = Omit<Pool, 'activePins' | 'guardrails' | 'keys' | 'members' | 'warnings'> & { members: MemberSeed[] };
 
 const unbudgeted = (accountId: string, priority: number): MemberSeed => ({ accountId, budgetDailyUsd: null, budgetMonthlyUsd: null, priority, spends: [] });
 

@@ -125,7 +125,7 @@ test('a new pool reads each member the way the pool route does', async () => {
   });
   // Two members, one half of the ended term each, since the sunset seed holds both halves at once.
   await api.updateAccount('sunset', { canceled: false, subscriptionEndsAt: null });
-  await api.updateAccount('reserve', { canceled: true, subscriptionEndsAt: new Date(Date.now() - 60_000).toISOString() });
+  await api.updateAccount('reserve', { canceled: true, subscriptionEndsAt: new Date(d.NOW - 60_000).toISOString() });
   const ended = await verdicts('ended', 'never');
   assert.equal(ended.sunset, 'subscription_ended', 'the flagged half alone: a plan-ended account with its cancel cleared reads its subscription ended');
   assert.equal(ended.reserve, 'subscription_ended', 'the canceled half alone: an unflagged account canceled past its saved end reads its subscription ended');
@@ -166,7 +166,7 @@ test('a pool write round-trips the pin and placement fields and the members\' bu
   for (const pool of [saved, stored]) {
     assert.deepEqual([pool.affinityMode, pool.minSharedPrefixTokens, pool.sessionPlacement, pool.subagentPlacement], ['always', 30_000, 'by_strategy', 'with_main']);
     const member = pool.members.find((m) => m.accountId === 'overflow');
-    assert.deepEqual([member.budgetDailyUsd, member.budgetMonthlyUsd, member.kind, member.spends, member.budgetUntil], [7.5, null, 'api_key', [], null], 'the mock keeps no ledger, so a write answers no spend');
+    assert.deepEqual([member.budgetDailyUsd, member.budgetMonthlyUsd, member.kind, member.spends.map((s) => [s.period, s.spentUsd]), member.budgetUntil], [7.5, null, 'api_key', [['day', 1.1]], null], "the day's spend stands beside its budget, and the month's leaves with its own");
   }
   assert.deepEqual(poolInputOf(stored).members, edit.members, 'the members read back as they were written');
   // An account belongs to one pool, so all lets its members go before a new pool takes them, and that pool leaves
@@ -181,6 +181,14 @@ test('a pool write round-trips the pin and placement fields and the members\' bu
   await api.deletePool(created.id);
   const bare = await api.createPool({ ...edit, members: [{ accountId: 'overflow', priority: 0 }], name: 'bare' });
   assert.deepEqual([bare.members[0].budgetDailyUsd, bare.members[0].budgetMonthlyUsd], [null, null], 'a member written without a budget field has no budget over that period');
+});
+
+test('a paused member reads unavailable in its pool with no pool saved', async () => {
+  const api = await signedIn();
+  const primary = async () => (await api.listPools()).find((p) => p.id === 'all').members.find((m) => m.accountId === 'primary').eligible;
+  assert.equal(await primary(), 'eligible');
+  await api.pauseAccount('primary');
+  assert.equal(await primary(), 'unavailable');
 });
 
 test('a pool save reads the resolved figures off the saved members, so a member of another kind moves them', async () => {
@@ -256,9 +264,8 @@ test('the story reads a member at its budget as the route does, and a member hal
     [half.spends.map((s) => [s.period, s.spentUsd]), half.budgetDailyUsd, half.budgetMonthlyUsd, half.budgetUntil, half.eligible],
     [[['day', 1.1], ['month', 25]], 5, 50, null, 'unavailable'],
   );
-  // The mock reads each member's verdict once, from the story's accounts as it is built, so the flag is cleared and
-  // the operator's pause lifted on the story's account before a second mock reads it, and both are restored for the
-  // cases after this one.
+  // A mock copies the story's accounts as it is built, so the flag is cleared and the operator's pause lifted on the
+  // story's account before a second mock reads it, and both are restored for the cases after this one.
   const seed = d.ACCOUNTS.find((a) => a.id === 'overflow');
   const [flagged, paused] = [seed.status, seed.routingEnabled];
   seed.status = 'ready';
