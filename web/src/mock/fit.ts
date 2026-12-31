@@ -61,10 +61,10 @@ export function openOn(
 export const LADDER = ['fits', 'rewrite_only', 'least_bad', 'ending', 'every'];
 
 /**
- * The rung a member's verdict stands on, a member read no fit for among the fitting ones. A `least_bad` or winding-down
- * member with no allowance left stands on the last rung alone.
+ * The rung a member's verdict stands on, a member read no fit for among the fitting ones. Each rung ahead of the last
+ * takes only a member that holds allowance, so one with none left stands on the last whatever its verdict.
  */
-export const rungOf = (verdict: string | null, holds: boolean): string => (verdict === null ? 'fits' : verdict === 'fits' || verdict === 'rewrite_only' || holds ? verdict : 'every');
+export const rungOf = (verdict: string | null, holds: boolean): string => (holds ? (verdict ?? 'fits') : 'every');
 
 /** How far under a line a reading keeps a close that a selection noted, the router's `SPENT_MARGIN`. */
 export const LINE_MARGIN = 0.02;

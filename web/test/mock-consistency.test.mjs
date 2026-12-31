@@ -2680,10 +2680,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
         counts.map((f) => [f.key, typeof f.value === 'number' ? f.value : 0]),
         `${id}: ${r.candidates.map((c) => `${c.accountId} ${c.partition}`).join(', ')}`,
       );
-      // A member read no fit for stands on the fitting rung, and a least-bad or winding-down one with no allowance on
-      // the last.
+      // A member read no fit for stands on the fitting rung, and one with no allowance on the last.
       const model = r.request.canonicalModel;
-      const rungOf = (c) => (c.fit === null ? 'fits' : ['fits', 'rewrite_only'].includes(c.fit) || !spentOn(c, model) ? c.fit : 'every');
+      const rungOf = (c) => (spentOn(c, model) ? 'every' : (c.fit ?? 'fits'));
       const ladder = w.facts.find((f) => f.key === 'ladder')?.value;
       const kept = keptOf(r);
       const destinations = new Set(moving(r) ? narrowedSetOf(r).map((x) => x.accountId) : []);

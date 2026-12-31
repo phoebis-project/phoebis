@@ -1358,8 +1358,8 @@ const freshFitOf = (spec: Spec, c: RecordCandidate, pool: PoolSeed): FitRead => 
 /**
  * The no-fit partition's reading of a placement's members, drawn or written by hand, as the engine reads it: every
  * member the spent and cap partitions left, or the whole set the cap holds for a slot, and none of the members they
- * dropped. A `least_bad` or winding-down member with no allowance left reads `spent` with no runway and no window. A
- * drawn hold reads its members' fits, since the engine's pick names the account it waits on.
+ * dropped. A member with no allowance left reads `spent` with no runway and no window. A drawn hold reads its members'
+ * fits, since the engine's pick names the account it waits on.
  */
 function readPlacementFits(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed): void {
   const r = spec.request;
@@ -1372,11 +1372,12 @@ function readPlacementFits(spec: Spec, candidates: RecordCandidate[], pool: Pool
   }
   for (const c of (free.length > 0 ? free : left).filter((x) => x.closed === null)) {
     const read = freshFitOf(spec, c, pool);
-    // The ladder refuses a `least_bad` or winding-down member with no allowance its rung, so its row reads `spent` with
-    // no runway toward the rung it was refused. A `least_bad` row states the runway to 1.0 and each other row the one
+    // Each rung ahead of the last takes only a member with allowance, so the row of one without it reads `spent` with
+    // no runway toward the rung it was refused. The verdict does not tell, since a usage-based seat whose spend reached
+    // its cap can read `fits` on its plan windows. A `least_bad` row states the runway to 1.0 and each other row the one
     // to the ceiling, each over the windows whose runway ends by their reset, where the rung ranks by every bounded
     // window.
-    const spent = (read.verdict === 'least_bad' || read.verdict === 'ending') && !holdsAllowance(c, r.canonicalModel);
+    const spent = !holdsAllowance(c, r.canonicalModel);
     const wall = read.verdict === 'least_bad';
     const row = spent ? undefined : wall ? read.wallShown : read.shown;
     c.fit = spent ? 'spent' : read.verdict;
@@ -1438,11 +1439,11 @@ function narrowed(set: RecordCandidate[], pool: PoolSeed, r: RequestLog, moving:
   if (underCap.length === 0 && left.length > 0) facts.push(fact('at_cap', 'held'));
   else narrow('at_cap', (c) => underCap.includes(c));
   // A move's destinations are the set its gate ordered, read with the moving pin already, so they stay as it left
-  // them. Every other landing walks the ladder: the fitting members, else the rewrite-only ones at the longest runway,
-  // else the least-bad ones holding allowance at the longest runway to 1.0, else the ones inside their wind-down
-  // holding allowance, else none, which falls through to the whole set. Each rung ranks by the runway over every
-  // bounded window that the member's fit read, which a row leaves out where the window passes its reset. A walk over
-  // no member takes no rung.
+  // them. Every other landing walks the ladder over the members holding allowance: the fitting ones, else the
+  // rewrite-only ones at the longest runway, else the least-bad ones at the longest runway to 1.0, else the ones inside
+  // their wind-down, else none, which falls through to the whole set. Each rung ranks by the runway over every bounded
+  // window that the member's fit read, which a row leaves out where the window passes its reset. A walk over no member
+  // takes no rung.
   if (moving) narrow('no_fit', () => true);
   else {
     const reached = left.length > 0;
