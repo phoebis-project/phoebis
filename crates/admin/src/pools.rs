@@ -20,6 +20,7 @@ use serde_json::Value;
 use utoipa::ToSchema;
 
 use crate::accounts::{check_slug, within, within_text_bound, ACTOR};
+use crate::analytics::RangeQuery;
 use crate::guardrails::{attachment_refusal, distinct_ids, AttachmentIndex, GuardrailRef};
 use crate::openapi::{
     chart_refusal, range_refusal, ErrorBody, RegistryUnavailable, RouterUnavailable, StorageFailure,
@@ -1709,21 +1710,13 @@ pub(crate) fn pool_json_from(context: &PoolContext, row: &PoolRow) -> Pool {
     }
 }
 
-/// `GET /admin/pools/{id}/traffic`'s query.
-#[derive(serde::Deserialize, utoipa::IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct TrafficQuery {
-    /// `1h`, `24h`, `7d`, `30d`, or `<from>,<to>` in Unix milliseconds spanning at most 400 days. Default `24h`.
-    pub range: Option<String>,
-}
-
 /// Read the pool's traffic buckets.
 #[utoipa::path(
     get,
     path = "/admin/pools/{id}/traffic",
     operation_id = "pool_traffic",
     tag = "Pools",
-    params(("id" = String, Path, description = "The pool's id"), TrafficQuery),
+    params(("id" = String, Path, description = "The pool's id"), RangeQuery),
     responses(
         (status = 200, description = "The buckets over the range.", body = PoolTraffic),
         (status = 400, description = concat!(range_refusal!(), "\n\n", chart_refusal!()), body = ErrorBody, example = json!({"error": "range is 1h, 24h, 7d, 30d, or <from>,<to> in Unix milliseconds"})),
@@ -1734,7 +1727,7 @@ pub(crate) struct TrafficQuery {
 pub(crate) async fn traffic(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-    AdminQuery(q): AdminQuery<TrafficQuery>,
+    AdminQuery(q): AdminQuery<RangeQuery>,
 ) -> Result<Response, Response> {
     let read = id.clone();
     on_store_answer(&state, move |state| pool(state, &read)).await?;

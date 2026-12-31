@@ -49,7 +49,7 @@ fn agent_list(value: Option<&str>) -> Result<Patterns, Response> {
     .map_err(|m| failure(StatusCode::BAD_REQUEST, m))
 }
 
-/// The filter members `RollupQuery`, `PlacementsQuery` and `RefusalCategoriesQuery` declare alike.
+/// The filter members `RollupQuery` and `RequestRowsQuery` declare alike.
 // Each query declares them itself, since a flattened struct hands its members over as text and would refuse
 // `include_probes=true`.
 struct FilterParams<'a> {
@@ -119,7 +119,8 @@ fn selection(state: &AdminState, q: &RollupQuery) -> Result<Selection, Response>
     Ok(((from, to), group_by, filter, live, now))
 }
 
-/// The query of `GET /admin/analytics/accounts` and `GET /admin/analytics/guardrails`.
+/// The query of `GET /admin/analytics/accounts`, `GET /admin/analytics/guardrails` and
+/// `GET /admin/pools/{id}/traffic`.
 #[derive(serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct RangeQuery {
@@ -161,17 +162,17 @@ pub(crate) struct RollupQuery {
     pub funding: Option<FundingFilter>,
 }
 
-/// `GET /admin/analytics/placements`'s query.
+/// The query of `GET /admin/analytics/placements` and `GET /admin/analytics/refusal_categories`.
 #[derive(serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-pub(crate) struct PlacementsQuery {
+pub(crate) struct RequestRowsQuery {
     /// `1h`, `24h`, `7d`, `30d`, or `<from>,<to>` in Unix milliseconds spanning at most 400 days. Default `24h`.
     pub range: Option<String>,
-    /// A comma-separated list.
+    /// A comma-separated list, read as the request log reads `keys`.
     pub keys: Option<String>,
     /// A comma-separated list.
     pub pools: Option<String>,
-    /// A comma-separated list.
+    /// A comma-separated list, matching the serving attempt's account as the request log does.
     pub accounts: Option<String>,
     /// A comma-separated list.
     pub models: Option<String>,
@@ -272,33 +273,6 @@ pub(crate) struct RewritesQuery {
 pub(crate) struct ReconciliationsQuery {
     /// A comma-separated list. Absent answers every account's windows.
     pub accounts: Option<String>,
-}
-
-/// `GET /admin/analytics/refusal_categories`' query.
-#[derive(serde::Deserialize, utoipa::IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct RefusalCategoriesQuery {
-    /// `1h`, `24h`, `7d`, `30d`, or `<from>,<to>` in Unix milliseconds spanning at most 400 days. Default `24h`.
-    pub range: Option<String>,
-    /// A comma-separated list, read as the request log reads `keys`.
-    pub keys: Option<String>,
-    /// A comma-separated list.
-    pub pools: Option<String>,
-    /// A comma-separated list, matching the serving attempt's account as the request log does.
-    pub accounts: Option<String>,
-    /// A comma-separated list.
-    pub models: Option<String>,
-    /// A comma-separated list.
-    pub kinds: Option<String>,
-    /// Newline-separated patterns over the agent's first product token, the grammar the Analytics tag describes.
-    pub user_agents: Option<String>,
-    /// Newline-separated patterns, held to the bound `/breakdown` holds them to (at most 32 patterns of at most 256
-    /// characters, a `400` past it) and grouping nothing here.
-    pub user_agent_groups: Option<String>,
-    /// Newline-separated patterns over the client class, the grammar the Analytics tag describes.
-    pub clients: Option<String>,
-    /// `true` or `false`.
-    pub include_probes: Option<bool>,
 }
 
 /// `GET /admin/analytics/unused_allowance`'s query.
@@ -608,7 +582,7 @@ pub(crate) struct PlacementRow {
     path = "/admin/analytics/placements",
     operation_id = "analytics_placements",
     tag = "Analytics",
-    params(PlacementsQuery),
+    params(RequestRowsQuery),
     responses(
         (status = 200, description = "The rows over the range.", body = Placements),
         (status = 400, description = concat!(range_refusal!(), "\n\n", patterns_refusal!()), body = ErrorBody, example = json!({"error": "range is 1h, 24h, 7d, 30d, or <from>,<to> in Unix milliseconds"})),
@@ -617,7 +591,7 @@ pub(crate) struct PlacementRow {
 )]
 pub(crate) async fn placements(
     State(state): State<Arc<AdminState>>,
-    AdminQuery(q): AdminQuery<PlacementsQuery>,
+    AdminQuery(q): AdminQuery<RequestRowsQuery>,
 ) -> Response {
     let (from, to) = match range_of(q.range.as_deref(), (state.clock)()) {
         Ok(r) => r,
@@ -1271,7 +1245,7 @@ pub(crate) struct RefusalCategoryRow {
     path = "/admin/analytics/refusal_categories",
     operation_id = "analytics_refusal_categories",
     tag = "Analytics",
-    params(RefusalCategoriesQuery),
+    params(RequestRowsQuery),
     responses(
         (status = 200, description = "The rows over the range.", body = RefusalCategories),
         (status = 400, description = concat!(range_refusal!(), "\n\n", patterns_refusal!()), body = ErrorBody, example = json!({"error": "range is 1h, 24h, 7d, 30d, or <from>,<to> in Unix milliseconds"})),
@@ -1280,7 +1254,7 @@ pub(crate) struct RefusalCategoryRow {
 )]
 pub(crate) async fn refusal_categories(
     State(state): State<Arc<AdminState>>,
-    AdminQuery(q): AdminQuery<RefusalCategoriesQuery>,
+    AdminQuery(q): AdminQuery<RequestRowsQuery>,
 ) -> Response {
     let (from, to) = match range_of(q.range.as_deref(), (state.clock)()) {
         Ok(r) => r,
