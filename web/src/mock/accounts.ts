@@ -201,7 +201,7 @@ const SEEDS = [
     // window, so Pace spreads its Fable room over fewer hours than secondary's untouched Fable week, and a Fable
     // request's pick keeps primary ahead of secondary as the morning's Fable conversation lands.
     fableWindow: win('7d_fable', 0.5, 1 * DAY + 6 * HOUR),
-    extraUsage: { credits: { limit: 5000, used: 1234 }, disabledReason: null, enabled: true, inUse: false },
+    extraUsage: { credits: { currency: 'USD', limit: 5000, used: 1234 }, disabledReason: null, enabled: true, inUse: false },
     fastLane: fastLane(1, 0.64, 12 * MINUTE),
     credential: {
       accessTokenExpiresAt: ahead(6 * HOUR + 22 * MINUTE),
@@ -416,7 +416,7 @@ const SEEDS = [
     windows: [win('5h', 0.18, -2 * DAY, 2 * DAY + 3 * HOUR, null), win('7d', 0.52, 2 * DAY, 2 * DAY + 3 * HOUR, null)],
     fableWindow: null,
     // Off since the provider stopped funding it, as the last clean poll read it.
-    extraUsage: { credits: { limit: 0, used: 0 }, disabledReason: 'Payment method declined on 02 Sep. Overage paused by the provider', enabled: false, inUse: false },
+    extraUsage: { credits: { currency: 'USD', limit: 0, used: 0 }, disabledReason: 'Payment method declined on 02 Sep. Overage paused by the provider', enabled: false, inUse: false },
     fastLane: null,
     credential: {
       accessTokenExpiresAt: ago(2 * DAY + 2 * HOUR),
@@ -535,7 +535,7 @@ const SEEDS = [
       resetsAt: iso(SPEND_RESET_ESTIMATE),
       utilization: 0.41,
     },
-    extraUsage: { credits: { limit: 250_000, used: 102_500 }, disabledReason: null, enabled: true, inUse: false },
+    extraUsage: { credits: { currency: 'USD', limit: 250_000, used: 102_500 }, disabledReason: null, enabled: true, inUse: false },
     overage: null,
     fastLane: null,
     credential: {
@@ -620,7 +620,7 @@ const SEEDS = [
       resetsAt: iso(SPEND_RESET_ESTIMATE),
       utilization: 1,
     },
-    extraUsage: { credits: { limit: 100_000, used: 100_000 }, disabledReason: null, enabled: true, inUse: false },
+    extraUsage: { credits: { currency: 'USD', limit: 100_000, used: 100_000 }, disabledReason: null, enabled: true, inUse: false },
     overage: null,
     fastLane: null,
     credential: {

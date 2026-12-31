@@ -101,9 +101,8 @@ export const fmtWeek = (share: number, week: WeekPosition): string => (share ===
 /** The short form for a cell: "0.11% Ultra week". */
 export const weekShort = (share: number, week: WeekPosition): string => `${fmtShare(share)} ${WEEK_LABEL[week]}`;
 export const fmtMs = (ms: number | null) => (ms === null ? '-' : ms >= 1000 ? `${(ms / 1000).toFixed(ms >= 10_000 ? 0 : 1)} s` : `${Math.round(ms)} ms`);
-export const fmtCredits = (credits: number, exponent = 2) => usd.format(credits / 10 ** exponent);
 const minorDecimal = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** A spend amount in minor units, printed in its own currency at its exponent, since a seat may be billed in any. */
+/** An amount in minor units, printed in its own currency at its exponent, since an account may be billed in any. */
 export const fmtMinor = (minor: number, currency: string, exponent: number) => {
   const amount = minor / 10 ** exponent;
   try {

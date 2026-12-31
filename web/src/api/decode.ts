@@ -92,7 +92,7 @@ function decodeSpend(v: unknown): Spend | null {
 function extraCredits(x: Rec): ExtraUsage['credits'] {
   const limit = numOrNull(x.monthly_limit);
   const used = numOrNull(x.used_credits);
-  return limit === null || used === null ? null : { limit, used };
+  return limit === null || used === null ? null : { currency: str(x.currency, 'USD'), limit, used };
 }
 
 /** The account's state and its flags folded onto the one badge the pages show. */

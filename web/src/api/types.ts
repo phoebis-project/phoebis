@@ -47,8 +47,11 @@ export interface RateLimitWindow {
 }
 
 export interface ExtraUsage {
-  /** The newest polled row's amounts, null while no polled row of the last day carries both. */
-  credits: { limit: number; used: number } | null;
+  /**
+   * The newest polled row's amounts in minor units, null while no polled row of the last day carries both. The route
+   * names no exponent for them, so the pages read them at an exponent of 2.
+   */
+  credits: { currency: string; limit: number; used: number } | null;
   /** Set when the provider stopped funding overage, e.g. a failed card. */
   disabledReason: string | null;
   enabled: boolean;

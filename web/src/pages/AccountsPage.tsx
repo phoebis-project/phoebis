@@ -26,7 +26,7 @@ import { ALLOWANCE_SUBTITLE, FREE_NOTE, allowanceFigure, allowanceSpan, allowanc
 import { hintPlan } from '@/lib/analytics';
 import { clock } from '@/lib/clock';
 import { ACCOUNTS_DIMENSIONS } from '@/lib/filterBar';
-import { fmtAbsolute, fmtCredits, fmtDate, fmtDated, fmtDayMonth, fmtDayShort, fmtDuration, fmtEndsIn, fmtInt, fmtRelative, messageOf, pct, plural, upperFirst } from '@/lib/format';
+import { fmtAbsolute, fmtDate, fmtDated, fmtDayMonth, fmtDayShort, fmtDuration, fmtEndsIn, fmtInt, fmtMinor, fmtRelative, messageOf, pct, plural, upperFirst } from '@/lib/format';
 import { accountPatchOf, advancesOwnToken, derivedId, endZoneLabel, FEATURE_LABEL, subscriptionEndFormOf, subscriptionEndRefusal, tickCanceled, type SubscriptionEndForm } from '@/lib/forms';
 import { useAsync, useHandOn, useLatest, useNow, useQueryFilters, type Loaded } from '@/lib/hooks';
 import { byWindow, meterGroups } from '@/lib/meter';
@@ -713,7 +713,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
                     {/* A reading a head wrote carries no amounts, which would read as $0.00 of $0.00. */}
                     {extra.credits !== null && (
                       <span className="num">
-                        {fmtCredits(extra.credits.used)} of {fmtCredits(extra.credits.limit)}
+                        {fmtMinor(extra.credits.used, extra.credits.currency, 2)} of {fmtMinor(extra.credits.limit, extra.credits.currency, 2)}
                       </span>
                     )}
                   </div>

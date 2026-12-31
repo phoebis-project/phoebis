@@ -15,7 +15,7 @@ import { IconChevronLeft, IconChevronRight, IconRefresh, IconReset, IconUser } f
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
 import { Badge, Button, EmptyState, ErrorState, Meter, MeterAbsent, Pill, Segmented, Skeleton } from '@/components/ui/primitives';
 import { QUOTA_CODEC, QUOTA_SORT_KEYS, sortDirOf, type QuotaAddress } from '@/lib/address';
-import { CELL_MIN_PX, cellsFit, fmtAbsolute, fmtCredits, fmtDayShort, fmtEndsIn, fmtMinor, fmtMinute, fmtPct, fmtRelative, fmtShortHour, fmtShortTime, formatIn, getTimeFormat, messageOf, noun, plural, upperFirst } from '@/lib/format';
+import { CELL_MIN_PX, cellsFit, fmtAbsolute, fmtDayShort, fmtEndsIn, fmtMinor, fmtMinute, fmtPct, fmtRelative, fmtShortHour, fmtShortTime, formatIn, getTimeFormat, messageOf, noun, plural, upperFirst } from '@/lib/format';
 import { useAsync, useHashSection, useMeasure, useNow, useQueryFilters } from '@/lib/hooks';
 import { STATE_WORD, STATUS_LABEL, STATUS_TONE, burnWords, canceledEndOf, endOf, extraUsageState, hasSpendReading, isExpired, isQuotaListed, leadOf, meterTone, noResetWord, onTimeline, paceWords, pollReading, projectionWords, remainingOf, remainingTimeShare, resetOf, shareLeft, slowedOf, soonestResetAt, spendLeftOf, spendResetTitle, stateWordTitle, timelineLanes, windowOf, windowStateOf, type ExtraUsageState, type SlowedDown } from '@/lib/quota';
 import { clearsWords, readsFull, resetChip, resetMarks } from '@/lib/resets';
@@ -168,7 +168,7 @@ function ExtraUsageLine({ extra }: { extra: ExtraUsage | null }) {
       <span className={`chip ${state === 'in_use' ? 'chip--serious' : 'qcard__extra-quiet'}`}>
         <span className="chip__label">Extra usage</span>
         {/* A reading a head wrote carries no amounts, which would read as $0.00 / $0.00. */}
-        {extra && extra.enabled && extra.credits !== null && `${fmtCredits(extra.credits.used)} / ${fmtCredits(extra.credits.limit)}`}
+        {extra && extra.enabled && extra.credits !== null && `${fmtMinor(extra.credits.used, extra.credits.currency, 2)} / ${fmtMinor(extra.credits.limit, extra.credits.currency, 2)}`}
         {state === 'in_use' ? <span className="chip__flag">{EXTRA_USAGE_WORD.in_use}</span> : <span>{EXTRA_USAGE_WORD[state]}</span>}
       </span>
       {reason && <span className="qcard__extra-reason ellipsis">{reason}</span>}

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 // zone, and `node --test` gives each file a process of its own.
 process.env.TZ = 'UTC';
 
-const { COUNT_AXIS, earlierHolderLabel, fmtAbsolute, fmtBytes, fmtCompactTick, fmtCredits, fmtDated, fmtDatedTime, fmtDayTick, fmtDuration, fmtEndsIn, fmtHours, fmtMiB, fmtMinor, fmtMinute, fmtShare, fmtShortTime, fmtTime, fmtUsd, fmtUsdTick, fmtWeek, forkLabel, formatIn, instant, parseKeyLifetime, pct, placementHit, sentences, setTimeFormat, shortModel, undatedModel, usdTickDigits, weekShort } = await import('./dist/api.js');
+const { COUNT_AXIS, earlierHolderLabel, fmtAbsolute, fmtBytes, fmtCompactTick, fmtDated, fmtDatedTime, fmtDayTick, fmtDuration, fmtEndsIn, fmtHours, fmtMiB, fmtMinor, fmtMinute, fmtShare, fmtShortTime, fmtTime, fmtUsd, fmtUsdTick, fmtWeek, forkLabel, formatIn, instant, parseKeyLifetime, pct, placementHit, sentences, setTimeFormat, shortModel, undatedModel, usdTickDigits, weekShort } = await import('./dist/api.js');
 
 test("a fork reads its base cut at the session's width and the depth where one is known", () => {
   const base = '1a2b3c4d-5e6f-4a7b-9c8d-7e6f5a4b3c2d';
@@ -228,13 +228,6 @@ test('a window share reads as a percent to three significant digits with no trai
 test('the sentences of a title leave out an absent part and an empty one with no stray separator', () => {
   assert.equal(sentences([null, '', 'text']), 'text');
   assert.equal(sentences(['a', '', 'b']), 'a. b');
-});
-
-test('an amount in minor units reads in dollars at its exponent, two digits where the reading names none', () => {
-  assert.equal(fmtCredits(102_500, 2), '$1,025.00');
-  assert.equal(fmtCredits(102_500), '$1,025.00', 'cents unless the reading says otherwise');
-  assert.equal(fmtCredits(102_500, 0), '$102,500.00', 'an exponent of 0 counts whole dollars');
-  assert.equal(fmtCredits(102_537, 2), '$1,025.37', 'cents print as they are');
 });
 
 test('a spend amount in minor units reads in its own currency at its exponent', () => {

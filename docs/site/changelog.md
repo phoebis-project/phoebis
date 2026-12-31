@@ -265,6 +265,9 @@ the first release, 0.1.0.
 - On the Burn tab of [Analytics](console.md#analytics) the cards "5-hour per hour", "Fable week per hour" and "Plan per
   hour" draw the groups past the seventh by tokens as one line, Other, with the sum of their figures. In the releases
   up to 0.5.6 the first two cards leave those groups out, and so does "Plan per hour" under Native.
+- The amounts of extra usage on [Quota](console.md#quota) and [Accounts](console.md#accounts) print in the currency
+  that the account's usage answer names, such as `€12.34 / €50.00`, and in dollars where it names none. In the releases
+  up to 0.5.6 they carry a dollar sign whatever the currency.
 
 ## 0.5.6
 
