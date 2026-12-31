@@ -599,6 +599,7 @@ impl LedgerDb {
         })
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn insert_event(&self, event: &EventRecord) -> Result<(), LedgerError> {
         self.write(|conn| {
             insert_event_in(conn, event)?;
@@ -640,6 +641,7 @@ impl LedgerDb {
         }).await
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub async fn events(
         self: &Arc<Self>,
         from: i64,

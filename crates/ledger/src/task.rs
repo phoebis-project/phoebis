@@ -296,6 +296,7 @@ impl Ledger {
         self.record(catalog_changed(change));
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn dropped(&self) -> u64 {
         self.handles.stats.dropped.load(Ordering::Relaxed)
     }
@@ -353,6 +354,7 @@ impl Ledger {
     /// How many handles `shutdown` would abort now: every handle ever tracked, finished or not, the quota poll's
     /// scheduler and the startup step's fetches among them. The event mirror, which `shutdown` stops and awaits, never
     /// counts here, and neither does a scheduled attempt, which is the scheduler's own, reaped when it completes.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn tracked(&self) -> usize {
         self.tasks.lock().expect(TASKS_POISONED).len()
     }
