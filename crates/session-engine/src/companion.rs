@@ -9,9 +9,9 @@ use std::sync::Arc;
 
 use axum::extract::{RawQuery, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
+use axum::{Json, Router};
 use jiff::Timestamp;
 use phoebis_ledger::{funding_of, Speed};
 use phoebis_relay::is_valid_id as valid_id;
@@ -27,7 +27,6 @@ use phoebis_store::{
 use serde::Serialize;
 
 use crate::engine::{Engine, SessionRead};
-use crate::routes::json;
 use crate::sessions::state::{Action, ActionKind, MAIN_AGENT};
 use crate::warming::plan::Stop;
 
@@ -395,10 +394,7 @@ async fn allowance(
             ),
             pins: session_pins(companion_key, pins, now),
         };
-        return json(
-            StatusCode::OK,
-            serde_json::to_string(&body).unwrap_or_default(),
-        );
+        return (StatusCode::OK, Json(body)).into_response();
     }
     refusal(StatusCode::SERVICE_UNAVAILABLE, "router_unavailable")
 }
@@ -445,10 +441,7 @@ async fn session(
             continue;
         }
         let body = session_body(&state.companion_key, &snapshot, view, standing, now);
-        return json(
-            StatusCode::OK,
-            serde_json::to_string(&body).unwrap_or_default(),
-        );
+        return (StatusCode::OK, Json(body)).into_response();
     }
     refusal(StatusCode::SERVICE_UNAVAILABLE, "router_unavailable")
 }
@@ -493,7 +486,7 @@ fn admitted<'s, Q>(
 
 fn refusal(status: StatusCode, code: &'static str) -> Response {
     tracing::debug!(code, "a read of the companion was refused");
-    json(status, serde_json::json!({ "code": code }).to_string())
+    (status, Json(serde_json::json!({ "code": code }))).into_response()
 }
 
 /// The pool's active members, each under its pseudonym and ordered by it, each window's word read under the regime that

@@ -5,11 +5,10 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::header::CONTENT_TYPE;
 use axum::http::{Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use axum::Router;
+use axum::{Json, Router};
 use phoebis_relay::{authenticated_key, is_json, new_request_id, no_store_routes, refused_key};
 
 use crate::engine::Engine;
@@ -34,13 +33,9 @@ fn authenticate(engine: &Engine, request: &Request<Body>) -> Result<(String, i64
         .map(|key| (key.id.clone(), key.created_at))
 }
 
-pub(crate) fn json(status: StatusCode, body: String) -> Response {
-    (status, [(CONTENT_TYPE, "application/json")], body).into_response()
-}
-
 fn event_error(error: EventError) -> Response {
     let status = StatusCode::from_u16(error.status).unwrap_or(StatusCode::BAD_REQUEST);
-    json(status, serde_json::to_string(&error).unwrap_or_default())
+    (status, Json(error)).into_response()
 }
 
 async fn events(State(engine): State<Arc<Engine>>, request: Request<Body>) -> Response {
@@ -60,10 +55,7 @@ async fn events(State(engine): State<Arc<Engine>>, request: Request<Body>) -> Re
         Err(error) => return event_error(error),
     };
     match engine.apply_event(&key_id, key_generation, event) {
-        Ok(ack) => json(
-            StatusCode::OK,
-            serde_json::to_string(&ack).unwrap_or_default(),
-        ),
+        Ok(ack) => (StatusCode::OK, Json(ack)).into_response(),
         // The key was created again since `authenticate` read it, so the caller holds a secret that the registry no
         // longer knows. The answer and the trace are the relay's for such a secret, outside the protocol's codes.
         Err(error) if error.code == REPLACED_KEY.code => refused_key(&new_request_id(), &key_id),
