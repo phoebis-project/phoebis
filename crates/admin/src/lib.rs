@@ -55,6 +55,7 @@ pub use lifetime::OldTotals;
 pub use readiness::Readiness;
 pub use routes::router;
 pub use session::{LoginError, Sessions};
+pub use settings::FeaturesSettings;
 pub use tls::{Reloaded, TlsReload};
 
 // A poisoned vault mutex means a prior panic happened while a pending bundle was being moved, so what
@@ -231,7 +232,7 @@ impl Drop for ClaimRunning {
 pub struct SettingsView {
     pub api_prices_path: Option<String>,
     /// `None` on a router without the feature listener.
-    pub features: Option<FeaturesView>,
+    pub features: Option<FeaturesSettings>,
     pub ledger_path: String,
     /// `usage.limit_reset_warning_days`, 0 for never.
     pub limit_reset_warning_days: u32,
@@ -243,16 +244,6 @@ pub struct SettingsView {
     pub rollup_retention_days: u32,
     pub storage_path: String,
     pub subscription_costs_path: Option<String>,
-}
-
-/// The feature listener's address and the CA it serves under, as the router opened it at the start.
-pub struct FeaturesView {
-    /// The CA's end, in Unix milliseconds.
-    pub ca_expires: i64,
-    /// The SHA-256 of `ca_pem`'s bytes, as 64 lowercase hex characters.
-    pub ca_fingerprint: String,
-    pub ca_pem: String,
-    pub listen: String,
 }
 
 /// Credentials exchanged during pairing, held between the callback and the operator's confirmation.

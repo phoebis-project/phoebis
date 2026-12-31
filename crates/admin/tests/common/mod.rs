@@ -10,7 +10,7 @@ use axum::Router;
 use fake_upstream::{wait_for, FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_admin::{
-    router, AdminState, Claims, EngineFacts, FeaturesView, OldTotals, PairingVault, Readiness,
+    router, AdminState, Claims, EngineFacts, FeaturesSettings, OldTotals, PairingVault, Readiness,
     Sessions, SettingsView, TlsReload,
 };
 use phoebis_attention::{Attention, AttentionHandles, AttentionParts, TlsPairs};
@@ -1556,7 +1556,7 @@ async fn build_app_bounded(
     });
     let settings = Arc::new(SettingsView {
         api_prices_path: None,
-        features: features.then(|| FeaturesView {
+        features: features.then(|| FeaturesSettings {
             // Made with the committed file: `sha256sum tests/fixtures/feature-ca.pem` and the certificate's end,
             // `date -d "$(openssl x509 -noout -enddate -in tests/fixtures/feature-ca.pem | cut -d= -f2)" +%s000`.
             ca_expires: 2_106_432_000_000,

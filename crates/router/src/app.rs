@@ -9,8 +9,8 @@ use std::time::Duration;
 use anyhow::{anyhow, Context};
 use axum::Router;
 use phoebis_admin::{
-    AdminState, Claims, EngineFacts, FeaturesView, OldTotals, PairingVault, Readiness, Sessions,
-    SettingsView,
+    AdminState, Claims, EngineFacts, FeaturesSettings, OldTotals, PairingVault, Readiness,
+    Sessions, SettingsView,
 };
 use phoebis_attention::FeatureCaFacts;
 use phoebis_bus::Bus;
@@ -945,7 +945,7 @@ fn settings_view(
             .api_prices_path
             .as_ref()
             .map(|p| p.display().to_string()),
-        features: features.map(|(listen, ca)| FeaturesView {
+        features: features.map(|(listen, ca)| FeaturesSettings {
             ca_expires: ca.leaf.not_after_ms,
             ca_fingerprint: ca.fingerprint.clone(),
             ca_pem: ca.pem.clone(),
