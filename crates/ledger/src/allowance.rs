@@ -13,7 +13,7 @@ use phoebis_routing::{
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, Statement};
 
-use crate::query::{in_list, LIMIT_RESET_CLAIMED, WINDOW_DROPPED, WINDOW_RESET};
+use crate::query::{Filtered, LIMIT_RESET_CLAIMED, WINDOW_DROPPED, WINDOW_RESET};
 use crate::LedgerError;
 
 /// How long before a drop's fall a used claim of its account still joins it, counted back from the drop's `fell_at`,
@@ -229,13 +229,12 @@ pub fn unused_allowance(
     };
     // Each read binds its span and its kind as `?1` to `?3`, so the accounts' marks start at `?4` and one statement
     // serves the three kinds.
-    let mut binds = vec![Value::Null; 3];
-    let mut clauses = vec!["kind = ?3 AND at >= ?1 AND at <= ?2".to_string()];
-    in_list("account_id", accounts, &mut binds, &mut clauses);
-    let account_binds = binds.split_off(3);
+    let mut filtered = Filtered::over(vec![Value::Null; 3], "kind = ?3 AND at >= ?1 AND at <= ?2");
+    filtered.in_list("account_id", accounts);
+    let account_binds = filtered.args.split_off(3);
     let mut events = conn.prepare(&format!(
         "SELECT account_id, at, detail FROM events WHERE {} ORDER BY account_id, at DESC",
-        clauses.join(" AND ")
+        filtered.sql()
     ))?;
     let mut rows = Vec::new();
     for (account_id, at, detail) in

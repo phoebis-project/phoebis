@@ -14,7 +14,7 @@ use rusqlite::{params, params_from_iter, Connection, Row, Transaction};
 
 use crate::plan::{Funding, PlanTables};
 use crate::pricing::PriceRevisions;
-use crate::query::{accounts_cte, in_list, PricedAttempt, PRICED_ATTEMPT_COLUMNS};
+use crate::query::{accounts_cte, Filtered, PricedAttempt, PRICED_ATTEMPT_COLUMNS};
 use crate::record::SampleSource;
 use crate::rollup::bucket_of;
 use crate::LedgerError;
@@ -597,15 +597,17 @@ pub fn read_reconciliations(
     accounts: &[String],
     now: i64,
 ) -> Result<Vec<ReconciliationRow>, LedgerError> {
-    let mut binds = vec![Value::Integer(now - RECONCILIATION_RETENTION_MS)];
-    let mut clauses = vec!["window_end >= ?1".to_string()];
-    in_list("account_id", accounts, &mut binds, &mut clauses);
+    let mut filtered = Filtered::over(
+        vec![(now - RECONCILIATION_RETENTION_MS).into()],
+        "window_end >= ?1",
+    );
+    filtered.in_list("account_id", accounts);
     let mut stmt = conn.prepare(&format!(
         "SELECT {COLUMNS} FROM window_reconciliations WHERE {} \
          ORDER BY window_end DESC, account_id, window",
-        clauses.join(" AND ")
+        filtered.sql()
     ))?;
-    let rows = stmt.query_map(params_from_iter(binds), row_to_reconciliation)?;
+    let rows = stmt.query_map(params_from_iter(filtered.args), row_to_reconciliation)?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 

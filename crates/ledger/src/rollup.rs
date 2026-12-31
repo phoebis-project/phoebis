@@ -22,10 +22,9 @@ use crate::plan::{entrypoint_of_client, funding_of, Funding, PlanTables};
 use crate::price::{is_free_classifier, RowKey};
 use crate::pricing::{Band, PriceRevisions, Speed};
 use crate::query::{
-    hour_ceil, in_list, key_clause, pattern_any, pool_term, ProbeView, COOLDOWN_CLEARED,
-    COOLDOWN_SET, LIMIT_RESET_CLAIMED, OVERAGE_ENDED, PIN_CREATED, PIN_MIGRATED, ROUTER_STARTED,
-    SHEDDING_ROUND, SLOW_DOWN_ENDED, SLOW_DOWN_STARTED, WINDOW_CLEARED, WINDOW_DROPPED,
-    WINDOW_RESET, WINDOW_SPENT,
+    hour_ceil, Filtered, ProbeView, COOLDOWN_CLEARED, COOLDOWN_SET, LIMIT_RESET_CLAIMED,
+    OVERAGE_ENDED, PIN_CREATED, PIN_MIGRATED, ROUTER_STARTED, SHEDDING_ROUND, SLOW_DOWN_ENDED,
+    SLOW_DOWN_STARTED, WINDOW_CLEARED, WINDOW_DROPPED, WINDOW_RESET, WINDOW_SPENT,
 };
 use crate::reconcile::{newest_rows, reconcile_read, reconcile_write, ReconciliationRow};
 use crate::record::{AttemptRecord, EventRecord, KeepaliveDelta, RequestRecord};
@@ -2656,18 +2655,20 @@ pub const PAGE_HOURS: i64 = 24;
 /// range reads every member's. Every other form names nothing, the pool alone under its unary plus included, since on
 /// a form that binds no leading column the named index forces a walk of the whole index and a sort.
 fn select_statement(from_hour: i64, to_hour: i64, select: &RollupSelect) -> (String, Vec<Value>) {
-    let mut binds = vec![Value::Integer(from_hour), Value::Integer(to_hour)];
-    let mut clauses = vec!["hour >= ?1 AND hour < ?2".to_string()];
-    pool_term(&select.pools, &select.accounts, &mut binds, &mut clauses);
-    in_list("account_id", &select.accounts, &mut binds, &mut clauses);
-    in_list("kind", &select.kinds, &mut binds, &mut clauses);
+    let mut filtered = Filtered::over(
+        vec![from_hour.into(), to_hour.into()],
+        "hour >= ?1 AND hour < ?2",
+    );
+    filtered.pool_term(&select.pools, &select.accounts);
+    filtered.in_list("account_id", &select.accounts);
+    filtered.in_list("kind", &select.kinds);
     if select.exclude_plan_probes {
-        clauses.push(NO_PLAN_PROBES.into());
+        filtered.clauses.push(NO_PLAN_PROBES.into());
     }
-    in_list("canonical_model", &select.models, &mut binds, &mut clauses);
-    key_clause(&select.keys, false, &mut binds, &mut clauses);
-    pattern_any("user_agent", &select.user_agents, &mut binds, &mut clauses);
-    pattern_any("client", &select.clients, &mut binds, &mut clauses);
+    filtered.in_list("canonical_model", &select.models);
+    filtered.key_clause(&select.keys, false);
+    filtered.pattern_any("user_agent", &select.user_agents);
+    filtered.pattern_any("client", &select.clients);
     let indexed = if select.pools.is_empty() || select.accounts.is_empty() {
         ""
     } else {
@@ -2676,10 +2677,10 @@ fn select_statement(from_hour: i64, to_hour: i64, select: &RollupSelect) -> (Str
     (
         format!(
             "SELECT {COLUMNS} FROM rollups_hourly{indexed} WHERE {} ORDER BY {}",
-            clauses.join(" AND "),
+            filtered.sql(),
             KEY_COLUMNS.join(", ")
         ),
-        binds,
+        filtered.args,
     )
 }
 

@@ -176,33 +176,143 @@ pub struct RequestFilter {
     pub fixed_end: bool,
 }
 
-pub(crate) fn in_list<T: Clone + Into<rusqlite::types::Value>>(
-    column: &str,
-    values: &[T],
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    if values.is_empty() {
-        return;
-    }
-    let marks = bind_all(values, args);
-    clauses.push(format!("{column} IN ({marks})"));
+/// The clauses of a filtered read beside the values that they bind. A clause names its bind by its number, so the two
+/// grow together.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Filtered {
+    pub args: Vec<rusqlite::types::Value>,
+    pub clauses: Vec<String>,
 }
 
-/// The inclusive `received_at` range, `from` bound ahead of `to`.
-fn received_range(
-    from: Option<i64>,
-    to: Option<i64>,
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    if let Some(from) = from {
-        args.push(from.into());
-        clauses.push(format!("received_at >= ?{}", args.len()));
+impl Filtered {
+    /// Starts from the binds that `clause` spells itself.
+    pub(crate) fn over(args: Vec<rusqlite::types::Value>, clause: impl Into<String>) -> Filtered {
+        Filtered {
+            args,
+            clauses: vec![clause.into()],
+        }
     }
-    if let Some(to) = to {
-        args.push(to.into());
-        clauses.push(format!("received_at <= ?{}", args.len()));
+
+    /// Adds the value and answers its number.
+    pub(crate) fn bind(&mut self, value: impl Into<rusqlite::types::Value>) -> usize {
+        self.args.push(value.into());
+        self.args.len()
+    }
+
+    pub(crate) fn equals(&mut self, column: &str, value: impl Into<rusqlite::types::Value>) {
+        let n = self.bind(value);
+        self.clauses.push(format!("{column} = ?{n}"));
+    }
+
+    pub(crate) fn in_list<T: Clone + Into<rusqlite::types::Value>>(
+        &mut self,
+        column: &str,
+        values: &[T],
+    ) {
+        if values.is_empty() {
+            return;
+        }
+        let marks = bind_all(values, &mut self.args);
+        self.clauses.push(format!("{column} IN ({marks})"));
+    }
+
+    /// `key_id` and `pool_id` are NULL where the rollups say `-`, so a drill-down from the unattributed analytics
+    /// row must reach the NULL the reserved id stands for.
+    fn in_list_or_null(&mut self, column: &str, values: &[String]) {
+        if !values.iter().any(|v| v == UNATTRIBUTED) {
+            return self.in_list(column, values);
+        }
+        let marks = bind_all(values, &mut self.args);
+        self.clauses
+            .push(format!("({column} IN ({marks}) OR {column} IS NULL)"));
+    }
+
+    /// One clause matching any of `keys`, a selector with a generation on the pair and one without on the id alone.
+    /// With `reserved_is_null` a selector without a generation also reaches the NULL `key_id` the requests table stores
+    /// for the reserved id, where the rollups store the id itself. No clause when `keys` is empty.
+    pub(crate) fn key_clause(&mut self, keys: &[KeySelector], reserved_is_null: bool) {
+        if keys.is_empty() {
+            return;
+        }
+        let parts: Vec<String> = keys
+            .iter()
+            .map(|k| {
+                let id = self.bind(k.key_id.clone());
+                match k.key_generation {
+                    Some(generation) => {
+                        let generation = self.bind(generation);
+                        format!("(key_id = ?{id} AND key_generation = ?{generation})")
+                    }
+                    None if reserved_is_null => format!("key_id = ?{id} OR key_id IS NULL"),
+                    None => format!("key_id = ?{id}"),
+                }
+            })
+            .collect();
+        self.clauses.push(format!("({})", any_of(parts)));
+    }
+
+    /// The request log reads a `keys` selector as the analytics do: a bare id is the live generation,
+    /// `<id>@<generation>` that one, and the reserved id reaches the NULL it stands for. A bare id no live key holds
+    /// selects nothing, as `LiveKeys::selects` answers it, so a filter made of such ids answers no row.
+    fn key_lifetimes(&mut self, selectors: &[String], live: &LiveKeys) {
+        match key_selectors(selectors, live) {
+            Some(keys) => self.key_clause(&keys, true),
+            None => self.clauses.push("0".into()),
+        }
+    }
+
+    /// One clause matching any of `patterns` against `column` under the wildcard grammar of `crate::pattern`;
+    /// `column` reads as `-` where it is NULL, as the rollup fold already does. No clause when `patterns` is empty.
+    pub(crate) fn pattern_any(&mut self, column: &str, patterns: &[String]) {
+        if patterns.is_empty() {
+            return;
+        }
+        let parts: Vec<String> = patterns
+            .iter()
+            .map(|p| {
+                let n = self.bind(crate::pattern::to_like(p));
+                format!("COALESCE({column}, '-') LIKE ?{n} ESCAPE '{ESCAPE}'")
+            })
+            .collect();
+        self.clauses.push(format!("({})", parts.join(" OR ")));
+    }
+
+    /// The pool term of a rollups read. The member index leads with the pool, so a pool bound alone would have the
+    /// planner walk the pool's whole retention before the hour filter: the unary plus keeps that term off the index, as
+    /// `top_sessions_statement` keeps its accounts off theirs, and a pool with an account bound keeps the member
+    /// index's full prefix.
+    pub(crate) fn pool_term(&mut self, pools: &[String], accounts: &[String]) {
+        let column = if accounts.is_empty() {
+            "+pool_id"
+        } else {
+            "pool_id"
+        };
+        self.in_list(column, pools);
+    }
+
+    /// The inclusive `received_at` range, `from` bound ahead of `to`.
+    fn received_range(&mut self, from: Option<i64>, to: Option<i64>) {
+        if let Some(from) = from {
+            let n = self.bind(from);
+            self.clauses.push(format!("received_at >= ?{n}"));
+        }
+        if let Some(to) = to {
+            let n = self.bind(to);
+            self.clauses.push(format!("received_at <= ?{n}"));
+        }
+    }
+
+    /// The session burn statements' clauses on the named keys and pools, read off the request row, which stores NULL
+    /// for the reserved id where the rollups store the id itself. The attempt row carries no key, so the key clause's
+    /// bare columns name the request's.
+    fn session_scope(&mut self, keys: &[KeySelector], pools: &[String]) {
+        self.key_clause(keys, true);
+        self.in_list_or_null("r.pool_id", pools);
+    }
+
+    /// The clauses joined under `AND`.
+    pub(crate) fn sql(&self) -> String {
+        self.clauses.join(" AND ")
     }
 }
 
@@ -218,24 +328,6 @@ fn where_of(clauses: &[String]) -> String {
 /// A model filter as the ledger's reads match it, each model folded through `canonical_id`.
 fn canonical_models(models: &[String]) -> Vec<String> {
     models.iter().map(|m| canonical_id(m)).collect()
-}
-
-/// The pool term of a rollups read. The member index leads with the pool, so a pool bound alone would have the
-/// planner walk the pool's whole retention before the hour filter: the unary plus keeps that term off the index, as
-/// `top_sessions_statement` keeps its accounts off theirs, and a pool with an account bound keeps the member index's
-/// full prefix.
-pub(crate) fn pool_term(
-    pools: &[String],
-    accounts: &[String],
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    let column = if accounts.is_empty() {
-        "+pool_id"
-    } else {
-        "pool_id"
-    };
-    in_list(column, pools, args, clauses);
 }
 
 pub(crate) fn bind_all<T: Clone + Into<rusqlite::types::Value>>(
@@ -278,36 +370,6 @@ pub(crate) fn class_fold_sql(column: &str) -> String {
     )
 }
 
-/// `key_id` and `pool_id` are NULL where the rollups say `-`, so a drill-down from the unattributed analytics
-/// row must reach the NULL the reserved id stands for.
-fn in_list_or_null(
-    column: &str,
-    values: &[String],
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    if !values.iter().any(|v| v == UNATTRIBUTED) {
-        return in_list(column, values, args, clauses);
-    }
-    let marks = bind_all(values, args);
-    clauses.push(format!("({column} IN ({marks}) OR {column} IS NULL)"));
-}
-
-/// The request log reads a `keys` selector as the analytics do: a bare id is the live generation,
-/// `<id>@<generation>` that one, and the reserved id reaches the NULL it stands for. A bare id no live key holds
-/// selects nothing, as `LiveKeys::selects` answers it, so a filter made of such ids answers no row.
-fn key_lifetimes(
-    selectors: &[String],
-    live: &LiveKeys,
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    match key_selectors(selectors, live) {
-        Some(keys) => key_clause(&keys, true, args, clauses),
-        None => clauses.push("0".into()),
-    }
-}
-
 /// Each selector as `LiveKeys::selects` reads it: the reserved id at any generation, every other selector at the
 /// lifetime `lifetime_of` answers. A selector that names no lifetime drops out, and `None` where `selectors` names keys
 /// and every one drops out, which selects no row rather than every row.
@@ -331,36 +393,6 @@ fn key_selectors(selectors: &[String], live: &LiveKeys) -> Option<Vec<KeySelecto
     (selectors.is_empty() || !keys.is_empty()).then_some(keys)
 }
 
-/// One clause matching any of `keys`, a selector with a generation on the pair and one without on the id alone. With
-/// `reserved_is_null` a selector without a generation also reaches the NULL `key_id` the requests table stores for
-/// the reserved id, where the rollups store the id itself. No clause when `keys` is empty.
-pub(crate) fn key_clause(
-    keys: &[KeySelector],
-    reserved_is_null: bool,
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    if keys.is_empty() {
-        return;
-    }
-    let parts: Vec<String> = keys
-        .iter()
-        .map(|k| {
-            args.push(k.key_id.clone().into());
-            let at_id = args.len();
-            match k.key_generation {
-                Some(generation) => {
-                    args.push(generation.into());
-                    format!("(key_id = ?{at_id} AND key_generation = ?{})", at_id + 1)
-                }
-                None if reserved_is_null => format!("key_id = ?{at_id} OR key_id IS NULL"),
-                None => format!("key_id = ?{at_id}"),
-            }
-        })
-        .collect();
-    clauses.push(format!("({})", any_of(parts)));
-}
-
 /// `terms` joined by `OR` in pairs, each pair in parentheses, to a tree whose depth grows with the logarithm of the
 /// count. SQLite bounds the depth of an expression, and a chain of `OR` is as deep as its count of terms.
 fn any_of(mut terms: Vec<String>) -> String {
@@ -373,150 +405,89 @@ fn any_of(mut terms: Vec<String>) -> String {
     terms.pop().unwrap_or_default()
 }
 
-/// One clause matching any of `patterns` against `column` under the wildcard grammar of `crate::pattern`;
-/// `column` reads as `-` where it is NULL, as the rollup fold already does. No clause when `patterns` is empty.
-pub(crate) fn pattern_any(
-    column: &str,
-    patterns: &[String],
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    if patterns.is_empty() {
-        return;
-    }
-    let parts: Vec<String> = patterns
-        .iter()
-        .map(|p| {
-            args.push(crate::pattern::to_like(p).into());
-            format!(
-                "COALESCE({column}, '-') LIKE ?{} ESCAPE '{ESCAPE}'",
-                args.len()
-            )
-        })
-        .collect();
-    clauses.push(format!("({})", parts.join(" OR ")));
-}
-
 /// The `WHERE` clauses `filter` sets on the requests table with the values they bind, numbered in the order bound.
 /// The key filter reads the selectors the analytics do, against the row's `(key_id, key_generation)`, and `live` says
 /// which generation a bare id names.
-fn filter_clauses(
-    filter: &RequestFilter,
-    live: &LiveKeys,
-) -> (Vec<rusqlite::types::Value>, Vec<String>) {
-    let mut args: Vec<rusqlite::types::Value> = Vec::new();
-    let mut clauses: Vec<String> = Vec::new();
+fn filter_clauses(filter: &RequestFilter, live: &LiveKeys) -> Filtered {
+    let mut filtered = Filtered::default();
     if let Some(text) = filter.text.as_deref() {
-        args.push(format!("%{}%", literal_like(text)).into());
-        let n = args.len();
-        clauses.push(format!("(id LIKE ?{n} ESCAPE '{ESCAPE}' OR session_id LIKE ?{n} ESCAPE '{ESCAPE}' OR key_id LIKE ?{n} ESCAPE '{ESCAPE}' OR model LIKE ?{n} ESCAPE '{ESCAPE}' OR error_code LIKE ?{n} ESCAPE '{ESCAPE}' OR EXISTS (SELECT 1 FROM attempts a WHERE a.request_id = requests.id AND (a.account_id LIKE ?{n} ESCAPE '{ESCAPE}' OR a.upstream_request_id LIKE ?{n} ESCAPE '{ESCAPE}' OR a.upstream_message_id LIKE ?{n} ESCAPE '{ESCAPE}')))"));
+        let n = filtered.bind(format!("%{}%", literal_like(text)));
+        filtered.clauses.push(format!("(id LIKE ?{n} ESCAPE '{ESCAPE}' OR session_id LIKE ?{n} ESCAPE '{ESCAPE}' OR key_id LIKE ?{n} ESCAPE '{ESCAPE}' OR model LIKE ?{n} ESCAPE '{ESCAPE}' OR error_code LIKE ?{n} ESCAPE '{ESCAPE}' OR EXISTS (SELECT 1 FROM attempts a WHERE a.request_id = requests.id AND (a.account_id LIKE ?{n} ESCAPE '{ESCAPE}' OR a.upstream_request_id LIKE ?{n} ESCAPE '{ESCAPE}' OR a.upstream_message_id LIKE ?{n} ESCAPE '{ESCAPE}')))"));
     }
     if let Some(request) = filter.request.as_deref() {
-        args.push(request.to_string().into());
-        clauses.push(format!("id = ?{}", args.len()));
+        filtered.equals("id", request.to_string());
     }
     if let Some(session) = filter.session.as_deref() {
-        args.push(session.to_string().into());
-        clauses.push(format!("session_id = ?{}", args.len()));
+        filtered.equals("session_id", session.to_string());
     }
     if let Some(agent_id) = filter.agent_id.as_deref() {
-        args.push(agent_id.to_string().into());
-        clauses.push(format!("agent_id = ?{}", args.len()));
+        filtered.equals("agent_id", agent_id.to_string());
     }
     if let Some(landed_after) = filter.landed_after {
-        args.push(landed_after.into());
-        clauses.push(format!("landed_at > ?{}", args.len()));
+        let n = filtered.bind(landed_after);
+        filtered.clauses.push(format!("landed_at > ?{n}"));
     }
-    key_lifetimes(&filter.keys, live, &mut args, &mut clauses);
-    in_list_or_null("pool_id", &filter.pools, &mut args, &mut clauses);
-    in_list(
-        "canonical_model",
-        &canonical_models(&filter.models),
-        &mut args,
-        &mut clauses,
-    );
-    in_list("kind", &filter.kinds, &mut args, &mut clauses);
-    in_list("outcome", &filter.outcomes, &mut args, &mut clauses);
-    in_list("status", &filter.statuses, &mut args, &mut clauses);
+    filtered.key_lifetimes(&filter.keys, live);
+    filtered.in_list_or_null("pool_id", &filter.pools);
+    filtered.in_list("canonical_model", &canonical_models(&filter.models));
+    filtered.in_list("kind", &filter.kinds);
+    filtered.in_list("outcome", &filter.outcomes);
+    filtered.in_list("status", &filter.statuses);
     // The column holds the serving attempt's account written at the landing: the last attempt, the account the rollups
     // file a request under, so a request that failed over lists under the account that answered it. A request no
     // attempt served reads as the reserved id.
-    in_list(
+    filtered.in_list(
         &format!("COALESCE(requests.serving_account_id, '{UNATTRIBUTED}')"),
         &filter.accounts,
-        &mut args,
-        &mut clauses,
     );
     // The column holds the serving attempt's speed written at the landing under the rollups' fold. A request no
     // attempt served files under the speed it asked for.
-    in_list(
+    filtered.in_list(
         "COALESCE(requests.speed, CASE WHEN requests.requested_speed = 'fast' THEN 'fast' ELSE 'standard' END)",
         &filter.speeds,
-        &mut args,
-        &mut clauses,
     );
     // The column holds the serving attempt's reason written at the landing, the one the rollups count a request's
     // reason on. A request with no attempt or a null serving reason matches nothing.
-    in_list(
-        "requests.cache_miss_reason",
-        &filter.cache_miss_reasons,
-        &mut args,
-        &mut clauses,
-    );
+    filtered.in_list("requests.cache_miss_reason", &filter.cache_miss_reasons);
     // The column holds the serving attempt's dropped blocks written at the landing. A listed key matches a key of the
     // object whole, never a part of the column's text, and a null or an empty object matches no key.
     if !filter.input_transformations.is_empty() {
-        let marks = bind_all(&filter.input_transformations, &mut args);
-        clauses.push(format!(
+        let marks = bind_all(&filter.input_transformations, &mut filtered.args);
+        filtered.clauses.push(format!(
             "EXISTS (SELECT 1 FROM json_each(requests.input_transformations) WHERE key IN ({marks}))"
         ));
     }
     // The two columns hold the serving attempt's words written at the landing. A NULL matches no list, so a serving
     // attempt that names no word, or a request no attempt served, reads as `-`.
-    in_list(
-        "COALESCE(requests.stop_reason, '-')",
-        &filter.stop_reasons,
-        &mut args,
-        &mut clauses,
-    );
-    in_list(
+    filtered.in_list("COALESCE(requests.stop_reason, '-')", &filter.stop_reasons);
+    filtered.in_list(
         "COALESCE(requests.refusal_category, '-')",
         &filter.refusal_categories,
-        &mut args,
-        &mut clauses,
     );
-    in_list(
-        &effort_fold_sql("requests.effort"),
-        &filter.efforts,
-        &mut args,
-        &mut clauses,
-    );
-    in_list(
+    filtered.in_list(&effort_fold_sql("requests.effort"), &filter.efforts);
+    filtered.in_list(
         &class_fold_sql("requests.request_class"),
         &filter.request_classes,
-        &mut args,
-        &mut clauses,
     );
-    in_list(
-        &class_fold_sql("requests.classifier"),
-        &filter.classifiers,
-        &mut args,
-        &mut clauses,
-    );
+    filtered.in_list(&class_fold_sql("requests.classifier"), &filter.classifiers);
     if filter.held {
-        clauses.push("requests.held IS NOT NULL".into());
+        filtered.clauses.push("requests.held IS NOT NULL".into());
     }
     match filter.fallback {
-        Some(true) => clauses.push("requests.fallback_digest IS NOT NULL".into()),
-        Some(false) => clauses.push("requests.fallback_digest IS NULL".into()),
+        Some(true) => filtered
+            .clauses
+            .push("requests.fallback_digest IS NOT NULL".into()),
+        Some(false) => filtered
+            .clauses
+            .push("requests.fallback_digest IS NULL".into()),
         None => {}
     }
     // The rollups and the console's fold already read an absent agent or client as `-`; `pattern_any`'s
     // coalesce keeps a nullable column from excluding such a row from both the wildcard and the exact marker.
-    pattern_any("user_agent", &filter.user_agent, &mut args, &mut clauses);
-    pattern_any("client", &filter.client, &mut args, &mut clauses);
-    in_list("agent_type", &filter.agent_types, &mut args, &mut clauses);
-    in_list("turn_origin", &filter.turn_origins, &mut args, &mut clauses);
+    filtered.pattern_any("user_agent", &filter.user_agent);
+    filtered.pattern_any("client", &filter.client);
+    filtered.in_list("agent_type", &filter.agent_types);
+    filtered.in_list("turn_origin", &filter.turn_origins);
     if !filter.guardrails.is_empty() {
         let ids: Vec<String> = filter
             .guardrails
@@ -528,7 +499,7 @@ fn filter_clauses(
         // The child table's primary key leads with the request, so each lookup is a seek per row while the outer
         // walk keeps its own index.
         if !ids.is_empty() {
-            let marks = bind_all(&ids, &mut args);
+            let marks = bind_all(&ids, &mut filtered.args);
             either.push(format!(
                 "EXISTS (SELECT 1 FROM request_guardrails g WHERE g.request_id = requests.id AND g.guardrail_id IN ({marks}))"
             ));
@@ -539,13 +510,13 @@ fn filter_clauses(
                     .to_string(),
             );
         }
-        clauses.push(format!("({})", either.join(" OR ")));
+        filtered.clauses.push(format!("({})", either.join(" OR ")));
     }
     if !filter.include_probes && !filter.kinds.iter().any(|k| k == Kind::Probe.as_str()) {
-        clauses.push("kind != 'probe'".into());
+        filtered.clauses.push("kind != 'probe'".into());
     }
-    received_range(filter.from, filter.to, &mut args, &mut clauses);
-    (args, clauses)
+    filtered.received_range(filter.from, filter.to);
+    filtered
 }
 
 phoebis_store::text_enum! {
@@ -642,24 +613,20 @@ fn list_requests_statement(
     cursor: Option<&RequestCursor>,
     limit: usize,
 ) -> (String, Vec<rusqlite::types::Value>) {
-    let (mut args, mut clauses) = filter_clauses(filter, live);
+    let mut filtered = filter_clauses(filter, live);
     let column = order.as_str();
     let past = dir.past();
     if let Some(cursor) = cursor {
-        let n = args.len() + 1;
         let clause = match cursor.value {
             // Past a row without the figure lie only the rows without it, past its id.
             None if order.nullable() => {
-                args.push(cursor.id.clone().into());
-                format!("({column} IS NULL AND id {past} ?{n})")
+                let id = filtered.bind(cursor.id.clone());
+                format!("({column} IS NULL AND id {past} ?{id})")
             }
             value => {
-                args.push(value.into());
-                args.push(cursor.id.clone().into());
-                let pair = format!(
-                    "{column} {past} ?{n} OR ({column} = ?{n} AND id {past} ?{})",
-                    n + 1
-                );
+                let n = filtered.bind(value);
+                let id = filtered.bind(cursor.id.clone());
+                let pair = format!("{column} {past} ?{n} OR ({column} = ?{n} AND id {past} ?{id})");
                 if order.nullable() {
                     format!("({column} IS NULL OR {pair})")
                 } else {
@@ -667,9 +634,9 @@ fn list_requests_statement(
                 }
             }
         };
-        clauses.push(clause);
+        filtered.clauses.push(clause);
     }
-    let r#where = where_of(&clauses);
+    let r#where = where_of(&filtered.clauses);
     // Few rows lie past a poll's stamp, which the planner cannot tell: left to itself it reads each request that arrived
     // in the poll's range.
     let index = if filter.landed_after.is_some() {
@@ -686,9 +653,8 @@ fn list_requests_statement(
     let dir = dir.sql();
     // One row past the page says whether a next page exists, so a page of exactly `limit` rows offers no
     // cursor that would only lead to an empty page.
-    args.push(((limit + 1) as i64).into());
+    let limit_at = filtered.bind((limit + 1) as i64);
     let order_by = format!("ORDER BY {nulls_last}{column} {dir}, id {dir}");
-    let limit_at = args.len();
     let sql = if order == RequestOrder::ReceivedAt {
         format!("{REQUEST_SELECT}{index}{where} {order_by} LIMIT ?{limit_at}")
     } else {
@@ -698,7 +664,7 @@ fn list_requests_statement(
             "{REQUEST_SELECT} WHERE id IN (SELECT id FROM requests{index}{where} {order_by} LIMIT ?{limit_at}) {order_by}"
         )
     };
-    (sql, args)
+    (sql, filtered.args)
 }
 
 /// The request log's page under `filter` in `order` and `dir`, from `cursor` on: by default newest first, the
@@ -818,33 +784,29 @@ pub fn list_feature_calls(
     cursor: Option<&RequestCursor>,
     limit: usize,
 ) -> Result<(Vec<FeatureCallRow>, Option<String>), LedgerError> {
-    let mut args = Vec::new();
-    let mut clauses = Vec::new();
-    in_list("account_id", &filter.accounts, &mut args, &mut clauses);
-    in_list("feature", &filter.features, &mut args, &mut clauses);
-    in_list("key_id", &filter.keys, &mut args, &mut clauses);
-    in_list("outcome", &filter.outcomes, &mut args, &mut clauses);
-    received_range(filter.from, filter.to, &mut args, &mut clauses);
+    let mut filtered = Filtered::default();
+    filtered.in_list("account_id", &filter.accounts);
+    filtered.in_list("feature", &filter.features);
+    filtered.in_list("key_id", &filter.keys);
+    filtered.in_list("outcome", &filter.outcomes);
+    filtered.received_range(filter.from, filter.to);
     if let Some(cursor) = cursor {
-        args.push(cursor.value.into());
-        let n = args.len();
-        args.push(cursor.id.clone().into());
-        clauses.push(format!(
-            "(received_at < ?{n} OR (received_at = ?{n} AND id < ?{}))",
-            n + 1
+        let n = filtered.bind(cursor.value);
+        let id = filtered.bind(cursor.id.clone());
+        filtered.clauses.push(format!(
+            "(received_at < ?{n} OR (received_at = ?{n} AND id < ?{id}))"
         ));
     }
-    let r#where = where_of(&clauses);
+    let r#where = where_of(&filtered.clauses);
     // One row past the page says whether a next page exists.
-    args.push(((limit + 1) as i64).into());
+    let limit_at = filtered.bind((limit + 1) as i64);
     let sql = format!(
         "SELECT account_id, duration_ms, error_code, feature, id, key_id, method, outcome, path, received_at, status \
-         FROM feature_calls{where} ORDER BY received_at DESC, id DESC LIMIT ?{}",
-        args.len()
+         FROM feature_calls{where} ORDER BY received_at DESC, id DESC LIMIT ?{limit_at}"
     );
     let mut stmt = conn.prepare(&sql)?;
     let mut rows = stmt
-        .query_map(params_from_iter(args), |r| {
+        .query_map(params_from_iter(filtered.args), |r| {
             Ok(FeatureCallRow {
                 account_id: r.get(0)?,
                 duration_ms: r.get(1)?,
@@ -908,8 +870,9 @@ pub fn refusal_categories(
         to: Some(end - 1),
         ..Default::default()
     };
-    let (args, mut clauses) = filter_clauses(&request_filter, live);
-    clauses
+    let mut filtered = filter_clauses(&request_filter, live);
+    filtered
+        .clauses
         .push("(requests.stop_reason = 'refusal' OR requests.fallback_digest IS NOT NULL)".into());
     // SQL does not express the fold, so the patterns match each raw pair in memory, grouped first so a pair repeated
     // across many refusals folds once per model and category.
@@ -917,10 +880,10 @@ pub fn refusal_categories(
         "SELECT canonical_model, COALESCE(requests.refusal_category, '-') AS category, client, user_agent, \
          COUNT(CASE WHEN requests.stop_reason = 'refusal' THEN 1 END), COUNT(requests.fallback_digest) \
          FROM requests WHERE {} GROUP BY canonical_model, category, client, user_agent",
-        clauses.join(" AND ")
+        filtered.sql()
     );
     let mut stmt = conn.prepare(&sql)?;
-    let groups = stmt.query_map(params_from_iter(args), |r| {
+    let groups = stmt.query_map(params_from_iter(filtered.args), |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
@@ -1579,8 +1542,7 @@ const ACCOUNT_ARMS: usize = 64;
 
 /// One statement's clauses and their arguments, over alias `d` for the decisions or `e` for the events.
 struct LogStatement {
-    clauses: Vec<String>,
-    args: Vec<rusqlite::types::Value>,
+    filtered: Filtered,
     /// The Account filter's arms, on a table where one kind fills `from_account_id`. The clause stays for the counts
     /// and for a list longer than `ACCOUNT_ARMS`, and the event page reads an arm per account and one for the moves
     /// in its place.
@@ -1599,50 +1561,31 @@ impl LogStatement {
     /// `kind` is the one kind whose rows fill `from_account_id` on the table, or `None` where rows of several kinds
     /// fill it.
     fn new(alias: &str, kind: Option<&str>, filter: &RoutingLogFilter) -> LogStatement {
-        let mut args: Vec<rusqlite::types::Value> = vec![filter.from.into(), filter.to.into()];
         let range = format!("{alias}.at BETWEEN ?1 AND ?2");
-        let mut clauses = vec![range.clone()];
+        let mut filtered =
+            Filtered::over(vec![filter.from.into(), filter.to.into()], range.clone());
         if let Some(request) = &filter.request {
-            args.push(request.clone().into());
-            clauses.push(format!("{alias}.request_id = ?{}", args.len()));
+            filtered.equals(&format!("{alias}.request_id"), request.clone());
         }
         if let Some(session) = &filter.session {
-            args.push(session.clone().into());
-            let exact = args.len();
-            args.push(format!("{}%", literal_like(session)).into());
-            clauses.push(format!(
-                "({alias}.session_id = ?{exact} OR {alias}.session_id LIKE ?{} ESCAPE '{ESCAPE}')",
-                exact + 1
+            let exact = filtered.bind(session.clone());
+            let prefix = filtered.bind(format!("{}%", literal_like(session)));
+            filtered.clauses.push(format!(
+                "({alias}.session_id = ?{exact} OR {alias}.session_id LIKE ?{prefix} ESCAPE '{ESCAPE}')"
             ));
         }
         if let Some(agent_id) = &filter.agent_id {
-            args.push(agent_id.clone().into());
-            clauses.push(format!("{alias}.agent_id = ?{}", args.len()));
+            filtered.equals(&format!("{alias}.agent_id"), agent_id.clone());
         }
-        in_list(
-            &format!("{alias}.key_id"),
-            &filter.keys,
-            &mut args,
-            &mut clauses,
-        );
-        in_list(
-            &format!("{alias}.pool_id"),
-            &filter.pools,
-            &mut args,
-            &mut clauses,
-        );
-        in_list(
-            &format!("{alias}.model"),
-            &filter.models,
-            &mut args,
-            &mut clauses,
-        );
+        filtered.in_list(&format!("{alias}.key_id"), &filter.keys);
+        filtered.in_list(&format!("{alias}.pool_id"), &filter.pools);
+        filtered.in_list(&format!("{alias}.model"), &filter.models);
         let mut accounts = None;
         if !filter.accounts.is_empty() {
-            let first = args.len() + 1;
-            let marks = bind_all(&filter.accounts, &mut args);
-            let place = clauses.len();
-            let binds = first..args.len() + 1;
+            let first = filtered.args.len() + 1;
+            let marks = bind_all(&filter.accounts, &mut filtered.args);
+            let place = filtered.clauses.len();
+            let binds = first..filtered.args.len() + 1;
             let moves = kind.map(|kind| {
                 format!("{alias}.kind = '{kind}' AND {alias}.from_account_id IN ({marks})")
             });
@@ -1650,7 +1593,7 @@ impl LogStatement {
             // the one event that fills it, and with its kind named the arm seeks the index on `(kind, at)`. Each arm
             // repeats the range, since the planner binds the outer range to neither arm's seek, and a seek without it
             // reads each event of the account, or each move, that the ledger holds.
-            clauses.push(match &moves {
+            filtered.clauses.push(match &moves {
                 Some(moves) => format!(
                     "(({alias}.account_id IN ({marks}) AND {range}) OR ({moves} AND {range}))"
                 ),
@@ -1664,15 +1607,7 @@ impl LogStatement {
                 moves,
             });
         }
-        LogStatement {
-            clauses,
-            args,
-            accounts,
-        }
-    }
-
-    fn sql(&self) -> String {
-        self.clauses.join(" AND ")
+        LogStatement { filtered, accounts }
     }
 }
 
@@ -1683,7 +1618,7 @@ fn decision_statement(filter: &RoutingLogFilter) -> Option<LogStatement> {
         let of_kind = (!kinds.decisions.is_empty()).then(|| {
             format!(
                 "d.kind IN ({})",
-                bind_all(&kinds.decisions, &mut statement.args)
+                bind_all(&kinds.decisions, &mut statement.filtered.args)
             )
         });
         let clause = match (of_kind, kinds.probes) {
@@ -1692,7 +1627,7 @@ fn decision_statement(filter: &RoutingLogFilter) -> Option<LogStatement> {
             (Some(kind), false) => format!("{kind} AND d.probe = 0"),
             (Some(kind), true) => format!("(({kind} AND d.probe = 0) OR d.probe = 1)"),
         };
-        statement.clauses.push(clause);
+        statement.filtered.clauses.push(clause);
     }
     Some(statement)
 }
@@ -1704,12 +1639,7 @@ fn event_statement(filter: &RoutingLogFilter) -> Option<LogStatement> {
         if kinds.events.is_empty() {
             return None;
         }
-        in_list(
-            "e.kind",
-            &kinds.events,
-            &mut statement.args,
-            &mut statement.clauses,
-        );
+        statement.filtered.in_list("e.kind", &kinds.events);
     }
     Some(statement)
 }
@@ -1778,12 +1708,11 @@ pub fn list_routing_log(
 /// The routing log's decision page statement and its binds, spelled once so the seeded plan test explains the statement
 /// the read runs, its binds and its order included.
 fn decision_rows_statement(
-    mut statement: LogStatement,
+    LogStatement { mut filtered, .. }: LogStatement,
     dir: Direction,
     cursor: Option<&RoutingLogCursor>,
     page: i64,
 ) -> (String, Vec<rusqlite::types::Value>) {
-    let n = statement.args.len() + 1;
     let past = dir.past();
     match cursor {
         None => {}
@@ -1792,23 +1721,20 @@ fn decision_rows_statement(
             request_id,
             seq,
         }) => {
-            statement.args.push((*at).into());
-            statement.args.push(request_id.clone().into());
-            statement.args.push((*seq).into());
-            statement.clauses.push(format!(
-                "(d.at {past} ?{n} OR (d.at = ?{n} AND (d.request_id {past} ?{} OR (d.request_id = ?{} AND d.seq {past} ?{}))))",
-                n + 1,
-                n + 1,
-                n + 2
+            let at = filtered.bind(*at);
+            let request = filtered.bind(request_id.clone());
+            let seq = filtered.bind(*seq);
+            filtered.clauses.push(format!(
+                "(d.at {past} ?{at} OR (d.at = ?{at} AND (d.request_id {past} ?{request} OR (d.request_id = ?{request} AND d.seq {past} ?{seq}))))"
             ));
         }
         Some(RoutingLogCursor::Event { at, .. }) => {
-            statement.args.push((*at).into());
+            let at = filtered.bind(*at);
             let op = dir.past_across(1, 0);
-            statement.clauses.push(format!("d.at {op} ?{n}"));
+            filtered.clauses.push(format!("d.at {op} ?{at}"));
         }
     }
-    statement.args.push(page.into());
+    let limit = filtered.bind(page);
     let dir = dir.sql();
     let sql = format!(
         "SELECT d.request_id, d.seq, d.attempt, d.at, d.kind, d.probe, d.key_id, d.pool_id, d.session_id, \
@@ -1816,12 +1742,11 @@ fn decision_rows_statement(
          a.input_tokens, a.cache_read_tokens, a.cache_write_5m_tokens, a.cache_write_1h_tokens \
          FROM decisions d LEFT JOIN requests r ON r.id = d.request_id \
          LEFT JOIN attempts a ON a.request_id = d.request_id AND a.attempt = ({completing}) \
-         WHERE {} ORDER BY d.at {dir}, d.request_id {dir}, d.seq {dir} LIMIT ?{}",
-        statement.sql(),
-        statement.args.len(),
+         WHERE {} ORDER BY d.at {dir}, d.request_id {dir}, d.seq {dir} LIMIT ?{limit}",
+        filtered.sql(),
         completing = completing_attempt(),
     );
-    (sql, statement.args)
+    (sql, filtered.args)
 }
 
 /// Up to `page` decisions past `cursor`, each with the facts of the attempt that completed it.
@@ -1882,54 +1807,53 @@ fn decision_rows(
 /// range where the named accounts left few. A list longer than `ACCOUNT_ARMS` keeps the one read under the Account
 /// filter's OR.
 fn event_rows_statement(
-    mut statement: LogStatement,
+    LogStatement {
+        mut filtered,
+        accounts,
+    }: LogStatement,
     dir: Direction,
     cursor: Option<&RoutingLogCursor>,
     page: i64,
 ) -> (String, Vec<rusqlite::types::Value>) {
-    let n = statement.args.len() + 1;
     let past = dir.past();
     match cursor {
         None => {}
         Some(RoutingLogCursor::Decision { at, .. }) => {
-            statement.args.push((*at).into());
+            let at = filtered.bind(*at);
             let op = dir.past_across(0, 1);
-            statement.clauses.push(format!("e.at {op} ?{n}"));
+            filtered.clauses.push(format!("e.at {op} ?{at}"));
         }
         Some(RoutingLogCursor::Event { at, rowid }) => {
-            statement.args.push((*at).into());
-            statement.args.push((*rowid).into());
-            statement.clauses.push(format!(
-                "(e.at {past} ?{n} OR (e.at = ?{n} AND e.rowid {past} ?{}))",
-                n + 1
+            let at = filtered.bind(*at);
+            let rowid = filtered.bind(*rowid);
+            filtered.clauses.push(format!(
+                "(e.at {past} ?{at} OR (e.at = ?{at} AND e.rowid {past} ?{rowid}))"
             ));
         }
     }
-    statement.args.push(page.into());
-    let limit = statement.args.len();
+    let limit = filtered.bind(page);
     let dir = dir.sql();
-    let read = |clauses: &[String]| {
+    let read = |filtered: &Filtered| {
         format!(
             "SELECT e.rowid AS rowid, e.at AS at, e.kind, e.account_id, e.key_id, e.pool_id, e.session_id, \
              e.agent_id, e.model, e.request_id, e.actor, e.detail FROM events e WHERE {} \
              ORDER BY e.at {dir}, e.rowid {dir} LIMIT ?{limit}",
-            clauses.join(" AND ")
+            filtered.sql()
         )
     };
-    let sql = match &statement.accounts {
+    let sql = match accounts {
         Some(accounts) if accounts.binds.len() <= ACCOUNT_ARMS => {
             let mut terms = accounts
                 .binds
-                .clone()
                 .map(|n| format!("e.account_id = ?{n}"))
                 .collect::<Vec<_>>();
-            terms.push(accounts.moves.clone());
-            let mut clauses = statement.clauses.clone();
+            terms.push(accounts.moves);
+            let mut arm = filtered.clone();
             let arms = terms
                 .into_iter()
                 .map(|term| {
-                    clauses[accounts.place] = term;
-                    format!("SELECT * FROM ({})", read(&clauses))
+                    arm.clauses[accounts.place] = term;
+                    format!("SELECT * FROM ({})", read(&arm))
                 })
                 .collect::<Vec<_>>();
             format!(
@@ -1937,9 +1861,9 @@ fn event_rows_statement(
                 arms.join(" UNION ")
             )
         }
-        _ => read(&statement.clauses),
+        _ => read(&filtered),
     };
-    (sql, statement.args)
+    (sql, filtered.args)
 }
 
 /// Up to `page` events past `cursor`, each with its detail decoded.
@@ -1980,8 +1904,11 @@ fn count_of(
         return Ok(0);
     };
     let count: i64 = conn.query_row(
-        &format!("SELECT COUNT(*) FROM {table} WHERE {}", statement.sql()),
-        params_from_iter(&statement.args),
+        &format!(
+            "SELECT COUNT(*) FROM {table} WHERE {}",
+            statement.filtered.sql()
+        ),
+        params_from_iter(&statement.filtered.args),
         |r| r.get(0),
     )?;
     Ok(count as u64)
@@ -5098,26 +5025,18 @@ pub fn placements(
     until: i64,
 ) -> Result<Vec<PlacementRow>, LedgerError> {
     let (start, end) = request_bounds(since, until);
-    let mut args: Vec<rusqlite::types::Value> = vec![start.into(), end.into()];
-    let mut clauses: Vec<String> = Vec::new();
-    key_lifetimes(&filter.keys, live, &mut args, &mut clauses);
-    in_list_or_null("pool_id", &filter.pools, &mut args, &mut clauses);
-    in_list("account_id", &filter.accounts, &mut args, &mut clauses);
-    in_list(
-        "canonical_model",
-        &canonical_models(&filter.models),
-        &mut args,
-        &mut clauses,
+    let mut filtered = Filtered::over(
+        vec![start.into(), end.into()],
+        "r.received_at >= ?1 AND r.received_at < ?2",
     );
-    in_list("kind", &filter.kinds, &mut args, &mut clauses);
+    filtered.key_lifetimes(&filter.keys, live);
+    filtered.in_list_or_null("pool_id", &filter.pools);
+    filtered.in_list("account_id", &filter.accounts);
+    filtered.in_list("canonical_model", &canonical_models(&filter.models));
+    filtered.in_list("kind", &filter.kinds);
     if !filter.probes_counted() {
-        clauses.push("kind != 'probe'".into());
+        filtered.clauses.push("kind != 'probe'".into());
     }
-    let extra = if clauses.is_empty() {
-        String::new()
-    } else {
-        format!(" AND {}", clauses.join(" AND "))
-    };
     // SQL does not express the fold, so the patterns match each raw pair in memory, grouped first so a pair repeated
     // across many placements folds once per rung.
     let sql = format!(
@@ -5130,10 +5049,11 @@ pub fn placements(
          WHERE json_extract(a.selection, '$.placement') IS NOT NULL \
          AND (a.input_tokens IS NOT NULL OR a.output_tokens IS NOT NULL OR a.cache_read_tokens IS NOT NULL \
               OR a.cache_write_5m_tokens IS NOT NULL OR a.cache_write_1h_tokens IS NOT NULL) \
-         AND r.received_at >= ?1 AND r.received_at < ?2{extra} GROUP BY 1, 2, 3"
+         AND {} GROUP BY 1, 2, 3",
+        filtered.sql()
     );
     let mut stmt = conn.prepare(&sql)?;
-    let groups = stmt.query_map(params_from_iter(args), |r| {
+    let groups = stmt.query_map(params_from_iter(filtered.args), |r| {
         Ok((
             r.get::<_, Option<String>>(1)?,
             r.get::<_, Option<String>>(2)?,
@@ -5247,10 +5167,13 @@ pub fn pools_traffic(
             .iter()
             .map(|pool_id| (pool_id.clone(), fold.zero.clone()))
             .collect();
-        let mut args: Vec<rusqlite::types::Value> = vec![from_hour.into(), to_hour.into()];
-        let mut clauses = vec![format!("{NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2")];
-        pool_term(pool_ids, &[], &mut args, &mut clauses);
-        let filter = clauses.join(" AND ");
+        let mut filtered = Filtered::over(
+            vec![from_hour.into(), to_hour.into()],
+            format!("{NO_PLAN_PROBES} AND hour >= ?1 AND hour < ?2"),
+        );
+        filtered.pool_term(pool_ids, &[]);
+        let filter = filtered.sql();
+        let mut args = filtered.args;
         let mut stmt = conn.prepare(&format!(
             "SELECT pool_id, \
              SUM(CASE WHEN kind = 'probe' THEN 0 ELSE MAX(MAX(requests - succeeded, 0) - client_canceled, 0) END), \
@@ -5891,15 +5814,17 @@ pub fn rewrite_series(
     filter: &SeriesFilter,
 ) -> Result<Vec<(i64, u64)>, LedgerError> {
     let (first, last) = bucket_range(filter)?;
-    let mut args: Vec<rusqlite::types::Value> = vec![hour_of(filter.from).into(), last.into()];
-    let mut clauses = vec!["hour >= ?1 AND hour < ?2".to_string()];
-    in_list("account_id", &filter.accounts, &mut args, &mut clauses);
+    let mut filtered = Filtered::over(
+        vec![hour_of(filter.from).into(), last.into()],
+        "hour >= ?1 AND hour < ?2",
+    );
+    filtered.in_list("account_id", &filter.accounts);
     let mut stmt = conn.prepare(&format!(
         "SELECT hour, SUM(rewrite_tokens) FROM account_rollups_hourly WHERE {} GROUP BY hour",
-        clauses.join(" AND ")
+        filtered.sql()
     ))?;
     let hours = stmt
-        .query_map(params_from_iter(args), |r| {
+        .query_map(params_from_iter(filtered.args), |r| {
             Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as u64))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -5921,16 +5846,15 @@ fn held_series_statement(
     first: i64,
     last: i64,
 ) -> (String, Vec<rusqlite::types::Value>) {
-    let mut args: Vec<rusqlite::types::Value> = vec![first.into(), last.into()];
-    let mut clauses = vec!["hour >= ?1 AND hour < ?2".to_string()];
-    pool_term(&filter.pools, &filter.accounts, &mut args, &mut clauses);
-    in_list("account_id", &filter.accounts, &mut args, &mut clauses);
+    let mut filtered = Filtered::over(vec![first.into(), last.into()], "hour >= ?1 AND hour < ?2");
+    filtered.pool_term(&filter.pools, &filter.accounts);
+    filtered.in_list("account_id", &filter.accounts);
     (
         format!(
             "SELECT hour, SUM(slow_down_held_ms), SUM(slow_down_held) FROM rollups_hourly WHERE {} GROUP BY hour",
-            clauses.join(" AND ")
+            filtered.sql()
         ),
-        args,
+        filtered.args,
     )
 }
 
@@ -5972,15 +5896,17 @@ pub fn moves_by_reason_and_fit(
     filter: &SeriesFilter,
 ) -> Result<BTreeMap<String, BTreeMap<String, u64>>, LedgerError> {
     let (_, last) = bucket_range(filter)?;
-    let mut args: Vec<rusqlite::types::Value> = vec![hour_of(filter.from).into(), last.into()];
-    let mut clauses = vec!["hour >= ?1 AND hour < ?2 AND migrations_json != '{}'".to_string()];
-    in_list("account_id", &filter.accounts, &mut args, &mut clauses);
+    let mut filtered = Filtered::over(
+        vec![hour_of(filter.from).into(), last.into()],
+        "hour >= ?1 AND hour < ?2 AND migrations_json != '{}'",
+    );
+    filtered.in_list("account_id", &filter.accounts);
     let mut stmt = conn.prepare(&format!(
         "SELECT migrations_json FROM account_rollups_hourly WHERE {}",
-        clauses.join(" AND ")
+        filtered.sql()
     ))?;
     let rows = stmt
-        .query_map(params_from_iter(args), |r| {
+        .query_map(params_from_iter(filtered.args), |r| {
             Ok(
                 serde_json::from_str::<BTreeMap<String, u64>>(r.get_ref(0)?.as_str()?)
                     .unwrap_or_default(),
@@ -6066,20 +5992,17 @@ fn top_sessions_statement(
     keys: &[KeySelector],
     pools: &[String],
 ) -> (String, Vec<rusqlite::types::Value>) {
-    let mut bind = vec![
-        rusqlite::types::Value::Integer(from),
-        rusqlite::types::Value::Integer(to),
-        rusqlite::types::Value::Integer(limit as i64),
-    ];
-    let mut clauses = Vec::new();
-    in_list("+a.account_id", accounts, &mut bind, &mut clauses);
-    session_scope(keys, pools, &mut bind, &mut clauses);
-    let named: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
+    let mut filtered = Filtered::over(
+        vec![from.into(), to.into(), (limit as i64).into()],
+        format!("r.received_at >= ?1 - {HOUR_MS} AND r.received_at < ?2"),
+    );
+    filtered.in_list("+a.account_id", accounts);
+    filtered.session_scope(keys, pools);
     let sql = format!(
         "SELECT r.session_id FROM attempts a \
          JOIN requests r INDEXED BY requests_received ON r.id = a.request_id \
          WHERE r.session_id IS NOT NULL AND a.started_at >= ?1 AND a.started_at < ?2 \
-         AND r.received_at >= ?1 - {HOUR_MS} AND r.received_at < ?2{named} \
+         AND {} \
          GROUP BY r.session_id \
          ORDER BY SUM(COALESCE(a.input_tokens, 0) + COALESCE(a.cache_read_tokens, 0) \
              + COALESCE(a.cache_write_5m_tokens, 0) + COALESCE(a.cache_write_1h_tokens, 0) \
@@ -6088,22 +6011,10 @@ fn top_sessions_statement(
                  + i.cache_write_5m_tokens + i.cache_write_1h_tokens + i.output_tokens), 0) \
                  FROM attempt_iterations i \
                  WHERE i.request_id = a.request_id AND i.attempt = a.attempt)) DESC, r.session_id \
-         LIMIT ?3"
+         LIMIT ?3",
+        filtered.sql()
     );
-    (sql, bind)
-}
-
-/// The session burn statements' clauses on the named keys and pools, read off the request row, which stores NULL for
-/// the reserved id where the rollups store the id itself. The attempt row carries no key, so the key clause's bare
-/// columns name the request's.
-fn session_scope(
-    keys: &[KeySelector],
-    pools: &[String],
-    args: &mut Vec<rusqlite::types::Value>,
-    clauses: &mut Vec<String>,
-) {
-    key_clause(keys, true, args, clauses);
-    in_list_or_null("r.pool_id", pools, args, clauses);
+    (sql, filtered.args)
 }
 
 /// The `limit` sessions with the most tokens over `[from, to)` on `accounts`, `keys` and `pools` (each list reads
@@ -6257,21 +6168,19 @@ fn session_attempts_statement(
     keys: &[KeySelector],
     pools: &[String],
 ) -> (String, Vec<rusqlite::types::Value>) {
-    let mut bind = vec![
-        rusqlite::types::Value::Integer(from),
-        rusqlite::types::Value::Integer(to),
-    ];
-    let mut clauses = Vec::new();
-    in_list("r.session_id", sessions, &mut bind, &mut clauses);
-    session_scope(keys, pools, &mut bind, &mut clauses);
-    let named: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
+    let mut filtered = Filtered::over(
+        vec![from.into(), to.into()],
+        format!("r.received_at >= ?1 - {HOUR_MS} AND r.received_at < ?2"),
+    );
+    filtered.in_list("r.session_id", sessions);
+    filtered.session_scope(keys, pools);
     let sql = format!(
         "SELECT r.session_id, a.account_id, a.started_at, a.request_id, a.attempt, {PRICED_ATTEMPT_COLUMNS} \
          FROM attempts a JOIN requests r INDEXED BY requests_session ON r.id = a.request_id \
-         WHERE a.started_at >= ?1 AND a.started_at < ?2 \
-         AND r.received_at >= ?1 - {HOUR_MS} AND r.received_at < ?2{named}"
+         WHERE a.started_at >= ?1 AND a.started_at < ?2 AND {}",
+        filtered.sql()
     );
-    (sql, bind)
+    (sql, filtered.args)
 }
 
 fn read_session_attempts(
