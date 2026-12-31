@@ -1448,11 +1448,6 @@ async fn pairing_callback(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-// Commits a pairing. An existing row passes four checks that all have to hold at once. A row the start
-// reserved with `new` is written by the one create, which the store refuses when another slot holds the
-// identity or a create took the id meanwhile. Every one of them refuses rather than repairs, and every
-// refusal drops the pending bundle, so no path through here leaves a credential behind that a later call
-// could commit.
 async fn pairing_confirm(
     State(state): State<Arc<AdminState>>,
     Extension(caller): Extension<Caller>,
@@ -1480,190 +1475,13 @@ async fn pairing_confirm(
     // One call from the vault's take to the reload's request, so a client that leaves during the hop cuts neither a
     // step behind a write nor a refusal's drop of the pending bundle.
     let confirmed = on_store(&state, move |state| {
-        let conflict = |state: &AdminState, message: &'static str| {
-            abandon_confirm(state, &id, &caller.session_id, now, message);
-            failure(StatusCode::CONFLICT, message)
-        };
-        let unstored = |state: &AdminState, error: StoreError| {
-            abandon_confirm(state, &id, &caller.session_id, now, "storage failure");
-            store_failure(error)
-        };
-        // AES-GCM cannot tell a blob sealed under another storage key from a damaged one, so both answer this, and
-        // the operator's way out of either is Disconnect, which deletes the blob.
-        let sealed = |state: &AdminState, label: &str| {
-            let message = format!(
-                "{label} holds a credential sealed under another storage key, so disconnect it before pairing again"
-            );
-            abandon_confirm(state, &id, &caller.session_id, now, &message);
-            failure_with_code(StatusCode::CONFLICT, "sealed_under_another_key", &message)
-        };
-
-        let Some(pending) = state.vault.take_exchange(&id, now) else {
-            return Ok(Err(conflict(
-                state,
-                "pairing session has no exchanged credential",
-            )));
-        };
-        let identity = Identity {
-            account_uuid: pending.identity.account_uuid.clone(),
-            email: pending.identity.email.clone(),
-            organization_uuid: pending.identity.organization_uuid.clone(),
-        };
-        let (row, created) = match pending.new_label {
-            Some(label) => {
-                let row = AccountRow {
-                    id: pending.account_id,
-                    kind: AccountKind::Oauth,
-                    label,
-                    enabled: true,
-                    identity: Some(identity),
-                    lifecycle_generation: 1,
-                    incarnation: 1,
-                    revision: 1,
-                    state: AccountState::Ready,
-                    state_cause: StateCause::Paired,
-                    state_detail: None,
-                };
-                // One transaction for the row, its identity, its credential and its profile: a confirm that cannot
-                // write the row stores no credential, and one that cannot write the credential leaves no row.
-                if let Err(error) = state.store.create_paired_account(
-                    &row,
-                    &pending.bundle,
-                    &pending.profile.raw.to_string(),
-                    &pending.profile.subscription,
-                    now,
-                    accounts::ACTOR,
-                ) {
-                    return Ok(Err(match error {
-                        StoreError::IdentityTaken => conflict(
-                            state,
-                            "that upstream account is already paired to another slot",
-                        ),
-                        // The start's read found no row and a create landed since, so the row standing under the
-                        // id belongs to that create, untouched and without a credential.
-                        StoreError::IdTaken(_) => conflict(state, accounts::DUPLICATE_ID),
-                        other => unstored(state, other),
-                    }));
-                }
-                (row, true)
+        Ok(match commit_confirm(state, &id, &caller.session_id, now) {
+            Ok((row, created)) => Ok((row, created, state.start_reload())),
+            Err(refusal) => {
+                abandon_confirm(state, &id, &caller.session_id, now, &refusal.detail);
+                Err(refusal.response)
             }
-            None => {
-                let row = match account(state, &pending.account_id) {
-                    Ok(row) => row,
-                    Err(refusal) => {
-                        let _ = state.pairing.fail(
-                            &id,
-                            &caller.session_id,
-                            "account unavailable",
-                            now,
-                        );
-                        return Ok(Err(refusal));
-                    }
-                };
-                // The binding to the upstream account is permanent: `bump_lifecycle` clears credentials but never
-                // the binding, so a slot stays with the upstream account it was first paired to, and its
-                // organization follows the upstream's answers. Moving a slot elsewhere means deleting it.
-                if row
-                    .identity
-                    .as_ref()
-                    .is_some_and(|bound| bound.account_uuid != pending.identity.account_uuid)
-                {
-                    return Ok(Err(conflict(
-                        state,
-                        "this slot is already paired to a different upstream account",
-                    )));
-                }
-                if row.identity.is_none() {
-                    // The store's unique index over the bound account uuid is what refuses the second slot. A scan
-                    // here would have to read every row and could still lose to a confirmation landing between the
-                    // read and the write.
-                    match state.store.set_identity(&row.id, &identity) {
-                        Ok(()) => {}
-                        Err(StoreError::IdentityTaken) => {
-                            return Ok(Err(conflict(
-                                state,
-                                "that upstream account is already paired to another slot",
-                            )))
-                        }
-                        Err(error) => return Ok(Err(unstored(state, error))),
-                    }
-                }
-                let expected = match state.store.credentials(&row.id) {
-                    Ok(current) => current.map(|bundle| bundle.generation),
-                    Err(StoreError::Crypto) => return Ok(Err(sealed(state, &row.label))),
-                    Err(error) => return Ok(Err(unstored(state, error))),
-                };
-                // The lifecycle carried from the exchange, not `row`'s own read: the store's fence is the one that
-                // counts, and it has to be checked against what the pairing started from, not against a read this
-                // same request just took, or a disconnect that landed before this call would pass its own fresh
-                // state back to itself.
-                if let Err(error) = state.store.commit_pairing(
-                    &row.id,
-                    row.incarnation,
-                    pending.lifecycle_generation,
-                    expected,
-                    &pending.bundle,
-                ) {
-                    return Ok(Err(match error {
-                        StoreError::Disconnected => {
-                            conflict(state, "the account was disconnected while pairing")
-                        }
-                        StoreError::Stale => conflict(
-                            state,
-                            "the credential changed while pairing, so start the pairing again",
-                        ),
-                        // A bundle without a refresh token opens the row it replaces to carry that token forward.
-                        StoreError::Crypto => sealed(state, &row.label),
-                        other => unstored(state, other),
-                    }));
-                }
-                (row, false)
-            }
-        };
-        // Dropped at the commit, so a refusal past it leaves no cache serving the replaced bundle.
-        state.drop_credential_caches(&row.id);
-        // A row born paired took its profile and state in the create's transaction.
-        if !created {
-            // Stored now rather than left to the poll, so a freshly paired account shows its plan and start at
-            // once instead of waiting out the next interval. A failure here is not the confirm's to fail, since the
-            // poll rewrites the row regardless.
-            if let Err(error) = state.store.set_profile(
-                &row.id,
-                &pending.profile.raw.to_string(),
-                &pending.profile.subscription,
-            ) {
-                tracing::warn!(account = %row.id, %error, "the profile could not be stored after pairing");
-            }
-            if let Err(error) =
-                state
-                    .store
-                    .set_state(&row.id, AccountState::Ready, StateCause::Paired)
-            {
-                return Ok(Err(unstored(state, error)));
-            }
-            // The confirmed pairing names the plan its profile holds, so a flag an ended plan left goes with it,
-            // published by the reload below. A profile that still reports no plan keeps the flag, as the poll would set
-            // it again.
-            if !phoebis_store::reports_no_plan(&pending.profile.raw) {
-                match state.store.clear_plan_ended(&row.id) {
-                    Ok(true) => state.ledger.record(phoebis_ledger::plan_restored(
-                        &row.id,
-                        now,
-                        "pairing",
-                        &pending.profile.raw,
-                    )),
-                    Ok(false) => {}
-                    Err(error) => return Ok(Err(unstored(state, error))),
-                }
-            }
-        }
-        // The pairing is over, so the account's one-at-a-time slot is handed back. The credential is already
-        // committed at this point, so a session that refuses to close costs the account nothing beyond the
-        // wait for its own deadline.
-        if let Err(error) = state.pairing.confirm(&id, &caller.session_id, now) {
-            tracing::warn!(%error, "a confirmed pairing session could not be closed");
-        }
-        Ok(Ok((row, created, state.start_reload())))
+        })
     })
     .await;
     let (row, created, reload) = match confirmed {
@@ -1722,6 +1540,209 @@ async fn pairing_confirm(
             .insert(LoggedEntity("account", row.id));
     }
     response
+}
+
+/// Why a claimed confirm is refused: the detail that the pairing keeps, and the answer.
+struct ConfirmRefusal {
+    detail: String,
+    response: Response,
+}
+
+impl ConfirmRefusal {
+    fn conflict(detail: &str) -> ConfirmRefusal {
+        ConfirmRefusal {
+            detail: detail.to_string(),
+            response: failure(StatusCode::CONFLICT, detail),
+        }
+    }
+
+    /// A credential that another storage key sealed, or a damaged one, which AES-GCM cannot tell apart. The operator's
+    /// way out of either is Disconnect, which deletes the blob.
+    fn sealed(label: &str) -> ConfirmRefusal {
+        let detail = format!(
+            "{label} holds a credential sealed under another storage key, so disconnect it before pairing again"
+        );
+        ConfirmRefusal {
+            response: failure_with_code(StatusCode::CONFLICT, "sealed_under_another_key", &detail),
+            detail,
+        }
+    }
+
+    fn unstored(error: StoreError) -> ConfirmRefusal {
+        ConfirmRefusal {
+            detail: "storage failure".to_string(),
+            response: store_failure(error),
+        }
+    }
+}
+
+/// Commits the exchange that `id` holds. `true` beside the row where this call created it.
+///
+/// An existing row passes four checks that all have to hold at once. A row the start reserved with `new` is written by
+/// the one create, which the store refuses when another slot holds the identity or a create took the id meanwhile.
+/// Every one of them refuses rather than repairs, and the exchange has left the vault by then, so no refusal leaves a
+/// credential behind that a later call could commit.
+fn commit_confirm(
+    state: &AdminState,
+    id: &str,
+    owner: &str,
+    now: i64,
+) -> Result<(AccountRow, bool), ConfirmRefusal> {
+    let pending = state
+        .vault
+        .take_exchange(id, now)
+        .ok_or_else(|| ConfirmRefusal::conflict("pairing session has no exchanged credential"))?;
+    let identity = Identity {
+        account_uuid: pending.identity.account_uuid.clone(),
+        email: pending.identity.email.clone(),
+        organization_uuid: pending.identity.organization_uuid.clone(),
+    };
+    let (row, created) = match pending.new_label {
+        Some(label) => {
+            let row = AccountRow {
+                id: pending.account_id,
+                kind: AccountKind::Oauth,
+                label,
+                enabled: true,
+                identity: Some(identity),
+                lifecycle_generation: 1,
+                incarnation: 1,
+                revision: 1,
+                state: AccountState::Ready,
+                state_cause: StateCause::Paired,
+                state_detail: None,
+            };
+            // One transaction for the row, its identity, its credential and its profile: a confirm that cannot
+            // write the row stores no credential, and one that cannot write the credential leaves no row.
+            state
+                .store
+                .create_paired_account(
+                    &row,
+                    &pending.bundle,
+                    &pending.profile.raw.to_string(),
+                    &pending.profile.subscription,
+                    now,
+                    accounts::ACTOR,
+                )
+                .map_err(|error| match error {
+                    StoreError::IdentityTaken => ConfirmRefusal::conflict(
+                        "that upstream account is already paired to another slot",
+                    ),
+                    // The start's read found no row and a create landed since, so the row standing under the
+                    // id belongs to that create, untouched and without a credential.
+                    StoreError::IdTaken(_) => ConfirmRefusal::conflict(accounts::DUPLICATE_ID),
+                    other => ConfirmRefusal::unstored(other),
+                })?;
+            (row, true)
+        }
+        None => {
+            let row = account(state, &pending.account_id).map_err(|response| ConfirmRefusal {
+                detail: "account unavailable".to_string(),
+                response,
+            })?;
+            // The binding to the upstream account is permanent: `bump_lifecycle` clears credentials but never
+            // the binding, so a slot stays with the upstream account it was first paired to, and its
+            // organization follows the upstream's answers. Moving a slot elsewhere means deleting it.
+            if row
+                .identity
+                .as_ref()
+                .is_some_and(|bound| bound.account_uuid != pending.identity.account_uuid)
+            {
+                return Err(ConfirmRefusal::conflict(
+                    "this slot is already paired to a different upstream account",
+                ));
+            }
+            if row.identity.is_none() {
+                // The store's unique index over the bound account uuid is what refuses the second slot. A scan
+                // here would have to read every row and could still lose to a confirmation landing between the
+                // read and the write.
+                state
+                    .store
+                    .set_identity(&row.id, &identity)
+                    .map_err(|error| match error {
+                        StoreError::IdentityTaken => ConfirmRefusal::conflict(
+                            "that upstream account is already paired to another slot",
+                        ),
+                        other => ConfirmRefusal::unstored(other),
+                    })?;
+            }
+            let expected = state
+                .store
+                .credentials(&row.id)
+                .map_err(|error| match error {
+                    StoreError::Crypto => ConfirmRefusal::sealed(&row.label),
+                    other => ConfirmRefusal::unstored(other),
+                })?
+                .map(|bundle| bundle.generation);
+            // The lifecycle carried from the exchange, not `row`'s own read: the store's fence is the one that
+            // counts, and it has to be checked against what the pairing started from, not against a read this
+            // same request just took, or a disconnect that landed before this call would pass its own fresh
+            // state back to itself.
+            state
+                .store
+                .commit_pairing(
+                    &row.id,
+                    row.incarnation,
+                    pending.lifecycle_generation,
+                    expected,
+                    &pending.bundle,
+                )
+                .map_err(|error| match error {
+                    StoreError::Disconnected => {
+                        ConfirmRefusal::conflict("the account was disconnected while pairing")
+                    }
+                    StoreError::Stale => ConfirmRefusal::conflict(
+                        "the credential changed while pairing, so start the pairing again",
+                    ),
+                    // A bundle without a refresh token opens the row it replaces to carry that token forward.
+                    StoreError::Crypto => ConfirmRefusal::sealed(&row.label),
+                    other => ConfirmRefusal::unstored(other),
+                })?;
+            (row, false)
+        }
+    };
+    // Dropped at the commit, so a refusal past it leaves no cache serving the replaced bundle.
+    state.drop_credential_caches(&row.id);
+    // A row born paired took its profile and state in the create's transaction.
+    if !created {
+        // Stored now rather than left to the poll, so a freshly paired account shows its plan and start at
+        // once instead of waiting out the next interval. A failure here is not the confirm's to fail, since the
+        // poll rewrites the row regardless.
+        if let Err(error) = state.store.set_profile(
+            &row.id,
+            &pending.profile.raw.to_string(),
+            &pending.profile.subscription,
+        ) {
+            tracing::warn!(account = %row.id, %error, "the profile could not be stored after pairing");
+        }
+        state
+            .store
+            .set_state(&row.id, AccountState::Ready, StateCause::Paired)
+            .map_err(ConfirmRefusal::unstored)?;
+        // The confirmed pairing names the plan its profile holds, so a flag an ended plan left goes with it,
+        // published by the reload that follows. A profile that still reports no plan keeps the flag, as the poll
+        // would set it again.
+        if !phoebis_store::reports_no_plan(&pending.profile.raw)
+            && state
+                .store
+                .clear_plan_ended(&row.id)
+                .map_err(ConfirmRefusal::unstored)?
+        {
+            state.ledger.record(phoebis_ledger::plan_restored(
+                &row.id,
+                now,
+                "pairing",
+                &pending.profile.raw,
+            ));
+        }
+    }
+    // The pairing is over, so the account's one-at-a-time slot is handed back. The credential is already
+    // committed at this point, so a session that refuses to close costs the account nothing beyond the
+    // wait for its own deadline.
+    if let Err(error) = state.pairing.confirm(id, owner, now) {
+        tracing::warn!(%error, "a confirmed pairing session could not be closed");
+    }
+    Ok((row, created))
 }
 
 fn abandon_confirm(state: &AdminState, id: &str, owner: &str, now: i64, message: &str) {
