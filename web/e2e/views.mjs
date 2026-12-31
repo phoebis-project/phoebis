@@ -8844,7 +8844,7 @@ async function accountsCardToggles(theme) {
 
 /**
  * The Accounts detail's grid after the 7-day trend, which holds "Allowance left at reset" and "Meter drift", on the
- * story's first account. At 1280 by 800 and 375 by 800 the two stack, the drift card under the allowance card, each
+ * story's primary. At 1280 by 800 and 375 by 800 the two stack, the drift card under the allowance card, each
  * spanning the detail pane's content width as the Usage and Requests cards do, in their title's type. At 1440 by 900,
  * where the pane sets the Usage card beside Identity, the two sit side by side on one top, their widths within 1 px,
  * each under half the pane and as wide as the Usage card, in its title's type. At each width the grid stays inside the
@@ -9454,7 +9454,7 @@ async function fastLane(theme, path) {
   });
   measurements.push(`${theme} ${path} fast lane ${JSON.stringify(read)}`);
   if (!read.drawn) {
-    if (mock) failures.push(`${theme} ${path}: the story's first account holds a fast lane, yet none is drawn`);
+    if (mock) failures.push(`${theme} ${path}: the story's primary holds a fast lane, yet none is drawn`);
     return;
   }
   if (read.extra === null) {
@@ -11381,15 +11381,15 @@ async function wideCandidateTableFits(theme) {
  * label reads Canceled in the type of the Ends label beside it, its Save the size of the Edit end button it opened
  * from, and opening it moves no row of the card. Ticking the box leaves the date field empty for the operator to type,
  * the refusal callout names the date and holds the Save, and the hint reads the billing page's words. The router's seed
- * has only an API-key account, which has no editor, so there the check stands down, and the mock's first account is an
- * OAuth one.
+ * has only an API-key account, which has no editor, so there the check stands down, and the mock's primary is an OAuth
+ * one.
  */
 async function subscriptionEndForm(theme) {
   const say = (what) => failures.push(`${theme} /accounts: ${what}`);
   const identity = page.locator('.card', { has: page.locator('.card__title', { hasText: 'Identity' }) });
   const open = identity.getByRole('button', { name: 'Edit end', exact: true });
   if ((await open.count()) === 0) {
-    if (mock) say('the first account is an OAuth one in the story, yet its identity card has no Edit end button');
+    if (mock) say('primary is an OAuth account in the story, yet its identity card has no Edit end button');
     return;
   }
   const firstRow = () => identity.locator('.kv__row dt').first().evaluate((dt) => Math.round(dt.getBoundingClientRect().top - dt.closest('.card').getBoundingClientRect().top));

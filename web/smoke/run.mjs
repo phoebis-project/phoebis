@@ -6895,8 +6895,9 @@ const tab = async (page, label) => {
 };
 
 await forView('/analytics', async () => {
-  // Read while the story stands: the pool checks below write both budgeted pools, and a write answers no spend until
-  // the ledger reports again, which would leave no figure for the word to qualify. The card sits on the Burn tab.
+  // Read while the story stands. A pool write keeps the spend of each budget that it keeps, but one of the pool checks
+  // below clears overflow's monthly budget and restores it, and the restored budget reads no spend. The card sits on
+  // the Burn tab.
   const early = await mount('/analytics');
   await tab(early, 'Burn');
   const card = [...early.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Member budgets');
@@ -24755,8 +24756,9 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       budgetRows.every((tr) => tr.querySelectorAll('.meter').length === 1),
     missing: [JSON.stringify(budgeted.heads), ...budgeted.rows.map((r) => r.join(' | '))],
   });
-  // The pool checks above saved both budgeted pools, and a pool write answers no spend until the ledger reports
-  // again, so the marks follow the data as it stands here; the browser pass reads the story's member at its budget.
+  // The marks follow the data as it stands here. A pool write keeps the spend of each budget that it keeps, but one of
+  // the pool checks above cleared overflow's monthly budget and restored it, so where they ran, that budget reads no
+  // spend. The browser pass reads the story's member at its budget.
   const reached = budgets.filter((b) => b.spentUsd !== null && b.spentUsd >= b.budgetUsd && b.periodEnd !== null && Date.parse(b.periodEnd) > Date.now());
   const unreported = budgets.filter((b) => b.spentUsd === null).map((b) => b.accountId);
   results.push({
