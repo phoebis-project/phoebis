@@ -367,29 +367,33 @@ pub(crate) fn drift_words(kind: DriftKind, resumed: bool) -> (&'static str, &'st
     }
 }
 
-fn client_contract(message: Cow<'static, str>) -> Failure {
+fn bad_request(code: &'static str, message: impl Into<Cow<'static, str>>) -> Failure {
     Failure {
-        status: StatusCode::FORBIDDEN,
-        error_type: "permission_error",
-        code: CLIENT_CONTRACT,
-        message,
+        status: StatusCode::BAD_REQUEST,
+        error_type: "invalid_request_error",
+        code,
+        message: message.into(),
         retry_after: None,
-        // The fix is on the client's side, so a retry resends what was refused.
-        no_retry: true,
-        // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
-        class: FailureClass::Rejected,
+        no_retry: false,
+        class: FailureClass::Refused,
     }
 }
 
 fn body_shape(message: Cow<'static, str>) -> Failure {
+    bad_request(phoebis_bus::BODY_SHAPE_ERROR_CODE, message)
+}
+
+fn forbidden(code: &'static str, message: impl Into<Cow<'static, str>>) -> Failure {
     Failure {
-        status: StatusCode::BAD_REQUEST,
-        error_type: "invalid_request_error",
-        code: phoebis_bus::BODY_SHAPE_ERROR_CODE,
-        message,
+        status: StatusCode::FORBIDDEN,
+        error_type: "permission_error",
+        code,
+        message: message.into(),
         retry_after: None,
-        no_retry: false,
-        class: FailureClass::Refused,
+        // A retry resends what was refused.
+        no_retry: true,
+        // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
+        class: FailureClass::Rejected,
     }
 }
 
@@ -407,33 +411,14 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             class: FailureClass::Rejected,
         },
         // The caller is already gone; the answer exists so the request still gets a row in the ledger.
-        RelayError::BodyIncomplete => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: "request_incomplete",
-            message: Cow::Borrowed("the request body ended before it was complete"),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
-        RelayError::BodyNotGzip => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: "invalid_body",
-            message: Cow::Borrowed("the request body is not valid gzip"),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
-        RelayError::BodyReservedKey => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: BODY_RESERVED_KEY,
-            message: error.to_string().into(),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
+        RelayError::BodyIncomplete => bad_request(
+            "request_incomplete",
+            "the request body ended before it was complete",
+        ),
+        RelayError::BodyNotGzip => {
+            bad_request("invalid_body", "the request body is not valid gzip")
+        }
+        RelayError::BodyReservedKey => bad_request(BODY_RESERVED_KEY, error.to_string()),
         // Naming the member is what lets a client author see which part of its body the relay has to find;
         // no value of the body is echoed back.
         RelayError::BodyShape(member) => body_shape(match member {
@@ -485,34 +470,22 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
         }
         // An unfinished scan proves nothing about the members past where it stopped, so it is refused rather
         // than admitted on what was read so far.
-        RelayError::BodyTooDeep => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: "invalid_body",
-            message: Cow::Borrowed("the request body nests deeper than the relay reads"),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
-        RelayError::Cch(_) | RelayError::NotAnObject | RelayError::UnreadableBody => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: "invalid_body",
-            message: Cow::Borrowed("the request body is not a valid Messages request"),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
+        RelayError::BodyTooDeep => bad_request(
+            "invalid_body",
+            "the request body nests deeper than the relay reads",
+        ),
+        RelayError::Cch(_) | RelayError::NotAnObject | RelayError::UnreadableBody => bad_request(
+            "invalid_body",
+            "the request body is not a valid Messages request",
+        ),
         // The client refusals answer the 403 `permission_error` Claude Code reads as final. The 2.1.310 client
         // heals a 400 whose message it does not recognize: it sends the request again without one feature after
         // another and keeps each feature off for the rest of the conversation, so one refusal cost the captured
         // client four posts. The gateway protocol the client embeds gives 403 to a caller that is
         // authenticated but not allowed, and 400 to a malformed body, which the body refusals keep.
-        RelayError::ClientContract { item } => {
-            client_contract(Cow::Borrowed(contract_message(*item)))
-        }
+        RelayError::ClientContract { item } => forbidden(CLIENT_CONTRACT, contract_message(*item)),
         RelayError::ClientHeader { header, fault } => {
-            client_contract(Cow::Owned(header_message(header, *fault)))
+            forbidden(CLIENT_CONTRACT, header_message(header, *fault))
         }
         // Fail closed: a hash or a version suffix the pinned rules cannot reproduce means the client moved past
         // the profile. A stamp the router cannot verify never travels under an account's credential, so the
@@ -528,47 +501,19 @@ pub(crate) fn relay_failure(error: &RelayError) -> Failure {
             no_retry: true,
             class: FailureClass::Refused,
         },
-        RelayError::ClientRefused => Failure {
-            status: StatusCode::FORBIDDEN,
-            error_type: "permission_error",
-            code: CLIENT_NOT_ALLOWED,
-            message: Cow::Borrowed("the router admits Claude Code clients only"),
-            retry_after: None,
-            no_retry: true,
-            // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
-            class: FailureClass::Rejected,
-        },
+        RelayError::ClientRefused => forbidden(
+            CLIENT_NOT_ALLOWED,
+            "the router admits Claude Code clients only",
+        ),
         // The client's query loop treats a 403 as final and heals none. The name rule refuses the two phrases the
         // client reads in a 403, `model:` and `OAuth token has been revoked`, since the message carries the name.
-        RelayError::GuardrailBlocked { .. } => Failure {
-            status: StatusCode::FORBIDDEN,
-            error_type: "permission_error",
-            code: GUARDRAIL_BLOCKED,
-            message: error.to_string().into(),
-            retry_after: None,
-            no_retry: true,
-            // Answered at attempt 0 and conclusive, named so no change to the attempt rule of `Refused` moves it.
-            class: FailureClass::Rejected,
-        },
-        RelayError::InvalidModel => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: "invalid_model",
-            message: Cow::Borrowed("the request body's model is not a usable model name"),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
+        RelayError::GuardrailBlocked { .. } => forbidden(GUARDRAIL_BLOCKED, error.to_string()),
+        RelayError::InvalidModel => bad_request(
+            "invalid_model",
+            "the request body's model is not a usable model name",
+        ),
         RelayError::LedgerBehind => ledger_behind(),
-        RelayError::NoModel => Failure {
-            status: StatusCode::BAD_REQUEST,
-            error_type: "invalid_request_error",
-            code: "missing_model",
-            message: Cow::Borrowed("the request body has no model"),
-            retry_after: None,
-            no_retry: false,
-            class: FailureClass::Refused,
-        },
+        RelayError::NoModel => bad_request("missing_model", "the request body has no model"),
         RelayError::RepeatedTopLevelMember(name) => {
             body_shape(Cow::Owned(format!("the request body {}", carried_twice_at(true, name))))
         }
