@@ -1326,6 +1326,7 @@ alone (an auxiliary class, or a request foreign to the conversation) moves that 
 
 | Upstream result | Cooldown | Failover |
 | --- | --- | --- |
+| 429 whose message holds `required for long context`, read ahead of the tables above | None | No, forwarded as the upstream sent it |
 | 401, or 403 `authentication_error`, OAuth | Refresh, then `reauth_required` if conclusive | Yes, never forwarded |
 | 401, or 403 `authentication_error`, API key | `reauth_required` at once | Yes, never forwarded |
 | 403 `permission_error` | Model-scoped, one hour, reason `permission`. The credential stays valid | Yes |
@@ -1406,7 +1407,8 @@ their own bounds, as the paragraph after the steps says. Each attempt goes throu
 4. Once the committed response ends, renew the pin with the usage it carried: the served account is final for this
    request. A pin this request created and whose answer is `400`, `403` or `404` is released instead, since it never
    served, unless another turn of the session renewed it meanwhile, and so is one a non-portable request created before
-   an authentication failure that marked nothing. A `429` keeps the cooldown path of step 3.
+   an authentication failure that marked nothing. A `429` keeps the cooldown path of step 3, except the refusal of a
+   long prompt, which cools nothing and leaves the pin in place.
 
 An upstream `401`, or a `403` whose body is an `authentication_error`, never reaches the client. On an OAuth account the
 router refreshes the token and replays the request on a new token. A refresh the token endpoint refused without rotating

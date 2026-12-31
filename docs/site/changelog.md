@@ -68,6 +68,10 @@ the first release, 0.1.0.
   `502` to each request. The bound of 10 seconds on the connect and the TLS handshake
   ([The relay's waits](relay.md#the-relays-waits)) covers the tries together, so a first address that neither takes nor
   refuses the connection still spends the whole bound.
+- A prompt past the standard context that needs usage credits gets the upstream's own `429`, whose message names the
+  credits. The router cools no account for it and tries no other one
+  ([Cooldowns and failover](routing.md#cooldowns-and-failover)). The releases up to 0.5.6 cool each OAuth account of the
+  pool in turn and answer `429 accounts_exhausted`, to the pool's other sessions too until a cooldown ends.
 
 ## 0.5.6
 

@@ -422,6 +422,7 @@ sent at the reset is not refused by a clock a hair behind.
 | --- | --- | --- |
 | `400` `invalid_request_error` naming a field or a beta this leg injected, on a leg that has not stripped yet | `StripInjected` | One more try on the same account without the named items, each latched off for the account where the try's answer does not refuse it again |
 | `404` `not_found_error` naming the model sent | `FailOver` | Another account, the model cooled on this one for `routing.model_rejection_seconds` under the window `model_rejection` |
+| `429` whose message holds `required for long context` | `Commit` | The upstream's answer reaches the client and no account cools, since the refusal is about the prompt: it is past the standard context, and the account has no usage credits |
 | A fast request rate limited, with the credits refused or no plan window rejected | `FailOver` | The fast lane cools apart from the account: refused credits until the overage reset the head names, else an hour (a spend cap until the month turns), and a rate limit until the fast bucket's reset, else `Retry-After`, else ten minutes |
 | OAuth `429`, or a `200` whose first event is `rate_limit_error` | `FailOver` | Another account, this one or the model cooled until the rejected window's reset, else `Retry-After`, else `routing.cooldown_fallback_seconds` |
 | API-key `429`, or a `200` whose first event is `rate_limit_error`, naming the spend limit | `FailOver` | Another account, this one cooled until 00:00 UTC on the first day of the next month, reason `spend_cap` |

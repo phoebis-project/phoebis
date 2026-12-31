@@ -27,6 +27,10 @@ pub const MODEL_REJECTION_WINDOW: &str = "model_rejection";
 /// The reason row an api_key account's monthly spend cap cools under.
 const SPEND_CAP_REASON: &str = "spend_cap";
 
+/// The words of a 429 that refuses a prompt past the standard context on an account without usage credits, a fact about
+/// the prompt and not about the account.
+const LONG_CONTEXT_REFUSAL: &str = "required for long context";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scope {
     Account,
@@ -145,6 +149,15 @@ pub fn classify(head: &ResponseHead, ctx: &HeadContext<'_>) -> Verdict {
             )),
             mark: None,
         };
+    }
+    // Ahead of the fast row and the per-kind table, for either kind: each account without usage credits refuses the
+    // same prompt, so a cooldown per refusal would close the pool to its other sessions.
+    if head.status == 429
+        && error()
+            .and_then(|e| e.message.as_deref())
+            .is_some_and(|message| message.contains(LONG_CONTEXT_REFUSAL))
+    {
+        return Verdict::Commit;
     }
     // A fast request draws usage credits and no plan window: a credits refusal cools its fast lane whatever the plan
     // statuses read, and so does a rate limit, whatever the account kind, unless the 5-hour or 7-day window or an

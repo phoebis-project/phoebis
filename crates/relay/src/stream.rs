@@ -237,7 +237,8 @@ impl TurnClass {
 }
 
 /// The client errors that end a pin their own request created: the pin never served, so keeping it would hold
-/// the session to an account on no evidence. A 429 is the cooldown path's.
+/// the session to an account on no evidence. A 429 is the cooldown path's, except the one for the long context, which
+/// cools nothing and keeps the pin as a 5xx does.
 const RELEASING_STATUSES: [u16; 4] = [400, 401, 403, 404];
 
 impl Renewal {

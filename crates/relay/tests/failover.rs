@@ -812,6 +812,41 @@ async fn a_permission_error_cools_one_model_for_an_hour_and_leaves_the_credentia
 }
 
 #[tokio::test]
+async fn a_429_for_the_long_context_reaches_the_caller_and_leaves_the_pool_open() {
+    let refusal = br#"{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for long context"}}"#;
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Json {
+            status: 429,
+            headers: vec![],
+            body: refusal.to_vec(),
+        },
+    }])
+    .await;
+    up.set_rule_after(1, "/v1/messages", json_200());
+    let h = two_accounts(&up).await;
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 429);
+    let body = resp.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(body.as_ref(), refusal.as_slice());
+    assert_eq!(credentials_seen(&up), [A], "no other account was asked");
+    assert_eq!(h.router.cooldowns().await.unwrap(), []);
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, "claude-sonnet-4-5", "s2"))
+        .await
+        .unwrap();
+    assert_eq!(resp.status().as_u16(), 200, "another session is served");
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn cooldowns_are_partitioned_by_account_kind() {
     const K1: &str = "sk-ant-api03-KEY1";
     let up = FakeUpstream::start(vec![Rule {
