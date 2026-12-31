@@ -686,12 +686,15 @@ it, and no heartbeat goes out before a registration has been acknowledged. What 
 - `unknown_agent`: the report goes back with an `agent_start` right before it. An `agent_facts` is dropped in place of
   that, so a facts report never registers an agent.
 - `unknown_previous_instance`: the mod registers again without `previous_instance_id`.
-- Any other answer, such as a `400` or a `413`: where it carries a code of the table above, the mod drops the report,
-  since the router never takes it. An answer with no code, or with one that the table lacks, such as a front's
-  `not_found` or `conflict`, comes from a front in the router's place. A `session_start` or a `heartbeat` answered that
-  way counts as a failed send and goes back under the same backoff, since the session would otherwise lose its
-  registration or its lease, and each other report is dropped. The mod's releases up to 0.2.4 drop a `session_start` and
-  a `heartbeat` on such an answer too.
+- Any other answer, such as a `400` or a `413`: a `session_start` that the router refuses with a code of the table above
+  under another status than `409` goes back to the head of the queue under the backoff of 1 to 30 seconds, and the other
+  lifecycle reports wait behind it. The mod's releases up to 0.2.6 drop such a `session_start`, and as their next report
+  then meets `unknown_instance`, they register again at once, round after round. The mod drops each other report that is
+  refused with a code of the table, since the router never takes it. An answer with no code, or with one that the table
+  lacks, such as a front's `not_found` or `conflict`, comes from a front in the router's place. A `session_start` or a
+  `heartbeat` answered that way counts as a failed send and goes back under the same backoff, since the session would
+  otherwise lose its registration or its lease, and each other report is dropped. The mod's releases up to 0.2.4 drop a
+  `session_start` and a `heartbeat` on such an answer too.
 
 At the end of a session the mod sends one `session_end` at once, ahead of the queue and past a request in flight, and
 drops what is still queued. Every `session.end` hook shares one short budget, so the end is a single request that is

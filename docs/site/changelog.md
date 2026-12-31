@@ -178,6 +178,10 @@ the first release, 0.1.0.
 - `GET /admin/accounts` lists no window for an `unpaired` OAuth account ([Account states](pairing.md#account-states))
   until it pairs, where the releases up to 0.5.6 list the samples that an earlier account under its id left in the last
   day.
+- With a companion mod newer than 0.2.6, a registration (`session_start`) that the router refuses with one of its codes
+  under a `400` or a `413` goes out again under the lifecycle backoff, from 1 second up to one try in 30 seconds ([The
+  companion protocol](relay.md#the-companion-protocol)). The mod's releases up to 0.2.6 drop the registration and send
+  another one at once behind the next report, round after round.
 
 ## 0.5.6
 
