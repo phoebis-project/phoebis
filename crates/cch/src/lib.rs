@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 
-use xxhash_rust::xxh64::xxh64;
+use xxhash_rust::xxh64::Xxh64;
 
 const SEED: u64 = 0x4D65_9218_E32A_3268;
 const LEN: usize = 5;
@@ -706,9 +706,8 @@ fn number_at(s: &Scanner<'_>) -> Option<(usize, usize)> {
 /// Walked as `walk_to_last_segment` walks: a decoy sharing the key's bytes inside an earlier string, or nested
 /// under another object, is skipped as part of the value it sits in rather than matched.
 pub fn object_member_span(body: &[u8], path: &[&str]) -> Option<(usize, usize)> {
-    let mut s = Scanner::new(body);
-    let key = path.last()?;
-    walk_to_last_segment(&mut s, &path[..path.len() - 1])?;
+    let (key, parents) = path.split_last()?;
+    let mut s = Scanner::at_path(body, parents)?;
     let member_start = scan_object(&mut s, |member| member == key.as_bytes())?;
     member_span(s, member_start)
 }
@@ -1167,19 +1166,28 @@ pub fn sign_at(body: &mut [u8], location: &CchLocation) -> Result<(), CchError> 
 }
 
 /// The digits `sign_at` writes at `location`, computed off the borrowed body so a check of the client's stamp needs
-/// no signed copy. No edit of the hash view reaches inside `system[0].text`, so the digits sit in the view shifted by
-/// the bytes the edits ahead of them cut, and the view's validation reads the same JSON whether the digits are the
-/// client's or the placeholder.
+/// no signed copy. No edit of the hash view reaches inside `system[0].text`, so none overlaps the digits, and the
+/// view's validation reads the same JSON whether the digits are the client's or the placeholder.
 pub fn expected_digits(body: &[u8], location: &CchLocation) -> Result<[u8; LEN], CchError> {
-    let (mut view, edits) = hash_view(body)?;
-    let cut: usize = edits
+    let mut cuts: Vec<(usize, usize, &[u8])> = hash_edits(body)?
         .iter()
-        .take_while(|e| e.start < location.digits_start)
-        .map(|e| e.end - e.start)
-        .sum();
-    let at = location.digits_start - cut;
-    view[at..at + LEN].copy_from_slice(PLACEHOLDER);
-    let h = xxh64(&view, SEED) & 0xF_FFFF;
+        .map(|e| (e.start, e.end, &[][..]))
+        .collect();
+    let digits_start = location.digits_start;
+    cuts.push((digits_start, digits_start + LEN, PLACEHOLDER));
+    cuts.sort_by_key(|&(start, ..)| start);
+    let mut hasher = Xxh64::new(SEED);
+    let mut last = 0;
+    for (start, end, replacement) in cuts {
+        if start < last || end > body.len() {
+            return Err(CchError::Overlap(start));
+        }
+        hasher.update(&body[last..start]);
+        hasher.update(replacement);
+        last = end;
+    }
+    hasher.update(&body[last..]);
+    let h = hasher.digest() & 0xF_FFFF;
     let mut digits = [0; LEN];
     digits.copy_from_slice(format!("{h:05x}").as_bytes());
     Ok(digits)
@@ -1216,9 +1224,9 @@ fn excluded_member(key: &[u8], value_first: Option<&u8>) -> bool {
     }
 }
 
-/// Builds the hash view without re-serializing: model string values are emptied and dispatch-only members are cut.
-/// Answers the view and the edits that built it, sorted by their start.
-fn hash_view(body: &[u8]) -> Result<(Vec<u8>, Vec<Edit>), CchError> {
+/// The edits that turn the body into the hash view without re-serializing: model string values are emptied and
+/// dispatch-only members are cut.
+fn hash_edits(body: &[u8]) -> Result<Vec<Edit>, CchError> {
     serde_json::from_slice::<serde::de::IgnoredAny>(body)
         .map_err(|e| CchError::Json(e.column()))?;
     let mut s = Scanner::new(body);
@@ -1227,18 +1235,7 @@ fn hash_view(body: &[u8]) -> Result<(Vec<u8>, Vec<Edit>), CchError> {
     if s.pos != body.len() {
         return Err(CchError::Json(s.pos));
     }
-    s.edits.sort_by_key(|e| e.start);
-    let mut out = Vec::with_capacity(body.len());
-    let mut last = 0;
-    for e in &s.edits {
-        if e.start < last || e.end > body.len() {
-            return Err(CchError::Overlap(e.start));
-        }
-        out.extend_from_slice(&body[last..e.start]);
-        last = e.end;
-    }
-    out.extend_from_slice(&body[last..]);
-    Ok((out, s.edits))
+    Ok(s.edits)
 }
 
 impl<'a> Scanner<'a> {

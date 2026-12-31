@@ -123,17 +123,10 @@ impl Relay {
         &self,
         admitted: &Admitted<'_>,
         attempt: u8,
-        refusal: impl Into<LocalRefusal>,
+        failure: Failure,
     ) -> Response {
-        self.refused(
-            admitted.trace,
-            attempt,
-            refusal,
-            Some(admitted.key),
-            Some(admitted.identity),
-            Some(admitted.client_version),
-        )
-        .await
+        self.answer_failure(admitted.trace, failure, admitted.outcome(attempt))
+            .await
     }
 
     /// A refusal between the request's observation and its first selection, ahead of any wire attempt.

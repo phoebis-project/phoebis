@@ -52,12 +52,8 @@ def handle(c):
             parts=line.split(' ')
             first=TOOL is not None and len(parts)>1 and parts[0]=='POST' and parts[1].split('?')[0]=='/v1/messages' and not answered[0]
             if first: answered[0]=True
-        if first:
-            body=tool_use_answer()
-            c.sendall(b'HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: '+str(len(body)).encode()+b'\r\nConnection: close\r\n\r\n'+body)
-        else:
-            body=b'{"type":"error","error":{"type":"invalid_request_error","message":"capture"}}'
-            c.sendall(b'HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: '+str(len(body)).encode()+b'\r\nConnection: close\r\n\r\n'+body)
+        status,kind,body=('200 OK','text/event-stream',tool_use_answer()) if first else ('400 Bad Request','application/json',b'{"type":"error","error":{"type":"invalid_request_error","message":"capture"}}')
+        c.sendall(f'HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {len(body)}\r\nConnection: close\r\n\r\n'.encode()+body)
     finally: c.close()
 s=socket.socket(); s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1); s.bind(('127.0.0.1',PORT)); s.listen(16); s.settimeout(1); end=time.time()+DUR
 while time.time()<end:
