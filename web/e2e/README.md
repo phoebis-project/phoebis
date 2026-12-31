@@ -2,13 +2,13 @@
 
 `views.mjs` drives a headless Chromium over every view of the console in the light and the dark theme, and in the mock
 pass under the default and the GitHub palette. It logs in through the login screen, then for each theme under each
-palette (the default palette first) visits the dashboard, quota, accounts (which lands on the first account through a
-client-side redirect, since `/accounts` carries no account id), pools, keys, guardrails, request logs, analytics (on its
-Traffic tab), sessions, settings, and the routing log, and in the mock pass the Analytics page once more on its Cache
-warming tab, the Quota page once more on its Quota windows section and the Requests view once more on its Feature calls
-section. Before each theme and palette after the first it logs out through the top bar's Log out control and logs in
-again on the screen drawn in that theme and palette, storing `phoebis.palette` beside `phoebis.theme`. Per view it waits
-for one element, asserts the document title, records every console error and page error, and writes a full-page
+palette (the default palette first) visits the dashboard, quota, accounts (`/accounts/primary` in the mock pass, and
+`/accounts` in the router pass, which lands on the first account), pools, keys, guardrails, request logs, analytics (on
+its Traffic tab), sessions, settings, and the routing log, and in the mock pass the Analytics page once more on its
+Cache warming tab, the Quota page once more on its Quota windows section and the Requests view once more on its Feature
+calls section. Before each theme and palette after the first it logs out through the top bar's Log out control and logs
+in again on the screen drawn in that theme and palette, storing `phoebis.palette` beside `phoebis.theme`. Per view it
+waits for one element, asserts the document title, records every console error and page error, and writes a full-page
 screenshot to `$PHOEBIS_SCREENSHOT_DIR/<theme>/<view>.png` under the default palette and to `<theme>-github/<view>.png`
 under the GitHub one, so the mock pass fills the four directories `light`, `dark`, `light-github` and `dark-github`.
 Each measurement and failure line leads with its directory's name, the bare theme or `<theme>-github`. Further layout

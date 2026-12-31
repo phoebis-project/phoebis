@@ -15,7 +15,7 @@ import { keyFeaturesNaming, poolFeaturesNaming } from '@/lib/accountUses';
 import { type Clock, wallClock } from '@/lib/clock';
 import { has, lookup } from '@/lib/counts';
 import { foldClassifier, foldEffort, foldRequestClass, foldSpeed, servedMissReason, servingResponse } from '@/lib/dimensions';
-import { keyGenerationOf, tokensTotal } from '@/lib/format';
+import { byteOrder, keyGenerationOf, tokensTotal } from '@/lib/format';
 import { modelRulesRefusal, poolWarnings, type NumericKeepaliveKey } from '@/lib/forms';
 import { matchesPattern } from '@/lib/pattern';
 import { matchesPattern as matchesModelPattern, processRules } from '@/lib/patterns';
@@ -492,6 +492,11 @@ const writtenMember = (m: PoolInput['members'][number], account: Account | undef
  */
 const poolPins = (p: Pick<Pool, 'id'>, keys: readonly Pick<ApiKey, 'id' | 'poolId'>[]): number => pinsUnderPool(keyIdsOf(keys, p.id));
 
+/** The store's order of its pools and of its keys: the name, then the id. */
+const byName = (a: { id: string; name: string }, b: { id: string; name: string }) => byteOrder(a.name, b.name) || byteOrder(a.id, b.id);
+/** The instant the route lists a session by: the later of its last use and its last request, 0 with neither. */
+const latestOf = (s: Pick<Session, 'lastRequestAt' | 'lastUsedAt'>) => Math.max(...[s.lastRequestAt, s.lastUsedAt].map((at) => (at === null ? 0 : Date.parse(at))));
+
 function matchesQuery(r: RequestLog, q: RequestQuery, live: Map<string, number>): boolean {
   if (!passesRequestMembers(r, q, live)) return false;
   if (q.statuses?.length && (r.status === null || !q.statuses.includes(r.status))) return false;
@@ -745,13 +750,13 @@ export class MockApi implements Api {
   }
 
   /**
-   * The pool as the route answers it, with its keys listed from the key registry at the time of the read, each member's
-   * figures worked out off its account's row as it stands and the pins under the pool's keys, and its warnings the
-   * route's checks on the saved settings and the largest cohort among those pins. The figures are read at `NOW`, the
-   * instant at which the sessions route reads a pin's runway.
+   * The pool as the route answers it, with its keys listed from the key registry at the time of the read, its members by
+   * priority and then account id, each member's figures worked out off its account's row as it stands and the pins under
+   * the pool's keys, and its warnings the route's checks on the saved settings and the largest cohort among those pins.
+   * The figures are read at `NOW`, the instant at which the sessions route reads a pin's runway.
    */
   private poolView(p: StoredPool): Pool {
-    const keys = this.keys.filter((k) => k.poolId === p.id).map((k) => ({ enabled: k.enabled, id: k.id, label: k.name, prefix: k.prefix }));
+    const keys = this.keys.filter((k) => k.poolId === p.id).sort(byName).map((k) => ({ enabled: k.enabled, id: k.id, label: k.name, prefix: k.prefix }));
     const ids = keyIdsOf(this.keys, p.id);
     const cohort = largestCohort(ids);
     const warm = warmPinOn(ids, p.members);
@@ -761,7 +766,7 @@ export class MockApi implements Api {
       const activePins = memberPins(ids, m.accountId);
       const pins = { keyed: activePins > 0, regime: burnRegimeOf(ids, m.accountId), warm };
       return { ...m, activePins, ...servedFigures(this.accounts.find((a) => a.id === m.accountId), NOW, p, pins) };
-    });
+    }).sort((a, b) => a.priority - b.priority || byteOrder(a.accountId, b.accountId));
     // The route answers `exhausted` for an enabled pool with no member, whatever status the pool was saved with.
     return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), keys, members, status: p.status !== 'disabled' && p.members.length === 0 ? 'exhausted' : p.status, warnings: poolWarnings(p, cohort) };
   }
@@ -1150,7 +1155,7 @@ export class MockApi implements Api {
       usage7d: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0, tokens: 0 },
       lifetime: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0 },
     };
-    this.keys = [key, ...this.keys];
+    this.keys = [...this.keys, key];
     return latency({ key: this.keyView(key), secret }, 300);
   }
 
@@ -1521,7 +1526,7 @@ export class MockApi implements Api {
 
   listAccounts() {
     this.landFirstPolls();
-    return latency(this.registry().accounts.map((a) => this.withPool(a)));
+    return latency(this.registry().accounts.map((a) => this.withPool(a)).sort((a, b) => byteOrder(a.id, b.id)));
   }
 
   listCatalog() {
@@ -1567,11 +1572,11 @@ export class MockApi implements Api {
   }
 
   listKeys() {
-    return latency(this.registry().keys.map((k) => this.keyView(k)));
+    return latency(this.registry().keys.map((k) => this.keyView(k)).sort(byName));
   }
 
   listPools() {
-    return latency(this.registry().pools.map((p) => this.poolView(p)));
+    return latency(this.registry().pools.map((p) => this.poolView(p)).sort(byName));
   }
 
   listRequests(query: RequestQuery = {}): Promise<RequestPage> {
@@ -1620,7 +1625,7 @@ export class MockApi implements Api {
         const pool = pools.find((p) => p.id === poolId);
         const burnRegime = pool === undefined ? null : burnRegimeOf(keyIdsOf(keys, pool.id), row.accountId);
         return { ...row, ...standingRunwayOf(row.model, pool, accounts.find((a) => a.id === row.accountId), burnRegime, NOW) };
-      }),
+      }).sort((a, b) => latestOf(b) - latestOf(a)),
     );
   }
 

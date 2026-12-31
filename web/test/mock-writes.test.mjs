@@ -262,10 +262,19 @@ test('a pool answers its keys from the key registry', async () => {
   assert.deepEqual(await keysOf('work'), [['notebook', true]]);
   await api.createKey({ ...keyInput, name: 'scratch', poolId: 'work' });
   await api.revokeKey('notebook');
-  assert.deepEqual(await keysOf('work'), [['scratch', true], ['notebook', false]], 'a revocation switches the key off in the pool\'s list too');
+  assert.deepEqual(await keysOf('work'), [['notebook', false], ['scratch', true]], 'a revocation switches the key off in the pool\'s list too');
   const laptop = (await api.listKeys()).find((k) => k.id === 'laptop');
   await api.updateKey('laptop', { ...keyInput, name: laptop.name, poolId: 'work', expiresAt: undefined });
   assert.ok((await keysOf('work')).some(([id]) => id === 'laptop') && !(await keysOf('all')).some(([id]) => id === 'laptop'), 'a moved key answers under its new pool alone');
+});
+
+test('a created pool and a created key stand where their names sort', async () => {
+  const api = await signedIn();
+  await api.createPool({ ...(await storyPool(api)), members: [], name: 'f' });
+  await api.createKey({ ...keyInput, name: 'h' });
+  const listed = (rows, ids) => rows.map((r) => r.id).filter((id) => ids.includes(id));
+  assert.deepEqual(listed(await api.listPools(), ['contract', 'f', 'jobs']), ['contract', 'f', 'jobs']);
+  assert.deepEqual(listed(await api.listKeys(), ['fleet', 'h', 'laptop']), ['fleet', 'h', 'laptop']);
 });
 
 test("a key edit naming a pool that does not exist answers the route's 404 and stores nothing, and a move to a known pool lands", async () => {

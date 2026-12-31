@@ -314,7 +314,7 @@ test('the mock leaves out a session no mod reports once the latest of its last u
   assert.ok(!d.sessionsListedAt(now, d.SESSIONS, HOUR_S, d.REQUESTS, d.ROUTING_EVENTS).some((s) => s.sessionId === TWO_HOURS_BACK), 'the one-hour timeout leaves it out');
   const later = d.sessionsListedAt(now + 2 * HOUR_S * 1000, d.SESSIONS, settings.sessions.nonCompanionIdleSeconds, d.REQUESTS, d.ROUTING_EVENTS);
   assert.deepEqual(later.filter((s) => s.companion === 'none').map(named), unused.map(named), 'two hours on, no row no mod reports with a use on record stays listed');
-  assert.deepEqual(later.filter((s) => s.companion !== 'none').map(key), sessions.filter((s) => s.companion !== 'none').map(key), "every companion row of the story's list still stands two hours on");
+  assert.deepEqual(later.filter((s) => s.companion !== 'none').map(key).sort(), sessions.filter((s) => s.companion !== 'none').map(key).sort(), "every companion row of the story's list still stands two hours on");
 });
 
 test("the mock keeps a session row's placement count once its key is deleted, where the routing log holds no creation of its pin, as the route does", async () => {

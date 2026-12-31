@@ -24,6 +24,9 @@ if (Number.isNaN(clockOrigin)) {
 // story draws no empty list there. The remaining cards read empty on the seed's one API-key account and weighed on the
 // story's subscription accounts.
 const mock = process.env.PHOEBIS_E2E_MOCK === '1';
+// Where the Accounts view's measures load. A bare `/accounts` lands on the first account by id, which in the mock's
+// story is annex, an API-key account with no trend and no window, and the router's seed holds no primary.
+const accountsPath = mock ? '/accounts/primary' : '/accounts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -94,7 +97,7 @@ const VIEWS = [
   // The page shows one section at a time, so the timeline's shot is a view of its own, and the mock pass's alone,
   // since the router's seed has no window to draw.
   { path: '/quota#quota-windows', title: 'Quota', wait: '.timeline', slug: 'quota-windows', mockOnly: true },
-  // Without an account id the page lands on the first account, and the detail head arrives with it.
+  // Loaded at `accountsPath`. The detail head arrives with the account.
   { path: '/accounts', title: 'Accounts', wait: '.detail__head', slug: 'accounts' },
   { path: '/pools', title: 'Pools', wait: '.pool .serving', slug: 'pools' },
   { path: '/keys', title: 'Keys', wait: '.card--table tbody tr', slug: 'keys' },
@@ -4147,9 +4150,9 @@ async function deleteAccountButton(theme) {
 /**
  * The deletion's dialog of the story's reserve, which the pools all and work select for Connectors and the key ci for
  * Artifacts: the dialog inside the window, its three uses each on a row of its own inside the dialog's body, and
- * Delete enabled once both lists answered, every figure recorded. Cancel closes it with nothing deleted, and the bare
- * view loads again, so the measures after it and the shot read the detail the view first drew. The router's seed holds
- * no such account, so only the story's pass reads it.
+ * Delete enabled once both lists answered, every figure recorded. Cancel closes it with nothing deleted, and the view
+ * loads again, so the measures after it and the shot read the detail the view first drew. The router's seed holds no
+ * such account, so only the story's pass reads it.
  */
 async function deleteAccountUses(theme) {
   const say = (what) => failures.push(`${theme} /accounts/reserve deletion dialog: ${what}`);
@@ -4193,7 +4196,7 @@ async function deleteAccountUses(theme) {
     }
     if (read.deleteDisabled !== false) say(`Delete reads disabled ${read.deleteDisabled} once both lists answered`);
   }
-  await loadAtOrigin('/accounts', '.detail__head');
+  await loadAtOrigin(accountsPath, '.detail__head');
   await page.evaluate(() => window.scrollTo(0, 0));
   await atRest();
 }
@@ -4808,7 +4811,7 @@ async function quotaCards(theme) {
   });
   let listed;
   try {
-    await loadAtOrigin('/accounts', '.detail__head');
+    await loadAtOrigin(accountsPath, '.detail__head');
     listed = await page.evaluate(() => [...document.querySelectorAll('a.account-row .account-row__name')].map((n) => n.textContent?.trim() ?? ''));
   } finally {
     await loadAtOrigin('/quota', '.quota-section#accounts');
@@ -6585,7 +6588,7 @@ async function allowancePricedWeek(theme) {
     await tabTo(theme, 'Traffic');
     await atRest();
   } finally {
-    await loadAtOrigin('/accounts', '.detail__head');
+    await loadAtOrigin(accountsPath, '.detail__head');
   }
 }
 
@@ -8670,7 +8673,7 @@ async function shellBanner(theme) {
       if (!near(on.sections?.top, on.filters?.bottom)) say(`${where} the section bar's top edge sits at ${on.sections?.top} px, not on the filter bar's bottom at ${on.filters?.bottom} px`);
       // Under 1100 px the list stacks above the detail and scrolls with the page.
       if (size.width < 1100) continue;
-      const accounts = await scrolled('/accounts', '.accounts__list');
+      const accounts = await scrolled(accountsPath, '.accounts__list');
       measurements.push(`${theme} shell banner /accounts ${where} scrolled ${SCROLL} px ${JSON.stringify(accounts)}`);
       if (accounts.scrolled !== SCROLL) say(`${where} the Accounts view scrolls ${accounts.scrolled} px, not ${SCROLL}`);
       if (!near(accounts.list?.top, (accounts.block?.bottom ?? NaN) + 20)) say(`${where} the Accounts list's top edge sits at ${accounts.list?.top} px, not 20 px under the block's bottom at ${accounts.block?.bottom} px`);
@@ -9036,8 +9039,10 @@ async function planEndedLines(theme, path) {
   if (!read.sentence?.muted || !/^No window since the plan ended .+ ago$/.test(read.sentence.text)) say(`the plan-ended account's ${kind} reads ${JSON.stringify(read.sentence ?? null)} in its window bars' place, not the compact plan-ended sentence with its age, muted`);
   for (const what of compare(read.sentence, read.neighbor, ['fontSize', 'ink', 'left'], `the plan-ended account's ${kind} sentence against the neighboring ${kind}'s window bars and their first label`)) say(what);
   if (path === '/') {
-    const seats = ['contract: a usage-based seat', 'zenith: a usage-based seat'];
-    const want = { '7d remaining': [...seats, 'zephyr: share not reported'], 'Fable week remaining': ['secondary: no Fable week', 'reserve: no Fable week', ...seats, 'zephyr: no Fable week'] };
+    const want = {
+      '7d remaining': ['contract: a usage-based seat', 'zenith: a usage-based seat', 'zephyr: share not reported'],
+      'Fable week remaining': ['contract: a usage-based seat', 'reserve: no Fable week', 'secondary: no Fable week', 'zenith: a usage-based seat', 'zephyr: no Fable week'],
+    };
     for (const ring of read.rings) if (JSON.stringify(ring.names) !== JSON.stringify(want[ring.title] ?? null)) say(`the "${ring.title}" card names ${JSON.stringify(ring.names)} under its ring, not ${JSON.stringify(want[ring.title] ?? null)}`);
     if (read.rings.length !== 2) say(`${read.rings.length} remaining cards, expected 7d and Fable week`);
   }
@@ -11546,7 +11551,7 @@ async function firstReadingHint(theme) {
  * confirm leaves the dialog open with the focus on Cancel, so the refusal stays on the screen. A label of primary that
  * is saved closes its editor and puts the focus on the "Edit label" that opened it. A pause of primary that lands puts
  * the focus on the head's button that opened the confirmation, which reads Resume by then. The walk writes to the
- * story, so it runs behind the view's shot and loads the bare view again at its end.
+ * story, so it runs behind the view's shot and loads the view again at its end.
  */
 async function accountsPressedFocus(theme) {
   const say = (what) => failures.push(`${theme} /accounts focus: ${what}`);
@@ -11577,7 +11582,7 @@ async function accountsPressedFocus(theme) {
   } catch (e) {
     say(`the walk stopped: ${e.message.split('\n')[0]}`);
   } finally {
-    await loadAtOrigin('/accounts', '.detail__head');
+    await loadAtOrigin(accountsPath, '.detail__head');
   }
   measurements.push(`${theme} /accounts focus behind a control's own action ${JSON.stringify(read)}`);
   if (read.submitted !== undefined && read.submitted !== 'Identity in the dialog') say(`the landed submit of legacy's re-pair left the focus on ${read.submitted}, not on the identity that it answers`);
@@ -14570,7 +14575,7 @@ try {
     for (const view of VIEWS) {
       if (view.mockOnly && !mock) continue;
       at = `${theme} ${view.path}`;
-      const target = `${base}${view.path}`;
+      const target = `${base}${view.path === '/accounts' ? accountsPath : view.path}`;
       // A goto that changes the hash alone would keep the loaded app running under the instant set below, so such a
       // view goes through a blank page first and its bundle loads anew.
       if (view.path.includes('#') && page.url().split('#')[0] === target.split('#')[0]) await page.goto('about:blank');

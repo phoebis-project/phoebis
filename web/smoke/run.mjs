@@ -1309,10 +1309,10 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
   // The contract and zenith seeds are usage-based seats, which the router prices no tier for and which report no plan
   // window, so both rings name them with the gate's word. The zephyr seed's 7-day window holds no share, so the 7-day
   // ring names it behind them, last in the list's order. The Pro seeds carry no Fable week, so the Fable ring names
-  // them too, zephyr last again.
+  // them too, each at its place in the list.
   const seat = ['contract: a usage-based seat', 'zenith: a usage-based seat'];
   const sevenNamed = [...seat, 'zephyr: share not reported'];
-  const fableNamed = ['secondary: no Fable week', 'reserve: no Fable week', ...seat, 'zephyr: no Fable week'];
+  const fableNamed = ['contract: a usage-based seat', 'reserve: no Fable week', 'secondary: no Fable week', 'zenith: a usage-based seat', 'zephyr: no Fable week'];
   results.push({
     name: '/ every listed tier is sized on both rings, so the 7-day ring names the usage-based seats and the window with no share, and the Fable ring the Pro seeds without a Fable week beside the seats',
     ok: lineOf('7d') !== '' && lineOf('7d_fable') !== '' && JSON.stringify(named('7d')) === JSON.stringify(sevenNamed) && JSON.stringify(named('7d_fable')) === JSON.stringify(fableNamed) && JSON.stringify(fF.leftOut.map((o) => `${o.label}: ${o.reason}`)) === JSON.stringify(fableNamed) && strays.length === 0,
@@ -2097,7 +2097,7 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
   results.push({
     name,
     ok:
-      JSON.stringify(bare) === JSON.stringify(shown('no arrow', ['primary', 'secondary', 'nightly', 'studio', 'reserve', 'contract', 'workshop', 'zenith', 'zephyr'], '', 'Default order', null)) &&
+      JSON.stringify(bare) === JSON.stringify(shown('no arrow', ['contract', 'nightly', 'primary', 'reserve', 'secondary', 'studio', 'workshop', 'zenith', 'zephyr'], '', 'Default order', null)) &&
       JSON.stringify(radios) === JSON.stringify(wantRadios) &&
       JSON.stringify(picks) === JSON.stringify(wantPicks) &&
       JSON.stringify(reloaded) === JSON.stringify(descending),
@@ -3557,11 +3557,11 @@ const accountsInPlace = (page) => ({
 await forView(['/', '/accounts', '/analytics', '/keys', '/pools', '/quota', '/requests'], async () => {
 m = await mount('/accounts');
 {
-  // Without an account id the page itself lands on the first account, primary.
+  // Without an account id the page itself lands on the first account by id, annex.
   const at = accountsInPlace(m);
   results.push({
     name: '/accounts is the Accounts page, with Add account and the account search',
-    ok: at.heading === 'Accounts' && at.nav === '/accounts' && at.row === '/accounts/primary' && m.text().includes('Add account') && m.container.querySelector('input[placeholder="Search accounts"]') !== null,
+    ok: at.heading === 'Accounts' && at.nav === '/accounts' && at.row === '/accounts/annex' && m.text().includes('Add account') && m.container.querySelector('input[placeholder="Search accounts"]') !== null,
     missing: [JSON.stringify(at), m.text().includes('Add account') ? 'has Add account' : 'no Add account', m.container.querySelector('.search input')?.getAttribute('placeholder') ?? 'no search input'],
   });
 }
@@ -3570,7 +3570,9 @@ results.push({ name: 'nav calls the pages Accounts and Keys, and no text names t
   const nav = [...m.container.querySelectorAll('.nav__link')].map((a) => a.textContent?.trim());
   results.push({ name: 'nav has Quota after Dashboard and Sessions, the navigation lists no live view, Keepalive or Plugins', ok: JSON.stringify(nav) === JSON.stringify(['Dashboard', 'Quota', 'Accounts', 'Pools', 'Keys', 'Guardrails', 'Requests', 'Analytics', 'Sessions', 'Settings']), missing: nav });
 }
-expect('/accounts (lands on the first)', m.text(), ['operator@example.com', 'Identity', 'OAuth login', 'Ultra since', 'default_claude_max_20x', 'Billing type', 'Organization', 'Renewal date is not reported by the provider', 'Usage', 'Fable', '7-day trend', 'priority 0', 'Credential', 'Requests', 'Re-pair', 'Pause', 'Disconnect', 'Delete account', 'Extra usage this month', 'Add account']);
+// The checks below read the detail of primary, whose cards hold a trend, windows and extra usage.
+await m.navigate('/accounts/primary');
+expect('/accounts/primary', m.text(), ['operator@example.com', 'Identity', 'OAuth login', 'Ultra since', 'default_claude_max_20x', 'Billing type', 'Organization', 'Renewal date is not reported by the provider', 'Usage', 'Fable', '7-day trend', 'priority 0', 'Credential', 'Requests', 'Re-pair', 'Pause', 'Disconnect', 'Delete account', 'Extra usage this month', 'Add account']);
 {
   // An account belongs to one pool: the list row's foot names it or says there is none, and the Pool card holds the
   // one membership.
@@ -8886,7 +8888,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
         '/pools the Move key dialog asks before an outside click discards a changed pick',
         () => outsideOf(m, move),
         { before: 2, after: 3 },
-        () => openedOn === 'jobs' && second === 'work' && discardQuestion(m.container) !== null && document.activeElement === buttonIn(discardQuestion(m.container), 'Keep editing'),
+        () => openedOn === 'contract' && second === 'jobs' && discardQuestion(m.container) !== null && document.activeElement === buttonIn(discardQuestion(m.container), 'Keep editing'),
         () => [`opened on ${openedOn}, picked ${second}`],
       );
       const asked = discardQuestion(m.container);
@@ -8976,7 +8978,13 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
   const moveDlg = [...m.container.querySelectorAll('dialog[open]')].pop();
   const moveSelect = moveDlg?.querySelector('select[aria-label="Destination pool"]');
   expect('/pools move dialog', moveDlg?.textContent ?? '', ['Move key laptop', 'ends its current session pins', 'Move key']);
-  results.push({ name: '/pools move dialog lists the other pools only', ok: [...(moveSelect?.options ?? [])].map((o) => o.value).join(',') === 'jobs,work,contract,workshop,sidelined', missing: [...(moveSelect?.options ?? [])].map((o) => o.value) });
+  results.push({ name: '/pools move dialog lists the other pools only', ok: [...(moveSelect?.options ?? [])].map((o) => o.value).join(',') === 'contract,jobs,sidelined,work,workshop', missing: [...(moveSelect?.options ?? [])].map((o) => o.value) });
+  // Into jobs, whose own rules the key checks below read as the gray rows of the pool that holds the key.
+  if (moveSelect) {
+    Object.getOwnPropertyDescriptor(window.HTMLSelectElement.prototype, 'value').set.call(moveSelect, 'jobs');
+    moveSelect.dispatchEvent(new window.Event('change', { bubbles: true }));
+    await m.settle(120);
+  }
   [...(moveDlg?.querySelectorAll(':scope > .dialog__inner > .dialog__foot button') ?? [])].find((b) => b.textContent?.trim() === 'Move key')?.click();
   await m.settle(600);
   results.push({ name: '/pools moved key leaves the list', ok: keyRows().length > 0 && !keyRows().some((tr) => tr.children[0]?.textContent?.trim() === 'laptop'), missing: keyRows().map((tr) => tr.children[0]?.textContent?.trim()) });
@@ -28436,7 +28444,8 @@ await forView('/pools', async () => {
   for (const row of dlg?.querySelectorAll('.keys-table tbody tr') ?? []) {
     row.querySelector('.menu__trigger')?.click();
     await page.settle(120);
-    const item = [...row.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Revoke');
+    // A key that an earlier check revoked draws the item disabled.
+    const item = [...row.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.trim() === 'Revoke' && !b.disabled);
     if (item === undefined) {
       row.querySelector('.menu__trigger')?.click();
       await page.settle(120);
@@ -34657,14 +34666,14 @@ await forView('/', async () => {
       JSON.stringify(drawn.week) ===
         JSON.stringify({
           listAfter: true,
-          names: ['primary: Ultra 7-day capacity not measured', 'secondary: Pro 7-day capacity not measured', 'nightly: Max 7-day capacity not measured', 'studio: Max 7-day capacity not measured', 'reserve: Pro 7-day capacity not measured', 'contract: a usage-based seat', 'workshop: Ultra 7-day capacity not measured', 'zenith: a usage-based seat', 'zephyr: Pro 7-day capacity not measured'],
+          names: ['contract: a usage-based seat', 'nightly: Max 7-day capacity not measured', 'primary: Ultra 7-day capacity not measured', 'reserve: Pro 7-day capacity not measured', 'secondary: Pro 7-day capacity not measured', 'studio: Max 7-day capacity not measured', 'workshop: Ultra 7-day capacity not measured', 'zenith: a usage-based seat', 'zephyr: Pro 7-day capacity not measured'],
           ring: false,
           sentence: 'Unpriced: the cost model holds no 7-day capacity for the Ultra week.',
         }) &&
       JSON.stringify(drawn.fable) ===
         JSON.stringify({
           listAfter: true,
-          names: ['primary: Ultra Fable week capacity not measured', 'secondary: no Fable week', 'nightly: Max Fable week capacity not measured', 'studio: Max Fable week capacity not measured', 'reserve: no Fable week', 'contract: a usage-based seat', 'workshop: Ultra Fable week capacity not measured', 'zenith: a usage-based seat', 'zephyr: no Fable week'],
+          names: ['contract: a usage-based seat', 'nightly: Max Fable week capacity not measured', 'primary: Ultra Fable week capacity not measured', 'reserve: no Fable week', 'secondary: no Fable week', 'studio: Max Fable week capacity not measured', 'workshop: Ultra Fable week capacity not measured', 'zenith: a usage-based seat', 'zephyr: no Fable week'],
           ring: false,
           sentence: 'Unpriced: the cost model holds no 7-day capacity for the Ultra week.',
         }),
@@ -34703,7 +34712,7 @@ await forView('/', async () => {
       JSON.stringify({
         fable: {
           listAfter: true,
-          names: ['primary: Ultra Fable week capacity not measured', 'secondary: no Fable week', 'nightly: Max Fable week capacity not measured', 'studio: Max Fable week capacity not measured', 'reserve: no Fable week', 'contract: a usage-based seat', 'workshop: Ultra Fable week capacity not measured', 'zenith: a usage-based seat', 'zephyr: no Fable week'],
+          names: ['contract: a usage-based seat', 'nightly: Max Fable week capacity not measured', 'primary: Ultra Fable week capacity not measured', 'reserve: no Fable week', 'secondary: no Fable week', 'studio: Max Fable week capacity not measured', 'workshop: Ultra Fable week capacity not measured', 'zenith: a usage-based seat', 'zephyr: no Fable week'],
           ring: false,
           sentence: "No listed account's tier is sized for the Fable week.",
         },
@@ -34745,11 +34754,11 @@ await forView('/', async () => {
         key: 'No quota windows',
         fable: {
           listAfter: true,
-          names: ['primary: no Fable week', 'secondary: no Fable week', 'nightly: no Fable week', 'studio: no Fable week', 'reserve: not read yet', 'contract: a usage-based seat', 'workshop: no Fable week', 'zenith: a usage-based seat', 'zephyr: no Fable week'],
+          names: ['contract: a usage-based seat', 'nightly: no Fable week', 'primary: no Fable week', 'reserve: not read yet', 'secondary: no Fable week', 'studio: no Fable week', 'workshop: no Fable week', 'zenith: a usage-based seat', 'zephyr: no Fable week'],
           ring: false,
           sentence: 'No account with a Fable week.',
         },
-        week: { names: ['reserve: not read yet', 'contract: a usage-based seat', 'zenith: a usage-based seat', 'zephyr: share not reported'], ring: true },
+        week: { names: ['contract: a usage-based seat', 'reserve: not read yet', 'zenith: a usage-based seat', 'zephyr: share not reported'], ring: true },
       }),
     missing: [JSON.stringify(drawn)],
   });
