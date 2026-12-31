@@ -85,8 +85,8 @@ const RESTARTS: usize = 64;
 
 const ACTIONS: usize = 256;
 
-/// How long after a failover's invalidation the next pin for the same triple counts as a migration rather than a new
-/// session. A failover re-selects within one request, well inside this.
+/// How long after a failover's invalidation the next pin for the same triple counts as a migration. Past it the pin
+/// counts as a lapsed agent's return. A failover re-selects within one request, well inside this.
 const MIGRATION_WINDOW_MS: i64 = 60_000;
 
 /// The pin a failover invalidated, or one the purge took off an account the registry no longer holds, kept for its

@@ -1486,8 +1486,8 @@ impl<'a> Walk<'a, '_> {
         let allowed: Vec<&'a Candidate> = selection_set.clone();
         // The allowance and fit reads, each by account, which the placement's rungs start from rather than reading the
         // same state again. The spent partition reads every allowance of a standard request off `seven_day`, so the
-        // build runs there alone. The fit's ladder orders its last rungs by the allowance and reads one the build left
-        // out on demand.
+        // build runs there alone. The fit's ladder reads the allowance on each rung ahead of the last, and reads
+        // one the build left out on demand.
         let reads_allowance = window != SEVEN_DAY && !request.fast;
         let allowances: Vec<(&'a str, bool)> = if reads_allowance {
             selection_set
@@ -1929,8 +1929,8 @@ impl<'a> Walk<'a, '_> {
                     exhaustion_of(weighed.into_iter().map(|(_, o)| o.clone()).collect());
                 // The slot that the request waited for frees on its own, so the end of a sibling's cooldown or of its
                 // line's window dates no answer. The relay sets `held_out` for a refused reset wait too, so the
-                // condition reads `Attempted` beside it: a cooled account reads its cooldown instead, and its reset
-                // stays the answer.
+                // condition reads `Attempted` beside it: a pool of cooled accounts alone reads no `Attempted`, and its
+                // reset stays the answer.
                 if request.held_out
                     && attempted
                     && matches!(
