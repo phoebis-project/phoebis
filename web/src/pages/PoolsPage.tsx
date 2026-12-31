@@ -29,7 +29,7 @@ import { SpeedChip } from '@/components/ui/SpeedChip';
 import { sumTileOf, Tile } from '@/components/ui/Tile';
 import { IconPencil, IconPlus } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, GroupedDialog, GroupLink, GroupPart, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
+import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, FieldHint, GroupedDialog, GroupLink, GroupPart, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
 import { defaultRegime, regimeNames, regimeOf, regimeOptions, shownRegime } from '@/lib/costs';
@@ -515,28 +515,30 @@ function CacheTtlOverrides({
               </tr>
             </thead>
             <tbody>
-              {rules.models.map((m) => (
-                <tr key={m.model}>
-                  <td className="mono col-fill" title={m.model}>{shortModel(m.model)}</td>
-                  <td className="col-fit">
-                    <Select value={m.main} disabled={disabled} onChange={(e) => setModelOverride(m.model, 'main', e.target.value as CacheTtl)} aria-label={`${label} main conversation TTL for ${m.model}`}>
-                      <option value="5m">5 minutes</option>
-                      <option value="1h">1 hour</option>
-                    </Select>
-                  </td>
-                  <td className="col-fit">
-                    <Select value={m.subagent} disabled={disabled} onChange={(e) => setModelOverride(m.model, 'subagent', e.target.value as CacheTtl)} aria-label={`${label} subagent TTL for ${m.model}`}>
-                      <option value="5m">5 minutes</option>
-                      <option value="1h">1 hour</option>
-                    </Select>
-                  </td>
-                  <td className="col-fit">
-                    <Button size="sm" variant="ghost" disabled={disabled} onClick={() => removeModelOverride(m.model)}>
-                      Remove
-                    </Button>
-                  </td>
-                </tr>
-              ))}
+              <FieldHint.Provider value={undefined}>
+                {rules.models.map((m) => (
+                  <tr key={m.model}>
+                    <td className="mono col-fill" title={m.model}>{shortModel(m.model)}</td>
+                    <td className="col-fit">
+                      <Select value={m.main} disabled={disabled} onChange={(e) => setModelOverride(m.model, 'main', e.target.value as CacheTtl)} aria-label={`${label} main conversation TTL for ${m.model}`}>
+                        <option value="5m">5 minutes</option>
+                        <option value="1h">1 hour</option>
+                      </Select>
+                    </td>
+                    <td className="col-fit">
+                      <Select value={m.subagent} disabled={disabled} onChange={(e) => setModelOverride(m.model, 'subagent', e.target.value as CacheTtl)} aria-label={`${label} subagent TTL for ${m.model}`}>
+                        <option value="5m">5 minutes</option>
+                        <option value="1h">1 hour</option>
+                      </Select>
+                    </td>
+                    <td className="col-fit">
+                      <Button size="sm" variant="ghost" disabled={disabled} onClick={() => removeModelOverride(m.model)}>
+                        Remove
+                      </Button>
+                    </td>
+                  </tr>
+                ))}
+              </FieldHint.Provider>
             </tbody>
           </table>
         </div>
