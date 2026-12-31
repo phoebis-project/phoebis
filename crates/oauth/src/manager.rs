@@ -39,10 +39,10 @@ pub const TRANSIENT_BACKOFF_MS: i64 = 5_000;
 /// wait on the same account by the manager's own rule.
 pub const SERVER_ERROR_BACKOFF_MS: i64 = 60_000;
 
-/// Ceiling on any backoff, including one the upstream asks for through `Retry-After`. A token's own margin
-/// bounds how long a refresh can sensibly wait, and an upstream that asks for an hour would otherwise park
-/// the account for an hour even when its limit lifts early; retrying every quarter hour costs a few 429s
-/// against the token endpoint and lands the refresh soon after the limit is gone.
+/// Ceiling on the wait that the upstream asks for through `Retry-After`, and so on any backoff, since the manager's
+/// own waits are shorter. A token's own margin bounds how long a refresh can sensibly wait, and an upstream that asks
+/// for an hour would otherwise park the account for an hour even when its limit lifts early. Retrying every quarter
+/// hour costs a few 429s against the token endpoint and lands the refresh soon after the limit is gone.
 const MAX_NOT_BEFORE_MS: i64 = 900_000;
 
 /// A refresh response is a small JSON document, so 30 s covers a slow upstream without letting one stalled
@@ -1278,8 +1278,7 @@ impl Inner {
         None
     }
 
-    fn arm_backoff(&self, account_id: &str, delay_ms: i64, armed: Armed) {
-        let length_ms = delay_ms.clamp(0, MAX_NOT_BEFORE_MS);
+    fn arm_backoff(&self, account_id: &str, length_ms: i64, armed: Armed) {
         let until = (self.clock)().saturating_add(length_ms);
         self.not_before.lock().expect(LOCK_POISONED).insert(
             account_id.to_string(),
