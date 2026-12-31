@@ -212,41 +212,8 @@ fn rules_pass(
                 let moved = moves(tx, walk.guard, request.received_at, &was, &now)?;
                 if moved {
                     // A rule moves no band, speed or funding, so the two folds' deltas at one index name the same row.
-                    // Where the folds differ in length or in a key, a pair by position would drop a delta or write it
-                    // under another row, so the request leaves its old rows and joins its new ones.
-                    let key = |delta: &RollupRow| {
-                        RollupRow::key(
-                            delta.hour,
-                            &delta.key_id,
-                            delta.key_generation,
-                            &delta.pool_id,
-                            &delta.account_id,
-                            &delta.canonical_model,
-                            &delta.kind,
-                            &delta.user_agent,
-                            &delta.client,
-                            &delta.effort,
-                            &delta.request_class,
-                            &delta.speed,
-                            &delta.funding,
-                            &delta.band,
-                            &delta.tier,
-                            &delta.classifier,
-                        )
-                    };
-                    if was.len() == now.len()
-                        && was.iter().zip(&now).all(|(was, now)| key(was) == key(now))
-                    {
-                        for (was, now) in was.iter().zip(&now) {
-                            refold_delta(tx, was, now)?;
-                        }
-                    } else {
-                        for was in &was {
-                            unfold(tx, was)?;
-                        }
-                        for now in &now {
-                            fold_delta(tx, now)?;
-                        }
+                    for (was, now) in was.iter().zip(&now) {
+                        refold_delta(tx, was, now)?;
                     }
                 }
                 Ok(moved)
