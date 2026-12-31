@@ -204,13 +204,13 @@ the first release, 0.1.0.
   secret.
 - The console tells a screen reader more of what it draws. A toast, such as "Label saved", enters a status region that
   stands on the page before it, so a screen reader announces it, also where a save closes its dialog. A text or number
-  field, a select and a switch are described by the hint under them, and the rule list of a key or a pool and the
-  conditions of a guardrail are described by theirs as a group. The field that edits an account's label, the row menus
-  of the [Keys](console.md#keys) and [Guardrails](console.md#guardrails) views and the charts on
+  input, a select and a switch in a labeled field are described by the field's hint, and the rule list of a key or a
+  pool and the conditions of a guardrail are described by theirs as a group. The field that edits an account's label,
+  the row menus of the [Keys](console.md#keys) and [Guardrails](console.md#guardrails) views and the charts on
   [Accounts](console.md#accounts), [Analytics](console.md#analytics) and [Pools](console.md#pools) have a name. In the
   releases up to 0.5.6 the region of a toast arrives together with its text, which a screen reader can leave unread, no
-  field is described by its hint, each of those row menus reads "Actions", and the label field and the charts have no
-  name.
+  field is described by its hint, each of those row menus reads "Actions", and the label field and the time charts on
+  those three views have no name.
 - A control of the console that its own press leaves with nothing to do, such as Next on the last page of a table, keeps
   the keyboard focus. A removed row of a condition, guardrail or rule list, a closed label or end editor of an account
   and Submit of the pairing dialog hand the focus to the place that follows them, such as "Edit label" behind a saved
