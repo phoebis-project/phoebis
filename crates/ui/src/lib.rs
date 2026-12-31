@@ -8,6 +8,7 @@ use axum::http::header::{
 use axum::http::{HeaderValue, Method, Request, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
+use mime_guess::mime::{TEXT_PLAIN, TEXT_PLAIN_UTF_8};
 use rust_embed::Embed;
 
 #[derive(Embed)]
@@ -54,10 +55,13 @@ fn lookup(path: &str) -> Option<(Vec<u8>, String)> {
         return None;
     }
     let file = Assets::get(path)?;
-    let mime = mime_guess::from_path(path)
-        .first_or_octet_stream()
-        .to_string();
-    Some((file.data.into_owned(), mime))
+    let mut mime = mime_guess::from_path(path).first_or_octet_stream();
+    // The third-party notices hold characters outside ASCII, and a browser decodes a text without a charset in an
+    // encoding of its own choice.
+    if mime == TEXT_PLAIN {
+        mime = TEXT_PLAIN_UTF_8;
+    }
+    Some((file.data.into_owned(), mime.to_string()))
 }
 
 async fn fallback(request: Request<Body>) -> Response {

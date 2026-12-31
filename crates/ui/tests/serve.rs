@@ -143,6 +143,12 @@ async fn hashed_assets_are_immutable_and_typed_and_a_missing_asset_is_a_404() {
             (StatusCode::OK, "image/png"),
             "the PNG fallback is in the bundle and served as a PNG"
         );
+        let (status, headers, _) = send("GET", "/third-party-licenses.txt").await;
+        assert_eq!(
+            (status, headers["content-type"].to_str().unwrap()),
+            (StatusCode::OK, "text/plain; charset=utf-8"),
+            "a browser reads the notices as UTF-8"
+        );
     }
 }
 
