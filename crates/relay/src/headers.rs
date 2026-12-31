@@ -404,56 +404,47 @@ fn betas(
     inject: &[Injected],
     drop: &[&str],
 ) -> (String, Vec<Injected>) {
-    let mut list = value
+    let place = |list: &[&str], token: &str| list.iter().position(|entry| entry.trim() == token);
+    let mut list: Vec<&str> = value
         .split(',')
         .filter(|entry| !drop.contains(&entry.trim()))
-        .collect::<Vec<_>>()
-        .join(",");
+        .collect();
+    // An empty line splits into one empty entry, and a drop can leave one alone. Either would put a comma beside the
+    // name inserted below.
+    if list == [""] {
+        list.clear();
+    }
     let mut injected = Vec::new();
     for item in inject {
         let name = item.wire_name();
-        if list.split(',').any(|entry| entry.trim() == name) {
+        if place(&list, name).is_some() {
             continue;
         }
-        list = match item {
-            _ if list.is_empty() => name.to_string(),
-            Injected::ToolProvenanceBeta => {
-                let mut entries: Vec<&str> = list.split(',').collect();
-                let at = TOOL_PROVENANCE_FOLLOWS
-                    .iter()
-                    .rev()
-                    .find_map(|token| entries.iter().position(|entry| entry.trim() == *token))
-                    .map_or(entries.len(), |at| at + 1);
-                entries.insert(at, name);
-                entries.join(",")
-            }
-            Injected::ThinkingBindingBeta => {
-                let mut entries: Vec<&str> = list.split(',').collect();
-                let at = entries
-                    .iter()
-                    .position(|entry| entry.trim() == Injected::ExtendedTtlBeta.wire_name())
-                    .unwrap_or(entries.len());
-                entries.insert(at, name);
-                entries.join(",")
-            }
-            _ => format!("{list},{name}"),
+        let at = match item {
+            Injected::ToolProvenanceBeta => TOOL_PROVENANCE_FOLLOWS
+                .iter()
+                .rev()
+                .find_map(|token| place(&list, token))
+                .map(|at| at + 1),
+            Injected::ThinkingBindingBeta => place(&list, Injected::ExtendedTtlBeta.wire_name()),
+            _ => None,
         };
+        list.insert(at.unwrap_or(list.len()), name);
         injected.push(*item);
     }
-    let claimed = || list.split(',').any(|entry| entry.trim() == OAUTH_BETA);
-    let list = match kind.kind {
-        AccountKind::ApiKey => list
-            .split(',')
-            .filter(|entry| entry.trim() != OAUTH_BETA)
-            .collect::<Vec<_>>()
-            .join(","),
-        AccountKind::Oauth if claimed() => list,
-        AccountKind::Oauth if list.trim().is_empty() => OAUTH_BETA.into(),
-        // The beta is a claim about the credential rather than about the client's feature set, so it leads
-        // the list and the caller's own entries keep their order behind it.
-        AccountKind::Oauth => format!("{OAUTH_BETA},{list}"),
-    };
-    (list, injected)
+    match kind.kind {
+        AccountKind::ApiKey => list.retain(|entry| entry.trim() != OAUTH_BETA),
+        AccountKind::Oauth if place(&list, OAUTH_BETA).is_some() => {}
+        AccountKind::Oauth => {
+            if matches!(list[..], [only] if only.trim().is_empty()) {
+                list.clear();
+            }
+            // The beta is a claim about the credential rather than about the client's feature set, so it leads
+            // the list and the caller's own entries keep their order behind it.
+            list.insert(0, OAUTH_BETA);
+        }
+    }
+    (list.join(","), injected)
 }
 
 #[cfg(test)]
