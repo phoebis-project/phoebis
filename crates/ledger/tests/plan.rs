@@ -44,6 +44,11 @@ const OPUS: &str = "claude-opus-5-5";
 const HAIKU: &str = "claude-haiku-4-5";
 const FABLE: &str = "claude-fable-5-1";
 
+/// The band's weight on a charge landing on `window` at `at`.
+fn band_weight(costs: &SubscriptionCosts, window: &str, entrypoint: Option<&str>, at: i64) -> f64 {
+    costs.band_segments(window, entrypoint, at, at)[0].weight
+}
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-9 * b.abs().max(1.0)
 }
@@ -407,7 +412,8 @@ fn the_tables_price_at_the_revision_in_force_at_the_instant_and_hold_the_next_on
         tables.tier_factor(MAX_20X, FIVE_HOUR, None, JANUARY_2026),
         Some(20.0)
     );
-    assert_eq!(tables.band_factor(FIVE_HOUR, None, IN_BAND), 2.0);
+    let banded = tables.band_segments(FIVE_HOUR, None, IN_BAND, IN_BAND);
+    assert_eq!(banded[0].weight, 2.0);
     // The second revision's Opus 5.5 weight of 4 over the anchor's 5-hour row of 5.
     assert_eq!(
         tables
@@ -582,17 +588,17 @@ fn the_tier_factor_is_the_capacity_over_the_anchors_and_reads_a_tier_with_or_wit
 #[test]
 fn the_band_factor_is_the_reciprocal_of_the_windows_capacity_factor_inside_the_band() {
     let tables = first();
-    assert_eq!(tables.band_factor(FIVE_HOUR, None, IN_BAND), 2.0);
-    assert_eq!(tables.band_factor(FIVE_HOUR, None, OUT_OF_BAND), 1.0);
-    assert_eq!(tables.band_factor(SEVEN_DAY, None, IN_BAND), 1.0);
-    assert_eq!(tables.band_factor(SEVEN_DAY_FABLE, None, IN_BAND), 1.0);
-    assert_eq!(tables.band_factor("x", None, IN_BAND), 1.0);
+    assert_eq!(band_weight(&tables, FIVE_HOUR, None, IN_BAND), 2.0);
+    assert_eq!(band_weight(&tables, FIVE_HOUR, None, OUT_OF_BAND), 1.0);
+    assert_eq!(band_weight(&tables, SEVEN_DAY, None, IN_BAND), 1.0);
+    assert_eq!(band_weight(&tables, SEVEN_DAY_FABLE, None, IN_BAND), 1.0);
+    assert_eq!(band_weight(&tables, "x", None, IN_BAND), 1.0);
 }
 
 #[test]
 fn the_band_covers_weekday_hours_in_its_zone_and_follows_the_zones_daylight_rule() {
     let tables = first();
-    let factor = |at: i64| tables.band_factor(FIVE_HOUR, None, at);
+    let factor = |at: i64| band_weight(&tables, FIVE_HOUR, None, at);
     assert_eq!(factor(SEPTEMBER_AFTERNOON), 2.0);
     assert_eq!(factor(SEPTEMBER_NOON), 2.0, "the band's first minute");
     assert_eq!(factor(SEPTEMBER_BEFORE_NOON), 1.0);
@@ -836,8 +842,8 @@ fn the_band_moves_the_base_share_and_not_the_regimes() {
         0.04,
         "the base in band",
     );
-    assert_eq!(tables.band_factor(FIVE_HOUR, Some("desk"), IN_BAND), 1.0);
-    assert_eq!(tables.band_factor(FIVE_HOUR, None, IN_BAND), 2.0);
+    assert_eq!(band_weight(&tables, FIVE_HOUR, Some("desk"), IN_BAND), 1.0);
+    assert_eq!(band_weight(&tables, FIVE_HOUR, None, IN_BAND), 2.0);
 }
 
 // The test regime names Pro and Ultra alone, so Max 5x reads its base 25 under it, 2 / 25. A tier factor divides by

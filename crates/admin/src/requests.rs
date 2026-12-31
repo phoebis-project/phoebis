@@ -1327,9 +1327,10 @@ mod tests {
     fn an_attempt_started_inside_the_peak_band_and_finished_outside_it_prices_off_band() {
         let shares = shares_of();
         let (inside, outside) = (WEEKDAY_PEAK_END - 60_000, WEEKDAY_PEAK_END + 60_000);
+        let band_weight =
+            |at: i64| shares.tables.band_segments("five_hour", None, at, at)[0].weight;
         assert!(
-            shares.tables.band_factor("five_hour", None, inside) > 1.0
-                && shares.tables.band_factor("five_hour", None, outside) == 1.0,
+            band_weight(inside) > 1.0 && band_weight(outside) == 1.0,
             "the two instants sit either side of the band's end"
         );
         let request = RequestRecord {

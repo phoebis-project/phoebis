@@ -816,21 +816,14 @@ impl SubscriptionCosts {
         )
     }
 
-    /// The weight the band puts on a charge landing on `window` at `at`: the reciprocal of the priced window's
-    /// capacity factor inside the band, the regime's where `entrypoint` names one, else 1.
-    pub fn band_factor(&self, window: &str, entrypoint: Option<&str>, at: i64) -> f64 {
-        self.priced_window(window).map_or(1.0, |(priced, _)| {
-            1.0 / self.factor_at(priced, entrypoint, at)
-        })
-    }
-
     /// `[from, to)` cut at the band's edges for `window`'s priced window under the regime the entrypoint names, each
     /// piece at one over the regime's capacity factor inside the band and 1 outside: the local days of the span are
     /// walked in the resolved zone, a weekend day skipped under `weekdays`, and `[from_hour, to_hour)` of each day
     /// intersected with the span, the hours read in local time as `covers` reads them, so a daylight-rule day follows
     /// the zone's rule. One piece at weight 1 where the factor is 1, the band covers nothing of the span, the window
     /// prices nothing, or the zone did not resolve. A list, so a file with two bands a day prices right. An empty span
-    /// reads one piece at the band's weight at `from`, since a horizon clamped at its instant asks for one.
+    /// reads one piece at the band's weight at `from`: a horizon clamped at its instant asks for one, and so does a
+    /// renewal.
     pub fn band_segments(
         &self,
         window: &str,
@@ -1168,12 +1161,6 @@ impl PlanTables {
         // The share's own order of division, so a Pro share and the figure of one revision agree to the last digit.
         let units = costs.weighted_units(window, canonical_model, usage)?;
         Some(units / anchor / costs.factor_at(priced, entrypoint, band_at) / divisor)
-    }
-
-    pub fn band_factor(&self, window: &str, entrypoint: Option<&str>, at: i64) -> f64 {
-        self.revisions
-            .in_force(at)
-            .band_factor(window, entrypoint, at)
     }
 
     /// The factor that turns a share of the model week `window` into a share of the 7-day window under the revision in

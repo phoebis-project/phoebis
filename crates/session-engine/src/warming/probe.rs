@@ -1628,7 +1628,7 @@ mod tests {
                 .capacity_of(entrypoint, MAX_20X.unwrap())
                 .and_then(|row| row.seven_day)
                 .expect("the tier sizes its week");
-            row / tables.band_factor(SEVEN_DAY, entrypoint, at)
+            row / tables.band_segments(SEVEN_DAY, entrypoint, at, at)[0].weight
         };
         let ratio = week(None) / week(Some("desk"));
         let (interactive, base) = (cost(Some("desk")), cost(None));
@@ -1696,7 +1696,7 @@ mod tests {
             "one Opus 5.5 input token is its {units} units over the week's {week}: {cost}"
         );
         let banded = share(IN_BAND);
-        let factor = tables.band_factor(SEVEN_DAY, None, IN_BAND);
+        let factor = tables.band_segments(SEVEN_DAY, None, IN_BAND, IN_BAND)[0].weight;
         assert!(
             (banded - units / week * factor).abs() < 1e-12,
             "the band's factor on the week is inside the price at the settlement instant: {banded}"

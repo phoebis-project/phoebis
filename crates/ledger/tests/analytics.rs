@@ -42,6 +42,11 @@ const NOW: i64 = 1_798_761_600_000;
 static PRICES: LazyLock<PriceRevisions> = LazyLock::new(PriceRevisions::shipped);
 static COSTS: LazyLock<PlanTables> = LazyLock::new(PlanTables::shipped);
 
+/// The band's weight on a 5-hour charge at `at` under the base regime.
+fn band_weight(tables: &PlanTables, at: i64) -> f64 {
+    tables.band_segments(FIVE_HOUR, None, at, at)[0].weight
+}
+
 /// The share of `window` on `tier` that `usage` of `model` reads for a request completing at `at`, from the tables
 /// the test loaded.
 fn share_of(
@@ -4492,7 +4497,7 @@ async fn the_burn_series_prices_a_subscription_row_in_window_share_and_an_api_ke
             .expect("the bucket every tracked row landed in")
     };
     let hour = phoebis_ledger::hour_of(3_600_000);
-    let band = tables.band_factor(FIVE_HOUR, None, hour * 1_000);
+    let band = band_weight(&tables, hour * 1_000);
     let tokens = usage(1_000, 100);
     let cached = PinUsage {
         cache_read: 500,
@@ -4952,7 +4957,7 @@ async fn an_hour_inside_the_peak_band_weighs_the_five_hour_share_and_prices_the_
         tokens,
         WEEKDAY_OFF_PEAK,
     );
-    let factor = tables.band_factor(FIVE_HOUR, None, WEEKDAY_PEAK);
+    let factor = band_weight(&tables, WEEKDAY_PEAK);
     assert!(factor > 1.0, "the peak hour lies inside the band");
     assert!(
         (off_peak.five_hour_share.unwrap() - base).abs() < 1e-6,
@@ -5358,9 +5363,9 @@ fn a_session_attempt_weighs_its_five_hour_share_by_the_band_at_its_completion() 
     )
     .unwrap();
     let tables = PlanTables::shipped();
-    let factor = tables.band_factor(FIVE_HOUR, None, finished);
+    let factor = band_weight(&tables, finished);
     assert!(
-        tables.band_factor(FIVE_HOUR, None, started) == 1.0 && factor > 1.0,
+        band_weight(&tables, started) == 1.0 && factor > 1.0,
         "the attempt starts before the band and completes inside it"
     );
     let filter = SeriesFilter {
