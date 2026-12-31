@@ -277,18 +277,11 @@ fn admit(
 /// browser's leg does, since a page on this host over plain HTTP could otherwise drive a bodiless write with a
 /// cookie some browsers send across schemes; a plain listener behind no front admits either scheme.
 pub(crate) fn same_authority(origin: &str, host: &str, https_only: bool) -> bool {
-    let http = (!https_only)
-        .then(|| origin.get(..7))
-        .flatten()
-        .filter(|p| p.eq_ignore_ascii_case("http://"))
-        .map(|_| &origin[7..]);
-    let authority = http.or_else(|| {
-        origin
-            .get(..8)
-            .filter(|p| p.eq_ignore_ascii_case("https://"))
-            .map(|_| &origin[8..])
-    });
-    authority.is_some_and(|a| !a.is_empty() && a.eq_ignore_ascii_case(host))
+    origin.split_once("://").is_some_and(|(scheme, authority)| {
+        let admitted = scheme.eq_ignore_ascii_case("https")
+            || (!https_only && scheme.eq_ignore_ascii_case("http"));
+        admitted && !authority.is_empty() && authority.eq_ignore_ascii_case(host)
+    })
 }
 
 /// Whether the request carries a body a browser would attach a real `Content-Type` to: a `Content-Length` past
