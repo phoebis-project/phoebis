@@ -24,7 +24,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::{begin_write, newest_landing_stamp};
 use crate::plan::{funding_of, Funding, PlanTables};
-use crate::price::RowKey;
 use crate::pricing::{PriceRevisions, Speed};
 use crate::query::{
     add_figures, boundary_instants, clamped_count, price_request, session_facts_statement,
@@ -1582,13 +1581,7 @@ fn targets(sums: &SumsKey, in_day: bool) -> impl Iterator<Item = Target<'_>> {
 /// The parts of a sums key a price reads, so the rows that hold the same ones add their counts and price once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct PriceParts<'a> {
-    canonical_model: &'a str,
-    speed: &'a str,
-    funding: &'a str,
-    band: &'a str,
-    tier: &'a str,
-    client: &'a str,
-    classifier: &'a str,
+    words: StoredWords<'a>,
     received_hour: i64,
     completed_hour: i64,
 }
@@ -1596,31 +1589,18 @@ struct PriceParts<'a> {
 impl<'a> PriceParts<'a> {
     fn of(sums: &'a SumsKey) -> PriceParts<'a> {
         PriceParts {
-            canonical_model: &sums.canonical_model,
-            speed: &sums.speed,
-            funding: &sums.funding,
-            band: &sums.band,
-            tier: &sums.tier,
-            client: &sums.client,
-            classifier: &sums.classifier,
+            words: StoredWords {
+                model: &sums.canonical_model,
+                speed: &sums.speed,
+                funding: &sums.funding,
+                band: &sums.band,
+                tier: &sums.tier,
+                client: &sums.client,
+                classifier: &sums.classifier,
+            },
             received_hour: sums.received_hour,
             completed_hour: sums.completed_hour,
         }
-    }
-
-    /// The price key at the instant `at` that selects both entries and the instant `band_at` that selects the peak
-    /// band, the stored words read back as the hourly rows' are.
-    fn key(&self, at: i64, band_at: i64, now: i64) -> RowKey<'a> {
-        StoredWords {
-            model: self.canonical_model,
-            speed: self.speed,
-            band: self.band,
-            funding: self.funding,
-            tier: self.tier,
-            client: self.client,
-            classifier: self.classifier,
-        }
-        .key(at, band_at, now)
     }
 }
 
@@ -1673,7 +1653,7 @@ fn priced(
         }
     }
     for ((target, parts), counts) in &grouped {
-        let key = parts.key(
+        let key = parts.words.key(
             parts.received_hour * 1_000,
             parts.completed_hour * 1_000,
             now,
@@ -1698,7 +1678,9 @@ fn priced(
                 let price = price_request(
                     prices,
                     tables,
-                    parts.key(request.received_at, request.completed_at(), now),
+                    parts
+                        .words
+                        .key(request.received_at, request.completed_at(), now),
                     counts.usage,
                     counts.web_search_requests,
                 );

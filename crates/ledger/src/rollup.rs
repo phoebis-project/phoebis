@@ -506,8 +506,8 @@ impl RollupRow {
         StoredWords {
             model: &self.canonical_model,
             speed: &self.speed,
-            band: &self.band,
             funding: &self.funding,
+            band: &self.band,
             tier: &self.tier,
             client: &self.client,
             classifier: &self.classifier,
@@ -601,12 +601,14 @@ impl RollupRow {
 }
 
 /// The seven stored words a price key reads, borrowed from an hourly row or from a session's sums row, so both read
-/// them back under one rule.
+/// them back under one rule. A session's figures add their dollars in the order that the derived `Ord` gives these
+/// words, so the order of the fields decides how a sum rounds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct StoredWords<'a> {
     pub(crate) model: &'a str,
     pub(crate) speed: &'a str,
-    pub(crate) band: &'a str,
     pub(crate) funding: &'a str,
+    pub(crate) band: &'a str,
     pub(crate) tier: &'a str,
     pub(crate) client: &'a str,
     pub(crate) classifier: &'a str,
