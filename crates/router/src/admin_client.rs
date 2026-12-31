@@ -11,7 +11,7 @@ use boring::x509::store::X509StoreBuilder;
 use boring::x509::X509;
 use http_body_util::{BodyExt, Full};
 use hyper::body::Bytes;
-use hyper::header::{HeaderValue, AUTHORIZATION, CONNECTION, CONTENT_TYPE, HOST};
+use hyper::header::{HeaderValue, AUTHORIZATION, CONNECTION, HOST};
 use hyper::{Method, Request, StatusCode, Uri};
 use hyper_util::rt::TokioIo;
 use phoebis_store::Secret;
@@ -158,14 +158,9 @@ impl AdminClient {
         self.timeout
     }
 
-    /// One request on one connection, `Connection: close`, under the deadline. A JSON body is sent as
-    /// `application/json`. The answer's body is parsed as JSON when it has one.
-    pub async fn call(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<&serde_json::Value>,
-    ) -> Result<Answer, ClientError> {
+    /// One request without a body on one connection, `Connection: close`, under the deadline. The answer's body is
+    /// parsed as JSON when it has one.
+    pub async fn call(&self, method: Method, path: &str) -> Result<Answer, ClientError> {
         let https = self.base.scheme_str() == Some("https");
         let authority = self.authority();
         // `Uri::host` keeps an IPv6 literal's brackets. The socket and the certificate check want the bare address.
@@ -203,13 +198,8 @@ impl AdminClient {
                 .uri(path)
                 .header(HOST, authority.as_str())
                 .header(CONNECTION, "close")
-                .header(AUTHORIZATION, bearer);
-            let request = match body {
-                Some(body) => request
-                    .header(CONTENT_TYPE, "application/json")
-                    .body(Full::new(Bytes::from(serde_json::to_vec(body)?)))?,
-                None => request.body(Full::new(Bytes::new()))?,
-            };
+                .header(AUTHORIZATION, bearer)
+                .body(Full::new(Bytes::new()))?;
             let response = sender.send_request(request).await?;
             // Inside the same deadline as the request: a peer that answers its headers and then stalls the body would
             // otherwise hold the command past `--timeout`.
@@ -252,13 +242,8 @@ impl AdminClient {
     }
 
     /// `call`, then a `2xx` as the answer and anything else as `ClientError::Refused` with the body's `error` line.
-    pub async fn expect(
-        &self,
-        method: Method,
-        path: &str,
-        body: Option<&serde_json::Value>,
-    ) -> Result<Answer, ClientError> {
-        let answer = self.call(method, path, body).await?;
+    pub async fn expect(&self, method: Method, path: &str) -> Result<Answer, ClientError> {
+        let answer = self.call(method, path).await?;
         match answer.status {
             200..=299 => Ok(answer),
             401 => Err(ClientError::Refused401),

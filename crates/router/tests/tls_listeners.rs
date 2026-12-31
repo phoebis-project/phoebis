@@ -334,7 +334,7 @@ fn admin_client(admin_port: u16, config: &Path) -> AdminClient {
 /// `POST /admin/tls/reload` through the admin client.
 async fn reload(admin_port: u16, config: &Path) -> Answer {
     admin_client(admin_port, config)
-        .call(Method::POST, "/admin/tls/reload", None)
+        .call(Method::POST, "/admin/tls/reload")
         .await
         .unwrap_or_else(|error| panic!("the reload call failed: {error}"))
 }
@@ -344,7 +344,7 @@ async fn reload(admin_port: u16, config: &Path) -> Answer {
 async fn attention(admin_port: u16, config: &Path) -> (Vec<serde_json::Value>, Vec<String>) {
     let client = admin_client(admin_port, config);
     let answer = client
-        .call(Method::GET, "/admin/attention", None)
+        .call(Method::GET, "/admin/attention")
         .await
         .unwrap_or_else(|error| panic!("the attention call failed: {error}"));
     assert_eq!(answer.status, 200, "{}", answer.body);
@@ -787,7 +787,7 @@ async fn the_served_certificate_matches_the_fingerprint() {
         .map(|byte| format!("{byte:02x}"))
         .collect();
     let settings = admin_client(ports.admin, &dir.path().join("config.yaml"))
-        .call(Method::GET, "/admin/settings", None)
+        .call(Method::GET, "/admin/settings")
         .await
         .unwrap_or_else(|error| panic!("the settings call failed: {error}"));
     assert_eq!(settings.status, 200, "{}", settings.body);

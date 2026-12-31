@@ -145,7 +145,7 @@ impl Reader<'_> {
         if let Some(line) = &self.settled {
             return Err(line.clone());
         }
-        match self.client.expect(Method::GET, path, None).await {
+        match self.client.expect(Method::GET, path).await {
             Ok(answer) => Ok(answer.body),
             Err(error) => {
                 let line = error.to_string();

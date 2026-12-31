@@ -15,7 +15,7 @@ pub struct TlsReloadArgs {
 /// One POST through the admin client under `--timeout`, the route's body.
 pub async fn read(client: &AdminClient) -> Result<Value, ClientError> {
     client
-        .expect(Method::POST, "/admin/tls/reload", None)
+        .expect(Method::POST, "/admin/tls/reload")
         .await
         .map(|answer| answer.body)
 }

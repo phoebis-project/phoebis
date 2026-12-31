@@ -97,7 +97,7 @@ impl Running {
         std::env::set_var(&self.secret_env, ADMIN_SECRET);
         let client = client_from(&common, &self.config);
         client
-            .expect(Method::GET, path, None)
+            .expect(Method::GET, path)
             .await
             .unwrap_or_else(|error| panic!("GET {path} failed: {error}"))
             .body
@@ -483,7 +483,7 @@ async fn a_hangup_that_was_ignored_at_the_start_leaves_the_router_serving() {
     fake_upstream::stays_for_async(Duration::from_secs(1), || async {
         serving
             .client
-            .expect(Method::GET, "/admin/system", None)
+            .expect(Method::GET, "/admin/system")
             .await
             .is_ok()
     })

@@ -193,7 +193,7 @@ async fn the_client_calls_a_plain_listener_with_the_bearer() {
         refusal.to_string(),
         format!("cannot read {}", absent.display())
     );
-    let answer = answered(client.expect(Method::GET, "/admin/system", None).await);
+    let answer = answered(client.expect(Method::GET, "/admin/system").await);
     assert_eq!(answer.status, 200);
     assert!(answer.body["version"].is_string(), "{}", answer.body);
     running.stop().await;
@@ -221,7 +221,7 @@ async fn the_client_trusts_the_ca_named_by_ca_and_no_other() {
     };
     let env = env_lock();
     let named = client(Some(admin_ca));
-    let answer = answered(named.expect(Method::GET, "/admin/system", None).await);
+    let answer = answered(named.expect(Method::GET, "/admin/system").await);
     drop(env);
     assert_eq!(answer.status, 200);
     assert!(answer.body["version"].is_string(), "{}", answer.body);
@@ -232,7 +232,7 @@ async fn the_client_trusts_the_ca_named_by_ca_and_no_other() {
         let env = env_lock();
         let error = refused(
             client(ca.clone())
-                .expect(Method::GET, "/admin/system", None)
+                .expect(Method::GET, "/admin/system")
                 .await,
         );
         drop(env);
@@ -278,11 +278,11 @@ async fn a_named_ca_replaces_the_system_roots() {
         &absent,
     )
     .unwrap();
-    let through_roots = roots.expect(Method::GET, "/admin/system", None).await;
+    let through_roots = roots.expect(Method::GET, "/admin/system").await;
     let mut pin = flags(Some(url.clone()), Some("TEST_CLIENT_PINNED"));
     pin.ca = Some(running.dir.path().join("upstream-ca.pem"));
     let pinned = client_from(&pin, &absent).unwrap();
-    let through_pin = pinned.expect(Method::GET, "/admin/system", None).await;
+    let through_pin = pinned.expect(Method::GET, "/admin/system").await;
     match previous {
         Some(value) => std::env::set_var("SSL_CERT_FILE", value),
         None => std::env::remove_var("SSL_CERT_FILE"),
@@ -329,7 +329,7 @@ async fn the_client_refuses_a_leaf_that_names_another_host() {
     )
     .unwrap();
     let env = env_lock();
-    let error = refused(client.expect(Method::GET, "/admin/system", None).await);
+    let error = refused(client.expect(Method::GET, "/admin/system").await);
     drop(env);
     let line = error.to_string();
     assert!(matches!(error, ClientError::Transport { .. }), "{line}");
@@ -371,7 +371,7 @@ async fn the_client_verifies_the_urls_host_and_not_the_dialed_address() {
     )
     .unwrap();
     let env = env_lock();
-    let error = refused(client.expect(Method::GET, "/admin/system", None).await);
+    let error = refused(client.expect(Method::GET, "/admin/system").await);
     drop(env);
     let line = error.to_string();
     assert!(matches!(error, ClientError::Transport { .. }), "{line}");
@@ -400,7 +400,7 @@ async fn a_refused_secret_is_one_line_with_no_secret_in_it() {
         WRONG,
     )
     .unwrap();
-    let error = refused(client.expect(Method::GET, "/admin/system", None).await);
+    let error = refused(client.expect(Method::GET, "/admin/system").await);
     assert!(matches!(error, ClientError::Refused401), "{error}");
     let line = error.to_string();
     assert_eq!(line, "the admin secret was refused");
@@ -429,7 +429,7 @@ async fn a_port_nothing_listens_on_names_the_url() {
         ADMIN_SECRET,
     )
     .unwrap();
-    let error = refused(client.expect(Method::GET, "/admin/system", None).await);
+    let error = refused(client.expect(Method::GET, "/admin/system").await);
     let line = error.to_string();
     assert!(matches!(error, ClientError::Transport { .. }), "{line}");
     assert!(
@@ -442,30 +442,25 @@ async fn a_port_nothing_listens_on_names_the_url() {
 }
 
 #[tokio::test]
-async fn a_mutation_sends_json_and_reads_the_routes_refusal() {
-    let running = start(None, "TEST_CLIENT_MUTATION").await;
+async fn a_refused_call_reads_the_routes_status_and_its_line() {
+    let running = start(None, "TEST_CLIENT_ROUTE_REFUSAL").await;
     let common = flags(
         Some(format!("http://127.0.0.1:{}", running.admin)),
-        Some("TEST_CLIENT_MUTATION"),
+        Some("TEST_CLIENT_ROUTE_REFUSAL"),
     );
     let client = client_with(
         &common,
         &running.config,
-        "TEST_CLIENT_MUTATION",
+        "TEST_CLIENT_ROUTE_REFUSAL",
         ADMIN_SECRET,
     )
     .unwrap();
-    let body = serde_json::json!({"id": "x"});
-    let error = refused(
-        client
-            .expect(Method::POST, "/admin/pools", Some(&body))
-            .await,
-    );
+    let error = refused(client.expect(Method::POST, "/admin/pools").await);
     match &error {
         ClientError::Refused { status, message } => {
             assert_eq!(
                 (*status, message.as_str()),
-                (400, "id and label are required")
+                (400, "body must be a JSON object")
             );
         }
         other => panic!("the route's own refusal was expected: {other}"),
@@ -518,7 +513,7 @@ async fn a_stalled_body_ends_the_call_at_the_deadline() {
     .unwrap();
 
     let called = Instant::now();
-    let error = refused(client.expect(Method::GET, "/admin/system", None).await);
+    let error = refused(client.expect(Method::GET, "/admin/system").await);
     let returned = Instant::now();
     let line = error.to_string();
     assert!(matches!(error, ClientError::TimedOut { .. }), "{line}");
