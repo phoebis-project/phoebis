@@ -88,7 +88,7 @@ const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof Latenc
 
 /** A dollar position's requests in the Cost split's, the cache cost card's and the Probe cost tile's shorter form. */
 const UNIT_SPLIT: Record<DollarPosition, string> = { all: 'all requests', equivalent: "the subscription requests' equivalent", usd: 'billed' };
-/** A rate as text, to one decimal unless `digits` says otherwise, and a dash where it has nothing to divide by. */
+/** A rate as text, a dash where it has nothing to divide by. */
 const pctOrDash = (rate: number | null, digits = 1) => (rate === null ? '-' : fmtPct(rate, digits));
 /** An error rate in a Traffic cell, a muted dash for a group with no request to rate. */
 const rateCell = (rate: number | null): ReactNode => (rate === null ? <span className="muted">-</span> : fmtPct(rate, 1));
