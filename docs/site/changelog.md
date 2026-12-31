@@ -94,6 +94,11 @@ the first release, 0.1.0.
   of the pinned Claude Code build. The releases up to 0.5.6 write the thinking-binding token behind an
   `extended-cache-ttl-2025-04-11` that the client sent. They write the cache-diagnosis token ahead of the
   thinking-binding one and of an `extended-cache-ttl-2025-04-11` that the router adds.
+- The router's own models read for an API-key account
+  ([What the router sends on its own](relay.md#what-the-router-sends-on-its-own)) carries `x-api-key` as its third
+  header, behind `User-Agent` and `anthropic-version`, as the pinned Claude Code build does in its gateway model
+  discovery. The releases up to 0.5.6 send it as the first. The read for an OAuth account stays as it is, with
+  `Authorization` first.
 
 ## 0.5.6
 

@@ -766,15 +766,22 @@ impl CatalogService {
                 )
             }
         };
-        Ok(vec![
-            credential,
+        let mut headers = vec![
             ("User-Agent".into(), MODELS_USER_AGENT.into()),
             ("anthropic-version".into(), "2023-06-01".into()),
             ("Connection".into(), "keep-alive".into()),
             ("Accept".into(), "*/*".into()),
             ("Host".into(), UPSTREAM_AUTHORITY.to_string()),
             ("Accept-Encoding".into(), "gzip, deflate, br, zstd".into()),
-        ])
+        ];
+        // The pinned build writes its own gateway model discovery in these two orders: a bearer token leads the head,
+        // and an API key follows `anthropic-version`.
+        let at = match account.kind {
+            AccountKind::Oauth => 0,
+            AccountKind::ApiKey => 2,
+        };
+        headers.insert(at, credential);
+        Ok(headers)
     }
 
     /// The GET round trip over the keep-alive pool that the router shares with the relay, the list fetch's only use of
