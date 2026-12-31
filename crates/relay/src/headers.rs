@@ -3,6 +3,7 @@
 
 use std::borrow::Cow;
 
+use axum::http::header::AsHeaderName;
 use axum::http::HeaderMap;
 use phoebis_bus::NEVER_COPIED;
 use phoebis_profile::Plane;
@@ -21,6 +22,9 @@ pub struct CredentialKind {
 
 /// Beta only an OAuth credential may claim; an API key that sends it is rejected upstream.
 const OAUTH_BETA: &str = "oauth-2025-04-20";
+
+/// The names a credential line goes under, lowercase.
+const CREDENTIAL_NAMES: [&str; 2] = ["authorization", "x-api-key"];
 
 /// The head the relay writes upstream. Every caller header travels as it was sent, in the order it was sent,
 /// except the never-copied set, the credential slot, the beta list, and the headers whose values describe the
@@ -109,15 +113,8 @@ pub fn outbound_headers(
     let mut saw_app = false;
     for (name, value) in sent {
         let lower = name.to_ascii_lowercase();
-        let slot = match lower.as_str() {
-            "x-api-key" => "authorization",
-            other => other,
-        };
-        if let Some(&slot) = owned.iter().find(|&&candidate| candidate == slot) {
-            if seen.contains(&slot) {
-                continue;
-            }
-            seen.push(slot);
+        if taken(&mut seen, &owned, &lower) {
+            continue;
         }
         match lower.as_str() {
             // The caller presented the router's key here, never the account's: the slot is the caller's, the
@@ -164,31 +161,19 @@ pub fn outbound_headers(
         // An in-process caller presents no credential of its own, so there is no slot to take over. The
         // measured client puts its API key right after `anthropic-version`, the one position the capture
         // gives for a credential the caller did not place.
-        let at = out
-            .iter()
-            .position(|(name, _)| name.eq_ignore_ascii_case("anthropic-version"))
-            .map_or(out.len(), |at| at + 1);
+        let at = line_at(&out, &["anthropic-version"]).map_or(out.len(), |at| at + 1);
         out.insert(at, credential_header(kind.kind, &kind.secret));
     }
     // The client writes its request id last of the `x-claude-` lines that follow `x-app`. A caller that wrote
     // `x-app` twice gets the id behind the run after the first. The search follows the credential insert above,
     // which can land ahead of `x-app` and move it.
     if let Some(id) = generated {
-        let at = match out
-            .iter()
-            .position(|(name, _)| name.eq_ignore_ascii_case("x-app"))
-        {
+        let at = match line_at(&out, &["x-app"]) {
             Some(app) => out[app + 1..]
                 .iter()
                 .position(|(name, _)| !starts_with_ignoring_case(name, "x-claude-"))
                 .map_or(out.len(), |run| app + 1 + run),
-            None => out
-                .iter()
-                .position(|(name, _)| {
-                    name.eq_ignore_ascii_case("authorization")
-                        || name.eq_ignore_ascii_case("x-api-key")
-                })
-                .expect("the credential line is placed above"),
+            None => line_at(&out, &CREDENTIAL_NAMES).expect("the credential line is placed above"),
         };
         out.insert(at, ("x-client-request-id".into(), id.into()));
         injected.push(Injected::ClientRequestId);
@@ -202,17 +187,10 @@ pub fn outbound_headers(
             .map(|item| item.wire_name())
             .collect::<Vec<_>>()
             .join(",");
-        let at = out
-            .iter()
-            .position(|(name, _)| name.eq_ignore_ascii_case("anthropic-version"))
+        let at = line_at(&out, &["anthropic-version"])
             .map(|at| at + 1)
-            .or_else(|| {
-                out.iter().position(|(name, _)| {
-                    name.eq_ignore_ascii_case("authorization")
-                        || name.eq_ignore_ascii_case("x-api-key")
-                })
-            })
-            .unwrap_or(out.len());
+            .or_else(|| line_at(&out, &CREDENTIAL_NAMES))
+            .expect("the credential line is placed above");
         out.insert(at, ("anthropic-beta".into(), line));
         injected.extend(inject_betas.iter().copied());
     }
@@ -277,15 +255,8 @@ pub(crate) fn feature_headers(
     let mut seen: Vec<&str> = Vec::new();
     for (name, value) in sent {
         let lower = name.to_ascii_lowercase();
-        let slot = match lower.as_str() {
-            "x-api-key" => "authorization",
-            other => other,
-        };
-        if let Some(&slot) = owned.iter().find(|&&candidate| candidate == slot) {
-            if seen.contains(&slot) {
-                continue;
-            }
-            seen.push(slot);
+        if taken(&mut seen, owned, &lower) {
+            continue;
         }
         match lower.as_str() {
             // The caller presented the router's key here: the slot is the caller's, the header name and the secret
@@ -326,6 +297,41 @@ pub(crate) fn feature_headers(
         out.push(("Content-Length".into(), length.to_string()));
     }
     out
+}
+
+/// Whether a line of an owned slot stands already, which a second one of the slot is dropped for.
+fn taken(seen: &mut Vec<&'static str>, owned: &[&'static str], lower: &str) -> bool {
+    let slot = match lower {
+        "x-api-key" => "authorization",
+        other => other,
+    };
+    let Some(&slot) = owned.iter().find(|&&candidate| candidate == slot) else {
+        return false;
+    };
+    if seen.contains(&slot) {
+        return true;
+    }
+    seen.push(slot);
+    false
+}
+
+/// The place of the first line under one of `names`, compared without regard to case.
+fn line_at(lines: &[(String, String)], names: &[&str]) -> Option<usize> {
+    lines
+        .iter()
+        .position(|(line, _)| names.iter().any(|name| line.eq_ignore_ascii_case(name)))
+}
+
+/// Whether one item of the comma lists of `name`'s lines holds for `item`.
+pub(crate) fn list_holds(
+    headers: &HeaderMap,
+    name: impl AsHeaderName,
+    item: impl Fn(&str) -> bool,
+) -> bool {
+    headers.get_all(name).iter().any(|line| {
+        line.to_str()
+            .is_ok_and(|line| line.split(',').map(str::trim).any(&item))
+    })
 }
 
 /// The values under `name` among the caller's lines, in the order sent: the lines that the outbound head is built from,

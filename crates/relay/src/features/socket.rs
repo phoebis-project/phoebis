@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::request::Parts;
-use axum::http::{header, HeaderMap, HeaderName, Uri, Version};
+use axum::http::{header, HeaderMap, Uri, Version};
 use axum::response::Response;
 use bytes::BytesMut;
 use hyper::upgrade::OnUpgrade;
@@ -25,7 +25,7 @@ use tokio::time::{Instant, MissedTickBehavior};
 use super::forward::{answered, bodiless, case_of, detail_of, Call, Ending};
 use super::{no_body, plain_path, Listener};
 use crate::errors::UPSTREAM_UNREACHABLE;
-use crate::headers::Hop;
+use crate::headers::{list_holds, Hop};
 use crate::messages::{built, copied_head, with_line, Relay};
 use crate::serve::{stopped, Accepted, RecordedIo};
 
@@ -111,12 +111,12 @@ pub(crate) fn row_of(
         return None;
     }
     let host = host?;
-    let websocket = lists(headers, header::UPGRADE, |protocol| {
+    let websocket = list_holds(headers, header::UPGRADE, |protocol| {
         // A protocol names its version behind a slash, which the shape does not read.
         let name = protocol.split('/').next().unwrap_or(protocol);
         name.eq_ignore_ascii_case("websocket")
     });
-    let upgrade = lists(headers, header::CONNECTION, |option| {
+    let upgrade = list_holds(headers, header::CONNECTION, |option| {
         option.eq_ignore_ascii_case("upgrade")
     });
     if !(websocket && upgrade && no_body(headers)) {
@@ -127,14 +127,6 @@ pub(crate) fn row_of(
         .sockets
         .iter()
         .find(|row| row.host == host && row.path.as_bytes() == path.as_slice())
-}
-
-/// Whether one item of the comma lists of `name`'s lines holds for `item`.
-fn lists(headers: &HeaderMap, name: HeaderName, item: impl Fn(&str) -> bool) -> bool {
-    headers.get_all(name).iter().any(|line| {
-        line.to_str()
-            .is_ok_and(|line| line.split(',').map(str::trim).any(&item))
-    })
 }
 
 /// The open sockets, by key and in total.

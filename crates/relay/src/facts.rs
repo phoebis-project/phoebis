@@ -12,6 +12,7 @@ use crate::body::RepeatedMember;
 use crate::cache_ttl::CacheTtl;
 use crate::chains::Chains;
 use crate::credit::{digest_of, CreditDigest};
+use crate::headers::list_holds;
 
 #[derive(Debug, PartialEq)]
 pub struct BodyFacts {
@@ -301,13 +302,17 @@ impl ClientHints {
     pub fn read(headers: &HeaderMap) -> ClientHints {
         ClientHints {
             agent_type: crate::identity::header_id(headers, phoebis_guardrails::AGENT_TYPE_HEADER),
-            classifier_beta: carries_beta(headers, crate::body::CLASSIFIER_BETA),
+            classifier_beta: list_holds(headers, "anthropic-beta", |token| {
+                token == crate::body::CLASSIFIER_BETA
+            }),
             compaction: crate::identity::header_id(headers, phoebis_guardrails::COMPACTION_HEADER),
             context_compacted: crate::identity::header_id(
                 headers,
                 phoebis_guardrails::CONTEXT_COMPACTED_HEADER,
             ),
-            per_turn_effort: carries_beta(headers, crate::lane::PER_TURN_BETA),
+            per_turn_effort: list_holds(headers, "anthropic-beta", |token| {
+                token == crate::lane::PER_TURN_BETA
+            }),
             prev_tool_ms: headers
                 .get("x-claude-code-prev-tool-durations")
                 .and_then(|v| v.to_str().ok())
@@ -319,16 +324,6 @@ impl ClientHints {
             ),
         }
     }
-}
-
-/// Whether any `anthropic-beta` line names `beta` among its comma-separated tokens.
-fn carries_beta(headers: &HeaderMap, beta: &str) -> bool {
-    headers
-        .get_all("anthropic-beta")
-        .iter()
-        .filter_map(|line| line.to_str().ok())
-        .flat_map(|line| line.split(','))
-        .any(|token| token.trim() == beta)
 }
 
 /// Bound past which the header is not read at all: the sum is what the restoration surface reports, never the
