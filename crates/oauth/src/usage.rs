@@ -257,7 +257,7 @@ pub enum UsageError {
 }
 
 /// A passing fault of the usage read, the profile read or the limit resets read: any status but 200 and 429 (the
-/// usage read's 401 apart), a transport failure, or a limit resets block that does not parse.
+/// usage read's 401 apart), a transport failure, or a 200 whose body does not parse.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PollFault {
     /// `limit resets`, `profile` or `usage`.
@@ -689,6 +689,16 @@ fn status_fault(endpoint: &'static str, status: u16) -> PollFault {
         endpoint,
         status: Some(status),
         text: format!("{endpoint} request rejected with status {status}"),
+    }
+}
+
+/// A 200 of any of the three reads whose body does not parse, under the text the snapshot, the profile refresh and
+/// the limit resets read's warning record for it.
+fn parse_fault(endpoint: &'static str, error: &OauthError) -> PollFault {
+    PollFault {
+        endpoint,
+        status: Some(200),
+        text: format!("parse: {error}"),
     }
 }
 
@@ -1321,7 +1331,8 @@ impl UsageService {
                 || (),
             )
             .await?;
-        parse_profile(&body).map_err(|error| UsageError::Unavailable(format!("parse: {error}")))
+        parse_profile(&body)
+            .map_err(|error| UsageError::Fault(parse_fault(PROFILE_ENDPOINT, &error)))
     }
 
     /// The account's limit resets, read now in the client's shape and stored on its row: the block as stored, `None`
@@ -1515,13 +1526,8 @@ impl Inner {
                 },
             )
             .await?;
-        let block = parse_limit_resets(&body).map_err(|error| {
-            UsageError::Fault(PollFault {
-                endpoint: LIMIT_RESETS_ENDPOINT,
-                status: Some(200),
-                text: format!("parse: {error}"),
-            })
-        })?;
+        let block = parse_limit_resets(&body)
+            .map_err(|error| UsageError::Fault(parse_fault(LIMIT_RESETS_ENDPOINT, &error)))?;
         warn_pinned_client(account_id, block.as_ref());
         let text = block.as_ref().map(LimitResets::to_stored);
         let (incarnation, lifecycle) = (holder.incarnation, holder.lifecycle_generation);
@@ -2000,7 +2006,9 @@ impl Inner {
         if head.status != 200 {
             return Err(usage_refusal(head.status, &body, fence));
         }
-        parse_usage(&body).map_err(|error| FetchFailure::Message(format!("parse: {error}")))
+        parse_usage(&body).map_err(|error| {
+            FetchFailure::Issue(PollIssue::Fault(parse_fault(USAGE_ENDPOINT, &error)))
+        })
     }
 
     /// A result whose identity moved between the fetch's start and its completion belongs to a holder that has

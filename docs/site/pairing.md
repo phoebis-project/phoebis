@@ -172,11 +172,12 @@ poll's read of the usage endpoint answers `401` on the account's current credent
 identity other than the account's, when a request replayed with a freshly refreshed token is refused again, or when a
 refresh was in flight as the process stopped, which the next start cannot settle and so quarantines. The usage poll
 stops reading a marked account until a pairing is confirmed on it. Any other failed answer of the usage or the profile
-endpoint, or a read that fails in transport, leaves the state as it is: the poll logs one warning and writes one
-`poll_failed` event per poll that failed, while a `429` backs the poll off, and a usage `403` whose error code is
-`oauth_not_allowed_for_organization` writes `plan_ended` in its place where the profile it makes due reports no plan, as
-the next paragraph describes. The poll's second read of the usage endpoint, for the account's limit resets, marks
-nothing on a `401` and writes no `poll_failed` event where it fails ([Quota samples](statistics.md#quota-samples)).
+endpoint, a `200` whose body does not parse among them, or a read that fails in transport, leaves the state as it is:
+the poll logs one warning and writes one `poll_failed` event per poll that failed, while a `429` backs the poll off, and
+a usage `403` whose error code is `oauth_not_allowed_for_organization` writes `plan_ended` in its place where the
+profile it makes due reports no plan, as the next paragraph describes. The poll's second read of the usage endpoint, for
+the account's limit resets, marks nothing on a `401` and writes no `poll_failed` event where it fails
+([Quota samples](statistics.md#quota-samples)).
 
 An OAuth account whose subscription ended keeps its credential and its state, and its profile reports the organization
 holding no plan. A profile read that finds no plan, the start's, the third poll's or a window restart's, stores the

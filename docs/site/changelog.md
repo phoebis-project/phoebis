@@ -45,6 +45,11 @@ the first release, 0.1.0.
   also where the client that started the refresh had left
   ([Cooldowns and failover](routing.md#cooldowns-and-failover)). The releases up to 0.5.6 try such an account first for
   each new session, ahead of the failover to another one, until another write of the registry.
+- A `200` of the usage or the profile endpoint whose body does not parse, for example because the upstream changed a
+  member of it, writes the `warn` line `a poll of the usage endpoint failed` or `a poll of the profile endpoint failed`
+  and a `poll_failed` event with the status 200 ([Account states](pairing.md#account-states)). The releases up to 0.5.6
+  write no line for such a usage answer and a `debug` line for such a profile answer. The account's state and the poll's
+  interval stay as they are.
 
 ## 0.5.6
 

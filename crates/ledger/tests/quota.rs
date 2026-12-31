@@ -2718,6 +2718,15 @@ fn answering(status: u16) -> Respond {
     }
 }
 
+/// A 200 whose body is no JSON.
+fn unparsable() -> Respond {
+    Respond::Json {
+        status: 200,
+        headers: vec![],
+        body: b"<html></html>".to_vec(),
+    }
+}
+
 /// The rows of `kind` the ledger holds, in order: the account, when, and the detail.
 async fn rows_of(h: &Harness, kind: &str) -> Vec<(Option<String>, i64, serde_json::Value)> {
     h.db.events(0, i64::MAX, 100)
@@ -2849,6 +2858,35 @@ async fn a_usage_403_writes_poll_failed_naming_the_usage_endpoint_and_keeps_the_
 }
 
 #[tokio::test]
+async fn a_usage_answer_that_does_not_parse_writes_poll_failed_naming_the_usage_endpoint() {
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    up.add_credential_rule(A, "/api/oauth/usage", unparsable());
+    let h = harness_with_poll(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    let paused = start_polling(&h, &up).await;
+
+    step_to(&h, &up, &paused, secs(602)).await;
+    assert_eq!(usage_asked(&up, A), 2, "a fault holds no slot back");
+    let rows = resumed(wait_for_async(Duration::from_secs(5), || async {
+        let rows = rows_of(&h, "poll_failed").await;
+        (rows.len() == 2).then_some(rows)
+    }))
+    .await;
+    for (account, _, detail) in &rows {
+        assert_eq!(
+            (
+                account.as_deref(),
+                detail["endpoint"].as_str(),
+                detail["status"].as_u64(),
+                detail["transport"].as_bool()
+            ),
+            (Some("a"), Some("usage"), Some(200), Some(false)),
+            "one row per poll that faulted"
+        );
+    }
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_profile_500_writes_poll_failed_naming_the_profile_endpoint_and_logs_one_warning() {
     let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
     up.add_credential_rule(A, "/api/oauth/profile", answering(500));
@@ -2895,6 +2933,40 @@ async fn a_profile_500_writes_poll_failed_naming_the_profile_endpoint_and_logs_o
         warnings[0].contains("profile") && warnings[0].contains("500"),
         "the line names the endpoint and the status: {}",
         warnings[0]
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_profile_answer_that_does_not_parse_writes_poll_failed_naming_the_profile_endpoint() {
+    let up = FakeUpstream::start(vec![usage_rule(), profile_rule()]).await;
+    up.add_credential_rule(A, "/api/oauth/profile", unparsable());
+    let h = harness_with_poll(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    let row = h.store.account("a").unwrap().unwrap();
+    QuotaPoll {
+        ledger: h.ledger.clone(),
+        router: h.router.clone(),
+        store: h.store.clone(),
+        tables: Arc::new(PlanTables::shipped()),
+        usage: h.usage.clone().unwrap(),
+    }
+    .refresh_profile(&row)
+    .await;
+    let rows = wait_for_async(Duration::from_secs(5), || async {
+        let rows = rows_of(&h, "poll_failed").await;
+        (!rows.is_empty()).then_some(rows)
+    })
+    .await;
+    assert_eq!(
+        rows.iter()
+            .map(|(account, _, detail)| (
+                account.as_deref(),
+                detail["endpoint"].as_str(),
+                detail["status"].as_u64(),
+                detail["transport"].as_bool()
+            ))
+            .collect::<Vec<_>>(),
+        [(Some("a"), Some("profile"), Some(200), Some(false))]
     );
     up.shutdown().await;
 }
