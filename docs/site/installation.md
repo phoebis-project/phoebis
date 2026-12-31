@@ -869,8 +869,9 @@ The checks above run in a fixed order at load, not block by block: `usage.refres
 `usage.limit_reset_warning_days`, `storage.path`, the `proxy` bounds, `routing.model_rejection_seconds`,
 `routing.cooldown_fallback_seconds`, the `keepalive` bound, `routing.startup_fetch_seconds`,
 `routing.catalog_refresh_seconds`, the seven `sessions` keys, `stats.body_capture_max_hours`,
-`stats.rollup_retention_days`, `stats.ledger_path`, and last whether `stats.ledger_path` and `storage.path` name the
-same file. The first failure is the one reported, so fix the file top to bottom to find the next one.
+`stats.rollup_retention_days`, `stats.ledger_path`, whether `stats.ledger_path` and `storage.path` name the same file,
+`admin.secret_env`, and last whether two listeners share one address. The first failure is the one reported, so fix the
+file top to bottom to find the next one.
 
 `stats.ledger_path` and `storage.path` cannot name the same file because two schemas in one file open quietly and lose
 the ledger's columns: the ledger's tables would open inside the registry file, read its schema version, skip every
