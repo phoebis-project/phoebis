@@ -1109,8 +1109,7 @@ test('the mock answers each captured bound probe with the route\'s status and se
     if (field.startsWith('keepalive.')) return api.updatePool('all', { ...base, keepalive: { ...base.keepalive, ...beside, [keepalive(field)]: value } });
     return api.updatePool('all', { ...base, [camel(field)]: value });
   };
-  // Every write waits out the mock's latency, so the probes run side by side; each sends a whole input, so none
-  // reads another's.
+  // Each probe sends a whole input, so none reads another's.
   const answers = await Promise.allSettled(probes.map(replay));
   for (const [i, { error, field, route, status, value }] of probes.entries()) {
     const answer = answers[i];

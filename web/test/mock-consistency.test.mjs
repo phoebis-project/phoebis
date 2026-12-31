@@ -150,7 +150,6 @@ async function decisionsOf(s) {
   let cursor;
   do {
     const page = await s.api.listRoutingLog({ cursor, from, limit: 200, to: iso(s.now) });
-    // Each mock answer waits out its latency, so a page's records are read together rather than one by one.
     records.push(...(await Promise.all(page.rows.filter((row) => row.type === 'decision').map((row) => s.api.getDecision(row.requestId, row.seq)))));
     cursor = page.nextCursor ?? undefined;
   } while (cursor !== undefined);
