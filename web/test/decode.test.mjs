@@ -514,6 +514,10 @@ test('a key decodes each feature word the route writes as the choice it names', 
   assert.deepEqual(inherited.featureAccounts, { artifacts: { accountId: null, mode: 'inherit' }, connectors: { accountId: 'desk', mode: 'account' } }, 'inherit stays inherit');
 });
 
+test('an instant past the range of a date decodes to null', () => {
+  assert.equal(d.decodeKey({ ...fixture('keys').keys[0], expires_at: 8_640_000_000_000_001 }).expiresAt, null);
+});
+
 test('decodeKey reads the companion permissions and encodeKey writes the words that are on', () => {
   const key = d.decodeKey({ ...fixture('keys').keys[0], companion_permissions: ['allowance'] });
   assert.deepEqual(key.companionPermissions, ['allowance']);

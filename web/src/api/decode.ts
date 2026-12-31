@@ -61,7 +61,7 @@ const costSplit = (v: unknown): CostSplit => {
 
 /** The wire carries Unix milliseconds; every page formats ISO strings. */
 export const iso = (ms: number): string => new Date(ms).toISOString();
-export const isoOrNull = (ms: unknown): string | null => (typeof ms === 'number' && Number.isFinite(ms) ? iso(ms) : null);
+export const isoOrNull = (ms: unknown): string | null => (typeof ms === 'number' && !Number.isNaN(new Date(ms).getTime()) ? iso(ms) : null);
 const isoOr = (ms: unknown, fallback: string): string => isoOrNull(ms) ?? fallback;
 const epoch = '1970-01-01T00:00:00.000Z';
 
