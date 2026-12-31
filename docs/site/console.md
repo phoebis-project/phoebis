@@ -75,9 +75,10 @@ title where the two do not fit side by side.
 
 The Accounts, Analytics and Pools views load their code on first open. Where that code does not load and the router
 answers, as behind an upgrade, the page reloads once to fetch the console's current files. Where the router does not
-answer, or the code does not load after that reload either, the view reads "This page could not load". An error while
-drawing reads "This page hit an error". Each keeps the navigation in place and has its own words and a Reload button. An
-address of the console that names no view reads "Page not found" with the navigation in place.
+answer, you have gone to another view by then, or the code does not load after that reload either, the view reads "This
+page could not load". An error while drawing reads "This page hit an error". Each keeps the navigation in place and has
+its own words and a Reload button. An address of the console that names no view reads "Page not found" with the
+navigation in place.
 
 The "Unit" switch sets the unit the Dashboard, Pools, Keys, Requests, Analytics and Sessions views price a request in,
 and the unit the Sessions view's burn lines and the Burn tab's "Plan per hour" and "Spend per minute" cards read their

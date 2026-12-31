@@ -229,6 +229,9 @@ the first release, 0.1.0.
   scroll offset of the one before it, the links of the closed navigation take the focus out of sight, the bars can cover
   a focused control, the tab reloads into the browser's own error page, and the call reads the browser's own text, such
   as `Failed to fetch`.
+- A view whose code does not load behind an upgrade reloads the console only while it is still the open view
+  ([The shell](console.md#the-shell)). In the releases up to 0.5.6 the reload also comes once another view is open, and
+  loses what was typed there.
 - Enter held down in the "Admin secret" field of the console's login sends one login. In the releases up to 0.5.6 it
   sends one more each time the router refuses the last, and five failed logins in a minute refuse each login for the
   rest of it ([admin](installation.md#admin)).

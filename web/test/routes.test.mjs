@@ -39,6 +39,7 @@ const tab = () => {
   const items = new Map();
   const env = {
     answers: () => Promise.resolve(true),
+    path: () => '/pools',
     reloads: 0,
     reload: () => {
       env.reloads += 1;

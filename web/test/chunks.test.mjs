@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as d from './dist/api.js';
 
-/** A tab's session storage and its reload, recorded, over a router that answers. */
+/** A tab's session storage and its reload, recorded, at the address of the Pools page over a router that answers. */
 const tab = (stored = {}) => {
   const items = new Map(Object.entries(stored));
   const env = {
     answers: () => Promise.resolve(true),
+    path: () => '/pools',
     reloads: 0,
     reload: () => {
       env.reloads += 1;
@@ -55,8 +56,23 @@ test('a chunk that fails while the router does not answer is the error, with no 
   assert.equal(items.size, 0, 'the tab keeps its one reload for the upgrade behind the restart');
 });
 
+test('a chunk that fails once the operator has gone to another page is the error, with no reload and no mark', async () => {
+  const { env, items } = tab();
+  let path = '/pools';
+  env.path = () => path;
+  env.answers = async () => {
+    path = '/keys';
+    return true;
+  };
+  const load = d.reloadOnChunkFailure(missing, env)();
+  assert.equal(await settled(load), 'rejected', 'the page waits for no reload');
+  await assert.rejects(load, TypeError);
+  assert.equal(env.reloads, 0);
+  assert.equal(items.size, 0, 'the tab keeps its one reload for a later chunk');
+});
+
 test('a tab without session storage never reloads, since nothing could stop a loop', async () => {
-  const env = { answers: () => Promise.resolve(true), reloads: 0, reload: () => (env.reloads += 1), storage: () => { throw new Error('storage is disabled'); } };
+  const env = { answers: () => Promise.resolve(true), path: () => '/pools', reloads: 0, reload: () => (env.reloads += 1), storage: () => { throw new Error('storage is disabled'); } };
   await assert.rejects(d.reloadOnChunkFailure(missing, env)(), TypeError);
   assert.equal(env.reloads, 0);
 });
