@@ -20430,6 +20430,37 @@ fn a_pin_whose_last_prompt_was_over_the_threshold_prices_its_burn_at_the_long_co
 }
 
 #[test]
+fn a_dollar_round_orders_an_idle_pin_by_its_burn_decayed_to_the_rounds_instant() {
+    // a in overage under `allow`, so the round's order reads dollars.
+    let s = tiered(Pool {
+        policy: OveragePolicy::Allow,
+        ..shedding_pool(Shedding::default())
+    });
+    // The idle pin's stored burn is twice the busy one's. Its last fold lies one average back, so at the round it
+    // burns 4 / e, about 1.5 a second, against the busy pin's 2.
+    let idle = PinRow {
+        burn_at: Some(T - AVERAGE_MS),
+        ..burning("idle", "a", 4.0, false, T)
+    };
+    let busy = burning("busy", "a", 2.0, false, T);
+    let mut st = rounding(vec![idle, busy]);
+    over_a_fitting_b(&mut st, T - 500);
+    st.record_overage("a", overage(true, T - 500, Some(T + 10 * MINUTE)));
+    past_the_wait(&mut st, &s, "p", "a", T);
+    let d = decide(&mut st, &s, &auxiliary(&s, "idle", T), &mut rng());
+    let round = d.shed_round.expect("the round ran").facts;
+    assert_eq!(round.unit, "usd");
+    assert_eq!(
+        round
+            .pins
+            .iter()
+            .map(|p| p.session_id.as_str())
+            .collect::<Vec<_>>(),
+        ["busy", "idle"]
+    );
+}
+
+#[test]
 fn a_pins_fast_usage_prices_at_the_fast_cells_in_the_round_and_counts_toward_no_plan_share() {
     // Sonnet 5's input at 1, at 5 over 1,000 prompt tokens and at 3 at the fast cells. Both pins burn one standard
     // token and two fast tokens a second. `long`'s last prompt is one token over the threshold, `short`'s at it.
