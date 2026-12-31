@@ -1585,13 +1585,14 @@ export class MockApi implements Api {
     const cursor = query.cursor === undefined ? undefined : cursorKeyOf(query.cursor, order);
     if (cursor === null) return Promise.reject(new ApiError(400, 'cursor is <value>:<id>', null));
     const live = this.liveKeys();
-    // The newest stamp is over the rows the query's filters admit, its `to` included, with its `landedAfter` as the
-    // floor and capped at its `to` unless the query marks a fixed end, as the route reads it.
+    // The stamp is the newest one of every request written by the read, whatever the filters admit, with the query's
+    // `landedAfter` as the floor and capped at its `to` unless the query marks a fixed end. A poll that passes it back
+    // misses no row: each later row stamps above it, and a row that it skips is one that the same filters refused.
     const now = mockClock.now();
     const written = writtenBy(now);
     const since = query.landedAfter;
     const matched = written.filter((r) => matchesQuery(r, query, live) && (since === undefined || landedAt(r) > since)).sort(requestOrder(order, dir));
-    const newest = matched.reduce((stamp, r) => Math.max(stamp, landedAt(r)), since ?? 0);
+    const newest = written.reduce((stamp, r) => Math.max(stamp, landedAt(r)), since ?? 0);
     const landedThrough = query.to && !query.fixedEnd ? Math.min(newest, Date.parse(query.to)) : newest;
     const { nextCursor, page } = keyedPage(matched, cursor, query.limit ?? 50, (r) => orderKeyOf(r, order), compareOrderKeys(dir));
     return latency({ landedThrough, nextCursor, requests: page });

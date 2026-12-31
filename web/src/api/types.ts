@@ -1244,8 +1244,9 @@ export interface RequestQuery {
 
 export interface RequestPage {
   /**
-   * The newest write instant among the rows the query's filters admit at the read, `to` included, the `landedAfter` it
-   * passed where none above it has landed, and 0 where neither is set, never past a `to` the query names unless the
+   * The newest write instant of all requests at the read, whatever the query's filters admit, or the `landedAfter` it
+   * passed where that is larger, and 0 on an empty ledger without one. A row written later stamps above it, and a row
+   * that a poll from it skips is one that the same filters refused. It never passes a `to` the query names unless the
    * query passes `fixedEnd`, since a row received after `to` lands after it. Under `fixedEnd` the stamp may pass `to`,
    * so a row received before the end and landed after it is read once.
    */
