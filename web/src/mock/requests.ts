@@ -2580,8 +2580,8 @@ export const RENEWED_ON_PIN: ReadonlySet<string> = (() => {
       // Where the attempt stands on its drawn account, this order reads the windows that the draw read and differs from
       // it in nightly's tier alone, so the first attempt that moves lands on nightly, and each later count reads its
       // overage. Where the draw handed the attempt to another member, this order reads the drawn account by the walk
-      // back where the draw read its own windows (`countOrder`), so a move could land off nightly, which no count of
-      // the day makes.
+      // back where the draw read its own windows (`countOrder`), so that first move could land off nightly, which no
+      // count of the day makes.
       if (to === 'nightly') firstHead = Math.min(firstHead, at);
       const moved = onAccount(a, to, at);
       return a.cooldownSet === null ? moved : { ...moved, ...legAnswer(moved.windows, attemptEnd(a), i >= legsFrom && to === UNPRICED_ACCOUNT) };
