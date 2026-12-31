@@ -548,7 +548,7 @@ async fn every_400_sentence_is_answered_one_by_one() {
         ),
         (
             j!({"id": "g1", "name": "G", "conditions": [c], "color": "red"}),
-            "body must be a JSON object",
+            "body holds a member this route does not take, or a value of another type",
         ),
     ];
     for (body, sentence) in &creates {
@@ -601,7 +601,10 @@ async fn every_400_sentence_is_answered_one_by_one() {
         (j!({"conditions": []}), "conditions holds 1 to 16 entries"),
         (j!({"mode": "audit"}), "mode is observe or enforce"),
         (j!({"pools": ["main", "main"]}), "pools lists main twice"),
-        (j!({"color": "red"}), "body must be a JSON object"),
+        (
+            j!({"color": "red"}),
+            "body holds a member this route does not take, or a value of another type",
+        ),
     ];
     for (body, sentence) in &patches {
         let response = patch(

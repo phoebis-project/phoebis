@@ -11803,8 +11803,8 @@ async fn an_array_body_is_refused_as_no_object_on_the_pool_and_key_routes() {
     );
 }
 
-/// A key body naming a member the input does not read is refused whole with the pool routes' object sentence, so a
-/// misspelled field never saves the rest of the body.
+/// A key body naming a member the input does not read is refused whole, so a misspelled field never saves the rest of
+/// the body.
 #[tokio::test]
 async fn the_key_create_and_edit_refuse_an_unknown_member_and_take_a_known_body() {
     use common::{get, json, login, patch, post};
@@ -11829,7 +11829,12 @@ async fn the_key_create_and_edit_refuse_an_unknown_member_and_take_a_known_body(
     let status = refused.status().as_u16();
     assert_eq!(
         (status, json(refused).await["error"].clone()),
-        (400, serde_json::json!("body must be a JSON object")),
+        (
+            400,
+            serde_json::json!(
+                "body holds a member this route does not take, or a value of another type"
+            )
+        ),
         "the create refuses the unknown member"
     );
     assert_eq!(
@@ -11855,7 +11860,12 @@ async fn the_key_create_and_edit_refuse_an_unknown_member_and_take_a_known_body(
     let status = refused.status().as_u16();
     assert_eq!(
         (status, json(refused).await["error"].clone()),
-        (400, serde_json::json!("body must be a JSON object")),
+        (
+            400,
+            serde_json::json!(
+                "body holds a member this route does not take, or a value of another type"
+            )
+        ),
         "the edit refuses the unknown member"
     );
     let listed = json(get(&app, "/admin/keys", Some(&cookie)).await).await;

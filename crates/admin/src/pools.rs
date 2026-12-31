@@ -27,7 +27,7 @@ use crate::openapi::{
 use crate::routes::{
     double_option, failure, feature_account_refusal, fence_token, parse_object, pool, present,
     reload_or_no_content, reload_or_refuse, router_unavailable, stale_edit, store_failure,
-    AdminQuery, CreatedId, NOT_AN_OBJECT,
+    AdminQuery, CreatedId, WRONG_MEMBER,
 };
 use crate::rules::{parse_rules, RuleInput};
 use crate::sessions::{agent_line, BurnPricing, SessionMark};
@@ -632,7 +632,7 @@ macro_rules! pool_field_refusals {
     request_body(content = PoolInput, content_type = "application/json"),
     responses(
         (status = 201, description = "The pool, the same shape as a row of `GET /admin/pools`.", body = Pool),
-        (status = 400, description = concat!("- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `id and label are required`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n", pool_field_refusals!(), "\n- `guardrails applies on edit`: a new pool starts with no guardrail"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = concat!("- `body must be a JSON object`: a body that is no JSON or no object\n- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body, or a value past its field's type\n- `id and label are required`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n", pool_field_refusals!(), "\n- `guardrails applies on edit`: a new pool starts with no guardrail"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "`account {id} not found`, with nothing written", body = ErrorBody, example = json!({"error": "account {id} not found"})),
         (status = 409, description = "- `a pool with this id exists`\n- `account {id} is a member of pool {pool}`, with nothing written\n- `members name account {id} twice`, with nothing written", body = ErrorBody, example = json!({"error": "a pool with this id exists"})),
         (status = 500, response = StorageFailure),
@@ -733,7 +733,7 @@ async fn publish(
     request_body(content = PoolInput, content_type = "application/json"),
     responses(
         (status = 200, description = "The pool, the same shape as a row of `GET /admin/pools`.", body = Pool),
-        (status = 400, description = concat!("- `body must be a JSON object`, also the answer to an unknown field in the body, or a value past its field's type\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n", pool_field_refusals!(), "\n- `guardrails lists {id} twice`\n- `key {id} would hold more than 64 guardrails`, with nothing written\n- `pool {id} would hold more than 64 guardrails`, with nothing written"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = concat!("- `body must be a JSON object`: a body that is no JSON or no object\n- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body, or a value past its field's type\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n", pool_field_refusals!(), "\n- `guardrails lists {id} twice`\n- `key {id} would hold more than 64 guardrails`, with nothing written\n- `pool {id} would hold more than 64 guardrails`, with nothing written"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "- `pool not found`\n- `account {id} not found`, with nothing written\n- `guardrail {id} not found`, with nothing written", body = ErrorBody, example = json!({"error": "pool not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
@@ -834,7 +834,7 @@ pub(crate) async fn remove(
     request_body(content = MembersInput, description = "The same shape and validation as `members` on `POST /admin/pools`, replacing the whole membership list", content_type = "application/json"),
     responses(
         (status = 200, description = "The pool, the same shape as a row of `GET /admin/pools`.", body = Pool),
-        (status = 400, description = "- `body must be a JSON object`, also the answer to an entry with an unknown field or a value past its field's type\n- `body must carry a members list`: an object whose `members` is absent or not an array\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = "- `body must be a JSON object`: a body that is no JSON or no object\n- `body must carry a members list`: an object whose `members` is absent or not an array\n- `body holds a member this route does not take, or a value of another type`: an entry with an unknown field, a repeated field, or a value past its field's type\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "- `pool not found`\n- `account {id} not found`", body = ErrorBody, example = json!({"error": "pool not found"})),
         (status = 409, description = "- `account {id} is a member of pool {pool}`, with nothing written\n- `members name account {id} twice`", body = ErrorBody, example = json!({"error": "account {id} is a member of pool {pool}"})),
         (status = 500, response = StorageFailure),
@@ -856,7 +856,7 @@ pub(crate) async fn set_members(
     }
     // Read from the bytes, where the derive refuses a repeated member that the object keeps at its last occurrence.
     let Ok(input) = serde_json::from_slice::<MembersInput>(&body) else {
-        return Err(failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT));
+        return Err(failure(StatusCode::BAD_REQUEST, WRONG_MEMBER));
     };
     let (row, reload) = on_store_answer(&state, move |state| {
         let mut row = pool(state, &id)?;

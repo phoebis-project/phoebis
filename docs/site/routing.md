@@ -102,12 +102,12 @@ key {id} would hold more than 64 guardrails`, the member on a create `400 guardr
 guardrail `404 guardrail {id} not found`, in each case with nothing written. The write moves the stamp of every
 guardrail it attaches or detaches, so a save of that guardrail opened before it is refused as stale.
 
-An unknown field in the body, or a value past its field's type, is answered `400 body must be a JSON object`, and a
-create under an id a pool already holds `409 a pool with this id exists`. A member's `priority` is a number, `0` by
-default, and lower sorts first. Naming an unknown account in `members` answers `404 account {id} not found`, naming one
-twice `409 members name account {id} twice`, and naming an account that is a member of another pool
-`409 account {id} is a member of pool {pool}`, the refusal that keeps an account in one pool. In each case nothing is
-written. A pool with keys cannot be deleted: `409 pool still has keys`.
+An unknown field in the body, or a value past its field's type, is answered `400 body holds a member this route does not
+take, or a value of another type`, and a create under an id a pool already holds `409 a pool with this id exists`. A
+member's `priority` is a number, `0` by default, and lower sorts first. Naming an unknown account in `members` answers
+`404 account {id} not found`, naming one twice `409 members name account {id} twice`, and naming an account that is a
+member of another pool `409 account {id} is a member of pool {pool}`, the refusal that keeps an account in one pool. In
+each case nothing is written. A pool with keys cannot be deleted: `409 pool still has keys`.
 
 Every member carries a daily and a monthly spend budget, `budget_daily_usd` and `budget_monthly_usd`, each unset by
 default (no cap), above zero when set (`budget_daily_usd is above 0`, `budget_monthly_usd is above 0`) and measured over

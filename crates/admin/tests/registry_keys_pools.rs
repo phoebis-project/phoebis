@@ -212,7 +212,7 @@ async fn a_pool_body_and_a_key_body_with_auto_mode_server_are_refused_as_an_unkn
         assert_eq!(refused.status(), 400, "{path}");
         assert_eq!(
             json(refused).await["error"].as_str(),
-            Some("body must be a JSON object"),
+            Some("body holds a member this route does not take, or a value of another type"),
             "{path}"
         );
     }
@@ -1589,7 +1589,7 @@ async fn an_overage_whose_reset_has_passed_no_longer_marks_the_pool() {
 }
 
 /// Every key admits Claude Code alone, so the answer carries no policy, and a body that still names one is
-/// refused with the object sentence, as every unknown member of a key body is.
+/// refused, as every unknown member of a key body is.
 #[tokio::test]
 async fn a_key_answers_no_client_policy_and_a_body_that_still_names_one_is_refused() {
     let (app, _up) = common::admin_app().await;
@@ -1611,7 +1611,12 @@ async fn a_key_answers_no_client_policy_and_a_body_that_still_names_one_is_refus
     let status = named.status().as_u16();
     assert_eq!(
         (status, json(named).await["error"].clone()),
-        (400, serde_json::json!("body must be a JSON object")),
+        (
+            400,
+            serde_json::json!(
+                "body holds a member this route does not take, or a value of another type"
+            )
+        ),
         "the create refuses the member the input no longer reads"
     );
     let created = json(
@@ -1635,7 +1640,12 @@ async fn a_key_answers_no_client_policy_and_a_body_that_still_names_one_is_refus
     let status = patched.status().as_u16();
     assert_eq!(
         (status, json(patched).await["error"].clone()),
-        (400, serde_json::json!("body must be a JSON object")),
+        (
+            400,
+            serde_json::json!(
+                "body holds a member this route does not take, or a value of another type"
+            )
+        ),
         "the edit refuses the member the input no longer reads"
     );
 }
@@ -1725,7 +1735,7 @@ async fn a_pool_body_naming_a_removed_or_renamed_field_is_refused_as_an_unknown_
     assert_eq!(refused.status(), 400, "POST");
     assert_eq!(
         json(refused).await["error"].as_str(),
-        Some("body must be a JSON object"),
+        Some("body holds a member this route does not take, or a value of another type"),
         "POST"
     );
     let refused = patch(
@@ -1738,7 +1748,7 @@ async fn a_pool_body_naming_a_removed_or_renamed_field_is_refused_as_an_unknown_
     assert_eq!(refused.status(), 400, "PATCH");
     assert_eq!(
         json(refused).await["error"].as_str(),
-        Some("body must be a JSON object"),
+        Some("body holds a member this route does not take, or a value of another type"),
         "PATCH"
     );
     assert_eq!(listed().await, before, "a refused body writes nothing");
@@ -2380,12 +2390,18 @@ async fn a_pool_accepts_the_shedding_and_failover_fields_and_refuses_each_out_of
         ),
         // The toggles take no bound: a value that is not a boolean fails the body's parse. The switch's stored name
         // fails it too, since the body takes `five_hour_shedding` under no alias.
-        (r#"{"load_shedding":false}"#, "body must be a JSON object"),
+        (
+            r#"{"load_shedding":false}"#,
+            "body holds a member this route does not take, or a value of another type",
+        ),
         (
             r#"{"migrate_when_spent":"off"}"#,
-            "body must be a JSON object",
+            "body holds a member this route does not take, or a value of another type",
         ),
-        (r#"{"slow_down":"off"}"#, "body must be a JSON object"),
+        (
+            r#"{"slow_down":"off"}"#,
+            "body holds a member this route does not take, or a value of another type",
+        ),
     ] {
         let refused = patch(&app, "/admin/pools/eng", body, Some(&cookie)).await;
         assert_eq!(refused.status(), 400, "{body}");
@@ -3894,6 +3910,7 @@ async fn the_members_route_names_a_missing_list_apart_from_a_body_that_is_no_obj
     let before = main().await;
     let missing = "body must carry a members list";
     let no_object = "body must be a JSON object";
+    let wrong_member = "body holds a member this route does not take, or a value of another type";
     let cases = [
         ("{}", missing),
         (r#"{"members":null}"#, missing),
@@ -3902,10 +3919,10 @@ async fn the_members_route_names_a_missing_list_apart_from_a_body_that_is_no_obj
         ("[]", no_object),
         (
             r#"{"members":[{"account_id":"direct","weight":1}]}"#,
-            no_object,
+            wrong_member,
         ),
-        (r#"{"members":[5]}"#, no_object),
-        (r#"{"members":[],"members":[]}"#, no_object),
+        (r#"{"members":[5]}"#, wrong_member),
+        (r#"{"members":[],"members":[]}"#, wrong_member),
     ];
     let mut answers = Vec::new();
     for (body, _) in cases {

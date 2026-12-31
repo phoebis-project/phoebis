@@ -181,7 +181,7 @@ fn hold(planted: &[String], name: &str, route: &str, body: Value) {
 
 /// A value past its field's type fails the body's parse, and that sentence names no bound, so such a probe keeps
 /// its status alone.
-const UNPARSED: &str = "body must be a JSON object";
+const UNPARSED: &str = "body holds a member this route does not take, or a value of another type";
 const POOL_ROUTE: &str = "PATCH /admin/pools/{id}";
 
 /// The route's answer to every bound the console holds and to one past it: the keepalive policy's, the pool

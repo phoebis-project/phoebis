@@ -154,6 +154,13 @@ the first release, 0.1.0.
   dollars whose model the price list in force lacks ([Pricing](statistics.md#pricing)), and for one that carries the
   client's own classifier calls on such a model. The releases up to 0.5.6 price such a model there at the dearest listed
   rates. A shedding round in dollars still orders the pin by those rates.
+- The admin API ([API reference](api-reference.md)) answers a JSON object that holds an unknown or a repeated member, or
+  a value past its field's type, with `400 body holds a member this route does not take, or a value of another type`.
+  This covers the edit of an account, the create, the edit and the test of a guardrail, the create and the edit of a
+  key, the use of a limit reset, and the create, the edit and the member list of a pool. The releases up to 0.5.6 answer
+  `400 body must be a JSON object` there, which stays the answer to a body that is no JSON or no object. The status
+  stays `400`, and a client that matches the old text takes the new one. The account create still answers such an object
+  with `400 body must carry id, kind, and label`.
 
 ## 0.5.6
 

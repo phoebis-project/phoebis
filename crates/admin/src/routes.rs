@@ -754,7 +754,7 @@ pub(crate) struct LimitResetUseInput {
     request_body(content = Option<LimitResetUseInput>, description = "Optional: a request with no body, or with an empty one, names no `expected_revision`", content_type = "application/json"),
     responses(
         (status = 200, description = "The claim's outcome, for a claim whose answer the router parsed, which names a `result`. An upstream 200 that names a `result` beside a member of another type is no parsed answer and reads 502 `limit_reset_unanswered`.", body = LimitResetUse),
-        (status = 400, description = "- `only a subscription account holds limit resets`\n- `body must be a JSON object`, also the answer to an unknown field in the body\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer", body = ErrorBody, example = json!({"error": "only a subscription account holds limit resets"})),
+        (status = 400, description = "- `only a subscription account holds limit resets`\n- `body must be a JSON object`: a body that is no JSON or no object\n- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer", body = ErrorBody, example = json!({"error": "only a subscription account holds limit resets"})),
         (status = 404, description = "`account not found`", body = ErrorBody, example = json!({"error": "account not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
@@ -3660,6 +3660,11 @@ pub(crate) fn login_refusal(error: LoginError) -> Response {
 
 pub(crate) const NOT_AN_OBJECT: &str = "body must be a JSON object";
 
+/// The answer to an object that the route's struct refuses. It names no member and no value, since the parser's text
+/// can quote a value, and these bodies hold secrets.
+pub(crate) const WRONG_MEMBER: &str =
+    "body holds a member this route does not take, or a value of another type";
+
 /// A JSON array deserializes into a struct whose members all default, so a route would answer `id is required` to
 /// `[]` in place of the sentence every route gives a body that is no object. The shape is checked on the parsed value
 /// before any member check, and the struct is read from the bytes, where the derive refuses a repeated member that a
@@ -3670,7 +3675,7 @@ pub(crate) fn parse_object<T: serde::de::DeserializeOwned>(body: &Bytes) -> Resu
     if !value.is_object() {
         return Err(failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT));
     }
-    serde_json::from_slice(body).map_err(|_| failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT))
+    serde_json::from_slice(body).map_err(|_| failure(StatusCode::BAD_REQUEST, WRONG_MEMBER))
 }
 
 /// The reports of one member, any period: what `phoebis_routing::budget_deadline` reads, so the routes answer the
@@ -3860,7 +3865,7 @@ mod tests {
             (status, serde_json::from_slice::<Value>(&bytes).unwrap()),
             (
                 StatusCode::BAD_REQUEST,
-                json!({"error": "body must be a JSON object"})
+                json!({"error": "body holds a member this route does not take, or a value of another type"})
             )
         );
     }
