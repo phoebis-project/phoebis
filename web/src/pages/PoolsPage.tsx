@@ -867,22 +867,24 @@ const PoolTraffic = memo(function PoolTraffic({ requests24h, traffic }: { reques
           No traffic in the last 24h
         </div>
       ) : (
-        <ResponsiveContainer width="100%" height={170}>
-          <ComposedChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: 4 }} barCategoryGap={2}>
-            <XAxis dataKey="at" tickFormatter={(v: number) => fmtShortTime(v)} tickLine={false} axisLine={{ stroke: ink.axis }} interval={5} minTickGap={24} />
-            <YAxis {...COUNT_AXIS} tick={{ fill: ink.ink2, fontSize: 11 }} />
-            <Tooltip
-              cursor={{ fill: ink.grid, opacity: 0.6 }}
-              content={timeTip<(typeof data)[number]>((p) => [
-                { color: ink.series[0], label: 'requests', value: fmtInt(p.requests) },
-                { color: ink.ink2, label: '3-hour average', value: p.average.toFixed(1) },
-                { label: 'tokens', value: fmtCompact(p.tokens) },
-              ])}
-            />
-            <Bar dataKey="requests" fill={ink.series[0]} maxBarSize={14} {...TIME_BAR} />
-            <Line type="monotone" dataKey="average" stroke={ink.ink2} strokeWidth={2} dot={false} isAnimationActive={false} />
-          </ComposedChart>
-        </ResponsiveContainer>
+        <div role="img" aria-label="Traffic in the last 24 hours: requests per hour and their 3-hour average">
+          <ResponsiveContainer width="100%" height={170}>
+            <ComposedChart data={data} margin={{ top: 6, right: 4, bottom: 0, left: 4 }} barCategoryGap={2}>
+              <XAxis dataKey="at" tickFormatter={(v: number) => fmtShortTime(v)} tickLine={false} axisLine={{ stroke: ink.axis }} interval={5} minTickGap={24} />
+              <YAxis {...COUNT_AXIS} tick={{ fill: ink.ink2, fontSize: 11 }} />
+              <Tooltip
+                cursor={{ fill: ink.grid, opacity: 0.6 }}
+                content={timeTip<(typeof data)[number]>((p) => [
+                  { color: ink.series[0], label: 'requests', value: fmtInt(p.requests) },
+                  { color: ink.ink2, label: '3-hour average', value: p.average.toFixed(1) },
+                  { label: 'tokens', value: fmtCompact(p.tokens) },
+                ])}
+              />
+              <Bar dataKey="requests" fill={ink.series[0]} maxBarSize={14} {...TIME_BAR} />
+              <Line type="monotone" dataKey="average" stroke={ink.ink2} strokeWidth={2} dot={false} isAnimationActive={false} />
+            </ComposedChart>
+          </ResponsiveContainer>
+        </div>
       )}
       <Legend
         items={[

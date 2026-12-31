@@ -201,6 +201,15 @@ the first release, 0.1.0.
   be closed while the write is out, and the answer lands in the dialog opened next. A save that lands there closes that
   dialog and loses the edit in it, and a second key created meanwhile replaces the one display of the first key's
   secret.
+- The console tells a screen reader more of what it draws. A toast, such as "Label saved", enters a status region that
+  stands on the page before it, so a screen reader announces it, also where a save closes its dialog. A text or number
+  field, a select and a switch are described by the hint under them, and the rule list of a key or a pool and the
+  conditions of a guardrail are described by theirs as a group. The field that edits an account's label, the row menus
+  of the [Keys](console.md#keys) and [Guardrails](console.md#guardrails) views and the charts on
+  [Accounts](console.md#accounts), [Analytics](console.md#analytics) and [Pools](console.md#pools) have a name. In the
+  releases up to 0.5.6 the region of a toast arrives together with its text, which a screen reader can leave unread, no
+  field is described by its hint, each of those row menus reads "Actions", and the label field and the charts have no
+  name.
 
 ## 0.5.6
 

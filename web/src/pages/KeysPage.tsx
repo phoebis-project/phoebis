@@ -322,6 +322,7 @@ export function KeysPage() {
                             </td>
                             <td className="right col-fit">
                               <Menu
+                                label={`Actions for key ${k.name}`}
                                 items={[
                                   { label: 'Edit', onClick: () => setDialog({ initialGroup: null, key: k }) },
                                   {

@@ -1425,6 +1425,7 @@ function ChartCard({
   subtitle?: ReactNode;
   title: string;
 }) {
+  const series = legend?.map((s) => s.label).join(', ');
   return (
     <Card title={title} subtitle={subtitle} actions={actions}>
       {failure !== null ? (
@@ -1435,9 +1436,11 @@ function ChartCard({
         <p className="muted">{empty}</p>
       ) : (
         <>
-          <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-            {children as never}
-          </ResponsiveContainer>
+          <div role="img" aria-label={series ? `${title}: ${series}` : title}>
+            <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+              {children as never}
+            </ResponsiveContainer>
+          </div>
           {legend && <Legend items={legend} />}
           {footer}
         </>
@@ -2508,15 +2511,17 @@ function HeldChart({ answer, axis, note }: { answer: RewritesAnswer; axis: TimeA
       </ul>
       {note !== null && <p className="card__subtitle">{note}</p>}
       {held.totalRequests > 0 && (
-        <ResponsiveContainer width="100%" height={120}>
-          <BarChart data={data} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-            <CartesianGrid vertical={false} stroke={ink.grid} />
-            <XAxis {...axis} />
-            <YAxis tickFormatter={(v: number) => fmtMs(v)} tickLine={false} axisLine={false} width={44} />
-            <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<HeldRow>((p) => [{ color: ink.warning, label: heldHover(p), value: null }])} />
-            <Bar dataKey="heldMs" fill={ink.warning} maxBarSize={22} {...TIME_BAR} />
-          </BarChart>
-        </ResponsiveContainer>
+        <div role="img" aria-label="Held by the slow-down">
+          <ResponsiveContainer width="100%" height={120}>
+            <BarChart data={data} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
+              <CartesianGrid vertical={false} stroke={ink.grid} />
+              <XAxis {...axis} />
+              <YAxis tickFormatter={(v: number) => fmtMs(v)} tickLine={false} axisLine={false} width={44} />
+              <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<HeldRow>((p) => [{ color: ink.warning, label: heldHover(p), value: null }])} />
+              <Bar dataKey="heldMs" fill={ink.warning} maxBarSize={22} {...TIME_BAR} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
       )}
     </div>
   );

@@ -221,6 +221,7 @@ export function GuardrailsPage(): JSX.Element {
               </td>
               <td className="right col-fit">
                 <Menu
+                  label={`Actions for guardrail ${g.name}`}
                   items={[
                     { label: 'Edit', onClick: () => setDialog({ existing: g }) },
                     { label: 'Duplicate', onClick: () => setDialog({ existing: null, source: duplicateOf(g) }) },

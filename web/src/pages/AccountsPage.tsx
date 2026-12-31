@@ -459,7 +459,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
             {editing ? (
               <span className="row">
                 {/* Held while a save runs: its answer closes the editor, which would drop anything typed meanwhile. */}
-                <Input value={draft} onChange={(e) => setDraft(e.target.value)} style={{ width: 200 }} autoFocus disabled={busy} />
+                <Input aria-label="Label" value={draft} onChange={(e) => setDraft(e.target.value)} style={{ width: 200 }} autoFocus disabled={busy} />
                 <Button size="sm" variant="primary" busy={busy} disabled={draft.trim() === ''} onClick={() => void save()}>
                   Save
                 </Button>
@@ -1049,17 +1049,19 @@ const TrendChart = memo(function TrendChart({ emptyBody, emptyTitle, history, lo
   ];
   return (
     <>
-      <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
-        <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-          <CartesianGrid vertical={false} stroke={ink.grid} />
-          <XAxis dataKey="at" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(v: number) => fmtDayShort(v)} tickLine={false} axisLine={{ stroke: ink.axis }} minTickGap={60} />
-          <YAxis {...PCT_AXIS} />
-          <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<(typeof data)[number]>((p) => series.map((s) => ({ color: s.color, label: `${s.name} used`, value: p[s.key] === null ? 'no figure' : pct(p[s.key]) })))} />
-          {series.map((s) => (
-            <Line key={s.key} type={s.type} dataKey={s.key} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dashed ? '5 4' : undefined} dot={false} isAnimationActive={false} />
-          ))}
-        </LineChart>
-      </ResponsiveContainer>
+      <div role="img" aria-label={`7-day trend: ${series.map((s) => s.name).join(', ')}`}>
+        <ResponsiveContainer width="100%" height={CHART_HEIGHT}>
+          <LineChart data={data} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
+            <CartesianGrid vertical={false} stroke={ink.grid} />
+            <XAxis dataKey="at" type="number" domain={['dataMin', 'dataMax']} tickFormatter={(v: number) => fmtDayShort(v)} tickLine={false} axisLine={{ stroke: ink.axis }} minTickGap={60} />
+            <YAxis {...PCT_AXIS} />
+            <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<(typeof data)[number]>((p) => series.map((s) => ({ color: s.color, label: `${s.name} used`, value: p[s.key] === null ? 'no figure' : pct(p[s.key]) })))} />
+            {series.map((s) => (
+              <Line key={s.key} type={s.type} dataKey={s.key} stroke={s.color} strokeWidth={s.width} strokeDasharray={s.dashed ? '5 4' : undefined} dot={false} isAnimationActive={false} />
+            ))}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
       <Legend items={series.map((s) => ({ color: s.color, dashed: s.dashed, label: `${s.name} window`, shape: 'line' as const }))} />
     </>
   );
