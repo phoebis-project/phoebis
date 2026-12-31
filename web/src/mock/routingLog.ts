@@ -639,14 +639,15 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
 let ROUNDS: { accountId: string; at: number }[] = [];
 
 /**
- * What the gate read of one candidate for a pin: the verdict, the runways to the ceiling and to 1.0 that the ranks
- * read, each over every bounded window, one past its reset included, the ladder's third rung ranking a `least_bad`
- * member by the one to 1.0, the pair of each that a row states, and the fit table's row.
+ * What the gate read of one candidate for a pin: the verdict, the runways to the ceiling, or to a move's line under it,
+ * and to 1.0 that the ranks read, each over every bounded window, one past its reset included, the ladder's third rung
+ * ranking a `least_bad` member by the one to 1.0, the pair of each that a row states, and the fit table's row.
  */
 interface FitRead {
   facts: WalkFact[];
   runwayMs: number | null;
-  /** The runway to the ceiling and its window as a row states them: `shownOf` over the windows' runways. */
+  /** The runway to the ceiling, or to a move's line under it, and its window as a row states them: `shownOf` over the
+   *  windows' runways. */
   shown: Runway | undefined;
   verdict: string;
   wallRunwayMs: number | null;
@@ -1866,8 +1867,8 @@ function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed
         });
       // The strategy's ties are the ranked tier's best scores under Pace and the whole tier under Priority. The runway
       // breaks them for a move whose gate answered the fitting order and for a failover by its fitting members' reads,
-      // and round robin's cursor picks alone. Each tie ranks by its read's runway to the ceiling over every bounded
-      // window, the gate's on a move and the placement's on a failover.
+      // and round robin's cursor picks alone. Each tie ranks by its read's runway over every bounded window, the gate's
+      // to a move's line under the ceiling and the placement's on a failover to the ceiling itself.
       const ranks = candidates.filter((c) => c.rank !== null);
       const ties = pool.strategy === 'pace' ? ranks.filter((c) => c.score === Math.max(...ranks.map((x) => x.score ?? 0))) : ranks;
       const byRunway = pool.strategy === 'round_robin' ? [] : runwayTiesOf(ties, (c) => (movedAmong ? gateFits : spec.failover !== undefined && c.fit === 'fits'), (c) => (movedAmong ? gateReads : FRESH_FITS).get(c)?.runwayMs ?? null);
