@@ -237,7 +237,7 @@ async fn login(
             .map(|cookie| session_cookie(&cookie, None, secure))
     };
     match login {
-        Ok(attributes) => set_cookie(StatusCode::NO_CONTENT, &attributes),
+        Ok(cookie) => (StatusCode::NO_CONTENT, [(SET_COOKIE, cookie)]).into_response(),
         Err(error) => login_refusal(error),
     }
 }
@@ -278,7 +278,8 @@ async fn logout(
     // Clearing the browser's copy as well keeps a logged-out tab from presenting a cookie this process
     // would only reject.
     let secure = browser_tls(&state, &headers);
-    set_cookie(StatusCode::NO_CONTENT, &session_cookie("", Some(0), secure))
+    let clear = session_cookie("", Some(0), secure);
+    (StatusCode::NO_CONTENT, [(SET_COOKIE, clear)]).into_response()
 }
 
 /// Whether the cookie the console holds still names a session.
@@ -3754,19 +3755,6 @@ pub(crate) fn failure_with_code(status: StatusCode, code: &'static str, message:
 /// The 409 an edit built from a read the row has since moved past answers, under the `stale_edit` code.
 pub(crate) fn stale_edit(message: &str) -> Response {
     failure_with_code(StatusCode::CONFLICT, "stale_edit", message)
-}
-
-fn set_cookie(status: StatusCode, attributes: &str) -> Response {
-    let mut response = status.into_response();
-    match HeaderValue::from_str(attributes) {
-        Ok(value) => {
-            response.headers_mut().insert(SET_COOKIE, value);
-            response
-        }
-        // The value is built from a base64url token and fixed attributes, so this is unreachable short
-        // of a bug; refusing the login beats answering with no cookie at all.
-        Err(_) => failure(StatusCode::INTERNAL_SERVER_ERROR, "cookie could not be set"),
-    }
 }
 
 #[cfg(test)]

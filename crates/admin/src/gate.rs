@@ -68,18 +68,18 @@ pub(crate) async fn gate(
         |m| m.as_str().to_string(),
     );
     let path = request.uri().path().to_string();
-    let (caller, response) = match admit(&state, &method, &path, &mut request) {
-        None => {
-            let caller = request.extensions().get::<Caller>().cloned();
-            // Taken out before the handler runs, so the renewed token never reaches a handler.
-            let renewal = request.extensions_mut().remove::<Renewal>();
+    let (caller, response) = match admit(&state, &method, &path, &request) {
+        Ok(Admitted { caller, renewal }) => {
+            if let Some(caller) = caller.clone() {
+                request.extensions_mut().insert(caller);
+            }
             let mut response = next.run(request).await;
-            if let Some(Renewal(cookie)) = renewal {
+            if let Some(cookie) = renewal {
                 response.headers_mut().append(SET_COOKIE, cookie);
             }
             (caller, response)
         }
-        Some(refusal) => (None, refusal),
+        Err(refusal) => (None, refusal),
     };
     if mutation {
         log_mutation(&method, &route, &path, caller.as_ref(), &response);
@@ -161,13 +161,20 @@ fn entity_of(
     (entity, id)
 }
 
-/// `None` admits the request; anything else is the refusal to answer with.
+/// What `admit` found on a request that it lets through.
+#[derive(Default)]
+struct Admitted {
+    caller: Option<Caller>,
+    /// The `Set-Cookie` that the answer to a kept login carries.
+    renewal: Option<HeaderValue>,
+}
+
 fn admit(
     state: &AdminState,
     method: &Method,
     path: &str,
-    request: &mut Request,
-) -> Option<Response> {
+    request: &Request,
+) -> Result<Admitted, Response> {
     let mutation = is_mutation(method);
     let login = is_login(method, path);
     let logout = *method == Method::DELETE && path == LOGIN_PATH;
@@ -200,7 +207,7 @@ fn admit(
                 .to_str()
                 .is_ok_and(|origin| same_authority(origin, host, https_only))
             {
-                return Some(failure(StatusCode::FORBIDDEN, "origin is not allowed"));
+                return Err(failure(StatusCode::FORBIDDEN, "origin is not allowed"));
             }
         }
     }
@@ -209,14 +216,14 @@ fn admit(
     // CORS headers. The login is a mutation too.
     let with_body = matches!(*method, Method::PATCH | Method::POST | Method::PUT);
     if with_body && carries_body(request.headers()) && !is_json(request.headers()) {
-        return Some(failure(
+        return Err(failure(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "content type must be application/json",
         ));
     }
 
     if login {
-        return None;
+        return Ok(Admitted::default());
     }
 
     if let Some(bearer) = bearer {
@@ -224,51 +231,45 @@ fn admit(
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()
             .map(|peer| peer.0);
-        return match state.sessions.bearer(&bearer, (state.clock)(), peer) {
-            Ok(()) => {
-                request.extensions_mut().insert(Caller {
-                    session_id: BEARER_SESSION_ID.to_string(),
-                    credential: "bearer",
-                    persistent: false,
-                });
-                None
-            }
-            Err(error) => Some(login_refusal(error)),
-        };
+        state
+            .sessions
+            .bearer(&bearer, (state.clock)(), peer)
+            .map_err(login_refusal)?;
+        return Ok(Admitted {
+            caller: Some(Caller {
+                session_id: BEARER_SESSION_ID.to_string(),
+                credential: "bearer",
+                persistent: false,
+            }),
+            renewal: None,
+        });
     }
 
     let session = presented_cookie(request.headers())
         .and_then(|cookie| state.sessions.authenticate(&cookie, (state.clock)()));
     match session {
-        Some(Authenticated::Map { id }) => {
-            request.extensions_mut().insert(Caller {
+        Some(Authenticated::Map { id }) => Ok(Admitted {
+            caller: Some(Caller {
                 session_id: id,
                 credential: "session",
                 persistent: false,
-            });
-            None
-        }
-        Some(Authenticated::Persistent { id, renewed_cookie }) => {
-            // The logout answers its clear alone: a renewal beside it would leave the browser a live token.
-            if !logout {
-                let secure = browser_tls(state, request.headers());
-                // A base64url token and fixed attributes always make a header value. Were one ever refused, the
-                // answer would go without its renewal and the presented token would stay valid to its own end.
-                if let Ok(cookie) = HeaderValue::from_str(&kept_cookie(&renewed_cookie, secure)) {
-                    request.extensions_mut().insert(Renewal(cookie));
-                }
-            }
-            request.extensions_mut().insert(Caller {
+            }),
+            renewal: None,
+        }),
+        Some(Authenticated::Persistent { id, renewed_cookie }) => Ok(Admitted {
+            caller: Some(Caller {
                 session_id: id,
                 credential: "session",
                 persistent: true,
-            });
-            None
-        }
+            }),
+            // The logout answers its clear alone: a renewal beside it would leave the browser a live token.
+            renewal: (!logout)
+                .then(|| kept_cookie(&renewed_cookie, browser_tls(state, request.headers()))),
+        }),
         // A tab holding a dead cookie still needs the browser's copy cleared, so the logout answers it rather
         // than the gate refusing it.
-        None if logout => None,
-        None => Some(failure(StatusCode::UNAUTHORIZED, "no admin session")),
+        None if logout => Ok(Admitted::default()),
+        None => Err(failure(StatusCode::UNAUTHORIZED, "no admin session")),
     }
 }
 
@@ -326,17 +327,13 @@ pub(crate) fn presented_cookie(headers: &HeaderMap) -> Option<String> {
     })
 }
 
-/// The `Set-Cookie` a kept login's answer carries, the gate's handoff from `admit` to the answer.
-#[derive(Clone)]
-struct Renewal(HeaderValue);
-
 /// The login's attributes with the token's 30 days as `Max-Age`, so the browser keeps the cookie as long as the
 /// router would verify it.
-pub(crate) fn kept_cookie(token: &str, secure: bool) -> String {
+pub(crate) fn kept_cookie(token: &str, secure: bool) -> HeaderValue {
     session_cookie(token, Some(PERSISTENT_LIFE.as_secs()), secure)
 }
 
-pub(crate) fn session_cookie(value: &str, max_age: Option<u64>, secure: bool) -> String {
+pub(crate) fn session_cookie(value: &str, max_age: Option<u64>, secure: bool) -> HeaderValue {
     let mut cookie = format!("{COOKIE_NAME}={value}; {COOKIE_ATTRIBUTES}");
     if let Some(seconds) = max_age {
         cookie.push_str(&format!("; Max-Age={seconds}"));
@@ -344,7 +341,8 @@ pub(crate) fn session_cookie(value: &str, max_age: Option<u64>, secure: bool) ->
     if secure {
         cookie.push_str("; Secure");
     }
-    cookie
+    HeaderValue::try_from(cookie)
+        .expect("a base64url token and fixed ASCII attributes make a header value")
 }
 
 #[cfg(test)]
