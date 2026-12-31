@@ -38,7 +38,6 @@ use crate::db::{
     begin_write, newest_landing_stamp, row_to_landed_request, with_attempts, LandedRequest,
     LedgerDb, REQUEST_COLUMNS,
 };
-use crate::generations::PAGE;
 use crate::pricing::{LongContext, ModelPrice, ModelRow, PriceRevisions, PriceTable};
 use crate::record::RequestRecord;
 use crate::rollup::{
@@ -46,6 +45,10 @@ use crate::rollup::{
     RollupRow, TRANSFORMATIONS_REPORTED_FROM,
 };
 use crate::LedgerError;
+
+/// How many requests one transaction of a re-fold at start holds in memory: it reads a page and moves it, and the next
+/// one reads on from there, so a year of requests never sits in one `Vec`.
+const PAGE: usize = 1_000;
 
 /// One `meta` row per fold rule, `fold_rule_<name>`: `{"mark": <landing stamp>, "done": <bool>}`.
 pub const FOLD_RULE_KEY_PREFIX: &str = "fold_rule_";

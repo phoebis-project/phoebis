@@ -826,11 +826,6 @@ pub struct RegistryLoad {
     pub members: Vec<PoolMember>,
     pub pools: Vec<PoolRow>,
     pub retired_secrets: Vec<RetiredSecret>,
-    /// Live keys whose id an earlier, deleted key held, by id: an incarnation past 1, which the delete's tombstone
-    /// hands the next holder. The earlier holder's rollup rows from before the ledger carried a generation sit at
-    /// generation 0 under the same id, so the startup stamp starts such a key's own rows at its creation rather
-    /// than claiming every unstamped row of the id.
-    pub reused_key_ids: Vec<String>,
     pub terms: Vec<SubscriptionTerm>,
 }
 
@@ -1225,10 +1220,6 @@ impl Store {
                         expires_at: r.get(4)?,
                     })
                 })?
-                .collect::<rusqlite::Result<Vec<_>>>()?,
-            reused_key_ids: tx
-                .prepare("SELECT id FROM api_keys WHERE incarnation > 1 ORDER BY id")?
-                .query_map([], |r| r.get(0))?
                 .collect::<rusqlite::Result<Vec<_>>>()?,
             terms: tx
                 .prepare_cached(&crate::accounts::ALL_TERMS)?

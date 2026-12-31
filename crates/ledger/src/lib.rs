@@ -6,7 +6,6 @@ mod assemble;
 mod bodies;
 mod db;
 mod events;
-mod generations;
 mod histogram;
 mod keys;
 mod metrics;
@@ -36,10 +35,6 @@ pub use db::{backfill_serving_facts, Backfilled, LedgerDb, WriterRead, BACKFILL_
 pub use events::{
     agent_registered, event_of, limit_reset_claimed, plan_ended, plan_restored, poll_backoff,
     poll_failed, MirrorBaseline,
-};
-pub use generations::{
-    key_generations_reconciled, reconcile_key_generations, LiveKeyLifetime,
-    GENERATIONS_RECONCILED_KEY,
 };
 pub use histogram::{bucket_index, Histogram};
 pub use metrics::{

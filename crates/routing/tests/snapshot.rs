@@ -48,7 +48,6 @@ fn load(revoked_at: Option<i64>) -> RegistryLoad {
             retired_at: 1_000,
             expires_at: 2_000,
         }],
-        reused_key_ids: Vec::new(),
         ..Default::default()
     }
 }

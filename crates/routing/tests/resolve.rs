@@ -200,7 +200,6 @@ fn snapshot() -> RegistrySnapshot {
             pool("mixed", true, Vec::new(), 0),
         ],
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: Vec::new(),
         ..Default::default()
     };

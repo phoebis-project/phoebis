@@ -233,7 +233,6 @@ fn load_of(pool: Pool, unavailable: &[(&str, bool, AccountState)]) -> RegistryLo
             ..PoolRow::for_tests("p")
         }],
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: Vec::new(),
         ..Default::default()
     }
@@ -253,7 +252,6 @@ fn without_account(s: &RegistrySnapshot, id: &str) -> RegistrySnapshot {
             .collect(),
         pools: s.pools().cloned().collect(),
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: Vec::new(),
         ..Default::default()
     };
@@ -285,7 +283,6 @@ fn with_member_budget(
             .collect(),
         pools: s.pools().cloned().collect(),
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: s
             .accounts()
             .filter_map(|a| s.term(&a.id).cloned())
@@ -372,7 +369,6 @@ fn key_recreated(s: &RegistrySnapshot, created_at: i64) -> RegistrySnapshot {
         members: s.pools().flat_map(|p| s.members(&p.id).to_vec()).collect(),
         pools: s.pools().cloned().collect(),
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: s
             .accounts()
             .filter_map(|a| s.term(&a.id).cloned())
@@ -7898,7 +7894,6 @@ fn shedding_pools(keys: &[(&str, &str)], members: &[(&str, &str, u32)]) -> Regis
             .collect(),
         pools: vec![pool("p1"), pool("p2")],
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: Vec::new(),
         ..Default::default()
     };
@@ -7923,7 +7918,6 @@ fn with_dwells(s: &RegistrySnapshot, dwells: &[(&str, u64)]) -> RegistrySnapshot
             })
             .collect(),
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: Vec::new(),
         ..Default::default()
     };
@@ -7940,7 +7934,6 @@ fn on_tier(s: &RegistrySnapshot) -> RegistrySnapshot {
         members: s.pools().flat_map(|p| s.members(&p.id).to_vec()).collect(),
         pools: s.pools().cloned().collect(),
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: tier_terms(&ids),
         ..Default::default()
     };

@@ -65,7 +65,6 @@ fn snapshot() -> RegistrySnapshot {
             ..PoolRow::for_tests("p")
         }],
         retired_secrets: Vec::new(),
-        reused_key_ids: Vec::new(),
         terms: Vec::new(),
         ..Default::default()
     };

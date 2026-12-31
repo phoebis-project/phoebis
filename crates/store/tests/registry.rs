@@ -1703,62 +1703,6 @@ fn a_pool_edit_leaves_the_auto_mode_column_as_it_stands() {
     );
 }
 
-/// Both writes stamp themselves from the same clock, so a delete and the create that follows it can land in
-/// one millisecond. The stamps are pinned equal here rather than raced for, so the case the change log's
-/// order answers and a comparison of the two clocks does not is the one this test runs every time.
-#[test]
-fn an_id_created_again_in_the_millisecond_it_was_deleted_in_is_a_reused_one() {
-    let dir = tempfile::tempdir().unwrap();
-    let storage_key = StorageKey::generate();
-    let path = dir.path().join("router.sqlite");
-    let store = Store::open(&path, &storage_key, wall()).unwrap();
-    store.insert_pool(&pool("main"), "test").unwrap();
-    store
-        .insert_api_key(&key(&store, "back", "main", "phoebis-back-secret"), "test")
-        .unwrap();
-    store.delete_api_key("back", "test").unwrap();
-    store
-        .insert_api_key(
-            &key(&store, "back", "main", "phoebis-back-reissued"),
-            "test",
-        )
-        .unwrap();
-    let conn = rusqlite::Connection::open(&path).unwrap();
-    conn.execute(
-        "UPDATE api_keys SET created_at = (SELECT at FROM registry_changes WHERE target = 'back' AND kind = 'key_deleted' ORDER BY id DESC LIMIT 1) WHERE id = 'back'",
-        [],
-    )
-    .unwrap();
-
-    assert_eq!(
-        store.load_registry().unwrap().reused_key_ids,
-        vec!["back".to_string()],
-        "the id carries a holder before this one whatever the two stamps read"
-    );
-}
-
-#[test]
-fn a_key_created_again_under_a_deleted_id_reads_as_reused_after_the_purge_ages_out_the_delete() {
-    let store = Store::open_in_memory(&StorageKey::generate(), wall()).unwrap();
-    store.insert_pool(&pool("main"), "test").unwrap();
-    store
-        .insert_api_key(&key(&store, "back", "main", "phoebis-back-secret"), "test")
-        .unwrap();
-    store.delete_api_key("back", "test").unwrap();
-    store
-        .insert_api_key(
-            &key(&store, "back", "main", "phoebis-back-reissued"),
-            "test",
-        )
-        .unwrap();
-    // Every change is past the retention, so only what the purge's keep rule names stays.
-    store.purge_history(i64::MAX).unwrap();
-    assert_eq!(
-        store.load_registry().unwrap().reused_key_ids,
-        vec!["back".to_string()]
-    );
-}
-
 /// A deleted key's memory rows can never be read again, so `delete_api_key` cascades `session_memory` by
 /// `key_id` the same way it cascades `pins` rather than leaving them for the retention purge.
 #[test]
@@ -1964,11 +1908,6 @@ fn a_key_created_in_its_previous_holders_millisecond_takes_the_next_generation()
         .unwrap();
     let second = store.api_key("back").unwrap().unwrap().created_at;
     assert_eq!(second, first + 1, "one millisecond, two generations");
-    assert_eq!(
-        store.load_registry().unwrap().reused_key_ids,
-        vec!["back".to_string()],
-        "the change log still names the id as one with an earlier holder"
-    );
 }
 
 #[test]

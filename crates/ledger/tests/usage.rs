@@ -868,7 +868,7 @@ async fn an_earlier_holders_unstamped_rows_are_not_the_new_keys_own() {
         h.pricing.clone(),
     );
     let now = h.clock.load(Ordering::SeqCst);
-    // A row written before the column existed, under an id whose holder was gone when the stamp ran.
+    // A row written before the column existed, by an earlier holder of the id.
     h.db.insert_request(
         &request_at("r0", "desktop", now - HOUR_MS),
         &[used("r0")],

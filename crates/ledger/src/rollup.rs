@@ -2485,7 +2485,7 @@ pub(crate) fn delete_rollup(conn: &Connection, key: &RollupRow) -> Result<(), Le
 
 pub(crate) fn write_rollup(conn: &Connection, r: &RollupRow) -> Result<(), LedgerError> {
     // An upsert on the sixteen-column key updates a folded row in place where a replace deletes and inserts it again,
-    // rewriting both indexes' entries and the rowid the startup stamp pages by.
+    // rewriting both indexes' entries.
     static STATEMENT: LazyLock<String> =
         LazyLock::new(|| upsert_statement("rollups_hourly", COLUMNS, &KEY_COLUMNS.join(", ")));
     conn.prepare_cached(&STATEMENT)?.execute(params![
@@ -2854,30 +2854,6 @@ pub fn read_expired_between_turns(
         })?
         .collect::<rusqlite::Result<_>>()?;
     Ok(pairs)
-}
-
-/// One page of one key's rows at generation 0, the unstamped rows the startup stamp moves onto a live key:
-/// `rollups_hourly` is a rowid table, so the page after `after_rowid` is the next `limit` rows in rowid order and
-/// the caller carries the last rowid forward. `from_hour` narrows to the rows at or after an hour, for an id whose
-/// earlier holder's rows sit at generation 0 too.
-pub(crate) fn read_unstamped_rollups_of_key(
-    conn: &Connection,
-    key_id: &str,
-    from_hour: Option<i64>,
-    after_rowid: i64,
-    limit: usize,
-) -> Result<Vec<(i64, RollupRow)>, LedgerError> {
-    let mut stmt = conn.prepare(&format!("SELECT rowid, {COLUMNS} FROM rollups_hourly WHERE key_id = ?1 AND key_generation = 0 AND hour >= ?2 AND rowid > ?3 ORDER BY rowid LIMIT ?4"))?;
-    let rows = stmt.query_map(
-        params![
-            key_id,
-            from_hour.unwrap_or(i64::MIN),
-            after_rowid,
-            limit as i64
-        ],
-        |r| Ok((r.get::<_, i64>(0)?, row_to_rollup_at(r, 1)?)),
-    )?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// What the keyed read narrows by, spelled once so the plan test explains the predicate the read runs and not
