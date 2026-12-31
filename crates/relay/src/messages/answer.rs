@@ -111,20 +111,11 @@ impl Relay {
             client_drift,
             client_contract,
         } = refusal.into();
-        let mut outcome = relay_outcome(
-            trace,
-            key,
-            identity,
-            "",
-            0,
-            attempt,
-            false,
-            client_version.map(str::to_string),
-            None,
-            None,
-        );
-        outcome.client_drift = client_drift;
-        outcome.client_contract = client_contract;
+        let outcome = RelayOutcome {
+            client_contract,
+            client_drift,
+            ..relay_outcome(trace, key, identity, client_version, attempt)
+        };
         self.answer_failure(trace, failure, outcome).await
     }
 

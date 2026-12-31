@@ -1102,21 +1102,20 @@ impl Responding<'_> {
     /// even where the account left after the head, so a canceled completion names the member's source as the head's
     /// outcome does, and the beta's beside it.
     fn outcome(&self, status: u16) -> RelayOutcome {
-        let mut outcome = self.admitted.outcome(
-            &self.account.id,
-            status,
-            self.attempt,
-            true,
-            self.selection.pin.as_ref().map(|pin| pin.epoch),
-            self.cache_ttl_ms,
-        );
-        outcome.diagnostics = self.diagnostics;
-        outcome.diagnostics_named = self.diagnostics_named;
-        outcome.thinking_diagnostics = self.thinking_diagnostics;
-        // The drop guard takes the word only at `Responding::answers`, since the leg may still retry or fail over past
-        // this head.
-        outcome.judged = self.charge();
-        outcome
+        RelayOutcome {
+            account_id: self.account.id.clone(),
+            upstream_status: status,
+            written: true,
+            pin_epoch: self.selection.pin.as_ref().map(|pin| pin.epoch),
+            cache_ttl_ms: self.cache_ttl_ms,
+            diagnostics: self.diagnostics,
+            diagnostics_named: self.diagnostics_named,
+            thinking_diagnostics: self.thinking_diagnostics,
+            // The drop guard takes the word only at `Responding::answers`, since the leg may still retry or fail over
+            // past this head.
+            judged: self.charge(),
+            ..self.admitted.outcome(self.attempt)
+        }
     }
 
     /// The ticket and the end report for a body that outlives the response half, so they are released when it

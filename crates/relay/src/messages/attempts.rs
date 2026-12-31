@@ -535,7 +535,7 @@ impl Relay {
             Exhaustion::Untimed if at_cap => accounts_at_cap(admitted.retry_in_place.as_secs()),
             _ => exhaustion_failure(exhaustion, now),
         };
-        let mut outcome = admitted.outcome("", 0, passes.attempt, false, None, None);
+        let mut outcome = admitted.outcome(passes.attempt);
         let reauth = admitted.trace.kind == Kind::Probe && passes.auth_marked;
         outcome.obstacle = match exhaustion {
             Exhaustion::Timed { window, .. } if window == BUDGET_WINDOW => {

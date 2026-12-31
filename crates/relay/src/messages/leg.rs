@@ -19,7 +19,7 @@ use super::credential::NoCredential;
 use super::guards::{ending, EndGuard, HeadGuard, REFUSED, TRANSPORT_ERROR};
 use super::respond::{Next, Responding};
 use super::stamp::{PrevReqSource, RestoreContext};
-use super::{Admitted, ProbeObstacle, Relay, LOG_TARGET};
+use super::{Admitted, ProbeObstacle, Relay, RelayOutcome, LOG_TARGET};
 use crate::billing::Restore;
 use crate::body::{AccountUuidEdit, EXTENDED_TTL_BETA};
 use crate::dispatch::{self, until_canceled, AttemptFailure};
@@ -409,7 +409,7 @@ impl Relay {
             obstacle = "pool_moved",
             "the key moved between pools after admission, so the request is refused"
         );
-        let mut outcome = admitted.outcome("", 0, attempt, false, None, None);
+        let mut outcome = admitted.outcome(attempt);
         outcome.obstacle = Some(ProbeObstacle::PoolMoved);
         ending(end_guard, REFUSED);
         Some(
@@ -547,15 +547,12 @@ impl Relay {
         };
         let mut wire_body = on_the_wire(&built.body);
         // The outcome of a pass that ends with no upstream head for the client.
-        let unanswered = |attempt: u8, written: bool, ttl: Option<CacheTtl>| {
-            admitted.outcome(
-                &account.id,
-                0,
-                attempt,
-                written,
-                pin_epoch,
-                cache_ttl_ms(ttl),
-            )
+        let unanswered = |attempt: u8, written: bool, ttl: Option<CacheTtl>| RelayOutcome {
+            account_id: account.id.clone(),
+            written,
+            pin_epoch,
+            cache_ttl_ms: cache_ttl_ms(ttl),
+            ..admitted.outcome(attempt)
         };
         let pool_key = PoolKey {
             account_id: account.id.clone(),

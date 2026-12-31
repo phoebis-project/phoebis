@@ -134,7 +134,7 @@ pub struct Limits {
 
 /// What one relayed request cost and how it ended, attached to the response for the accounting layer that
 /// wraps the relay.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct RelayOutcome {
     pub request_id: String,
     pub key_id: Option<String>,
@@ -1082,44 +1082,25 @@ struct Admitted<'a> {
 }
 
 impl Admitted<'_> {
-    /// The outcome of this request on `account_id`, naming the trace, key, identity and client version it was
-    /// admitted with.
-    fn outcome(
-        &self,
-        account_id: &str,
-        upstream_status: u16,
-        attempt: u8,
-        written: bool,
-        pin_epoch: Option<u64>,
-        cache_ttl_ms: Option<i64>,
-    ) -> RelayOutcome {
+    /// The outcome of this request with no account and nothing written, naming the trace, key, identity and client
+    /// version it was admitted with.
+    fn outcome(&self, attempt: u8) -> RelayOutcome {
         relay_outcome(
             self.trace,
             Some(self.key),
             Some(self.identity),
-            account_id,
-            upstream_status,
+            Some(self.client_version),
             attempt,
-            written,
-            Some(self.client_version.to_string()),
-            pin_epoch,
-            cache_ttl_ms,
         )
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn relay_outcome(
     trace: &Trace,
     key: Option<&ApiKeyRow>,
     identity: Option<&RequestIdentity>,
-    account_id: &str,
-    upstream_status: u16,
+    client_version: Option<&str>,
     attempt: u8,
-    written: bool,
-    client_version: Option<String>,
-    pin_epoch: Option<u64>,
-    cache_ttl_ms: Option<i64>,
 ) -> RelayOutcome {
     RelayOutcome {
         request_id: trace.request_id.clone(),
@@ -1128,29 +1109,11 @@ fn relay_outcome(
         // Matches `RequestObserved.session_id`: the client's own session.
         session_id: identity.and_then(|i| i.session_id.clone()),
         canonical_model: identity.map(|i| i.canonical_model.clone()),
-        account_id: account_id.to_string(),
-        upstream_status,
         attempt,
-        written,
-        client_drift: None,
-        client_contract: None,
-        client_version,
-        error_code: None,
-        class: None,
-        pin_epoch,
+        client_version: client_version.map(str::to_string),
         received_at: trace.received_at,
-        head_at: None,
-        upstream_request_id: None,
-        cache_ttl_ms,
-        overage_in_use: None,
-        account_kind: None,
-        usage_based: false,
-        diagnostics: None,
-        diagnostics_named: false,
-        thinking_diagnostics: None,
-        obstacle: None,
         held: trace.held(),
-        judged: None,
+        ..RelayOutcome::default()
     }
 }
 
