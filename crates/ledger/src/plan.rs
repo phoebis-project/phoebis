@@ -939,24 +939,6 @@ impl SubscriptionCosts {
         SharedWindow::parse(window).is_some() || self.model_windows.contains_key(window)
     }
 
-    /// Whether `share_at` answers a share for any usage: the model has a weight on the window and the tier a
-    /// capacity on the window it prices on.
-    pub fn priced(
-        &self,
-        window: &str,
-        entrypoint: Option<&str>,
-        tier: &str,
-        canonical_model: &str,
-    ) -> bool {
-        let Some((priced, _)) = self.priced_window(window) else {
-            return false;
-        };
-        self.weight(canonical_model, window).is_some()
-            && self
-                .capacity_of(entrypoint, tier)
-                .is_some_and(|row| row.on(priced).is_some())
-    }
-
     /// The models some window prices, each counted once: a `model_weight` row with a weight, or an `overrides` row
     /// that weighs the model on a window of its own, which prices there even under a null shared weight. The count
     /// sits on the model, beside `weight`, so what `check-config` prints follows the rule the pricers read.
@@ -1260,19 +1242,6 @@ impl PlanTables {
 
     pub fn measured(&self, window: &str, at: i64) -> bool {
         self.revisions.in_force(at).measured(window)
-    }
-
-    pub fn priced(
-        &self,
-        window: &str,
-        entrypoint: Option<&str>,
-        tier: &str,
-        canonical_model: &str,
-        at: i64,
-    ) -> bool {
-        self.revisions
-            .in_force(at)
-            .priced(window, entrypoint, tier, canonical_model)
     }
 }
 

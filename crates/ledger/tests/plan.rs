@@ -374,13 +374,8 @@ fn a_model_without_a_weight_prices_nothing_whatever_its_model_tier() {
                 None,
                 "{model} on {window}"
             );
-            assert!(
-                !tables.priced(window, None, MAX_20X, model),
-                "{model} on {window}"
-            );
         }
     }
-    assert!(tables.priced(FIVE_HOUR, None, MAX_20X, OPUS));
 }
 
 // The second revision doubles every weight, so one Opus 5.5 input token reads 4 / 100 from 2026-02-01 on.
@@ -405,7 +400,6 @@ fn the_tables_price_at_the_revision_in_force_at_the_instant_and_hold_the_next_on
         Some("2026-02-01")
     );
     assert_eq!(tables.revisions.pending(OUT_OF_BAND), None);
-    assert!(tables.priced(FIVE_HOUR, None, MAX_20X, OPUS, JANUARY_2026));
     assert!(tables.measured(SEVEN_DAY_FABLE, JANUARY_2026));
     // Ultra's 5-hour row of 100 over the anchor's 5.
     assert_eq!(
@@ -441,21 +435,18 @@ fn a_tier_the_file_lacks_or_a_null_capacity_prices_nothing_on_that_window() {
         ),
         None
     );
-    assert!(!tables.priced(FIVE_HOUR, None, "claude_enterprise", OPUS));
     for window in [SEVEN_DAY, SEVEN_DAY_FABLE] {
         assert_eq!(
             tables.share_at(window, None, TEAM, OPUS, input(1), OUT_OF_BAND),
             None,
             "Team on {window}"
         );
-        assert!(!tables.priced(window, None, TEAM, OPUS), "Team on {window}");
     }
     assert_share(
         tables.share_at(FIVE_HOUR, None, TEAM, OPUS, input(1), OUT_OF_BAND),
         0.2,
         "Team on the 5-hour window: 2 / 10",
     );
-    assert!(tables.priced(FIVE_HOUR, None, TEAM, OPUS));
 }
 
 // The equivalent is the share of the anchor account tier, Pro: one Opus 5.5 input token is 2 units, 2 / 5 of the
@@ -752,7 +743,6 @@ fn a_week_the_file_does_not_name_prices_the_seven_day_share_once_and_any_other_w
         tables.share_at("one_hour", None, MAX_20X, OPUS, input(1), OUT_OF_BAND),
         None
     );
-    assert!(!tables.priced("one_hour", None, MAX_20X, OPUS));
 }
 
 // Per token on the anchor's 5-hour window of 5: Opus 5.5 at 2 times (1, 0.1, 2, 2, 10), Haiku at 0.5 times
