@@ -264,14 +264,15 @@ The prompt id comes from the `x-claude-code-prompt-id` header, which the client 
 line, so a request without the header gets no `cc_prompt_id`, as the native client writes none. The auto mode classifier
 requests are side queries, so the restoration writes no line field on them beyond the `cch` placeholder where the line
 lacks it, and the router records the ones that carry the classifier marker as the client's classifier calls, which take
-no share of a plan window on the account their judged turn ended on
-([Auto mode behind the router](#auto-mode-behind-the-router)). Four things are not restored, because the router cannot:
-the `advanced-tool-use-2025-11-20` beta, since the client has to run its tool search (`ENABLE_TOOL_SEARCH=true` selects
-it), the global cache scope on the static system block, the header `x-claude-code-sandy-plover` of the first-party head,
+no share of a plan window on the account their judged turn ended on ([Auto mode behind the
+router](#auto-mode-behind-the-router)). Five things are not restored, because the router cannot: the
+`advanced-tool-use-2025-11-20` beta, since the client has to run its tool search (`ENABLE_TOOL_SEARCH=true` selects it),
+the global cache scope on the static system block, the header `x-claude-code-sandy-plover` of the first-party head,
 whose value names the tools of the request (`[{"name":"Read"}]` behind one Read call) by rules that no capture shows
-past one request, such as the order of two names, and `cc_turn_origin` with the five fields after it in the client's
-order (the turn position, the gateway and the project fields), which the router never writes and whose turn origin it
-records when the line carries it.
+past one request, such as the order of two names, `cc_turn_origin` with the five fields after it in the client's order
+(the turn position, the gateway and the project fields), which the router never writes and whose turn origin it records
+when the line carries it, and the header `x-cc-compaction-request`, whose place and values are not on record, since no
+first-party head of a compaction is.
 
 ## Client drift
 
