@@ -22,6 +22,7 @@ use boring::stack::Stack;
 use boring::x509::extension::SubjectAlternativeName;
 use boring::x509::store::X509StoreBuilder;
 use boring::x509::{X509Builder, X509NameBuilder, X509StoreContext, X509};
+use common::free_port;
 use fake_upstream::{
     connector_trusting, generate_pair, generate_pair_valid_between, FakeUpstream, GeneratedPair,
 };
@@ -40,20 +41,6 @@ static ENV: Mutex<()> = Mutex::new(());
 
 /// How long a boot may take to bind its listeners; generous because it is reached only when the boot never ends.
 const SETTLE: Duration = Duration::from_secs(30);
-
-/// A port from a hundred-port slice below the kernel's ephemeral range (32768 upward on Linux), spread by pid as
-/// `end_to_end.rs` spreads its own, so no outbound connection takes it between the probe and the router's bind.
-fn free_port() -> u16 {
-    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
-    let base = 20_000 + (std::process::id() % 100) as u16 * 100;
-    loop {
-        let offset = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        assert!(offset < 100, "tls_listeners.rs drew past its port slice");
-        if std::net::TcpListener::bind(("127.0.0.1", base + offset)).is_ok() {
-            return base + offset;
-        }
-    }
-}
 
 /// Both listeners on loopback under the one pair; the upstream overrides point at the fake, so nothing leaves the
 /// host.

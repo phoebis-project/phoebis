@@ -9,6 +9,7 @@ use std::process::{Output, Stdio};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use common::free_port;
 use fake_upstream::{
     generate_pair, generate_pair_valid_between, generate_pair_valid_until, FakeUpstream,
     GeneratedPair,
@@ -30,20 +31,6 @@ const SETTLE: Duration = Duration::from_secs(30);
 const SHUTDOWN_BUDGET: Duration = Duration::from_secs(35);
 
 const ADMIN_SECRET: &str = "admin-secret-subcommands-001";
-
-/// A port from a hundred-port slice below the kernel's ephemeral range (32768 upward on Linux), spread by pid as
-/// `end_to_end.rs` spreads its own, so no outbound connection takes it between the probe and the router's bind.
-fn free_port() -> u16 {
-    static NEXT: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
-    let base = 20_000 + (std::process::id() % 100) as u16 * 100;
-    loop {
-        let offset = NEXT.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        assert!(offset < 100, "subcommands.rs drew past its port slice");
-        if std::net::TcpListener::bind(("127.0.0.1", base + offset)).is_ok() {
-            return base + offset;
-        }
-    }
-}
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
