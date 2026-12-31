@@ -3003,6 +3003,7 @@ pub struct Banded {
 impl Banded {
     /// One piece at weight 1 over `[from, to)`: the unbanded read, what a literal outside `slow_down_of` carries and
     /// what the pricer's default segments give every reader.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn flat(rate: f64, from: i64, to: i64) -> Banded {
         Banded {
             pieces: vec![(from, to, rate)],
