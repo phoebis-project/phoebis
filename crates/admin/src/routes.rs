@@ -3656,7 +3656,7 @@ pub(crate) fn login_refusal(error: LoginError) -> Response {
     failure(error.status(), &error.to_string())
 }
 
-pub(crate) const NOT_AN_OBJECT: &str = "body must be a JSON object";
+const NOT_AN_OBJECT: &str = "body must be a JSON object";
 
 /// The answer to an object that the route's struct refuses. It names no member and no value, since the parser's text
 /// can quote a value, and these bodies hold secrets.
