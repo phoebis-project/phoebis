@@ -1706,7 +1706,9 @@ export class MockApi implements Api {
     if (!key) return Promise.reject(new ApiError(404, 'key not found', null));
     if (key.status === 'revoked') return Promise.reject(new ApiError(409, 'a revoked key cannot be rotated', null));
     const secret = `phoebis-${this.token(40)}`;
-    const next: KeyRow = { ...key, prefix: secret.slice(0, 16), retiredSecretLastUsedAt: null, sessionsOnRetiredSecret: 2, ...restamp(key) };
+    // The route counts the sessions whose newest request presented the retired secret under this rotation, and the mock
+    // draws no request behind one.
+    const next: KeyRow = { ...key, prefix: secret.slice(0, 16), retiredSecretLastUsedAt: null, sessionsOnRetiredSecret: 0, ...restamp(key) };
     this.keys = this.keys.map((k) => (k.id === id ? next : k));
     return latency({ key: this.keyView(next), secret }, 300);
   }
@@ -1774,9 +1776,11 @@ export class MockApi implements Api {
     if (revision !== undefined && revision !== a.revision) {
       return Promise.reject(new ApiError(409, ACCOUNT_STALE, 'stale_edit'));
     }
-    // The route answers a subscription block for a canceled OAuth row even before it pairs, so its end has a place.
+    // The route answers a subscription block for a canceled OAuth row even before it pairs, so its end has a place. The
+    // flag alone holds that block, which names no organization, so it leaves with the flag.
     const blank: Subscription = { billingType: '', endsAt: null, organizationType: '', plan: null, planDisplayName: null, rateLimitTier: '', since: null, trialEndsAt: null };
-    const base = a.subscription ?? (patch.canceled ? blank : null);
+    const paired = a.subscription?.organizationType === '' ? null : a.subscription;
+    const base = paired ?? (patch.canceled ? blank : null);
     const subscription = base ? { ...base, endsAt: patch.canceled ? patch.subscriptionEndsAt : null } : null;
     return latency(this.withPool(this.putAccount(revised({ ...a, canceled: patch.canceled, subscription }))), 250);
   }

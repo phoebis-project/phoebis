@@ -11,7 +11,7 @@ import { SHARED_WINDOWS, accountById, blankAccountRow, lastReadingOf } from './a
 import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, figureHeld, horizonOf, lineBinds, ownRateOf, runwaysOf, windowFitOf, type Runway } from './fit';
 import { paceOf } from './lead';
 import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
-import { DAY, DELETED_HOLDER_END, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay } from './time';
+import { DAY, DELETED_HOLDER_END, HOUR, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay, startOfHour } from './time';
 
 /**
  * A member as the story seeds it. The mock reads its kind, its eligibility, its burn, its Fable line, the line that
@@ -324,13 +324,13 @@ export function resolvedFor(combinations: Combination[], policy: Omit<PoolKeepal
 }
 
 /**
- * The day's traffic of a pool no request has reached: a new pool's, and a seed's until `requests.ts` derives it
- * from the request rows once they are drawn.
+ * The day's traffic of a pool no request has reached, its 25 hourly buckets at zero as the route answers them: a new
+ * pool's, and a seed's until `requests.ts` derives it from the request rows once they are drawn.
  */
 export const UNTIL_DRAWN: Pick<PoolSeed, 'day24h' | 'requests24h' | 'traffic24h'> = {
   day24h: { billedUsd: 0, cost: 0, equivalent: 0 },
   requests24h: 0,
-  traffic24h: [],
+  traffic24h: Array.from({ length: 25 }, (_, i) => ({ at: iso(startOfHour(NOW) - (24 - i) * HOUR), billedUsd: 0, costUsd: 0, equivalent: 0, failed: 0, requests: 0, tokens: 0 })),
 };
 
 const POOL_ROWS: PoolSeed[] = [
