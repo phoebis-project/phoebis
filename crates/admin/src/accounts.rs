@@ -689,18 +689,12 @@ pub(crate) async fn quota(
     let now = (state.clock)();
     let (from, to) = crate::analytics::range_of(Some(q.range.as_deref().unwrap_or("7d")), now)?;
     let (from_bucket, to_bucket) = (from / 1_000, to / 1_000 + 300);
-    let quota = state
-        .ledger
-        .db()
-        .quota_samples(&id, from_bucket, to_bucket)
-        .await
-        .map_err(crate::analytics::ledger_failure)?;
-    let extra = state
-        .ledger
-        .db()
-        .extra_usage_samples(&id, from_bucket, to_bucket)
-        .await
-        .map_err(crate::analytics::ledger_failure)?;
+    let db = state.ledger.db();
+    let (quota, extra) = tokio::try_join!(
+        db.quota_samples(&id, from_bucket, to_bucket),
+        db.extra_usage_samples(&id, from_bucket, to_bucket),
+    )
+    .map_err(crate::analytics::ledger_failure)?;
     let mut windows: BTreeMap<String, Vec<QuotaSample>> = BTreeMap::new();
     for s in quota {
         windows
