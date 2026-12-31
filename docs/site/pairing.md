@@ -72,20 +72,23 @@ the standing pairing has to finish or expire first.
 
 ## With curl
 
-The `curl` lines below are the same flow by hand, with the admin secret as a bearer. `Authorization: Bearer` with the
-secret is admitted without a cookie and without the `Origin` check, and every bearer call shares one session, so a
-pairing one bearer call starts the next confirms. A mutation without a bearer that carries an `Origin` must name the
-request's own `Host` with it, `https://` where the admin listener terminates TLS or a front says the browser's leg does
-([admin](installation.md#admin)). A request with a body carries `Content-Type: application/json`, or the router answers
-`415 content type must be application/json`. The lines name the loopback admin listener of the Quick start,
-`http://127.0.0.1:8081`, and a listener with a certificate pair takes `https://`. Every operation's request, answer and
-refusals are in the document [API reference](api-reference.md) points at.
+The `curl` lines below are the same flow by hand, with the admin secret as a bearer. Each line passes that header to
+`curl` on standard input (`-H @-`), because each local user can read an argument of `curl` while the call runs.
+`Authorization: Bearer` with the secret is admitted without a cookie and without the `Origin` check, and every bearer
+call shares one session, so a pairing one bearer call starts the next confirms. A mutation without a bearer that carries
+an `Origin` must name the request's own `Host` with it, `https://` where the admin listener terminates TLS or a front
+says the browser's leg does ([admin](installation.md#admin)). A request with a body carries
+`Content-Type: application/json`, or the router answers `415 content type must be application/json`. The lines name the
+loopback admin listener of the Quick start, `http://127.0.0.1:8081`, and a listener with a certificate pair takes
+`https://`. Every operation's request, answer and refusals are in the document [API reference](api-reference.md) points
+at.
 
 Start a pairing session for a new account. `login` is `claude_ai` by default or `console`:
 
 ```sh
-curl -sS -X POST http://127.0.0.1:8081/admin/oauth/sessions \
-  -H "authorization: Bearer $PHOEBIS_ADMIN_SECRET" -H 'content-type: application/json' \
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -X POST -H @- http://127.0.0.1:8081/admin/oauth/sessions \
+  -H 'content-type: application/json' \
   -d '{"new":{"id":"primary","label":"Primary"},"login":"claude_ai"}'
 ```
 
@@ -95,8 +98,9 @@ fails leaves no account, and an id in use answers `409 an account with this id e
 account, its first pairing or a re-pair, name it with `account_id` instead of `new`:
 
 ```sh
-curl -sS -X POST http://127.0.0.1:8081/admin/oauth/sessions \
-  -H "authorization: Bearer $PHOEBIS_ADMIN_SECRET" -H 'content-type: application/json' \
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -X POST -H @- http://127.0.0.1:8081/admin/oauth/sessions \
+  -H 'content-type: application/json' \
   -d '{"account_id":"primary","login":"claude_ai"}'
 ```
 
@@ -105,8 +109,9 @@ Open the `authorization_url` in a browser and sign in. The browser lands on the 
 alone as `code` with the `state` parameter of the `authorization_url` as `state`:
 
 ```sh
-curl -sS -X POST http://127.0.0.1:8081/admin/oauth/sessions/$ID/callback \
-  -H "authorization: Bearer $PHOEBIS_ADMIN_SECRET" -H 'content-type: application/json' \
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -X POST -H @- http://127.0.0.1:8081/admin/oauth/sessions/$ID/callback \
+  -H 'content-type: application/json' \
   -d '{"url":"http://localhost:{port}/callback?code=...&state=..."}'
 ```
 
@@ -121,8 +126,8 @@ is spent.
 Check that the email and organization are the ones you meant to pair, then confirm:
 
 ```sh
-curl -sS -X POST http://127.0.0.1:8081/admin/oauth/sessions/$ID/confirm \
-  -H "authorization: Bearer $PHOEBIS_ADMIN_SECRET"
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -X POST -H @- http://127.0.0.1:8081/admin/oauth/sessions/$ID/confirm
 ```
 
 The answer is `200` with the `account_id`, `status` `confirmed` and `first_poll_in_flight`, `true`, or `false` for an
@@ -143,8 +148,10 @@ pairing proceeds.
 standing, without a read of the endpoint:
 
 ```sh
-curl -sS -H "authorization: Bearer $PHOEBIS_ADMIN_SECRET" http://127.0.0.1:8081/admin/accounts
-curl -sS -H "authorization: Bearer $PHOEBIS_ADMIN_SECRET" http://127.0.0.1:8081/admin/accounts/primary/usage
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -H @- http://127.0.0.1:8081/admin/accounts
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -H @- http://127.0.0.1:8081/admin/accounts/primary/usage
 ```
 
 ## Account states

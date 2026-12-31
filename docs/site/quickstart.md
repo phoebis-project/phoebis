@@ -133,10 +133,11 @@ Six steps in the console, in this order.
 Start Claude Code from the shell that holds the block, or with the block in its settings file, and send a prompt. The
 answer comes through the router. Open the console's Requests view: the newest row is that request, its Status reads
 `200` and its Account names the account that served it ([The console](console.md)). Then read the key's own figures
-from the proxy listener:
+from the proxy listener, with the key's secret in the shell variable `CLAUDE_CODE_OAUTH_TOKEN`:
 
 ```sh
-curl -sS -H "Authorization: Bearer <secret>" http://127.0.0.1:8317/v1/usage
+printf 'authorization: Bearer %s\n' "$CLAUDE_CODE_OAUTH_TOKEN" |
+  curl -sS -H @- http://127.0.0.1:8317/v1/usage
 ```
 
 `GET /v1/usage` answers the requests, tokens and estimated cost of the key that presents it over the 24 whole hours and

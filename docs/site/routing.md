@@ -45,8 +45,9 @@ a snapshot is a model of its own, and the stored mapping is updated in the same 
 A pool holds one or more accounts, each with a priority:
 
 ```sh
-curl -sS -b jar.txt -X POST https://phoebis.example/admin/pools \
-  -H 'content-type: application/json' -H 'origin: https://phoebis.example' \
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -X POST -H @- http://127.0.0.1:8081/admin/pools \
+  -H 'content-type: application/json' \
   -d '{"id":"main","label":"Main","members":[{"account_id":"vendor","priority":0}]}'
 ```
 
@@ -214,8 +215,9 @@ prefix, and the TTL sets an entry's lifetime and price alone. The price of each 
 A downstream client presents a key, and a key routes into exactly one pool:
 
 ```sh
-curl -sS -b jar.txt -X POST https://phoebis.example/admin/keys \
-  -H 'content-type: application/json' -H 'origin: https://phoebis.example' \
+printf 'authorization: Bearer %s\n' "$PHOEBIS_ADMIN_SECRET" |
+  curl -sS -X POST -H @- http://127.0.0.1:8081/admin/keys \
+  -H 'content-type: application/json' \
   -d '{"id":"desktop","label":"Desktop","pool_id":"main"}'
 ```
 

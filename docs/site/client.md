@@ -428,7 +428,8 @@ they belonged to and a later key under the same id never reads them. Nothing abo
 secret never is.
 
 ```sh
-curl -sS -H "Authorization: Bearer $CLAUDE_CODE_OAUTH_TOKEN" http://127.0.0.1:8317/v1/usage | jq .windows.\"24h\"
+printf 'authorization: Bearer %s\n' "$CLAUDE_CODE_OAUTH_TOKEN" |
+  curl -sS -H @- http://127.0.0.1:8317/v1/usage | jq .windows.\"24h\"
 ```
 
 With `Accept` preferring `text/html` (listed alone, or weighted above `application/json` as a browser sends it), the
