@@ -251,6 +251,10 @@ the first release, 0.1.0.
 - The Peak band card of the [cost reference](console.md#the-cost-reference) draws the bar of a window that the band
   reaches in the tint of the band's hours in the card's week. In the releases up to 0.5.6 the bar has the fill of a
   window that the band leaves whole, with a border in the band's color.
+- A request with usage that is billed in dollars on a model that the price list lacks reads a dash in place of its
+  dollars, with the hover "No estimate: the price list has no row for the model", in the Cost column of the
+  [Requests](console.md#requests) view and of the Dashboard's "Recent requests" and in the "Request details" drawer. In
+  the releases up to 0.5.6 it reads `$0.00` there.
 
 ## 0.5.6
 

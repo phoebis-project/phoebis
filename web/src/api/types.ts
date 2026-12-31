@@ -933,6 +933,8 @@ export interface Attempt {
    * where the selection handed no size on and on an attempt stored before the router wrote the fact.
    */
   entryExpired: boolean | null;
+  /** The attempt's list dollars, null for an attempt with no usage and for one whose model the price list lacks. */
+  estimatedUsd: number | null;
   index: number;
   /** The digest of the credit token a refused attempt issued, null elsewhere. */
   issuedDigest: string | null;

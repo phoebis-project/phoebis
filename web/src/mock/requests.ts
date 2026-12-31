@@ -805,6 +805,8 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       durationMs,
       // Read off the day's rows with the previous size (`walkSessionTurns`).
       entryExpired: null,
+      // Read off the row's dollars once the row stands as it ends (`phaseRequests`).
+      estimatedUsd: null,
       index: i,
       issuedDigest: null,
       outcome,
@@ -1592,6 +1594,8 @@ function storyRow(seed: StorySeed): RequestLog {
       durationMs: a.ms,
       // Read off the day's rows with the previous size (`walkSessionTurns`).
       entryExpired: null,
+      // Read off the row's dollars once the row stands as it ends (`phaseRequests`).
+      estimatedUsd: null,
       index,
       issuedDigest: null,
       // The ledger files an attempt with no head as a transport failure unless the request ended canceled.
@@ -3201,8 +3205,9 @@ function storedTokensOf(r: RequestLog, last: Attempt | null): RequestLog['stored
 }
 
 /**
- * Every row's phases and shares, read off the row as it finally stands: the passes above move an arrival, drop
- * attempts and set nightly's overage flag, so the instants and the funding are read after the last of them. The
+ * Every row's phases and shares and its serving attempt's estimate, read off the row as it finally stands: the passes
+ * above move an arrival, drop attempts and set nightly's overage flag, so the instants, the dollars and the funding are
+ * read after the last of them. An attempt that answered with no usage keeps its null estimate, as the route's does. The
  * write lands a few milliseconds into the last attempt, as the route reads it, and the stream's close a few
  * milliseconds before the finish. A phase the row never reached stays null: no head without a serving attempt, no
  * content or close on a stream that failed past its head, no close on one that ended short or was canceled, no
@@ -3233,6 +3238,7 @@ function phaseRequests() {
       writtenAt: last === null ? null : iso(Date.parse(last.startedAt) + write),
     };
     Object.assign(r, costFiguresOf(r), { storedTokens: storedTokensOf(r, last), tier: last === null ? null : accountTier(last.accountId) });
+    if (last !== null && answeredWithFacts(r, last)) last.estimatedUsd = r.costUsd;
   }
 }
 

@@ -5,7 +5,7 @@ import { heldSpan, hintPlan, ownShareHint, sentences, shareHint } from '@/lib/an
 import { type Funding, fundingOf, inBand, revisionAt, tableAt } from '@/lib/costs';
 import { has, lookup } from '@/lib/counts';
 import { servingAttempt } from '@/lib/dimensions';
-import { byteOrder, fmtUsd, fmtWeek, plural, weekShort } from '@/lib/format';
+import { byteOrder, fmtUsd, fmtWeek, plural, tokensTotal, weekShort } from '@/lib/format';
 import { keysOf } from '@/lib/keepalive';
 import { heldAccount, WAIT_REASON_WORD } from '@/lib/routingLog';
 import { compareFigures } from '@/lib/sort';
@@ -64,6 +64,7 @@ export function requestOrder(order: RequestOrderWord, dir: SortDir): (a: Request
 export const FUNDING_WORD: Record<Exclude<Funding, 'plan'>, string> = { api_key: 'API key', fast: 'fast mode', overage: 'overage', usage_based: 'usage-based' };
 export const NO_SHARE_TITLE = 'The cost model prices no share for this request';
 const NO_EQUIVALENT_TITLE = 'Billed in dollars, no subscription equivalent';
+const NO_ESTIMATE_TITLE = 'No estimate: the price list has no row for the model';
 const NOTHING_BILLED_TITLE = 'Nothing billed: a subscription request';
 export const FREE_SHARE_TITLE = 'Free on the plan: a client classifier call takes no window share';
 /**
@@ -92,9 +93,10 @@ export function heldWords(held: CohortHold): { badge: string; title: string } {
  * A request's cost as a position reads it, each position reading what its line of the unit legend names. A plan-funded
  * request carries its Pro-week figure under native, its dollar equivalent beside it under All in dollars and Dollar
  * equivalent, and a dash under Billed dollars, with the hint where the surface composed one. One billed in dollars
- * carries the dollars with the funding word, and a dash under Dollar equivalent. One the route priced nothing for
- * carries the dollar equivalent alone, and a request no account served the zero dollars, with no funding to name. A
- * unit of the figure carries the route's `reason` where the figure reads zero by rule.
+ * carries the dollars with the funding word, a dash under Dollar equivalent, and a dash under each other position where
+ * it counted tokens on a model the price list lacks. A plan-funded one the route priced nothing for carries the dollar
+ * equivalent alone, and a request no account served the zero dollars, with no funding to name. A unit of the figure
+ * carries the route's `reason` where the figure reads zero by rule.
  */
 export type CostUnit =
   | { kind: 'dash'; title: string; usd: number }
@@ -178,11 +180,15 @@ export function rateUnder(unit: UnitPosition, rate: { equivalent: number | null;
 }
 
 /** `hint` is `shareHint` over the row, composed by the surface that holds the account and the cost model. */
-export function costUnitOf(r: Pick<RequestLog, 'attempts' | 'costEquivalent' | 'costShares' | 'costUsd' | 'shareReason' | 'tier'>, unit: UnitPosition, hint: string | null): CostUnit {
+export function costUnitOf(r: Pick<RequestLog, 'attempts' | 'costEquivalent' | 'costShares' | 'costUsd' | 'shareReason' | 'tier' | 'usage'>, unit: UnitPosition, hint: string | null): CostUnit {
   const { costUsd: usd } = r;
   const last = servingAttempt(r);
   if (last === null) return { kind: 'unserved', usd };
-  return fundedUnit(fundingOf(last), unit, { dollars: usd, figure: r.costEquivalent, hint, reason: r.shareReason, usd });
+  const funding = fundingOf(last);
+  // The route sums an attempt without a price as zero dollars. A request with no token was charged nothing, so its zero
+  // stands.
+  if (funding !== 'plan' && unit !== 'equivalent' && last.estimatedUsd === null && tokensTotal(r.usage) > 0) return { kind: 'dash', title: NO_ESTIMATE_TITLE, usd };
+  return fundedUnit(funding, unit, { dollars: usd, figure: r.costEquivalent, hint, reason: r.shareReason, usd });
 }
 
 /** A request's cost unit with its hint composed from the accounts read and the cost model. */

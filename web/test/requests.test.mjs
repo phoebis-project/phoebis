@@ -92,6 +92,16 @@ test('an overage request, a fast answer, an API key request and a usage-based re
   }
 });
 
+test('a billed request with usage and no estimate reads a dash', () => {
+  const served = (estimatedUsd, costUsd, input) => request(null, [{ ...attempt('api_key', null, 'standard'), estimatedUsd }], costUsd, { usage: { cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, input, output: 0 } });
+  for (const position of ['native', 'all', 'usd']) {
+    assert.deepEqual(d.costUnitOf(served(null, 0, 1_200), position, null), { kind: 'dash', title: 'No estimate: the price list has no row for the model', usd: 0 }, `${position}: no price reads as no price, never as zero dollars`);
+    assert.deepEqual(d.costUnitOf(served(0.42, 0.42, 1_200), position, null), { funding: 'api_key', kind: 'dollars', usd: 0.42 }, `${position}: a priced request reads its dollars`);
+    assert.deepEqual(d.costUnitOf(served(null, 0, 0), position, null), { funding: 'api_key', kind: 'dollars', usd: 0 }, `${position}: a request that reported no token was charged nothing`);
+  }
+  assert.deepEqual(d.costUnitOf(served(null, 0, 1_200), 'equivalent', null), { kind: 'dash', title: NO_EQUIVALENT_TITLE, usd: 0 }, 'Dollar equivalent reads the title of every billed request');
+});
+
 test('under Dollar equivalent an overage request, a fast answer and an API key request read a dash titled no subscription equivalent', () => {
   for (const a of [attempt('oauth', true, 'standard'), attempt('oauth', false, 'fast'), attempt('api_key', null, 'standard')]) {
     const unit = d.costUnitOf(request(null, [PLAN, a], 1.25), 'equivalent', null);

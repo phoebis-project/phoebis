@@ -1117,10 +1117,13 @@ the hover "The cost model prices no share for this request". Under All in dollar
 request reads its dollar equivalent over `equivalent` with the hint and the figure in the chosen week on hover, and
 under Billed dollars a dash with the hover "Nothing billed: a subscription request". An API-key, fast mode, overage or
 usage-based request reads dollars under every position but Dollar equivalent, where it reads a dash with the hover
-"Billed in dollars, no subscription equivalent". A client classifier call on a subscription account reads `0%` in the
-chosen week under Native, with the hover "Free on the plan: a client classifier call takes no window share" ahead of the
-hint, `$0.00` over `equivalent` under All in dollars and Dollar equivalent with the same hover ahead of its zero figure,
-and a dash under Billed dollars, while on an overage or API-key account it reads its dollars as any billed request does.
+"Billed in dollars, no subscription equivalent". Such a request with usage on a model that the price list lacks reads a
+dash under the other positions too, with the hover "No estimate: the price list has no row for the model"
+([Pricing](statistics.md#pricing)), and the drawer's Estimated cost row draws the same dash. A client classifier call on
+a subscription account reads `0%` in the chosen week under Native, with the hover "Free on the plan: a client classifier
+call takes no window share" ahead of the hint, `$0.00` over `equivalent` under All in dollars and Dollar equivalent with
+the same hover ahead of its zero figure, and a dash under Billed dollars, while on an overage or API-key account it
+reads its dollars as any billed request does.
 The table pages by "Rows" (10, 25, 50 or 100, 25 by default) with First, Previous and Next, holds the requests up to the
 moment you opened it or last changed a filter, the order, the range, "Rows" or the search, so paging does not shift, and
 the split Refresh button's body brings it up to now. An empty table reads "No requests match" with "Widen the range or
