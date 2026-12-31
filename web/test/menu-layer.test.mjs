@@ -35,7 +35,7 @@ sized('offsetHeight', (el) => (el.classList.contains('menu__list') ? 141 : 0));
 sized('offsetWidth', (el) => (el.classList.contains('menu__list') ? 160 : 0));
 
 const table = (order, items = (id) => [{ label: `Open ${id}`, onClick() {} }]) =>
-  h('div', { className: 'table-wrap', style: { overflowY: 'auto' } }, order.map((id) => h('div', { className: 'row', 'data-id': id, key: id }, h(Menu, { items: items(id) }))));
+  h('div', { className: 'table-wrap', style: { overflowY: 'auto' } }, order.map((id) => h('div', { className: 'row', 'data-id': id, key: id }, h(Menu, { items: items(id), label: `Actions for ${id}` }))));
 
 // Every act here is synchronous: it flushes the renders and both kinds of effects before it returns, where an awaited
 // one queues its follow-up on a message channel whose open port keeps the test process alive.
@@ -75,7 +75,7 @@ const actions = [
   { label: 'Revoke', onClick() {} },
 ];
 // A row outside any table wrap: nothing clips it and the viewport has the room below, so its list stays in flow.
-const loose = (items) => h('div', null, h('div', { className: 'row' }, h(Menu, { items })), h('button', { type: 'button' }, 'Outside'));
+const loose = (items) => h('div', null, h('div', { className: 'row' }, h(Menu, { items, label: 'Actions' })), h('button', { type: 'button' }, 'Outside'));
 const statuses = [
   { label: '200 OK', value: '200' },
   { label: '429 Rate limited', value: '429' },
