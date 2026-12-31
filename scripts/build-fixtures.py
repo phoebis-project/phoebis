@@ -16,6 +16,9 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "capture"))
+from hello_lib import walk
+
 FIXTURES = pathlib.Path("crates/profile/fixtures")
 
 # Bound on the unified diff --check prints per body. A whole Messages body runs to thousands of pretty-printed lines.
@@ -553,50 +556,9 @@ def build_count(src: pathlib.Path, out: pathlib.Path, resign: bool = True) -> No
 
 
 def mask_hello(raw: bytes) -> bytes:
-    """Port of mask in crates/transport/tests/hello/mod.rs; zeroes per-run randomness, keeps structure and lengths."""
-    h = bytearray(raw)
-    random = 11  # record(5) + handshake header(4) + version(2)
-    if len(h) < random + 32:
-        raise ValueError(f"ClientHello truncated before the client random ends at offset {random + 32}")
-    h[random : random + 32] = b"\x00" * 32
-    if len(h) <= random + 32:
-        raise ValueError(f"ClientHello truncated at the session id length, offset {random + 32}")
-    sid_len = h[random + 32]
-    sid = random + 33
-    if len(h) < sid + sid_len:
-        raise ValueError(f"ClientHello truncated before the session id ends at offset {sid + sid_len}")
-    h[sid : sid + sid_len] = b"\x00" * sid_len
-    p = sid + sid_len
-    if len(h) < p + 2:
-        raise ValueError(f"ClientHello truncated at the cipher suite length, offset {p}")
-    cipher_len = struct.unpack("!H", h[p : p + 2])[0]
-    p += 2 + cipher_len
-    if len(h) <= p:
-        raise ValueError(f"ClientHello truncated at the compression method length, offset {p}")
-    comp_len = h[p]
-    p += 1 + comp_len
-    if len(h) < p + 2:
-        raise ValueError(f"ClientHello truncated at the extensions length, offset {p}")
-    ext_total = struct.unpack("!H", h[p : p + 2])[0]
-    p += 2
-    end = p + ext_total
-    if len(h) < end:
-        raise ValueError(f"ClientHello truncated before the extensions block ends at offset {end}")
-    while p + 4 <= end:
-        ty, length = struct.unpack("!HH", h[p : p + 4])
-        data = p + 4
-        if len(h) < data + length:
-            raise ValueError(f"ClientHello truncated inside extension {ty}, offset {data + length}")
-        if ty == 51:  # key_share: zero every group's payload, keep the group id and length
-            q = data + 2
-            while q + 4 <= data + length:
-                klen = struct.unpack("!H", h[q + 2 : q + 4])[0]
-                if len(h) < q + 4 + klen:
-                    raise ValueError(f"ClientHello truncated inside a key share payload, offset {q + 4 + klen}")
-                h[q + 4 : q + 4 + klen] = b"\x00" * klen
-                q += 4 + klen
-        p = data + length
-    return bytes(h)
+    """The ClientHello record with what a connection draws anew zeroed and its structure, its lengths and its server
+    name kept, as mask in crates/transport/tests/hello/mod.rs does."""
+    return walk(raw, server_name=False)[1]
 
 
 def _self_test() -> None:

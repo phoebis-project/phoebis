@@ -42,11 +42,12 @@ SERVER_NAME = 0
 KEY_SHARE = 51
 
 
-def walk(record):
+def walk(record, server_name=True):
     """The parts of a ClientHello record a compare reads, in their order, as (name, bytes) pairs, and the record with
     the masked bytes zeroed. The masks cover what follows the host or the connection rather than the client's TLS
     stack: the random, the session id, the server name and each key share's payload. The session id keeps its length,
-    a key share its group and its length, and the server name's extension its type and its place."""
+    a key share its group and its length, and the server name's extension its type and its place. Without `server_name`
+    the server name keeps its bytes."""
     masked = bytearray(record)
     if len(record) < 5 or record[0] != 0x16:
         raise ValueError("not a TLS handshake record")
@@ -79,16 +80,18 @@ def walk(record):
         if data + size > last:
             raise ValueError(f"extension {kind} runs past the extensions block")
         place += 1
-        if kind == SERVER_NAME:
+        if kind == SERVER_NAME and server_name:
             masked[data : data + size] = bytes(size)
         elif kind == KEY_SHARE:
             q = data + 2
             while q + 4 <= data + size:
                 share = struct.unpack("!H", record[q + 2 : q + 4])[0]
+                if q + 4 + share > data + size:
+                    raise ValueError(f"the key share at offset {q} runs past its extension")
                 masked[q + 4 : q + 4 + share] = bytes(share)
                 q += 4 + share
         name = EXT.get(kind, "unknown")
-        compared = b"" if kind == SERVER_NAME else bytes(masked[data : data + size])
+        compared = b"" if kind == SERVER_NAME and server_name else bytes(masked[data : data + size])
         parts.append((f"extension {kind} ({name}) at place {place}", compared))
         p = data + size
     return parts, bytes(masked)
