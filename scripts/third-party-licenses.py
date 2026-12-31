@@ -64,9 +64,11 @@ def table(target, linked):
         "Third-party code in @scalar/api-reference": modules / "@scalar/api-reference/THIRD_PARTY_NOTICES",
         "Third-party code in @scalar/use-codemirror": modules / "@scalar/use-codemirror/THIRD_PARTY_NOTICES",
         "Third-party code in unhead": modules / "unhead/THIRD-PARTY-NOTICES",
+        "Unicode tables in regex-syntax": crates["regex-syntax"] / "src/unicode_tables/LICENSE-UNICODE",
         "Zstandard in zstd-sys": crates["zstd-sys"] / "zstd/LICENSE",
         "alloc-stdlib": crates["alloc-no-stdlib"] / "LICENSE",
         "defmt-parser": crates["defmt"] / "LICENSE-MIT",
+        "fiat-crypto in ring": crates["ring"] / "third_party/fiat/LICENSE",
     }
     if target.endswith("-linux-musl"):
         files |= {
