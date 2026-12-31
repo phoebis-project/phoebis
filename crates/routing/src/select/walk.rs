@@ -1484,11 +1484,12 @@ impl<'a> Walk<'a, '_> {
         // itself, never on whether a preference below narrowed the wider set around it.
         let allowed: Vec<&'a Candidate> = selection_set.clone();
         // The allowance and fit reads, each by account, which the placement's rungs start from rather than reading the
-        // same state again. The spent partition reads every allowance of a standard request off `seven_day`, so the
-        // build runs there alone. The fit's ladder reads the allowance on each rung ahead of the last, and reads
-        // one the build left out on demand.
-        let reads_allowance = window != SEVEN_DAY && !request.fast;
-        let allowances: Vec<(&'a str, bool)> = if reads_allowance {
+        // same state again. The allowance list holds each candidate of the set, but it is empty for a request sent
+        // fast, which draws no plan window. The lines' partitions, the fit's ladder and the rungs therefore read no
+        // allowance of their own.
+        let allowances: Vec<(&'a str, bool)> = if request.fast {
+            Vec::new()
+        } else {
             selection_set
                 .iter()
                 .copied()
@@ -1498,9 +1499,8 @@ impl<'a> Walk<'a, '_> {
                     (c.account_id.as_str(), holds)
                 })
                 .collect()
-        } else {
-            Vec::new()
         };
+        let reads_allowance = window != SEVEN_DAY && !request.fast;
         let mut verdicts: Vec<(&'a str, FitWord)> = Vec::new();
         let mut partitions = Vec::with_capacity(6);
         if reads_allowance {
@@ -1591,9 +1591,7 @@ impl<'a> Walk<'a, '_> {
                     open.push(c);
                     continue;
                 };
-                let holds = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                    holds_allowance(state, snapshot, &c.account_id, window, request.now)
-                });
+                let holds = read_of(&allowances, &c.account_id) == Some(true);
                 closed_words.push((c.account_id.as_str(), closed_word(line, holds)));
                 if refusing {
                     let held = closed_obstacle(
@@ -1696,17 +1694,7 @@ impl<'a> Walk<'a, '_> {
                 // member without a priced tier reads `fits` with a spent window too. A member that a line's partition
                 // let through takes no rung at all, and its row reads the partition's word for it.
                 let barred = read_of(&closed_words, &c.account_id).or_else(|| {
-                    let allowance = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                        draw == Draw::Credits
-                            || (holds_allowance(
-                                ctx.state,
-                                ctx.snapshot,
-                                &c.account_id,
-                                window,
-                                request.now,
-                            ) && eligible.closed_of(&c.account_id).is_none())
-                    });
-                    (!allowance).then_some(FitWord::Spent)
+                    (read_of(&allowances, &c.account_id) == Some(false)).then_some(FitWord::Spent)
                 });
                 if let Some(word) = barred {
                     if let Some(member) = rec.candidate_mut(&c.account_id) {

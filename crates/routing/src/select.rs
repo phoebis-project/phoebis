@@ -2056,8 +2056,8 @@ pub(crate) fn line_zeroes(
         Judge::Placement if request.portability == Portability::Hold => {
             fences_bound(closed.line, pool, request)
         }
-        // A steering line binds a request judged in `seven_day` alone, for which step 6 reads no allowance, so its
-        // partition falls through to the closed accounts only where a line closes each eligible account.
+        // A steering line binds a request judged in `seven_day` alone, for which step 6 runs no spent partition, so
+        // the line's partition falls through to the closed accounts only where a line closes each eligible account.
         Judge::Placement => {
             refuses(closed.line, pool, request)
                 || eligible.iter().any(|other| {
@@ -7002,7 +7002,8 @@ fn rungs_none(rec: &mut Recorder, reason: &'static str) {
 /// past the cap and promise its trace a read it can never make. `own` is the request's pin key, whose row the blocker's
 /// fit leaves out. `allowances`, `closes` and `verdicts` are step 6's allowance, close and fit reads by account, which
 /// the rungs reuse where they hold the account: the state is the same, and step 6 reads the fit of a fresh placement
-/// alone. `verdicts` holds the members that the fit's ladder can place, so one that a line closes or that holds no
+/// alone. For an account that the lists lack, the rungs read the close and the fit on their own and take the allowance
+/// as held. `verdicts` holds the members that the fit's ladder can place, so one that a line closes or that holds no
 /// allowance has none.
 #[allow(clippy::too_many_arguments)]
 fn placement_of<'a>(
@@ -7046,14 +7047,11 @@ fn placement_of<'a>(
     };
     let admitted = |account_id: &str| {
         index_of(account_id).is_some_and(|i| {
-            *admitted_at[i].get_or_init(|| match read_of(allowances, account_id) {
-                // Step 6's reads are the wall's, so a request that reads the lines reads them beside it.
-                Some(wall) => wall && open(account_id),
-                None => {
-                    draw == Draw::Credits
-                        || (holds_allowance(ctx.state, ctx.snapshot, account_id, window, now)
-                            && open(account_id))
-                }
+            *admitted_at[i].get_or_init(|| {
+                // `allowances` reads the wall alone, so the lines are read beside it. The list is empty where no
+                // account of `allowed` can stand at the wall for the request: for one sent fast, which draws no plan
+                // window, and for a shedding round's read, whose siblings `move_fits` passed for allowance.
+                read_of(allowances, account_id) != Some(false) && open(account_id)
             })
         })
     };
