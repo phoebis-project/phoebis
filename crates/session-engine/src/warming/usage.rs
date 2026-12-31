@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::warming::config::{FIVE_MINUTES_MS, ONE_HOUR_MS};
 
-pub const MAX_USAGE_BYTES: usize = 256 << 10;
+pub(crate) const MAX_USAGE_BYTES: usize = 256 << 10;
 
 /// Past this a count is not a token count the upstream would report; the check keeps an arithmetic overflow
 /// out of the accounting.
@@ -27,18 +27,10 @@ pub struct ProbeUsage {
 }
 
 impl ProbeUsage {
-    /// The usage object of a JSON answer or of a `message_start` event. Any field that is not a non-negative
-    /// integer refuses the whole block: a probe that reports nonsense must not arm a schedule.
-    pub fn parse(raw: &[u8]) -> Option<ProbeUsage> {
-        if raw.len() > MAX_USAGE_BYTES {
-            return None;
-        }
-        let root: Value = serde_json::from_slice(raw).ok()?;
-        let node = if root.get("type").and_then(Value::as_str) == Some("message_start") {
-            root.get("message")?.get("usage")?
-        } else {
-            root.get("usage")?
-        };
+    /// The usage object of a probe's answer. Any field that is not a non-negative integer refuses the whole block: a
+    /// probe that reports nonsense must not arm a schedule.
+    pub fn of(answer: &Value) -> Option<ProbeUsage> {
+        let node = answer.get("usage")?;
         if !node.is_object() {
             return None;
         }
@@ -94,7 +86,7 @@ impl ProbeUsage {
             one_hour,
             input: usage.input_tokens.unwrap_or(0),
             // The bus's usage carries no speed; the kept-warm observation this reads never prices a probe, whose
-            // own answer goes through `parse`.
+            // own answer goes through `of`.
             speed: Speed::Standard,
         }
     }

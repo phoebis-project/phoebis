@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Request};
-use bytes::Bytes;
 use phoebis_ledger::{Band, PriceTable, Speed};
 use phoebis_relay::{ProbeObstacle, RelayOutcome};
 use phoebis_routing::{seconds_ms, BurnUnit, Holder};
@@ -69,8 +68,9 @@ pub(crate) struct ProbeResult {
     /// The relay's own code for an answer it built itself, `accounts_exhausted` and `accounts_unavailable` among them,
     /// and `None` for an upstream answer forwarded as it came.
     pub error_code: Option<String>,
-    /// `None` when the read crossed the usage bound or failed: nothing past it is a usage block.
-    pub body: Option<Bytes>,
+    /// The body as JSON, parsed where it is read, so no parse runs under the engine's lock. `None` when the read crossed
+    /// the usage bound or failed, since nothing past the bound is a usage block, or when the body did not parse.
+    pub answer: Option<Value>,
     /// The TTL the relay dispatched the probe's body with, off `RelayOutcome::cache_ttl_ms`; `None` when the
     /// body went as sent.
     pub cache_ttl_ms: Option<i64>,
@@ -260,16 +260,17 @@ pub(crate) async fn run_job(
                 let retry_after_secs = retry_after_secs(response.headers());
                 // A response that keeps sending stops at the usage bound: the first frame past it ends the read, and
                 // the response is dropped with it.
-                let body = axum::body::to_bytes(response.into_body(), MAX_USAGE_BYTES)
+                let answer = axum::body::to_bytes(response.into_body(), MAX_USAGE_BYTES)
                     .await
-                    .ok();
+                    .ok()
+                    .and_then(|body| serde_json::from_slice(&body).ok());
                 match outcome {
                     Some(o) => ProbeResult {
                         status,
                         received_at: Some(o.received_at),
                         account: Some(o.account_id).filter(|a| !a.is_empty()),
                         error_code: o.error_code,
-                        body,
+                        answer,
                         cache_ttl_ms: o.cache_ttl_ms,
                         funding: AttemptFunding {
                             kind: o.account_kind,
@@ -281,7 +282,7 @@ pub(crate) async fn run_job(
                     },
                     None => ProbeResult {
                         status,
-                        body,
+                        answer,
                         retry_after_secs,
                         ..ProbeResult::default()
                     },
@@ -375,7 +376,7 @@ pub(crate) fn probe_record(
     if record.outcome != ProbeOutcome::Ok {
         return record;
     }
-    if let Some(usage) = result.body.as_deref().and_then(ProbeUsage::parse) {
+    if let Some(usage) = result.answer.as_ref().and_then(ProbeUsage::of) {
         record.charge.usage = usage;
         let counts = typed(usage);
         record.charge.band = table.band_of(&job.canonical_model, counts.prompt_tokens());
@@ -572,18 +573,15 @@ impl WarmingState {
             changes.append(self.pause(sessions, key, agent_id, Reason::MissingAccount));
             return changes;
         }
-        let body = result.body.unwrap_or_default();
-        let root: Option<Value> = serde_json::from_slice(&body).ok();
-        let output_known = root
-            .as_ref()
-            .and_then(|r| r.pointer("/usage/output_tokens"))
+        let answer = result.answer.as_ref();
+        let output_known = answer
+            .and_then(|answer| answer.pointer("/usage/output_tokens"))
             .is_some();
-        let content = root
-            .as_ref()
-            .and_then(|r| r.get("content"))
-            .and_then(Value::as_array)
-            .cloned();
-        let (Some(usage), true, Some(content)) = (ProbeUsage::parse(&body), output_known, content)
+        let content = answer
+            .and_then(|answer| answer.get("content"))
+            .and_then(Value::as_array);
+        let (Some(usage), true, Some(content)) =
+            (answer.and_then(ProbeUsage::of), output_known, content)
         else {
             changes.append(self.pause(sessions, key, agent_id, Reason::InvalidProbeUsage));
             return changes;
@@ -977,6 +975,7 @@ mod tests {
     use crate::sessions::state::{agent_mut, Agent, Session};
     use crate::warming::config::{KeepaliveLimits, KeepaliveTiming};
     use crate::warming::observation::Observation;
+    use bytes::Bytes;
     use phoebis_ledger::PriceRevisions;
 
     use super::*;

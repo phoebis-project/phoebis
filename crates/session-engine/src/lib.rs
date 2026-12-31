@@ -31,5 +31,5 @@ pub use warming::guard::{guard, Guard};
 pub use warming::idle::{IdleReturnBucket, IdleReturns, IDLE_AGE_BOUNDS_SECONDS};
 pub use warming::probe::PROBE_DEADLINE;
 pub use warming::recipe::{make_recipe, Recipe};
-pub use warming::usage::{ProbeUsage, MAX_USAGE_BYTES};
+pub use warming::usage::ProbeUsage;
 pub use warming::view::{AgentCounts, KeepaliveSummary, RecipeState, WarmingCounts};

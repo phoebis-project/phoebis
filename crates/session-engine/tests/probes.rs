@@ -122,7 +122,7 @@ async fn a_probe_replays_every_published_header_and_none_of_the_denied_ones() {
     assert_eq!(
         header("accept-encoding"),
         None,
-        "a compressed answer would hand ProbeUsage::parse gzip: {:?}",
+        "a compressed answer would hand the parse of the probe's body gzip: {:?}",
         probe.headers
     );
 }

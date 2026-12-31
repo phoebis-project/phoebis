@@ -1,6 +1,6 @@
 //! The recipe builder's shape checks, the TTL evidence rules, and usage parsing; the Go recipe and usage suites.
 use phoebis_session_engine::{
-    make_recipe, ProbeUsage, Reason, Recipe, FIVE_MINUTES_MS, MAX_USAGE_BYTES, ONE_HOUR_MS,
+    make_recipe, ProbeUsage, Reason, Recipe, FIVE_MINUTES_MS, ONE_HOUR_MS,
 };
 use serde_json::{json, Value};
 
@@ -501,21 +501,25 @@ fn ttl_is_read_only_evidence_and_mixed_markers_take_the_shorter() {
 
 #[test]
 fn malformed_usage_is_refused_and_the_bus_shape_is_read() {
-    for body in [
-        r#"{"#,
-        r#"{"usage":{"cache_read_input_tokens":-1}}"#,
-        r#"{"usage":{"cache_read_input_tokens":"100"}}"#,
-        r#"{"usage":{"output_tokens":1.5}}"#,
-        r#"{"usage":{"output_tokens":1e13}}"#,
-        r#"{"usage":[]}"#,
-        r#"{}"#,
+    for answer in [
+        json!({"usage": {"cache_read_input_tokens": -1}}),
+        json!({"usage": {"cache_read_input_tokens": "100"}}),
+        json!({"usage": {"output_tokens": 1.5}}),
+        json!({"usage": {"output_tokens": 1e13}}),
+        json!({"usage": []}),
+        json!({}),
     ] {
         assert!(
-            ProbeUsage::parse(body.as_bytes()).is_none(),
-            "accepted invalid usage: {body}"
+            ProbeUsage::of(&answer).is_none(),
+            "accepted invalid usage: {answer}"
         );
     }
-    let parsed = ProbeUsage::parse(br#"{"type":"message_start","message":{"usage":{"cache_creation_input_tokens":2000,"cache_creation":{"ephemeral_5m_input_tokens":2000},"output_tokens":10}}}"#).unwrap();
+    let parsed = ProbeUsage::of(&json!({"usage": {
+        "cache_creation_input_tokens": 2000,
+        "cache_creation": {"ephemeral_5m_input_tokens": 2000},
+        "output_tokens": 10,
+    }}))
+    .unwrap();
     assert_eq!(
         parsed,
         ProbeUsage {
@@ -528,17 +532,16 @@ fn malformed_usage_is_refused_and_the_bus_shape_is_read() {
             speed: phoebis_ledger::Speed::Standard
         }
     );
-    let split = ProbeUsage::parse(br#"{"usage":{"cache_read_input_tokens":5,"cache_creation":{"ephemeral_1h_input_tokens":7}}}"#).unwrap();
+    let split = ProbeUsage::of(&json!({"usage": {
+        "cache_read_input_tokens": 5,
+        "cache_creation": {"ephemeral_1h_input_tokens": 7},
+    }}))
+    .unwrap();
     assert_eq!(
         (split.read, split.write, split.one_hour, split.evidence()),
         (5, 7, 7, 12),
         "write falls back to the split sum"
     );
-    let oversized = format!(
-        r#"{{"usage":{{"output_tokens":1}},"pad":"{}"}}"#,
-        "x".repeat(MAX_USAGE_BYTES)
-    );
-    assert!(ProbeUsage::parse(oversized.as_bytes()).is_none());
     let bus = phoebis_bus::Usage {
         input_tokens: Some(4),
         cache_read_tokens: Some(2),
