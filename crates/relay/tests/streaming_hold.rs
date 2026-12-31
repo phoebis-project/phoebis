@@ -457,7 +457,10 @@ async fn a_usage_based_seats_head_moves_its_spend_share_and_records_no_overage_e
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
-    assert!(outcome(&resp).usage_based, "the leg reads the seat's class");
+    assert!(
+        outcome(&resp).usage_based,
+        "the outcome carries the seat's class"
+    );
     let credits = wait_for(Duration::from_secs(2), || {
         h.store
             .load_routing()
