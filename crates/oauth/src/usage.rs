@@ -529,29 +529,6 @@ impl Identity {
     }
 }
 
-/// The snapshot cached for a first-ever fetch that failed: no windows to fall back on, but a real snapshot
-/// all the same, so its `not_before` survives in the same cache entry instead of being discarded for lack
-/// of a prior one to update.
-fn empty_snapshot(
-    account_id: &str,
-    generation: Option<u64>,
-    fetched_at: i64,
-    error: String,
-) -> UsageSnapshot {
-    UsageSnapshot {
-        account_id: account_id.to_string(),
-        identity_generation: generation.unwrap_or_default(),
-        fetched_at,
-        windows: Vec::new(),
-        fable_window: None,
-        extra_usage: None,
-        raw_keys: Vec::new(),
-        error: Some(error),
-        spend: None,
-        fable_week_share: None,
-    }
-}
-
 /// An instant on the service's monotonic clock, in milliseconds from that clock's origin. A type of its own, so the
 /// compiler refuses a wall instant at each write and each compare of the hold.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -1815,12 +1792,18 @@ impl Inner {
             fetched_at: at,
             identity,
             not_before: None,
-            snapshot: empty_snapshot(
-                account_id,
-                Some(identity.lifecycle_generation),
-                at,
-                error.into(),
-            ),
+            snapshot: UsageSnapshot {
+                account_id: account_id.to_string(),
+                identity_generation: identity.lifecycle_generation,
+                fetched_at: at,
+                windows: Vec::new(),
+                fable_window: None,
+                extra_usage: None,
+                raw_keys: Vec::new(),
+                error: Some(error.into()),
+                spend: None,
+                fable_week_share: None,
+            },
             held_by: USAGE_ENDPOINT,
             backoff_since: None,
             last_clean_at: None,
@@ -2068,12 +2051,6 @@ impl Inner {
             // What the fetch found is about the holder it started under, which no longer stands.
             return (outcome.map(|snapshot| (snapshot, None)), None);
         }
-        // A hold armed while this fetch was out belongs to the account rather than to the snapshot it is
-        // stored beside, so replacing the entry never shortens it.
-        let (held, held_by) = cache
-            .get(account_id)
-            .map(|entry| (entry.not_before, entry.held_by))
-            .unwrap_or((None, USAGE_ENDPOINT));
         match result {
             Ok(parsed) => {
                 let snapshot = UsageSnapshot {
@@ -2098,6 +2075,12 @@ impl Inner {
                         cause: BackoffEndCause::CleanPoll,
                     })
                 });
+                // A hold armed while this fetch was out belongs to the account rather than to the snapshot it is
+                // stored beside, so replacing the entry never shortens it.
+                let (held, held_by) = cache
+                    .get(account_id)
+                    .map(|entry| (entry.not_before, entry.held_by))
+                    .unwrap_or((None, USAGE_ENDPOINT));
                 cache.insert(
                     account_id.to_string(),
                     CachedEntry {
@@ -2128,33 +2111,21 @@ impl Inner {
                     ),
                     FetchFailure::Issue(issue) => (issue.text(), None, Some(issue)),
                 };
-                let mut entry = match cache.get(account_id) {
-                    // The snapshot's timestamp says when its windows were read, and a failed attempt read
-                    // none, so it keeps the one from the last success rather than passing stale quota off as
-                    // freshly fetched. The cache entry's own timestamp is this attempt's, which the poll's
-                    // standing answers as its last attempt.
-                    Some(previous) => CachedEntry {
-                        fetched_at,
-                        identity: previous.identity,
-                        not_before: held,
-                        snapshot: UsageSnapshot {
-                            error: Some(message.clone()),
-                            ..previous.snapshot.clone()
-                        },
-                        held_by,
-                        backoff_since: previous.backoff_since,
-                        last_clean_at: previous.last_clean_at,
-                        last_error: Some(message),
-                        last_outcome: PollOutcome::Failed,
-                        rate_limited_in_a_row: previous.rate_limited_in_a_row,
-                    },
-                    None => Inner::first_entry(account_id, ended, fetched_at, &message),
-                };
+                let entry = cache
+                    .entry(account_id.to_string())
+                    .or_insert_with(|| Inner::first_entry(account_id, ended, fetched_at, &message));
+                // The snapshot's timestamp says when its windows were read, and a failed attempt read none, so it
+                // keeps the one from the last success rather than passing stale quota off as freshly fetched. The
+                // cache entry's own timestamp is this attempt's, which the poll's standing answers as its last
+                // attempt.
+                entry.fetched_at = fetched_at;
+                entry.snapshot.error = Some(message.clone());
+                entry.last_error = Some(message);
+                entry.last_outcome = PollOutcome::Failed;
                 let snapshot = entry.snapshot.clone();
                 let edge = rate_limited.and_then(|(received, retry_after)| {
                     entry.rate_limited(account_id, USAGE_ENDPOINT, received, retry_after)
                 });
-                cache.insert(account_id.to_string(), entry);
                 (Ok((snapshot, issue)), edge)
             }
         }
