@@ -68,6 +68,7 @@ const empty = (key: string, label = key): AnalyticsGroup => ({
   tokens: { cacheRead: 0, cacheWrite1h: 0, cacheWrite5m: 0, output: 0, thinking: 0, uncachedInput: 0, webFetch: 0, webSearch: 0 },
   uncacheable: 0,
   uncached: 0,
+  unservedRequests: 0,
   wastedProbeReasons: emptyWastedProbeReasons(),
   wastedProbeUsd: 0,
   wastedProbes: 0,
@@ -361,6 +362,7 @@ export function foldGroups(rows: RequestLog[], by: AnalyticsGroupBy, options: Fo
     // with no plan row.
     if (onSide(r, 'plan')) {
       g.planRequests = (g.planRequests ?? 0) + 1;
+      if (r.attempts.length === 0) g.unservedRequests += 1;
       g.planOutputTokens = (g.planOutputTokens ?? 0) + r.usage.output;
     } else {
       g.billedUsd += r.costUsd;
@@ -472,7 +474,7 @@ const plusBoth = <K extends string>(a: Record<K, number> | null, b: Record<K, nu
 export function sumGroups(groups: AnalyticsGroup[]): AnalyticsGroup {
   const out = empty('all');
   for (const g of groups) {
-    for (const k of ['attempts', 'billedUsd', 'cacheHits', 'cacheMisses', 'clientCanceled', 'costUsd', 'exhausted', 'expiredBetweenTurns', 'failed', 'failovers', 'incomplete', 'inputTransformationsMoved', 'inputTransformationsNone', 'inputTransformationsReported', 'probeCostUsd', 'rateLimited', 'refused', 'rejected', 'requests', 'savingUsd', 'succeeded', 'uncacheable', 'uncached', 'wastedProbeUsd', 'wastedProbes'] as const) out[k] += g[k];
+    for (const k of ['attempts', 'billedUsd', 'cacheHits', 'cacheMisses', 'clientCanceled', 'costUsd', 'exhausted', 'expiredBetweenTurns', 'failed', 'failovers', 'incomplete', 'inputTransformationsMoved', 'inputTransformationsNone', 'inputTransformationsReported', 'probeCostUsd', 'rateLimited', 'refused', 'rejected', 'requests', 'savingUsd', 'succeeded', 'uncacheable', 'uncached', 'unservedRequests', 'wastedProbeUsd', 'wastedProbes'] as const) out[k] += g[k];
     out.cost = plusBoth(out.cost, g.cost);
     out.billed = plusBoth(out.billed, g.billed);
     out.costEquivalent = plus(out.costEquivalent, g.costEquivalent);

@@ -778,6 +778,18 @@ test('the session fold counts the plan requests and output tokens of a mixed-fun
   assert.deepEqual([folded.planRequests, folded.planOutputTokens], [2, 400], 'and widens no plan count');
 });
 
+test("a session's figure per request divides by the requests that an account served", () => {
+  const served = d.decodeRequestPage(fixture('requests')).requests.find((r) => r.id === 'r-captured');
+  const [folded] = d.foldGroups([served, { ...served, accountId: null, attempts: [], id: 'r-unserved' }], 'all');
+  assert.deepEqual([folded.planRequests, d.servedPlanRequests(folded)], [2, 1]);
+});
+
+test('the Dollar equivalent figure per request divides by the requests that an account served', () => {
+  const served = d.decodeRequestPage(fixture('requests')).requests.find((r) => r.id === 'r-captured');
+  const [folded] = d.foldGroups([served, { ...served, accountId: null, attempts: [], id: 'r-unserved' }], 'all', { funding: 'plan' });
+  assert.deepEqual([d.requestsUnder('equivalent', folded), d.requestsUnder('all', folded)], [1, 2]);
+});
+
 test("the session fold under Include probes off adds a billed probe's dollars and leaves its request and tokens out", () => {
   const plan = d.decodeRequestPage(fixture('requests')).requests.find((r) => r.id === 'r-captured');
   const billed = { ...plan, attempts: [{ ...plan.attempts[plan.attempts.length - 1], overageInUse: true }], costShares: null };
@@ -953,7 +965,11 @@ test('native reads a dash under its title on the subscription side where the rou
 // Catches a reader that takes a plan count of 0 for a sum with no row, which draws a billed $0.00 beside the plan
 // figure of an advisor's row: tokens and a Pro-week figure beside no request.
 test('a plan count of 0 tells the plan side by its figure, so a row of plan tokens beside no request draws no billed side', () => {
-  assert.deepEqual(d.sidesOf({ billedUsd: 0, costEquivalent: 0.4, planRequests: 0, requests: 0 }), { billed: undefined, equivalent: 0.4 });
+  assert.deepEqual(d.sidesOf({ billedUsd: 0, costEquivalent: 0.4, planRequests: 0, requests: 0, unservedRequests: 0 }), { billed: undefined, equivalent: 0.4 });
+});
+
+test('billed requests beside one that no account served draw no subscription side', () => {
+  assert.deepEqual(d.sidesOf({ billedUsd: 0.6, costEquivalent: 0, planRequests: 1, requests: 4, unservedRequests: 1 }), { billed: 0.6, equivalent: undefined });
 });
 
 test('a native table cell reads the short form in the chosen week with the billed dollars under it, the full reading and the hint on its title', () => {

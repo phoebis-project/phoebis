@@ -26,7 +26,7 @@ import { SectionBar, sectionPanel } from '@/components/SectionBar';
 import { SortControl } from '@/components/SortControl';
 import { accountHref, addressWindow, ANALYTICS_CODEC, analyticsKeysOf, sortDirOf, type AnalyticsAddress, type SortDir } from '@/lib/address';
 import { NO_RESET_IN_RANGE, allowanceRows, fleetFigures, rangeAllowanceSpan, resetInstant, weeklyKeys, weeklyResetsKey, type AllowanceFigure, type AllowanceRow, type FleetFigure } from '@/lib/allowance';
-import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, bucketsCover, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, LINE_LABEL, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedFromCovers, sentences, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
+import { CONVERSATION_CLASSES, NATIVE_SUBSET, UNIT_SUBSET, analyticsPatch, bucketsCover, burnColorOrder, costHeadOf, coveredWindow, dollarsOf, equivalentOrDash, errorRateOf, failureHead, firstBucketPartial, foldBurn, heldBars, heldHover, heldSpan, hitRatioOf, hitRatioText, isolatedSlots, keptWarmNote, keptWarmTokens, lastBucketPartial, LINE_LABEL, moveLabel, nativeCellOf, nativeFiguresOf, netSaving, niceAxisTop, oneAccountGroupOf, ownShareHint, peakLines, placementCells, placementRungLabel, readBurn, reportedFromCovers, requestsUnder, sentences, servedPlanRequests, sidesLine, sidesOf, sizedAccounts, slotIndex, slotUnpriced, UNPRICED_TITLE, unpricedNote, upstreamProbes, windowLines, type BurnLine, type BurnLineUnit, type BurnRow, type CostFigure, type DollarPosition, type WeekReading } from '@/lib/analytics';
 import { ignoredNote, type AnalyticsControl } from '@/lib/analyticsControls';
 import { bucketSizeFor } from '@/lib/buckets';
 import { CACHE_MISS_REASONS, WASTED_PROBE_LABEL, WASTED_PROBE_REASONS, missLabel, missReasonOrder, missShort, relayReason } from '@/lib/cache';
@@ -125,13 +125,13 @@ const usdAxis = (values: Iterable<number>) => {
 type NativeRatio = { figures: CostFigure[]; note: string };
 /**
  * The native Cost per request and per 1k output tiles: the plan rows' figure in the chosen week over the plan requests
- * and output tokens the route counts beside the billed dollars over the rest, a side with no rows left out as the
- * first tile leaves it, and a dash where a count is unknown or zero or the route priced the plan rows nothing.
+ * that an account served and over the plan output tokens, beside the billed dollars over the billed requests and output
+ * tokens, a side with no rows left out as the first tile leaves it, and a dash where a count is unknown or zero or the
+ * route priced the plan rows nothing.
  */
 function nativeRatiosOf(totals: AnalyticsGroup, week: WeekPosition, weekFactor: number): { perRequest: NativeRatio; perThousand: NativeRatio } {
   const sides = sidesOf(totals);
-  const ratio = (count: number | null, whole: number, scale: number, word: string, note: (n: number) => string): NativeRatio => {
-    const billed = billedCount(count, whole);
+  const ratio = (count: number | null, billed: number | null, whole: number, scale: number, word: string, note: (n: number) => string): NativeRatio => {
     const equivalent = sides.equivalent === undefined ? null : per(sides.equivalent, count, scale);
     return {
       figures: [...(sides.equivalent === undefined ? [] : [{ text: equivalentOrDash(equivalent, week, weekFactor), word: 'subscription' }]), ...(sides.billed === undefined ? [] : [{ text: usdOrDash(per(sides.billed, billed, scale)), word: 'billed' }])],
@@ -145,7 +145,10 @@ function nativeRatiosOf(totals: AnalyticsGroup, week: WeekPosition, weekFactor: 
               : `${note(count)} subscription ${word}, ${note(billed)} billed`,
     };
   };
-  return { perRequest: ratio(totals.planRequests, totals.requests, 1, 'requests', fmtInt), perThousand: ratio(totals.planOutputTokens, totals.tokens.output, 1000, 'output tokens', fmtCompact) };
+  return {
+    perRequest: ratio(servedPlanRequests(totals), billedCount(totals.planRequests, totals.requests), totals.requests, 1, 'requests', fmtInt),
+    perThousand: ratio(totals.planOutputTokens, billedCount(totals.planOutputTokens, totals.tokens.output), totals.tokens.output, 1000, 'output tokens', fmtCompact),
+  };
 }
 
 /**
@@ -168,9 +171,9 @@ const nativeCell = (cell: { main: string; sub: string; title: string }): ReactNo
 );
 /**
  * A group's native row: its requests, its cost (the plan rows' figure in the chosen week with the billed dollars under
- * it, the hint on its title where the row is one account's), and the figure per plan request and per 1k plan output
- * tokens with the billed dollars per billed request and per 1k billed output tokens under it, a side with no rows left
- * out and a figure with no count a dash.
+ * it, the hint on its title where the row is one account's), and the figure per plan request that an account served and
+ * per 1k plan output tokens with the billed dollars per billed request and per 1k billed output tokens under it, a side
+ * with no rows left out and a figure with no count a dash.
  */
 function nativeRowOf(g: AnalyticsGroup, week: WeekPosition, weekFactor: number, hint: string | null): { cells: ReactNode[]; figures: Partial<Record<string, SortFigure>>; key: string; label: string } {
   const sides = sidesOf(g);
@@ -178,7 +181,7 @@ function nativeRowOf(g: AnalyticsGroup, week: WeekPosition, weekFactor: number, 
   // Undefined leaves a side with no rows out of the cell, as the tiles leave it out.
   const both = (equivalent: number | null, billed: number | null, shown: string | null = null) => nativeCell(nativeCellOf(sides.equivalent === undefined ? undefined : equivalent, sides.billed === undefined ? undefined : billed, week, weekFactor, shown));
   const ratio = (planPer: number | null, planCount: number | null, whole: number, scale: number) => both(planPer, per(sides.billed ?? null, billedCount(planCount, whole), scale));
-  const perRequest = per(figure, g.planRequests, 1);
+  const perRequest = per(figure, servedPlanRequests(g), 1);
   const perThousand = per(figure, g.planOutputTokens, 1000);
   // The route labels every group, the model grouping's empty key included, since the ledger labels that key itself.
   return {
@@ -1118,7 +1121,7 @@ export function AnalyticsPage() {
                 </>
               ) : (
                 <>
-                  <Tile label="Cost per request" value={costLoading ? null : fmtUsd(per(costTotals.costUsd, costTotals.requests, 1) ?? 0)} note={`${fmtInt(costTotals.requests)} requests`} failure={costFailure} />
+                  <Tile label="Cost per request" value={costLoading ? null : fmtUsd(per(costTotals.costUsd, requestsUnder(dollars, costTotals), 1) ?? 0)} note={`${fmtInt(requestsUnder(dollars, costTotals))} requests`} failure={costFailure} />
                   <Tile label="Cost per 1k output tokens" value={costLoading ? null : fmtUsd(per(costTotals.costUsd, costTotals.tokens.output, 1000) ?? 0)} note={`${fmtCompact(costTotals.tokens.output)} output tokens`} failure={costFailure} />
                 </>
               )}
@@ -1169,7 +1172,7 @@ export function AnalyticsPage() {
                 order={tableOrder}
                 rows={dollarCostGroups.map((g) => {
                   // $0.00 would read as a cost of nothing, so a ratio with a zero count to divide by draws the dash.
-                  const perRequest = per(g.costUsd, g.requests, 1);
+                  const perRequest = per(g.costUsd, requestsUnder(dollars, g), 1);
                   const perThousand = per(g.costUsd, g.tokens.output, 1000);
                   const parts = g.cost === null ? null : partsOf(g.cost);
                   return {

@@ -1975,6 +1975,8 @@ export interface AnalyticsGroup {
    */
   uncacheable: number;
   uncached: number;
+  /** The part of `planRequests` that no account served, which a figure per request leaves out. */
+  unservedRequests: number;
   wastedProbeReasons: Record<WastedProbeReason, number>;
   wastedProbeUsd: number;
   wastedProbes: number;

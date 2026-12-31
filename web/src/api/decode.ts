@@ -812,6 +812,7 @@ export function decodeAnalyticsGroup(v: unknown): AnalyticsGroup {
     savingEquivalent: numOrNull(g.saving_equivalent),
     savingUsd: num(g.saving_usd),
     succeeded: num(g.succeeded), tokens: { cacheRead: num(t.cache_read), cacheWrite1h: num(t.cache_write_1h), cacheWrite5m: num(t.cache_write_5m), output: num(t.output), thinking: num(t.thinking), uncachedInput: num(t.uncached_input), webFetch: num(t.web_fetch), webSearch: num(t.web_search) }, uncacheable: num(g.uncacheable), uncached: num(g.uncached),
+    unservedRequests: num(g.unserved_requests),
     wastedProbeReasons: wastedReasons(g.wasted_probe_reasons), wastedProbeUsd: num(g.wasted_probe_usd), wastedProbes: num(g.wasted_probes),
   };
 }

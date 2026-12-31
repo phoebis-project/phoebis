@@ -255,6 +255,13 @@ the first release, 0.1.0.
   dollars, with the hover "No estimate: the price list has no row for the model", in the Cost column of the
   [Requests](console.md#requests) view and of the Dashboard's "Recent requests" and in the "Request details" drawer. In
   the releases up to 0.5.6 it reads `$0.00` there.
+- On the Cost tab of [Analytics](console.md#analytics) the figures per request of the subscription side leave out a
+  request that no account served, which spent nothing. This holds for the tile Cost per request and for Per request in
+  the Cost table, under Native and under Dollar equivalent. Under Native, a range or a group that holds billed requests
+  beside such requests alone draws no subscription side. The routes `GET /admin/analytics/breakdown` and `GET
+  /admin/analytics/series` answer the count of those requests in each group as `unserved_requests`, a part of
+  `plan_requests`, which keeps its value. In the releases up to 0.5.6 the figures divide by those requests too and so
+  read too low, and such a range or group draws a subscription side at zero.
 
 ## 0.5.6
 

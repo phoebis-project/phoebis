@@ -429,6 +429,8 @@ function groupOf(key: string, label: string, rows: HourlyRollup[], includeProbes
     tokens: sumEach(counted.map((r) => r.tokens), ZERO_TOKENS),
     uncacheable: sumOf(counted, (r) => r.uncacheable),
     uncached: sumOf(counted, (r) => r.uncached),
+    // The rollups key a request that no account served under the reserved id.
+    unservedRequests: sumOf(countedPlan.filter((r) => r.accountId === '-'), requestsIn),
     wastedProbeReasons,
     wastedProbeUsd: sumOf(probeRows, (r) => r.wastedProbeUsd),
     wastedProbes: sumOf(probeRows, (r) => r.wastedProbes),

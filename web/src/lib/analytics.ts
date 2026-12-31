@@ -439,18 +439,20 @@ export function nativeCellOf(equivalent: number | null | undefined, billed: numb
   const reading = sides.flatMap((s) => (s.full === null ? [] : [s.full])).join(', ');
   return { main: main.short, sub: second === undefined ? '' : (second.full ?? second.short), title: sentences([hint, reading]) };
 }
+/** The plan requests that an account served, null where the route counts no plan request. */
+export const servedPlanRequests = (g: Pick<AnalyticsGroup, 'planRequests' | 'unservedRequests'>): number | null => (g.planRequests === null ? null : g.planRequests - g.unservedRequests);
 /**
  * The two sides of a sum over both fundings: the plan rows' Pro-week figure and the billed rows' dollars, in
  * `nativeCellOf`'s vocabulary: undefined leaves out a side with no rows, and a null figure reads a dash for plan rows
- * the route priced nothing on. The route and the session fold count the plan requests, and a group that carries no
- * count tells the sides apart by their figures. A count of 0 tells the plan side by its figure as no count does, since
- * an advisor's turns book a model's row with plan tokens beside no request. Billed dollars above zero draw the billed
- * side with no billed request counted too, since a billed probe's dollars count while the Include probes toggle keeps
- * its request out. A sum with no row and no billed dollar reads both sides, so an empty range reads its zero in each
- * unit rather than nothing.
+ * the route priced nothing on. The route and the session fold count the plan requests, of which the plan side reads
+ * the served ones, and a group that carries no count tells the sides apart by their figures. A count of 0 tells the
+ * plan side by its figure as no count does, since an advisor's turns book a model's row with plan tokens beside no
+ * request. Billed dollars above zero draw the billed side with no billed request counted too, since a billed probe's
+ * dollars count while the Include probes toggle keeps its request out. A sum with neither side reads both, so an empty
+ * range, or a sum whose requests no account served, reads its zero in each unit rather than nothing.
  */
-export function sidesOf(g: Pick<AnalyticsGroup, 'billedUsd' | 'costEquivalent' | 'planRequests' | 'requests'>): { billed: number | undefined; equivalent: number | null | undefined } {
-  const plan = (g.planRequests ?? 0) > 0 || g.costEquivalent !== 0;
+export function sidesOf(g: Pick<AnalyticsGroup, 'billedUsd' | 'costEquivalent' | 'planRequests' | 'requests' | 'unservedRequests'>): { billed: number | undefined; equivalent: number | null | undefined } {
+  const plan = (servedPlanRequests(g) ?? 0) > 0 || g.costEquivalent !== 0;
   const billed = g.billedUsd > 0 || (g.planRequests !== null && g.requests > g.planRequests);
   return plan || billed ? { billed: billed ? g.billedUsd : undefined, equivalent: plan ? g.costEquivalent : undefined } : { billed: g.billedUsd, equivalent: g.costEquivalent ?? 0 };
 }
@@ -493,6 +495,12 @@ export const sidesLine = (sides: { billed: number | undefined; equivalent: numbe
  * a session spend's billed dollars again from a map per funding.
  */
 export const dollarsUnder = (unit: DollarPosition, s: FundedSum): number => (unit === 'all' ? s.cost : unit === 'usd' ? s.billedUsd : s.cost - s.billedUsd);
+/**
+ * The requests that a dollar position's figure per request divides by. Dollar equivalent reads the plan rows alone, and
+ * one that no account served spent nothing, so it leaves those out. All in dollars keeps them in the figures of the
+ * whole, and Billed dollars holds none.
+ */
+export const requestsUnder = (unit: DollarPosition, g: Pick<AnalyticsGroup, 'requests' | 'unservedRequests'>): number => (unit === 'equivalent' ? g.requests - g.unservedRequests : g.requests);
 /** The figure a funded sum ranks by in the chosen unit: under native its dollars at the API price list, the one
  *  measure a billed-only key and a key with unpriced plan rows both have, under a dollar position its dollars. */
 export const fundedRankOf = (unit: UnitPosition, sum: FundedSum): number => dollarsUnder(dollarsOf(unit), sum);

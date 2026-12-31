@@ -1480,11 +1480,12 @@ chart and a table (Requests, Cost, Input, Cache read, Cache write 5m, Cache writ
 request, Per 1k output) and the Cost split as one ring in dollars (Input, Cache read, Cache write 5m, Cache write 1h,
 Thinking, Output, Web search). The Output column and the Output slice leave the thinking share out, which the Thinking
 column and slice show. The Web search column holds the fee of a group's web searches and the Web search slice the fee
-over the range, a part of the cost that is no token kind. Every position draws Fast mode spend. A billed keepalive
-probe's dollars count in the cost and the billed dollars, while its request and its tokens follow the Include probes
-toggle, and under All in dollars and Billed dollars with the toggle off the tab's head says so, in a session view as
-well: "A billed probe's dollars count whatever the Include probes toggle says". The prices behind the dollars are on
-[Pricing](statistics.md#pricing), and the cost model behind the subscription figures on [Plan
+over the range, a part of the cost that is no token kind. The figures per request of the subscription side, those of
+Dollar equivalent among them, leave out a request that no account served, which spent nothing. Every position draws Fast
+mode spend. A billed keepalive probe's dollars count in the cost and the billed dollars, while its request and its
+tokens follow the Include probes toggle, and under All in dollars and Billed dollars with the toggle off the tab's head
+says so, in a session view as well: "A billed probe's dollars count whatever the Include probes toggle says". The prices
+behind the dollars are on [Pricing](statistics.md#pricing), and the cost model behind the subscription figures on [Plan
 meter](statistics.md#plan-meter). Cost follows every filter of the bar.
 
 ![The Analytics view: the Cache warming tab](assets/analytics-cache-warming-light.png#only-light)
