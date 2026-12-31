@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks both capture receivers record what scripts/build-fixtures.py reads, without running the client: a wrong
-# output shape would otherwise only surface at the end of a five-minute capture.
+# Checks that connect_capture.py, http_raw.py and tls_raw.py record what scripts/build-fixtures.py reads, without
+# running the client: a wrong output shape would otherwise only surface at the end of a five-minute capture.
 #
 # Usage: scripts/capture/smoke.sh
 #
