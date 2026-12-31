@@ -390,18 +390,21 @@ const burnsOf = (spec: Spec, accountId: string): Record<string, number> => {
   return spec.at <= CURRENT_SESSION_LANDED_AT ? { ...row, ...fable, five_hour: PRIMARY_EARLIER_BURN } : { ...row, ...fable };
 };
 
-/** A candidate's plan window off one reading, with its lead and its projection as the router reads them. */
+/**
+ * A candidate's plan window off one reading, with its lead and its projection as the router reads them. The peak band
+ * weighs the burn under `regime`, the one of the clients that burn the window.
+ */
 function planWindowOf(
   name: string,
   reading: { resetsAt: string | null; utilization: number },
-  o: { ageMs: number; at: number; burn: number; demand: number | null; end: number | null; source: string },
+  o: { ageMs: number; at: number; burn: number; demand: number | null; end: number | null; regime: string | null; source: string },
 ): RecordCandidate['windows'][string] {
   const ahead = leadOf(reading, hoursOfKey(name) * HOUR, o.at, o.end);
   const horizon = horizonOf(name, reading.resetsAt, o.end, o.at).at;
   return {
     ageMs: o.ageMs, ahead: name === 'seven_day_fable' ? null : round3(ahead), demand: o.demand,
     horizon: iso(horizon), observedAt: iso(o.at - o.ageMs),
-    projection: round3(reading.utilization + (o.burn * (horizon - o.at)) / HOUR), reserved: 0, reset: reading.resetsAt, source: o.source, utilization: reading.utilization,
+    projection: round3(reading.utilization + increaseOf([{ rate: o.burn, regime: o.regime }], { at: o.at, horizon, window: name })), reserved: 0, reset: reading.resetsAt, source: o.source, utilization: reading.utilization,
   };
 }
 
@@ -558,6 +561,7 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
     if (a.kind === 'oauth') {
       const head = r.attempts.some((x) => x.accountId === a.id) || a.id === 'primary';
       const ageMs = head ? 4_000 : 120_000;
+      const regime = burnRegimeOf(keyIdsOf(KEYS, pool.id), a.id);
       for (const w of readingsOf(spec, a.id)) {
         const name = WINDOW_KEY[w.id];
         if (name === undefined || w.utilization === null) continue;
@@ -565,7 +569,7 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
           ageMs, at, burn: burn[name] ?? 0,
           // The 5-hour window's burn over the speed the account's holds realize, 1 with no entry in force.
           demand: name === 'five_hour' ? round5((burn[name] ?? 0) / (entry?.speed ?? 1)) : null,
-          end, source: head ? 'head' : 'poll',
+          end, regime, source: head ? 'head' : 'poll',
         });
       }
       // The engine writes a usage-based seat's spend window while a share is held, its source the reset's.
@@ -4116,7 +4120,7 @@ const WIDE_SCORE = WIDE_ROOM / WIDE_HOURS - WIDE_BURN.seven_day;
 
 /** A plan window of the wide decision's candidate, with its lead and its projection as the router reads them. */
 function wideWindowOf(name: keyof typeof WIDE_BURN, utilization: number, reset: number): RecordCandidate['windows'][string] {
-  return planWindowOf(name, { resetsAt: iso(reset), utilization }, { ageMs: WIDE_AT - WIDE_READ_AT, at: WIDE_AT, burn: WIDE_BURN[name], demand: name === 'five_hour' ? WIDE_BURN.five_hour : null, end: WIDE_END, source: 'predicted' });
+  return planWindowOf(name, { resetsAt: iso(reset), utilization }, { ageMs: WIDE_AT - WIDE_READ_AT, at: WIDE_AT, burn: WIDE_BURN[name], demand: name === 'five_hour' ? WIDE_BURN.five_hour : null, end: WIDE_END, regime: null, source: 'predicted' });
 }
 
 const WIDE_BOOKING = bookingOf(WIDE_ACCOUNT, { five_hour: 0.00145, seven_day: 0.00017 }, { five_hour: 0.01, seven_day: 0.0012 }, WIDE_AT + RESERVATION_MS, 1);

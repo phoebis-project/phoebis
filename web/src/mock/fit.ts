@@ -262,7 +262,9 @@ export function shownOf(runways: Runway[]): Runway | undefined {
 
 /**
  * The 5-hour window's projection under the slow-down: the utilization and the demand's rise to the window's horizon
- * moved back by the stretch threshold, and none where that instant does not lie ahead of `read.at`.
+ * moved back by the stretch threshold, and none where that instant does not lie ahead of `read.at`. The demand keeps its
+ * rate across an edge of the peak band. The story writes the stretch, the demand and the threshold by hand at one rate,
+ * and a projection that the band weighs would contradict them.
  */
 export function stretchProjectionOf(read: { at: number; demand: number; horizon: number; utilization: number }, thresholdMs: number): number | null {
   const until = read.horizon - thresholdMs;

@@ -4,13 +4,20 @@ import { FEATURE_WORD_VALUES } from '@/api/types';
 import { lookup } from '@/lib/counts';
 import { endOf, isPaidSource, readWindows, withholdsWindows } from '@/lib/quota';
 import { kindGroup } from '@/lib/selection';
-import { periodHoursOf, windowKeyId, windowLabelOf } from '@/lib/windows';
+import { WINDOW_KEY, periodHoursOf, windowKeyId, windowLabelOf } from '@/lib/windows';
+import { increaseOf } from './fit';
 import { leadOf } from './lead';
 import { RESET_BLOCKS, limitResetsWire } from './resets';
 import { createRng } from './rng';
 import { round } from './round';
-import { ACCOUNT_SAMPLE, QUOTA_SNAPSHOT_SAMPLE } from './samples';
+import { ACCOUNT_SAMPLE, QUOTA_SNAPSHOT_SAMPLE, regimeFor } from './samples';
 import { DAY, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, ago, ahead, clock, endOfMonth, iso } from './time';
+
+/**
+ * The regime of the CLI, whose pins alone burn primary and nightly in all. Their rows name it here, since this module
+ * loads ahead of the pins that `burnRegimeOf` reads.
+ */
+const CLI_REGIME = regimeFor('claude-code/cli');
 
 /** The windows the router projects, the 5-hour, the 7-day and the 7-day Fable window, as the route serves them. */
 const PROJECTED: readonly string[] = ['5h', '7d', '7d_fable'];
@@ -21,10 +28,11 @@ const PROJECTED: readonly string[] = ['5h', '7d', '7d_fable'];
  * hours out on a weekly one, five hours out on a window with no reset. A null burn is a window the router holds no
  * reading of, which projects nothing, and any other window, which the router does not project, carries none either. A
  * null share is a window the router holds no reading of too, so it carries no burn whatever its caller names, as the
- * route serves a ledger row with no share. The demand is the burn the sessions would reach unslowed, which equals the
- * burn on an account no slow-down holds.
+ * route serves a ledger row with no share. The peak band weighs the burn up to the horizon under `regime`, the one of
+ * the clients that burn the window, null for the base. The demand is the burn the sessions would reach unslowed, which
+ * equals the burn on an account no slow-down holds.
  */
-function win(id: WindowId, utilization: number | null, resetsInMs: number | null, observedAgoMs = 40_000, given: number | null = 0): RateLimitWindow {
+function win(id: WindowId, utilization: number | null, resetsInMs: number | null, observedAgoMs = 40_000, given: number | null = 0, regime: string | null = null): RateLimitWindow {
   const burn = PROJECTED.includes(id) && utilization !== null ? given : null;
   const reset = resetsInMs ?? 5 * HOUR;
   const horizonInMs = id === '5h' ? reset : Math.min(5 * HOUR, reset);
@@ -37,7 +45,7 @@ function win(id: WindowId, utilization: number | null, resetsInMs: number | null
     lead: null,
     observedAt: ago(observedAgoMs),
     periodHours: periodHoursOf(id),
-    projection: burn === null || utilization === null ? null : round(utilization + (burn * horizonInMs) / HOUR, 3),
+    projection: burn === null || utilization === null ? null : round(utilization + increaseOf([{ rate: burn, regime }], { at: NOW, horizon: NOW + horizonInMs, window: WINDOW_KEY[id]! }), 3),
     resetsAt: resetsInMs === null ? null : ahead(resetsInMs),
     utilization,
   };
@@ -195,7 +203,7 @@ const SEEDS = [
     // The poll's week for a model the family table has no row for: kept and shown under its key, read by no rule.
     // Its sessions burn the 5-hour window at the climb its heads read, 0.62 in the 2 h 46 min since the window opened,
     // so it projects past its wall at the reset.
-    windows: [win('5h', 0.62, 2 * HOUR + 14 * MINUTE, 40_000, 0.224), win('7d', 0.73, 3 * DAY + 5 * HOUR + 40 * MINUTE, 40_000, 0.006), win('seven_day_opus', 0.08, 3 * DAY + 5 * HOUR + 40 * MINUTE)],
+    windows: [win('5h', 0.62, 2 * HOUR + 14 * MINUTE, 40_000, 0.224, CLI_REGIME), win('7d', 0.73, 3 * DAY + 5 * HOUR + 40 * MINUTE, 40_000, 0.006, CLI_REGIME), win('seven_day_opus', 0.08, 3 * DAY + 5 * HOUR + 40 * MINUTE)],
     // Half its Fable week used, so all's Fable line holds the other half's share of the 7-day window, 0.25, two points
     // under the 7-day room. The story's readings in `requests.ts` climb to it. The week resets ahead of the 7-day
     // window, so Pace spreads its Fable room over fewer hours than secondary's untouched Fable week, and a Fable
@@ -288,7 +296,7 @@ const SEEDS = [
     status: 'ready',
     routingEnabled: true,
     // Past every pool's ceiling at its reset, 104%.
-    windows: [win('5h', 0.97, 3 * HOUR + 41 * MINUTE, 40_000, 0.019), win('7d', 0.35, 1 * DAY + 18 * HOUR + 12 * MINUTE)],
+    windows: [win('5h', 0.97, 3 * HOUR + 41 * MINUTE, 40_000, 0.019, CLI_REGIME), win('7d', 0.35, 1 * DAY + 18 * HOUR + 12 * MINUTE)],
     // The 7-day Fable window reads under all's ceiling, near enough for the morning's Fable session to project it past.
     fableWindow: win('7d_fable', 0.66, 1 * DAY + 18 * HOUR + 12 * MINUTE),
     // No polled row of the day carried the amounts, so the reading the heads wrote names its state alone.
