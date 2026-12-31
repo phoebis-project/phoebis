@@ -1575,7 +1575,7 @@ async fn build_app_bounded(
         storage_path: "test".into(),
         subscription_costs_path: None,
     });
-    let vault = Arc::new(PairingVault::new());
+    let vault = Arc::new(PairingVault::default());
     let pairing = Arc::new(PairingSessions::new());
     let sessions = Arc::new(
         Sessions::new(

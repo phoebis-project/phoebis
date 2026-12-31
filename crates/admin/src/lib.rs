@@ -259,6 +259,7 @@ pub struct FeaturesView {
 ///
 /// `PairingSessions` deliberately carries no credential, and a bundle nobody confirms must die with the
 /// process rather than reach the store, so the exchange lives here and nowhere else.
+#[derive(Default)]
 pub struct PairingVault {
     records: Mutex<HashMap<String, PairingRecord>>,
 }
@@ -315,19 +316,7 @@ struct Exchange {
     profile: ProfileResponse,
 }
 
-impl Default for PairingVault {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl PairingVault {
-    pub fn new() -> Self {
-        PairingVault {
-            records: Mutex::new(HashMap::new()),
-        }
-    }
-
     pub fn open(
         &self,
         session_id: &str,

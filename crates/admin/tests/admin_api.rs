@@ -6618,7 +6618,7 @@ async fn a_repeated_delete_of_an_ended_pairing_keeps_its_first_end() {
 
 #[test]
 fn a_record_discarded_twice_leaves_one_lifetime_after_its_first_discard() {
-    let vault = phoebis_admin::PairingVault::new();
+    let vault = phoebis_admin::PairingVault::default();
     vault.open(
         "pairing",
         "business",

@@ -26,13 +26,8 @@ pub fn week_start(hour: i64) -> i64 {
 /// on the lock rather than read again. An error caches nothing, so the next poll reads again. A route reads it from
 /// `i64::MIN`, which sits at or below the earliest hour the rollups can hold, so every row older than the week clears
 /// it.
+#[derive(Default)]
 pub struct OldPart<V>(tokio::sync::Mutex<Option<(OldKey, BTreeMap<String, V>)>>);
-
-impl<V> Default for OldPart<V> {
-    fn default() -> Self {
-        OldPart(tokio::sync::Mutex::new(None))
-    }
-}
 
 impl<V: Clone> OldPart<V> {
     pub async fn get<F>(

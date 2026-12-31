@@ -419,7 +419,7 @@ pub async fn run_until(
     // Captured here so the metrics listener reads the engine's agent counts on every scrape without depending
     // on the session engine's crate.
     let keepalive_gauge_source = keepalive.gauge_source();
-    let vault = Arc::new(PairingVault::new());
+    let vault = Arc::new(PairingVault::default());
     let pairing = Arc::new(PairingSessions::new());
     let sessions = Arc::new(
         Sessions::new(SESSION_IDLE, SESSION_ABSOLUTE, admin_secret, store.clone())
