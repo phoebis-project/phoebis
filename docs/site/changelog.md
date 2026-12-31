@@ -88,6 +88,12 @@ the first release, 0.1.0.
   another key, by an edit or behind a disconnect. The releases up to 0.5.6 give that turn the ids that the earlier
   account or the earlier key left. Behind the upgrade the memory gives neither to the first turn of each running session
   on each account, once, since a record that those releases saved does not say which account or key wrote it.
+- With a pool's `thinking_diagnostics` on, the token `thinking-binding-controls-2026-08-01` that the router adds to the
+  `anthropic-beta` line goes right ahead of `extended-cache-ttl-2025-04-11` ([The betas](relay.md#the-betas)), and the
+  token `cache-diagnosis-2026-04-07` that it adds under `cache_diagnostics` goes behind both, as in the first-party list
+  of the pinned Claude Code build. The releases up to 0.5.6 write the thinking-binding token behind an
+  `extended-cache-ttl-2025-04-11` that the client sent. They write the cache-diagnosis token ahead of the
+  thinking-binding one and of an `extended-cache-ttl-2025-04-11` that the router adds.
 
 ## 0.5.6
 

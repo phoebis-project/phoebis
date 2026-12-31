@@ -390,11 +390,14 @@ const TOOL_PROVENANCE_FOLLOWS: [&str; 7] = [
     "mid-conversation-tool-changes-2026-07-01",
 ];
 
-/// Splits `value`, drops every `drop` entry, adds each `inject` item whose `wire_name` the list still lacks
-/// (`tool-provenance-2026-10-26` behind the last token of `TOOL_PROVENANCE_FOLLOWS` that the list holds, where the
-/// first-party client writes it, and each other item at the end), then applies the OAuth claim (inserted for an OAuth
-/// account and stripped for an API key). Returns the merged line and exactly the items it added, so a client-sent beta
-/// of the same name is never reported as the relay's own.
+/// Splits `value`, drops every `drop` entry, adds each `inject` item whose `wire_name` the list still lacks, then
+/// applies the OAuth claim (inserted for an OAuth account and stripped for an API key). Returns the merged line and
+/// exactly the items it added, so a client-sent beta of the same name is never reported as the relay's own.
+///
+/// Two items take the seat that the first-party client gives them. `tool-provenance-2026-10-26` goes behind the last
+/// token of `TOOL_PROVENANCE_FOLLOWS` that the list holds. `thinking-binding-controls-2026-08-01` goes right ahead of
+/// `extended-cache-ttl-2025-04-11`, since a client's reduced list can end on that token already. Each other item goes
+/// to the end, and so does each of the two where the list holds no token to seat it by.
 fn betas(
     value: &str,
     kind: &CredentialKind,
@@ -424,6 +427,15 @@ fn betas(
                 entries.insert(at, name);
                 entries.join(",")
             }
+            Injected::ThinkingBindingBeta => {
+                let mut entries: Vec<&str> = list.split(',').collect();
+                let at = entries
+                    .iter()
+                    .position(|entry| entry.trim() == Injected::ExtendedTtlBeta.wire_name())
+                    .unwrap_or(entries.len());
+                entries.insert(at, name);
+                entries.join(",")
+            }
             _ => format!("{list},{name}"),
         };
         injected.push(*item);
@@ -446,6 +458,8 @@ fn betas(
 
 #[cfg(test)]
 mod tests {
+    use phoebis_profile::fixtures::{inference_head, FixtureKind};
+
     use super::*;
 
     fn head(pairs: &[(&str, &str)]) -> OriginalHead {
@@ -807,6 +821,37 @@ mod tests {
         let (line, injected) = betas("", &api_key(), &[Injected::ExtendedTtlBeta], &[]);
         assert_eq!(line, "extended-cache-ttl-2025-04-11");
         assert_eq!(injected, vec![Injected::ExtendedTtlBeta]);
+    }
+
+    fn captured_betas(kind: FixtureKind) -> &'static str {
+        std::str::from_utf8(inference_head(kind))
+            .unwrap()
+            .lines()
+            .find_map(|line| line.strip_prefix("anthropic-beta: "))
+            .expect("the captured head has a beta line")
+    }
+
+    #[test]
+    fn the_injected_tokens_end_the_reduced_list_as_the_first_party_head_ends() {
+        let (line, _) = betas(
+            captured_betas(FixtureKind::OauthNonFirstParty),
+            &oauth(),
+            &[
+                Injected::ThinkingBindingBeta,
+                Injected::ExtendedTtlBeta,
+                Injected::CacheDiagnosisBeta,
+            ],
+            &[],
+        );
+        let sent: Vec<&str> = line.split(',').collect();
+        let first_party: Vec<&str> = captured_betas(FixtureKind::OauthFirstParty)
+            .split(',')
+            .collect();
+        assert_eq!(
+            sent[sent.len() - 4..],
+            first_party[first_party.len() - 4..],
+            "{line}"
+        );
     }
 
     #[test]

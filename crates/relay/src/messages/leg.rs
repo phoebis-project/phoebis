@@ -249,14 +249,16 @@ impl LegBuild<'_> {
         {
             inject_betas.push(Injected::ToolProvenanceBeta);
         }
-        if admitted.diagnostics && !skip.contains(&Injected::CacheDiagnosisBeta) {
-            inject_betas.push(Injected::CacheDiagnosisBeta);
-        }
+        // The order of these three is the one the first-party client's list ends in (`inference_oauth_fp.http`), since
+        // the head builder adds them in turn.
         if admitted.thinking_diagnostics && !skip.contains(&Injected::ThinkingBindingBeta) {
             inject_betas.push(Injected::ThinkingBindingBeta);
         }
         if ttl == Some(CacheTtl::OneHour) {
             inject_betas.push(Injected::ExtendedTtlBeta);
+        }
+        if admitted.diagnostics && !skip.contains(&Injected::CacheDiagnosisBeta) {
+            inject_betas.push(Injected::CacheDiagnosisBeta);
         }
         Ok(LegBody {
             body: Bytes::from(edited),
@@ -367,7 +369,7 @@ fn pass_head(
             .is_some();
     // The builder keeps each token the caller sent apart from the betas it drops and the OAuth claim, so a
     // token it did not add is the caller's.
-    // The head builder appends the beta only where the caller's list lacks it, so the two sources never meet,
+    // The head builder adds the beta only where the caller's list lacks it, so the two sources never meet,
     // and a pass rebuilt after a strip of the beta asks for it no more and reads none.
     let thinking_diagnostics = source_of(
         lists(&head.headers, "anthropic-beta", |token| {
