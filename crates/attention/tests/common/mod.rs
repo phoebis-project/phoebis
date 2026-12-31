@@ -27,7 +27,7 @@ use phoebis_store::{
     MemberWrite, NewBundle, PoolRow, RefreshAttempt, RulesMode, Secret, StorageKey, Store,
     Strategy,
 };
-use phoebis_transport::control::{ControlClient, ResolveFuture, Resolver};
+use phoebis_transport::control::{resolving_to, ControlClient};
 use phoebis_transport::{connector_builder, trust_extra_ca, Plane};
 
 pub const NOW: i64 = 1_700_000_000_000;
@@ -330,12 +330,9 @@ pub fn usage_over(rig: &Rig, up: &FakeUpstream) -> Arc<UsageService> {
         )
         .unwrap();
     let profile = claude_code_2_1_352_linux_x64();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_: &str| Box::pin(async move { vec![addr] }) as ResolveFuture);
     let mut builder = connector_builder(profile, Plane::Control).unwrap();
     trust_extra_ca(&mut builder, up.ca_pem()).unwrap();
-    let control = Arc::new(ControlClient::new(builder.build(), resolver));
+    let control = Arc::new(ControlClient::new(builder.build(), resolving_to(up.addr())));
     let clock: Clock = {
         let c = rig.clock.clone();
         Arc::new(move || c.load(Ordering::SeqCst))

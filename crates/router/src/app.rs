@@ -28,7 +28,7 @@ use phoebis_session_engine::{
 };
 use phoebis_store::permissions::data_dir_of;
 use phoebis_store::{StorageKey, Store};
-use phoebis_transport::control::{ControlClient, ResolveFuture, Resolver};
+use phoebis_transport::control::{resolving_to, ControlClient, Resolver};
 use phoebis_transport::pool::Pool;
 use phoebis_transport::{connector_builder, trust_extra_ca, Plane};
 use tokio::task::JoinSet;
@@ -1209,7 +1209,7 @@ fn listener_drain() -> Duration {
 fn resolver_for(upstream: &UpstreamConfig) -> Resolver {
     if let Some(addr) = upstream.resolve_override {
         // Every host goes to the one address, which is how a lab upstream stands in for the real one.
-        return Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
+        return resolving_to(addr);
     }
     // The control plane and the relay ask for a name once per new connection rather than per request. The
     // port travels with the authority the caller passes in; a bare host defaults to 443.

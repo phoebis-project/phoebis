@@ -7,7 +7,7 @@ use phoebis_profile::{
 use phoebis_transport::request::RawRequest;
 use phoebis_transport::{
     connector_builder,
-    control::{ControlClient, ResolveFuture, Resolver, StreamFailure},
+    control::{resolving_to, ControlClient, ResolveFuture, Resolver, StreamFailure},
     Plane, TransportError,
 };
 use std::{future::Future, net::SocketAddr, sync::Arc, time::Duration};
@@ -40,10 +40,7 @@ async fn control_requests_reach_the_upstream_byte_identical() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(up.addr()));
 
     let raw = control_head(ControlFixture::Token);
     let head_len = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
@@ -118,11 +115,9 @@ async fn a_request_that_never_leaves_reports_an_unreachable_upstream() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let closed = listener.local_addr().unwrap();
     drop(listener);
-    let refused: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![closed] }) as ResolveFuture);
     let client = ControlClient::new(
         connector_builder(profile, Plane::Control).unwrap().build(),
-        refused,
+        resolving_to(closed),
     );
     let error = client
         .send(
@@ -148,10 +143,7 @@ async fn a_timeout_after_the_body_was_handed_over_is_not_unreachable() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(up.addr()));
     let sending = tokio::spawn(async move {
         client
             .send(
@@ -193,10 +185,7 @@ async fn a_zstd_bomb_response_is_refused_at_the_control_bound() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(up.addr()));
     let error = client
         .send(
             token_request(),
@@ -227,10 +216,7 @@ async fn a_streamed_answer_past_the_buffered_bound_arrives_whole() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(up.addr()));
     let req = RawRequest {
         method: "GET",
         target: "/api/frame/artifacts".into(),
@@ -281,10 +267,7 @@ async fn a_peer_that_closes_before_the_answer_head_is_named_a_cut() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(up.addr()));
     let error = client
         .send_streaming(
             frame_request(),
@@ -314,10 +297,7 @@ async fn bytes_that_are_no_answer_head_are_named_unreadable() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(up.addr()));
     let error = client
         .send_streaming(
             frame_request(),
@@ -385,9 +365,7 @@ async fn a_peer_that_resets_before_the_answer_head_is_named_a_cut() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, &ca_pem).unwrap();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(addr));
     let error = client
         .send_streaming(
             frame_request(),
@@ -414,9 +392,7 @@ async fn a_peer_that_closes_inside_the_answer_head_is_named_a_cut() {
     let profile = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(profile, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, &ca_pem).unwrap();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolving_to(addr));
     let error = client
         .send_streaming(
             frame_request(),

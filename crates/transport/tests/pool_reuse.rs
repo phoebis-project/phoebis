@@ -1,19 +1,14 @@
 use boring::ssl::SslConnector;
 use fake_upstream::{wait_for, FakeUpstream};
 use phoebis_profile::claude_code_2_1_352_linux_x64;
-use phoebis_transport::control::{ResolveFuture, Resolver};
+use phoebis_transport::control::{resolving_to, ResolveFuture, Resolver};
 use phoebis_transport::pool::{Pool, PoolKey};
 use phoebis_transport::{connector_builder, trust_extra_ca, Plane};
-use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
 const HOST: &str = "api.anthropic.com";
-
-fn resolving_to(addr: SocketAddr) -> Resolver {
-    Arc::new(move |_: &str| Box::pin(async move { vec![addr] }) as ResolveFuture)
-}
 
 fn connector(up: &FakeUpstream) -> SslConnector {
     let profile = claude_code_2_1_352_linux_x64();

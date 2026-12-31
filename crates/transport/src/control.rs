@@ -24,6 +24,11 @@ pub type Resolver = Arc<dyn Fn(&str) -> ResolveFuture + Send + Sync>;
 /// address.
 pub type ResolveFuture = Pin<Box<dyn Future<Output = Vec<SocketAddr>> + Send>>;
 
+/// A resolver that answers `addr` for every name.
+pub fn resolving_to(addr: SocketAddr) -> Resolver {
+    Arc::new(move |_| Box::pin(async move { vec![addr] }))
+}
+
 /// Bounds an answer to the buffered `send`, which carries the router's own calls. Their answers are small JSON
 /// payloads, so anything past this is a malformed or malicious upstream rather than a legitimate response.
 pub const MAX_BODY: usize = 4 * 1024 * 1024;

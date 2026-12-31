@@ -15,7 +15,7 @@ use phoebis_store::{
 };
 use phoebis_transport::{
     connector_builder,
-    control::{ControlClient, ResolveFuture, Resolver},
+    control::{resolving_to, ControlClient, ResolveFuture, Resolver},
     request::{write_request, RawRequest},
     Plane,
 };
@@ -149,10 +149,7 @@ fn manager_over(store: Arc<Store>, up: &FakeUpstream, now: Arc<AtomicI64>) -> Cr
     let p = claude_code_2_1_352_linux_x64();
     let mut b = connector_builder(p, Plane::Control).unwrap();
     phoebis_transport::trust_extra_ca(&mut b, up.ca_pem()).unwrap();
-    let addr = up.addr();
-    let resolver: Resolver =
-        Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let control = Arc::new(ControlClient::new(b.build(), resolver));
+    let control = Arc::new(ControlClient::new(b.build(), resolving_to(up.addr())));
     let clock: phoebis_oauth::Clock = Arc::new(move || now.load(Ordering::SeqCst));
     CredentialManager::new(store, control, p, clock)
 }
