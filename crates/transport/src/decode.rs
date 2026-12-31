@@ -1,4 +1,4 @@
-//! Content-Encoding decoders behind a uniform trait, selected from the response head.
+//! Content-Encoding decoders behind one type, selected from the response head.
 
 use std::io::{self, Write};
 
@@ -124,13 +124,35 @@ impl BoundedSink {
 /// Callers must concatenate every `feed_bounded` result with the final `finish_bounded` result to recover the
 /// full output: `finish_bounded` returns only whatever tail is still buffered internally. `budget` bounds the
 /// output of the one call; a caller accumulating across calls passes what is left of its own bound.
-pub trait Decoder: Send {
-    fn feed_bounded(&mut self, input: &[u8], budget: usize) -> Result<Vec<u8>, TransportError>;
-    fn finish_bounded(&mut self, budget: usize) -> Result<Vec<u8>, TransportError>;
+///
+/// Holds `None` once `finish_bounded` ended the stream, so a later call is refused rather than written to a finished
+/// writer.
+pub struct Decoder(Option<SinkDecoder<BoundedSink>>);
+
+pub fn decoder(e: Encoding) -> Decoder {
+    Decoder(Some(decoder_into(e, BoundedSink::default())))
+}
+
+impl Decoder {
+    pub fn feed_bounded(&mut self, input: &[u8], budget: usize) -> Result<Vec<u8>, TransportError> {
+        let d = self.0.as_mut().ok_or_else(already_finished)?;
+        d.sink().prepare(budget);
+        let wrote = d.push(input);
+        d.sink().collect(budget, wrote)
+    }
+
+    pub fn finish_bounded(&mut self, budget: usize) -> Result<Vec<u8>, TransportError> {
+        let d = self.0.as_mut().ok_or_else(already_finished)?;
+        d.sink().prepare(budget);
+        let wrote = d.end();
+        let out = d.sink().collect(budget, wrote)?;
+        self.0 = None;
+        Ok(out)
+    }
 
     /// Decodes `input` onto the end of `out`, under what is left of `bound` once `out` is counted. A refusal names
     /// `bound` itself and leaves `out` as it was.
-    fn feed_into(
+    pub fn feed_into(
         &mut self,
         out: &mut Vec<u8>,
         input: &[u8],
@@ -144,7 +166,7 @@ pub trait Decoder: Send {
     }
 
     /// The finish under the accounting of `feed_into`.
-    fn finish_into(&mut self, out: &mut Vec<u8>, bound: usize) -> Result<(), TransportError> {
+    pub fn finish_into(&mut self, out: &mut Vec<u8>, bound: usize) -> Result<(), TransportError> {
         let tail = self
             .finish_bounded(bound - out.len())
             .map_err(|e| at_bound(e, bound))?;
@@ -154,7 +176,9 @@ pub trait Decoder: Send {
 
     /// The most the sink held at once, for the tests that check the bound held while decoding.
     #[cfg(test)]
-    fn retained(&mut self) -> usize;
+    fn retained(&mut self) -> usize {
+        self.0.as_mut().map_or(0, |d| d.sink().high_water)
+    }
 }
 
 /// The sink of a bounded decode reports the room left in the call it refused, and the caller's own bound is the
@@ -166,64 +190,8 @@ fn at_bound(error: TransportError, bound: usize) -> TransportError {
     }
 }
 
-pub fn decoder(e: Encoding) -> Box<dyn Decoder> {
-    match e {
-        Encoding::Identity => Box::new(Identity),
-        coding => Box::new(Streaming(Some(decoder_into(
-            coding,
-            BoundedSink::default(),
-        )))),
-    }
-}
-
-struct Identity;
-
-impl Decoder for Identity {
-    fn feed_bounded(&mut self, input: &[u8], budget: usize) -> Result<Vec<u8>, TransportError> {
-        if input.len() > budget {
-            return Err(TransportError::TooLarge(budget));
-        }
-        Ok(input.to_vec())
-    }
-
-    fn finish_bounded(&mut self, _budget: usize) -> Result<Vec<u8>, TransportError> {
-        Ok(Vec::new())
-    }
-
-    #[cfg(test)]
-    fn retained(&mut self) -> usize {
-        0
-    }
-}
-
 fn already_finished() -> TransportError {
     TransportError::Response("decoder used after finish".into())
-}
-
-/// `None` once `finish_bounded` ended the stream, so a later call is refused rather than written to a finished writer.
-struct Streaming(Option<SinkDecoder<BoundedSink>>);
-
-impl Decoder for Streaming {
-    fn feed_bounded(&mut self, input: &[u8], budget: usize) -> Result<Vec<u8>, TransportError> {
-        let d = self.0.as_mut().ok_or_else(already_finished)?;
-        d.sink().prepare(budget);
-        let wrote = d.push(input);
-        d.sink().collect(budget, wrote)
-    }
-
-    fn finish_bounded(&mut self, budget: usize) -> Result<Vec<u8>, TransportError> {
-        let d = self.0.as_mut().ok_or_else(already_finished)?;
-        d.sink().prepare(budget);
-        let wrote = d.end();
-        let out = d.sink().collect(budget, wrote)?;
-        self.0 = None;
-        Ok(out)
-    }
-
-    #[cfg(test)]
-    fn retained(&mut self) -> usize {
-        self.0.as_mut().map_or(0, |d| d.sink().high_water)
-    }
 }
 
 /// A decoder of one coding that writes into a sink of the caller's, in the output blocks its library produces. It
@@ -437,7 +405,7 @@ mod tests {
     }
 
     /// Feeds compressed bytes through `decoder(e)` in small pieces, exercising the concatenation contract the
-    /// `Decoder` trait documents: every `feed_bounded` result plus the final `finish_bounded` result must equal
+    /// `Decoder` documents: every `feed_bounded` result plus the final `finish_bounded` result must equal
     /// the input.
     fn round_trip(e: Encoding, compressed: &[u8]) -> Vec<u8> {
         let mut d = decoder(e);
@@ -580,7 +548,7 @@ mod tests {
             .write_all(&gzip(&vec![0u8; (8 << 20) + 5_000]))
             .unwrap();
         *inner.get_mut() = BoundedSink::default();
-        let mut d = Streaming(Some(SinkDecoder(Sinking::Gzip(inner))));
+        let mut d = Decoder(Some(SinkDecoder(Sinking::Gzip(inner))));
         let error = d.finish_bounded(1024).unwrap_err();
         assert!(matches!(error, TransportError::TooLarge(1024)), "{error}");
         assert!(d.retained() <= 1024, "{}", d.retained());

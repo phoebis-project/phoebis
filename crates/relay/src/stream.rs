@@ -822,7 +822,7 @@ pub(crate) struct Relayed {
     pub cancel: CancellationToken,
     /// The pool a cleanly ended body hands its connection back to, `None` where the connection closes with the body.
     pub checkin: Option<Checkin>,
-    pub decoder: Option<Box<dyn Decoder>>,
+    pub decoder: Option<Decoder>,
     /// The response's in-flight counts, released when this body ends.
     pub guards: Guards,
     pub idle_timeout: Duration,
@@ -1111,10 +1111,7 @@ pub(crate) async fn drain_bounded<C: AsyncRead + Unpin>(
     }
 }
 
-fn decode_piece(
-    decoder: Option<&mut Box<dyn Decoder>>,
-    raw: Bytes,
-) -> Result<Bytes, TransportError> {
+fn decode_piece(decoder: Option<&mut Decoder>, raw: Bytes) -> Result<Bytes, TransportError> {
     match decoder {
         None => Ok(raw),
         Some(decoder) => decoder

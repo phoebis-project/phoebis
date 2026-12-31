@@ -390,7 +390,7 @@ impl Relay {
     }
 
     /// A decoder for the relay's own read of a response body, the hold's inspection copy.
-    fn copy_decoder(&self, coding: Encoding) -> Box<dyn Decoder> {
+    fn copy_decoder(&self, coding: Encoding) -> Decoder {
         #[cfg(feature = "debug-hooks")]
         self.decoders_built.fetch_add(1, Ordering::Relaxed);
         decoder(coding)

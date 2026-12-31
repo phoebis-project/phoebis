@@ -27,7 +27,7 @@ pub enum Commit {
 
 /// The decoded view of a held stream.
 pub struct Inspect {
-    pub decoder: Option<Box<dyn Decoder>>,
+    pub decoder: Option<Decoder>,
     pub parser: SseParser,
     /// What the hold read, which the committed stream's forward takes over with the parser and the text rather than
     /// parsing the held bytes a second time. `None` once the copy stopped following the stream (a piece that did not
@@ -45,7 +45,7 @@ pub struct HeldRead {
 }
 
 impl Inspect {
-    pub fn new(decoder: Option<Box<dyn Decoder>>) -> Inspect {
+    pub fn new(decoder: Option<Decoder>) -> Inspect {
         Inspect {
             decoder,
             parser: SseParser::new(INSPECT_BUFFER),
