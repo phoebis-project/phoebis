@@ -253,6 +253,11 @@ test('a search finds a request by the account that it failed over from', async (
   assert.ok((await listed({ search: 'primary' })).includes(failedOver.id));
 });
 
+test('a search finds no request whose key and model hold the term between them', async () => {
+  assert.ok(unprobed.some((r) => r.keyId === 'desktop' && r.model.startsWith('claude')), 'the story holds a Claude request of the key desktop');
+  assert.deepEqual(await listed({ search: 'desktop claude' }), []);
+});
+
 test("the mock answers an agent id with the agent's rows on both logs, an event naming no agent left out", async () => {
   const mains = unprobed.filter((r) => r.agentId === 'main');
   narrowed(mains, 'of the main agent');
