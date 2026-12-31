@@ -1225,8 +1225,8 @@ async fn the_shutdown_quiesces_drains_saves_and_then_clears() {
 }
 
 #[tokio::test]
-async fn a_request_that_completes_during_shutdown_is_refused_and_counted_and_the_save_holds_the_quiesced_state(
-) {
+async fn a_request_that_completes_during_shutdown_is_refused_and_the_save_holds_the_quiesced_state()
+{
     let mut r = rig(on_disk()).await;
     r.observe("main").await;
     r.engine.observe(r.observed("late", "main", BODY));
@@ -1253,11 +1253,6 @@ async fn a_request_that_completes_during_shutdown_is_refused_and_counted_and_the
     r.engine.close();
 
     assert_eq!(
-        r.engine.stats().late_updates,
-        2,
-        "the selection and the completion are both refused and counted"
-    );
-    assert_eq!(
         saved_agents(&r),
         agents,
         "the saved agent is the quiesced one: the selection moved no account, and the completion armed nothing and \
@@ -1268,11 +1263,10 @@ async fn a_request_that_completes_during_shutdown_is_refused_and_counted_and_the
         "awaiting_cache_evidence"
     );
     assert_eq!(r.event(heartbeat()).await.unwrap_err().code, "quiesced");
-    assert_eq!(r.engine.stats().late_updates, 3);
 }
 
 #[tokio::test]
-async fn a_head_and_a_chunk_that_land_during_shutdown_are_refused_and_counted_and_the_save_holds_the_quiesced_state(
+async fn a_head_and_a_chunk_that_land_during_shutdown_are_refused_and_the_save_holds_the_quiesced_state(
 ) {
     let r = rig(RigSpec::default()).await;
     r.engine.observe(r.observed("late", "main", BODY));
@@ -1311,11 +1305,6 @@ async fn a_head_and_a_chunk_that_land_during_shutdown_are_refused_and_counted_an
     r.engine.flush_persisted().await;
     r.engine.close();
 
-    assert_eq!(
-        r.engine.stats().late_updates,
-        2,
-        "the head and the chunk are both refused and counted"
-    );
     let current = saved_field(&r, "session", "main", "current");
     assert_eq!(
         (
@@ -1335,7 +1324,7 @@ async fn a_head_and_a_chunk_that_land_during_shutdown_are_refused_and_counted_an
 }
 
 #[tokio::test]
-async fn a_compaction_that_completes_during_shutdown_is_refused_and_counted_and_the_save_holds_the_armed_recipe(
+async fn a_compaction_that_completes_during_shutdown_is_refused_and_the_save_holds_the_armed_recipe(
 ) {
     let mut r = rig(RigSpec::default()).await;
     let turn = r.observe("main").await;
@@ -1355,11 +1344,6 @@ async fn a_compaction_that_completes_during_shutdown_is_refused_and_counted_and_
     r.engine.flush_persisted().await;
     r.engine.close();
 
-    assert_eq!(
-        r.engine.stats().late_updates,
-        1,
-        "the compaction's completion is refused and counted"
-    );
     assert_eq!(
         (
             saved_field(&r, "session", "main", "current")["id"].clone(),

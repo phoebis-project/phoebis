@@ -86,9 +86,6 @@ pub struct EngineParts {
 
 #[derive(Debug)]
 pub struct EngineStats {
-    /// The request events (a selection, a head, a chunk, a completion, a new request) and the reports refused because
-    /// they arrived after the shutdown's quiesce, so the state the last save holds is the state at the quiesce.
-    pub late_updates: u64,
     pub sessions: SessionCounts,
     pub warming: WarmingCounts,
 }
@@ -105,8 +102,6 @@ pub(crate) struct Inner {
     pub revision: u64,
     /// Whether the last save failed, so a failing registry is logged once per streak rather than every flush.
     pub persist_failing: bool,
-    /// The request events and reports refused after the quiesce.
-    pub late_updates: u64,
 }
 
 pub struct Engine {
@@ -245,7 +240,6 @@ impl Engine {
     pub fn stats(&self) -> EngineStats {
         let inner = self.lock();
         EngineStats {
-            late_updates: inner.late_updates,
             sessions: inner.sessions.counts(),
             warming: inner.warming.counts(),
         }
@@ -331,7 +325,6 @@ impl Inner {
             dirty: Dirty::default(),
             revision: 0,
             persist_failing: false,
-            late_updates: 0,
         }
     }
 
@@ -658,10 +651,6 @@ impl Engine {
         let mut inner = self.lock();
         let inner = &mut *inner;
         if inner.closed {
-            // A request on a session the engine holds is one the last save can no longer carry.
-            if inner.sessions.entries.contains_key(&key) {
-                inner.late_updates += 1;
-            }
             return;
         }
         inner.sweep(now);
@@ -884,30 +873,20 @@ enum Followed {
 }
 
 impl Inner {
-    /// Whether the engine is closed, counting the event that meets it as a late update.
-    fn quiesced(&mut self) -> bool {
-        if self.closed {
-            self.late_updates += 1;
-        }
-        self.closed
-    }
-
     /// Where a request event on `request_id` goes: the compaction open under it, read ahead of the agent's observation
     /// so the observation's paths never see a compaction, else the agent following it. `None` for a request neither
     /// follows and for any once the engine is closed. After the quiesce the last save holds each agent as it stood
-    /// then, so a later event is refused and counted: a completion earns no credit and arms nothing, and the relay has
-    /// answered the client either way.
-    fn route(&mut self, request_id: &str) -> Option<Followed> {
-        let followed = if self.warming.compaction_open(request_id) {
-            Followed::Compaction
-        } else {
-            let (key, agent_id) = self.warming.follower(request_id)?;
-            Followed::Agent(key, agent_id)
-        };
-        if self.quiesced() {
+    /// then, so a later event is refused: a completion earns no credit and arms nothing, and the relay has answered the
+    /// client either way.
+    fn route(&self, request_id: &str) -> Option<Followed> {
+        if self.closed {
             return None;
         }
-        Some(followed)
+        if self.warming.compaction_open(request_id) {
+            return Some(Followed::Compaction);
+        }
+        let (key, agent_id) = self.warming.follower(request_id)?;
+        Some(Followed::Agent(key, agent_id))
     }
 
     /// A warming call with the changes it leaves applied. The session state goes over shared, since no function of the

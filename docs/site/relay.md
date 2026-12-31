@@ -649,7 +649,7 @@ silent, so the mod can take it over, and `stale_request_generation` and `agent_r
 | `event_too_large` | 413 | The body exceeds 16 KiB |
 | `agent_limit` | 429 | The engine's agent cap is reached, on an `agent_start` or on a `session_start` that would add main, or the key holds as many agents in sessions that have taken no slot as that cap allows |
 | `session_limit` | 429 | On a `session_start`: the engine's session cap is reached, counting the sessions that hold a slot, or the key holds as many sessions with no slot as that cap allows and none of them has ended |
-| `quiesced` | 503 | The engine is closing, so a late report is counted and not applied |
+| `quiesced` | 503 | The engine is closing, so a late report is not applied |
 
 The mod sends one request at a time. Reports queue in order, and the next goes out when the answer to the one in flight
 lands. A heartbeat and each other lifecycle report that may go out, which is each report but a `session_facts` or an

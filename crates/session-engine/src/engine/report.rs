@@ -45,7 +45,6 @@ impl Engine {
         let acked = {
             let mut inner = self.lock();
             if inner.closed {
-                inner.late_updates += 1;
                 return Err(err("quiesced", 503));
             }
             inner.sweep(now);
