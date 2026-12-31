@@ -4462,6 +4462,335 @@ async fn a_startup_poll_the_endpoint_refuses_routes_the_first_request_from_the_p
     up.shutdown().await;
 }
 
+/// The fake's 200 with `body`.
+fn answering(body: &[u8]) -> Respond {
+    Respond::Json {
+        status: 200,
+        headers: vec![],
+        body: body.to_vec(),
+    }
+}
+
+/// How many requests the fake read whose line starts with `line`.
+fn sent(up: &FakeUpstream, line: &str) -> usize {
+    up.requests()
+        .iter()
+        .filter(|request| request.line.starts_with(line))
+        .count()
+}
+
+/// A directory with the storage key, the fake's CA and a registry that holds the seeded account `a`.
+fn seeded_dir(up: &FakeUpstream) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let key_path = dir.path().join("storage.key");
+    std::fs::write(
+        &key_path,
+        "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("ca.pem"), up.ca_pem()).unwrap();
+    seed_oauth_account(&dir.path().join("phoebis.sqlite"), &key_path);
+    dir
+}
+
+/// The registry of a `seeded_dir`, an error while a run holds its lock.
+fn registry_in(dir: &std::path::Path) -> Result<phoebis_store::Store, phoebis_store::StoreError> {
+    let key = phoebis_store::StorageKey::from_file(&dir.join("storage.key")).unwrap();
+    phoebis_store::Store::open(&dir.join("phoebis.sqlite"), &key, wall())
+}
+
+/// A run over a `seeded_dir`, which ends on `stop`.
+struct Running {
+    admin_port: u16,
+    proxy_port: u16,
+    run: tokio::task::JoinHandle<anyhow::Result<()>>,
+    stop: tokio::sync::oneshot::Sender<()>,
+}
+
+impl Running {
+    fn start(dir: &std::path::Path, up: &FakeUpstream, startup_fetch_seconds: u32) -> Running {
+        let (admin_port, proxy_port, metrics_port) = (free_port(), free_port(), free_port());
+        let cfg_path = dir.join("config.yaml");
+        std::fs::write(
+            &cfg_path,
+            format!(
+                "admin:\n  listen: 127.0.0.1:{admin_port}\n  secret_env: TEST_RUNNING_ADMIN\n\
+                 proxy:\n  listen: 127.0.0.1:{proxy_port}\n\
+                 routing:\n  startup_fetch_seconds: {startup_fetch_seconds}\n\
+                 stats:\n  ledger_path: {ledger}\n  metrics_listen: 127.0.0.1:{metrics_port}\n\
+                 storage:\n  encryption_key_file: {key}\n  path: {db}\n\
+                 upstream:\n  resolve_override: {addr}\n  extra_ca_pem: {ca}\n",
+                ledger = dir.join("ledger.sqlite").display(),
+                key = dir.join("storage.key").display(),
+                db = dir.join("phoebis.sqlite").display(),
+                addr = up.addr(),
+                ca = dir.join("ca.pem").display(),
+            ),
+        )
+        .unwrap();
+        let config = {
+            let _env = ENV.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            std::env::set_var("TEST_RUNNING_ADMIN", "admin-secret-001");
+            phoebis_router::config::load_unresolved(&cfg_path).unwrap()
+        };
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let run = tokio::spawn(common::run(config, async {
+            let _ = stopped.await;
+        }));
+        Running {
+            admin_port,
+            proxy_port,
+            run,
+            stop,
+        }
+    }
+
+    fn admin(&self, path: &str) -> String {
+        format!("http://127.0.0.1:{}/admin{path}", self.admin_port)
+    }
+
+    /// A client with an admin session, which the admin listener opens only once the start has ended.
+    async fn logged_in(&self) -> reqwest::Client {
+        let client = reqwest::Client::builder()
+            .cookie_store(true)
+            .build()
+            .unwrap();
+        logged_in(&client, &self.admin("/session")).await;
+        client
+    }
+}
+
+/// How long a case watches a stop that has to wait for a held answer. A stop with nothing to wait for ends well inside
+/// it. Such a case holds the write side of `SHUTDOWN_FIGURES` until its start has read both figures, so no other case's
+/// short budget cuts the wait.
+const STOP_WAITS: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// The start reads each account's profile once itself, so only the poll's scheduler can answer a window that began
+/// again ahead of its reset with a second read.
+#[tokio::test]
+async fn a_window_restart_reads_the_profile_a_second_time() {
+    const PROFILE_READ: &str = "GET /api/oauth/profile";
+    let now = jiff::Timestamp::now().as_second();
+    let first_reset = jiff::Timestamp::from_second(now + 3_600).unwrap();
+    let up = FakeUpstream::start(vec![
+        Rule {
+            path_prefix: "/v1/messages".into(),
+            respond: Respond::Json {
+                status: 200,
+                headers: vec![
+                    (
+                        "anthropic-ratelimit-unified-5h-utilization".into(),
+                        "0.05".into(),
+                    ),
+                    (
+                        "anthropic-ratelimit-unified-5h-reset".into(),
+                        (now + 18_000).to_string(),
+                    ),
+                ],
+                body: br#"{"id":"msg_1","type":"message","model":"claude-opus-5","usage":{"input_tokens":1000,"output_tokens":100}}"#.to_vec(),
+            },
+        },
+        Rule {
+            path_prefix: "/api/oauth/profile".into(),
+            respond: answering(control_response(ControlFixture::Profile)),
+        },
+        Rule {
+            path_prefix: "/api/oauth/usage".into(),
+            respond: answering(
+                serde_json::json!({
+                    "five_hour": { "utilization": 40.0, "resets_at": first_reset.to_string() },
+                })
+                .to_string()
+                .as_bytes(),
+            ),
+        },
+    ])
+    .await;
+    let dir = seeded_dir(&up);
+    let router = Running::start(dir.path(), &up, 30);
+    let client = router.logged_in().await;
+    assert_eq!(
+        client
+            .post(router.admin("/pools"))
+            .json(&serde_json::json!({ "id": "main", "label": "Main", "strategy": "priority", "members": [{ "account_id": "a", "priority": 0 }] }))
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        201
+    );
+    let key: serde_json::Value = client
+        .post(router.admin("/keys"))
+        .json(&serde_json::json!({ "id": "desktop", "label": "Desktop", "pool_id": "main" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    fake_upstream::wait_for(SETTLE, || (sent(&up, PROFILE_READ) == 1).then_some(())).await;
+    let answered = opus_request(
+        &client,
+        router.proxy_port,
+        key["secret"].as_str().unwrap(),
+        "restart-e2e",
+    )
+    .send()
+    .await
+    .unwrap();
+    assert_eq!(answered.status(), 200);
+    fake_upstream::wait_for(SETTLE, || (sent(&up, PROFILE_READ) == 2).then_some(())).await;
+    let _ = router.stop.send(());
+    router.run.await.unwrap().unwrap();
+    up.shutdown().await;
+}
+
+/// A refresh that a stop cuts leaves its attempt in flight, and the next start then marks the account for pairing
+/// again. The account is disabled, since the catalog fill of an enabled one waits for the same refresh and the stop
+/// waits for that fill.
+#[tokio::test]
+async fn a_stop_waits_for_a_token_refresh_in_flight() {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/v1/oauth/token".into(),
+        respond: Respond::Gated(Box::new(answering(control_response(ControlFixture::Token)))),
+    }])
+    .await;
+    let dir = seeded_dir(&up);
+    let stored = {
+        let registry = registry_in(dir.path()).unwrap();
+        registry.set_enabled("a", false, "test").unwrap();
+        let now = jiff::Timestamp::now().as_millisecond();
+        let expiring = phoebis_store::NewBundle {
+            access_token: phoebis_store::Secret::new("sk-ant-oat01-expiring"),
+            refresh_token: Some(phoebis_store::Secret::new("sk-ant-ort01-expiring")),
+            issued_at: now - 3_600_000,
+            // Inside the five minutes ahead of the expiry in which a read refreshes the token first.
+            expires_at: now + 60_000,
+            refresh_expires_at: None,
+            scopes: "user:inference".into(),
+        };
+        registry
+            .commit_credentials("a", 1, 1, Some(1), None, &expiring)
+            .unwrap()
+            .generation
+    };
+    let figures = SHUTDOWN_FIGURES.write().await;
+    // The held refresh keeps the start's own poll waiting to this bound.
+    let router = Running::start(dir.path(), &up, 1);
+    fake_upstream::wait_for(SETTLE, || {
+        (sent(&up, "POST /v1/oauth/token") == 1).then_some(())
+    })
+    .await;
+    router.logged_in().await;
+    drop(figures);
+    let _ = router.stop.send(());
+    fake_upstream::stays_for(STOP_WAITS, || !router.run.is_finished()).await;
+    up.release();
+    router.run.await.unwrap().unwrap();
+    // The poll that waited for the token holds the registry until its aborted task is dropped.
+    let registry = fake_upstream::wait_for(SETTLE, || registry_in(dir.path()).ok()).await;
+    assert_eq!(
+        (
+            registry.credentials("a").unwrap().unwrap().generation,
+            registry.pending_refresh_attempts().unwrap().len(),
+        ),
+        (stored + 1, 0),
+        "the rotated token is stored and its attempt is settled"
+    );
+    up.shutdown().await;
+}
+
+/// A claim cannot be taken back, so its answer reaches the ledger even where nobody waits for it. The client leaves
+/// ahead of the stop, since the listeners' drain waits for one that stays.
+#[tokio::test]
+async fn a_stop_waits_for_a_limit_reset_claim_whose_client_left() {
+    let up = FakeUpstream::start(vec![Rule {
+        path_prefix: "/api/organizations/".into(),
+        respond: Respond::Gated(Box::new(answering(br#"{"result":"reset"}"#))),
+    }])
+    .await;
+    let dir = seeded_dir(&up);
+    {
+        let registry = registry_in(dir.path()).unwrap();
+        let now = jiff::Timestamp::now().as_millisecond();
+        // The claim's path names the account's organization.
+        registry
+            .set_identity(
+                "a",
+                &phoebis_store::Identity {
+                    account_uuid: "00000000-0000-4000-8000-000000000001".into(),
+                    email: "a@example.invalid".into(),
+                    organization_uuid: Some("00000000-0000-4000-8000-0000000000aa".into()),
+                },
+            )
+            .unwrap();
+        let usable = phoebis_oauth::LimitResets {
+            cooldown_until: None,
+            eligible: true,
+            grants: vec![phoebis_oauth::Grant {
+                blocking: vec![],
+                clears: vec!["five_hour".into()],
+                ends_at: now + 86_400_000,
+                gives_back_weekly: false,
+                id: "rg-a-1".into(),
+                kind: "session".into(),
+                label: "Launch reset".into(),
+                paused: false,
+                resets_left: 1,
+                resets_total: 1,
+                starts_at: now - 86_400_000,
+                unavailable_reason: None,
+                usable_now: true,
+            }],
+            ineligible_reason: None,
+        };
+        assert!(registry
+            .set_limit_resets(
+                "a",
+                1,
+                1,
+                0,
+                Some(&serde_json::to_string(&usable).unwrap()),
+                now,
+            )
+            .unwrap());
+    }
+    let figures = SHUTDOWN_FIGURES.write().await;
+    let router = Running::start(dir.path(), &up, 30);
+    let client = router.logged_in().await;
+    drop(figures);
+    let caller = tokio::spawn(
+        client
+            .post(router.admin("/accounts/a/limit-resets/rg-a-1/use"))
+            .send(),
+    );
+    fake_upstream::wait_for(SETTLE, || {
+        (sent(&up, "POST /api/organizations/") == 1).then_some(())
+    })
+    .await;
+    caller.abort();
+    assert!(
+        caller.await.unwrap_err().is_cancelled(),
+        "the client left while the fake held the claim"
+    );
+    let _ = router.stop.send(());
+    fake_upstream::stays_for(STOP_WAITS, || !router.run.is_finished()).await;
+    up.release();
+    router.run.await.unwrap().unwrap();
+    let ledger = phoebis_ledger::LedgerDb::open(&dir.path().join("ledger.sqlite")).unwrap();
+    let uses = ledger
+        .read_blocking(phoebis_ledger::limit_reset_uses)
+        .unwrap();
+    assert_eq!(
+        uses.iter()
+            .map(|used| (used.account_id.as_str(), used.grant_id.as_str()))
+            .collect::<Vec<_>>(),
+        vec![("a", "rg-a-1")],
+        "the claim that the stop waited for left its event"
+    );
+    up.shutdown().await;
+}
+
 /// A session through the binary is retained, probed on the ticker once its cache entry nears expiry, and shown
 /// on every view: the recipes, the overview, the sessions row, the request log under `kind = probe`, and the
 /// metrics. The pool's lead is set so the first probe is due one second after the request.
