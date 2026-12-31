@@ -2586,7 +2586,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
           assert.equal(r.walk.find((w) => w.step === 'eligible')?.verdict, 'none', walk);
           assert.ok(r.candidates.every((c) => c.obstacle !== null), `${id}: a member left eligible`);
           for (const h of r.request.holds) assert.equal(r.candidates.find((c) => c.accountId === h.accountId)?.obstacle?.name, 'attempted', `${id}: ${h.accountId}`);
-          // The slot frees on its own, so neither a cooldown nor a refusal of the model beside it names the exhaustion.
+          // The slot frees on its own, so of the blocks beside it the fast lane's cooldown and blocked credits alone
+          // name the exhaustion, and no other cooldown and no refusal of the model does.
           assert.ok(['fast_credits', 'fast_lane', 'untimed'].includes(r.outcome.exhaustion.kind), `${id}: ${r.candidates.map((c) => `${c.accountId} ${c.obstacle.name}`).join(', ')}`);
         }
       } else {

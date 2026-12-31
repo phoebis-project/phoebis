@@ -2346,7 +2346,8 @@ function derivedSpecs(r: RequestLog): Spec[] {
       specs.push({ ...spec, accountId });
       passed.push(accountId);
     }
-    // The builder names the exhaustion off the members' obstacles, which a block among them dates or explains.
+    // The builder names the exhaustion off the members' obstacles (`exhaustionOf`): the fast lane's cooldown dates it,
+    // blocked credits explain it, and each other block leaves it untimed.
     specs.push({ ...base, accountId: null, at: answeredAt, attempt, attempted: [...before, ...passed], cohortHold: holdsSoFar(holds), holds: [...holds], inFlight: allAtCap(), kind: 'exhausted', pin: noPin, seq: seq + waitedOn.length + passed.length });
   };
   if (r.attempts.length === 0) {
