@@ -120,11 +120,12 @@ the router's side while its plan-funded traffic is never counted. A member whose
 for requests until that period ends, the month's end whenever the monthly budget is reached, and a keepalive probe
 pinned to it waits rather than moving the pin. A pool whose every member is at its budget answers `429` with the
 `overage` claim, the same one an account in overage carries. The spend sums the member's hourly rollups, and the rows of
-an active budget period outlive `stats.rollup_retention_days` until that period ends. While the ledger is degraded (a
-batch of records failed to land and is being retried), a member with a budget reads `budget_unknown`: it is not placed
-on, a session pinned to it moves to a sibling without a budget, and a pool whose members all carry budgets answers
-`accounts_unavailable` until the writer catches up and reads the spend afresh. No operator action is needed, and the
-state clears on the next landed batch.
+an active budget period outlive `stats.rollup_retention_days` until that period ends. The spend counts by account id, so
+an account deleted and created again under its id in the same pool still carries the spend of the running period, and
+another id or a higher budget gives it room. While the ledger is degraded (a batch of records failed to land and is
+being retried), a member with a budget reads `budget_unknown`: it is not placed on, a session pinned to it moves to a
+sibling without a budget, and a pool whose members all carry budgets answers `accounts_unavailable` until the writer
+catches up and reads the spend afresh. No operator action is needed, and the state clears on the next landed batch.
 
 A member with a budget reads `budget_unknown` as well for a request that its budget counts on a model that the [price
 list](statistics.md#pricing) lacks, since the request would count at zero dollars. The list is the one in force when the
