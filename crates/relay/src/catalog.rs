@@ -300,24 +300,21 @@ impl CatalogService {
         // The hold opens when the answer is in hand: dated from before a discovery slower than `ERROR_HOLD`, a
         // failed slot would be stale on commit and every caller waiting on the fill lock would discover again.
         let fetched_at = (self.clock)();
-        let catalog = match discovered {
-            Ok(models) => Catalog {
-                models,
-                fetched_at,
-                error: None,
-            },
+        let (models, error) = match discovered {
+            Ok(models) => (models, None),
             Err(error) => {
                 // `credential_headers` writes the line of a credential that it could not obtain. A missing key reaches
                 // an operator's read alone, whose answer carries the error.
                 if !matches!(error, DiscoveryError::NoCredential) {
                     tracing::warn!(account = %account.id, %error, "the account's models list could not be read");
                 }
-                Catalog {
-                    models: Vec::new(),
-                    fetched_at,
-                    error: Some(error.to_string()),
-                }
+                (Vec::new(), Some(error.to_string()))
             }
+        };
+        let catalog = Catalog {
+            models,
+            fetched_at,
+            error,
         };
         // The commit-time fence: a slot read or filled for one credential must never answer for the next, so
         // the row is re-read and both the generation (bumped independently of a slot's existence, so a fill

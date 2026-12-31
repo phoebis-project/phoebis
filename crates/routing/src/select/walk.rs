@@ -1692,6 +1692,31 @@ impl<'a> Walk<'a, '_> {
             let mut least_bad: Vec<(&Candidate, FitRead)> = Vec::new();
             let mut ending: Vec<&Candidate> = Vec::new();
             for c in selection_set.iter().copied() {
+                // Each rung ahead of the last takes only a member with allowance, so the row of one without it reads
+                // `spent` with no runway toward the rung it was refused. The verdict alone does not tell, since a
+                // member without a priced tier reads `fits` with a spent window too. A member that a line's partition
+                // let through takes no rung at all, and its row reads the partition's word for it.
+                let barred = read_of(&closed_words, &c.account_id).or_else(|| {
+                    let allowance = read_of(&allowances, &c.account_id).unwrap_or_else(|| {
+                        draw == Draw::Credits
+                            || (holds_allowance(
+                                ctx.state,
+                                ctx.snapshot,
+                                &c.account_id,
+                                window,
+                                request.now,
+                            ) && eligible.closed_of(&c.account_id).is_none())
+                    });
+                    (!allowance).then_some(FitWord::Spent)
+                });
+                if let Some(word) = barred {
+                    if let Some(member) = rec.candidate_mut(&c.account_id) {
+                        member.runway_ms = None;
+                        member.fit = Some(word.as_str());
+                        member.binding = None;
+                    }
+                    continue;
+                }
                 let read = fit_of(
                     ctx,
                     pool,
@@ -1703,39 +1728,19 @@ impl<'a> Walk<'a, '_> {
                     Judge::Placement,
                     pin_step.own_key.as_ref(),
                 );
-                // Each rung ahead of the last takes only a member with allowance, so the row of one without it reads
-                // `spent` with no runway toward the rung it was refused. The verdict alone does not tell, since a
-                // member without a priced tier reads `fits` with a spent window too. A `least_bad` row states the
-                // runway to 1.0, the one its rung ranks by. A member that a line's partition let through takes no rung
-                // at all, and its row reads the partition's word for it.
-                let closed = read_of(&closed_words, &c.account_id);
-                let no_allowance = !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                    draw == Draw::Credits
-                        || (holds_allowance(
-                            ctx.state,
-                            ctx.snapshot,
-                            &c.account_id,
-                            window,
-                            request.now,
-                        ) && eligible.closed_of(&c.account_id).is_none())
-                });
-                let (fit, runway_ms, binding) = if let Some(word) = closed {
-                    (word, None, None)
-                } else if no_allowance {
-                    (FitWord::Spent, None, None)
-                } else if read.verdict == FitWord::LeastBad {
-                    (read.verdict, read.wall_shown_ms, read.wall_binding.clone())
+                // A `least_bad` row states the runway to 1.0, the one its rung ranks by.
+                let (runway_ms, binding) = if read.verdict == FitWord::LeastBad {
+                    (read.wall_shown_ms, read.wall_binding.clone())
                 } else {
-                    (read.verdict, read.runway_ms, read.binding.clone())
+                    (read.runway_ms, read.binding.clone())
                 };
                 if let Some(member) = rec.candidate_mut(&c.account_id) {
                     member.runway_ms = runway_ms;
-                    member.fit = Some(fit.as_str());
+                    member.fit = Some(read.verdict.as_str());
                     member.binding = binding;
                 }
                 verdicts.push((&c.account_id, read.verdict));
                 match read.verdict {
-                    _ if closed.is_some() || no_allowance => {}
                     FitWord::Fits => {
                         fitting.push(c);
                         reads.push((c.account_id.clone(), read));
@@ -1924,22 +1929,10 @@ impl<'a> Walk<'a, '_> {
                     .partition(|(id, _)| Some(id) == pinned_account.as_ref());
                 let weighed: Vec<&(String, Obstacle)> = pinned.into_iter().chain(others).collect();
                 let names = weighed.iter().map(|(id, o)| weighed_name(id, o)).collect();
-                let attempted = weighed.iter().any(|(_, o)| *o == Obstacle::Attempted);
-                let mut exhaustion =
-                    exhaustion_of(weighed.into_iter().map(|(_, o)| o.clone()).collect());
-                // The slot that the request waited for frees on its own, so the end of a sibling's cooldown or of its
-                // line's window dates no answer. The relay sets `held_out` for a refused reset wait too, so the
-                // condition reads `Attempted` beside it: a pool of cooled accounts alone reads no `Attempted`, and its
-                // reset stays the answer.
-                if request.held_out
-                    && attempted
-                    && matches!(
-                        exhaustion,
-                        Exhaustion::Timed { .. } | Exhaustion::Protected { .. }
-                    )
-                {
-                    exhaustion = Exhaustion::Untimed;
-                }
+                let exhaustion = exhaustion_of(
+                    weighed.into_iter().map(|(_, o)| o.clone()).collect(),
+                    request.held_out,
+                );
                 rec.step(
                     "exhausted",
                     "exhausted",

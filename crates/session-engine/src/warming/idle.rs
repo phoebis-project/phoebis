@@ -349,10 +349,8 @@ impl WarmingState {
         // A lapse is no return, so main's window ends here. The recipes stay: a silent companion is not an ended
         // session, and the idle limits bound what the engine spends on it. No agent's reason is rewritten either, so a
         // recipe the scheduler keeps probing reads its own cause in every view.
-        if let Some(main) = sessions.entries[key].agents.get(MAIN_AGENT) {
-            warming_mut(&mut self.agents, key, MAIN_AGENT)
-                .expect(AGENT_HELD)
-                .close_idle_episode(main);
+        if agent_ref(&sessions.entries, key, MAIN_AGENT).is_some() {
+            self.close_idle_window(sessions, key, MAIN_AGENT);
         }
     }
 }

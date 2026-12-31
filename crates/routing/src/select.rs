@@ -2694,7 +2694,7 @@ fn fenced(
 ) -> Exhaustion {
     rec.step("bound", "exhausted", vec![account_fact(account_id)]);
     let names = own.iter().map(|o| weighed_name(account_id, o)).collect();
-    let exhaustion = exhaustion_of(own.into_iter().collect());
+    let exhaustion = exhaustion_of(own.into_iter().collect(), request.held_out);
     rec.step(
         "exhausted",
         "exhausted",
@@ -7139,7 +7139,8 @@ fn rungs_none(rec: &mut Recorder, reason: &'static str) {
 /// past the cap and promise its trace a read it can never make. `own` is the request's pin key, whose row the blocker's
 /// fit leaves out. `allowances`, `closes` and `verdicts` are step 6's allowance, close and fit reads by account, which
 /// the rungs reuse where they hold the account: the state is the same, and step 6 reads the fit of a fresh placement
-/// alone.
+/// alone. `verdicts` holds the members that the fit's ladder can place, so one that a line closes or that holds no
+/// allowance has none.
 #[allow(clippy::too_many_arguments)]
 fn placement_of<'a>(
     ctx: ReadContext<'_>,
@@ -7978,8 +7979,9 @@ fn choose<'a>(
 /// window it does not draw (`obstacle` names one only where it is the account's one blocker); a set whose every
 /// timed obstacle is a credits block answers the first one's reason, which no wait clears before the poll reads
 /// credits again. Otherwise the earliest end answers: `Protected` where it is a refusing line's, so the answer names
-/// the cause of its reset, and `Timed` for each other end.
-fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
+/// the cause of its reset, and `Timed` for each other end. `held_out` is `SelectRequest::held_out`: with it set, a pool
+/// with an attempted account answers no such end.
+fn exhaustion_of(obstacles: Vec<Obstacle>, held_out: bool) -> Exhaustion {
     let fast_reset = obstacles
         .iter()
         .filter_map(|o| match o {
@@ -8017,6 +8019,12 @@ fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
         }
     }
     let attempted = obstacles.contains(&Obstacle::Attempted);
+    // The slot that the request waited for frees on its own, so the end of a sibling's cooldown or of its line's window
+    // dates no answer. The relay sets `held_out` for a refused reset wait too, so the condition reads `Attempted` beside
+    // it: a pool of cooled accounts alone reads no `Attempted`, and its reset stays the answer.
+    if held_out && attempted {
+        return Exhaustion::Untimed;
+    }
     // Each end keeps the line it belongs to, so an earliest end that is a line's answers that line.
     let cooldowns: Vec<(i64, String, String, Option<Line>)> = obstacles
         .into_iter()

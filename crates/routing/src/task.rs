@@ -794,22 +794,27 @@ impl BurnRates {
     /// reaches the plan's figure, while an account in overage or on an API key pays the dollars of both. `None` where a
     /// type the pin burns has no rate.
     pub fn price_pin(&self, unit: BurnUnit, pin: &PinRow, window: &str) -> Option<f64> {
-        let own = unit
-            .table(self, pin.entrypoint.as_deref(), window)
-            .price_burn(&pin.model, &unit.read(pin, window), pin.last_input_tokens)?;
         match unit {
-            BurnUnit::Usd => Some(
-                own + self
-                    .fast
-                    .price_burn(&pin.model, &pin.burn_fast, pin.last_input_tokens)?
-                    + self.dollars.price_burn(
-                        pin.burn_unmetered_model.as_deref().unwrap_or(&pin.model),
-                        &pin.burn_unmetered,
-                        pin.last_input_tokens,
-                    )?,
-            ),
-            BurnUnit::WindowShare => Some(own),
+            BurnUnit::Usd => self.price_usd(pin, RateTable::price_burn),
+            BurnUnit::WindowShare => unit
+                .table(self, pin.entrypoint.as_deref(), window)
+                .price_burn(&pin.model, &unit.read(pin, window), pin.last_input_tokens),
         }
+    }
+
+    /// The dollar sum of `price_pin`, with each copy priced through `price`, the lookup rule of its table.
+    fn price_usd(
+        &self,
+        pin: &PinRow,
+        price: fn(&RateTable, &str, &PinBurn, u64) -> Option<f64>,
+    ) -> Option<f64> {
+        let prompt = pin.last_input_tokens;
+        let classifier = pin.burn_unmetered_model.as_deref().unwrap_or(&pin.model);
+        Some(
+            price(&self.dollars, &pin.model, &pin.burn, prompt)?
+                + price(&self.fast, &pin.model, &pin.burn_fast, prompt)?
+                + price(&self.dollars, classifier, &pin.burn_unmetered, prompt)?,
+        )
     }
 
     /// The pin's plan copy (`PinRow.burn`) per second in dollars at the set its last prompt selects, read off the
@@ -825,18 +830,7 @@ impl BurnRates {
     /// the one of its classifier copy. `price_pin` prices such a model at the dearest rates, for the shedding order
     /// alone.
     pub fn price_listed_pin(&self, pin: &PinRow) -> Option<f64> {
-        let prompt = pin.last_input_tokens;
-        let classifier = pin.burn_unmetered_model.as_deref().unwrap_or(&pin.model);
-        Some(
-            self.dollars
-                .price_listed_burn(&pin.model, &pin.burn, prompt)?
-                + self
-                    .fast
-                    .price_listed_burn(&pin.model, &pin.burn_fast, prompt)?
-                + self
-                    .dollars
-                    .price_listed_burn(classifier, &pin.burn_unmetered, prompt)?,
-        )
+        self.price_usd(pin, RateTable::price_listed_burn)
     }
 }
 
@@ -5303,9 +5297,7 @@ impl Task {
                 self.state.remove_pin(&key);
                 let now = (self.clock)();
                 let snapshot = self.snapshot();
-                let pool = snapshot.key_pool(&key.key_id);
-                let pool_id = pool.map(|pool| pool.id.clone());
-                let record = pool.map(|pool| self.state.lapsed_record_of(pool, &current, now));
+                let pool_id = snapshot.key_pool(&key.key_id).map(|pool| pool.id.clone());
                 self.emit(RouterEvent::pin_expired(
                     &key,
                     &current.account_id,
@@ -5316,11 +5308,7 @@ impl Task {
                 if let Some(event) = cleared_mark(&current, "released", pool_id, now) {
                     self.emit(event);
                 }
-                let mut writes = vec![StateWrite::DeletePin(key)];
-                if let Some(record) = record {
-                    self.state.keep_lapsed_agent(record.clone());
-                    writes.push(StateWrite::UpsertLapsedAgent(record));
-                }
+                let writes = self.lapse_pin(&snapshot, key, &current, now);
                 self.write(writes);
             }
             Report::PinRenewed {
@@ -5968,12 +5956,7 @@ impl Task {
         if let Some(event) = released_mark(&snapshot, &row, now) {
             self.emit(event);
         }
-        let mut writes = vec![StateWrite::DeletePin(key.clone())];
-        if let Some(pool) = snapshot.key_pool(&key.key_id) {
-            let record = self.state.lapsed_record_of(pool, &row, now);
-            self.state.keep_lapsed_agent(record.clone());
-            writes.push(StateWrite::UpsertLapsedAgent(record));
-        }
+        let writes = self.lapse_pin(&snapshot, key.clone(), &row, now);
         self.invalidated.insert(
             key,
             Invalidated {
@@ -5985,6 +5968,25 @@ impl Task {
                 },
             },
         );
+        writes
+    }
+
+    /// Keeps the lapsed agent's record that `row` leaves behind where the snapshot holds the key's pool, and answers
+    /// the writes of the pin's end: the delete of `key` and that record.
+    fn lapse_pin(
+        &mut self,
+        snapshot: &RegistrySnapshot,
+        key: PinKey,
+        row: &PinRow,
+        now: i64,
+    ) -> Vec<StateWrite> {
+        let pool = snapshot.key_pool(&key.key_id);
+        let mut writes = vec![StateWrite::DeletePin(key)];
+        if let Some(pool) = pool {
+            let record = self.state.lapsed_record_of(pool, row, now);
+            self.state.keep_lapsed_agent(record.clone());
+            writes.push(StateWrite::UpsertLapsedAgent(record));
+        }
         writes
     }
 

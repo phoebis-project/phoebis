@@ -417,7 +417,9 @@ async fn send(
             )
             .await
             .map(Held::Control)
-            .map_err(|failure| Unanswered::Failed(case_of(&failure), detail_of(&failure))),
+            .map_err(|failure| {
+                Unanswered::Failed(case_of(&failure), detail_of(&failure).map(str::to_owned))
+            }),
     }
 }
 
@@ -730,9 +732,9 @@ pub(super) fn case_of(failure: &StreamFailure) -> &'static str {
 
 /// The text of a failed send for the WARN line, `None` for a stall, which has none, and for a head that could not be
 /// read, whose text can describe that head.
-pub(super) fn detail_of(failure: &StreamFailure) -> Option<String> {
+pub(super) fn detail_of(failure: &StreamFailure) -> Option<&str> {
     match failure {
-        StreamFailure::Cut(text) | StreamFailure::Unreachable(text) => Some(text.clone()),
+        StreamFailure::Cut(text) | StreamFailure::Unreachable(text) => Some(text),
         StreamFailure::Stalled | StreamFailure::Undecodable(_) => None,
     }
 }

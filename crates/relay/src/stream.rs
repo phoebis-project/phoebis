@@ -218,7 +218,7 @@ pub(crate) struct Renewal {
 }
 
 /// The class that a request's `x-claude-code-request-class` header names, which tells a renewal what the answer's
-/// end ended.
+/// end ended and the session memory what a whole answer does to the previous request id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum TurnClass {
     /// A compaction call: an answer that ends whole with a stop reason marks the pin for the agent's next turn.
@@ -229,6 +229,9 @@ pub(crate) enum TurnClass {
     Other,
     /// A subagent's turn: it ends as a `Main` turn does, and an answer that stops with `end_turn` ends the agent too.
     Subagent,
+    /// A workflow's turn: its answer joins a transcript as a `Main` turn's does, and it ends no turn that the router
+    /// notes.
+    Workflow,
 }
 
 impl TurnClass {
@@ -237,6 +240,7 @@ impl TurnClass {
             Some("compaction") => TurnClass::Compaction,
             Some("main") => TurnClass::Main,
             Some("subagent") => TurnClass::Subagent,
+            Some("workflow") => TurnClass::Workflow,
             _ => TurnClass::Other,
         }
     }
@@ -299,7 +303,7 @@ impl Renewal {
             TurnClass::Compaction if complete && response.stop_reason.is_some() => {
                 RenewalEnd::Compacted
             }
-            TurnClass::Compaction | TurnClass::Other => RenewalEnd::NoTurn,
+            TurnClass::Compaction | TurnClass::Other | TurnClass::Workflow => RenewalEnd::NoTurn,
         };
         waiting.send(
             &self.router,

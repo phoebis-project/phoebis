@@ -1365,7 +1365,9 @@ impl WarmingState {
         let Some(observation) = warming.current.as_mut() else {
             return Changes::default();
         };
-        if !observation.ready || usage.evidence() == 0 {
+        // The first evidence settles the attempt. The delta of an answer with an advisor call sums the turns around the
+        // call, so its counts double the prefix that a probe reads back and can carry the second turn's shorter write.
+        if !observation.ready || observation.expected > 0 || usage.evidence() == 0 {
             return Changes::default();
         }
         let previous_ms = warming.ttl_ms;

@@ -34,12 +34,11 @@ use crate::dispatch::{until_canceled, Sent};
 use crate::errors::{FailureClass, ACCOUNT_CANCELED};
 use crate::exhaustion::exhaustion_failure;
 use crate::hold::{hold, Commit, Held, Inspect};
-use crate::identity::PrevReqWrite;
 use crate::memory::{Injected, MemoryHolder};
 use crate::ratelimit::{retry_after, HeadReading};
 use crate::stream::{
     drain_bounded, AffinityFacts, Checkin, Drained, OnError, OnMessageId, OnWhole, Renewal,
-    Waiting, MAX_BUFFERED_BODY,
+    TurnClass, Waiting, MAX_BUFFERED_BODY,
 };
 use crate::CacheTtl;
 
@@ -681,7 +680,7 @@ impl Relay {
                 let memory = self.memory.clone();
                 let key = key.clone();
                 let account_id = ctx.account.id.clone();
-                let holder = MemoryHolder::of(ctx.account, ctx.credential_generation);
+                let holder = ctx.holder;
                 // The same wire-spelling key that `LegBuild::build` reads `previous` under, not the resolved identity.
                 let model = ctx.admitted.identity.folded_model.clone();
                 let clock = self.clock.clone();
@@ -704,31 +703,27 @@ impl Relay {
     /// answer that ends short joins no transcript, so the write waits for the whole answer.
     fn whole_answer_hook(&self, ctx: &Responding<'_>, head: &ResponseHead) -> Option<OnWhole> {
         let key = ctx.admitted.memory_key.clone()?;
-        let request_id = match ctx.admitted.prev_req_write {
-            PrevReqWrite::Clear => None,
-            PrevReqWrite::Leave => return None,
-            PrevReqWrite::Store => Some(head.get("request-id")?.to_string()),
+        let request_id = match ctx.admitted.class {
+            // A compaction's summary takes the transcript's place, so no answer stands ahead of the next turn.
+            TurnClass::Compaction => None,
+            // The client's own builder names the last whole answer of its transcript, which only a conversation turn's
+            // answer joins.
+            TurnClass::Main | TurnClass::Subagent | TurnClass::Workflow => {
+                Some(head.get("request-id")?.to_string())
+            }
+            TurnClass::Other => return None,
         };
         let memory = self.memory.clone();
         let account_id = ctx.account.id.clone();
-        let holder = MemoryHolder::of(ctx.account, ctx.credential_generation);
+        let holder = ctx.holder;
         let clock = self.clock.clone();
         Some(Box::new(move || {
             Box::pin(async move {
                 // Stamped at fire time, as the message id's hook is.
                 let now = (clock)();
-                match request_id {
-                    Some(id) => {
-                        memory
-                            .record_request_id(&key, &account_id, holder, &id, now)
-                            .await
-                    }
-                    None => {
-                        memory
-                            .clear_request_id(&key, &account_id, holder, now)
-                            .await
-                    }
-                }
+                memory
+                    .set_request_id(&key, &account_id, holder, request_id.as_deref(), now)
+                    .await;
             })
         }))
     }
@@ -1062,6 +1057,8 @@ pub(super) struct Responding<'a> {
     pub(super) funding_ordinal: Option<u64>,
     /// The leg's head report, which the pass that learns the leg's answer sends.
     pub(super) head: &'a mut Option<HeadGuard>,
+    /// The holder of the account id that this leg read the session memory for, under which its answer is remembered.
+    pub(super) holder: MemoryHolder,
     /// The attempt's own additions, body and head, that a 400 might name.
     pub(super) injected: &'a [Injected],
     pub(super) replayed: bool,

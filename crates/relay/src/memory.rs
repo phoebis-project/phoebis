@@ -442,32 +442,18 @@ impl SessionMemory {
         }
     }
 
+    /// Sets the account's previous request id, or forgets it where `request_id` is `None`, and keeps its message ids.
     /// Reads a missed key through `restore` first, as `write_account` says.
-    pub async fn record_request_id(
+    pub async fn set_request_id(
         &self,
         key: &MemoryKey,
         account_id: &str,
         holder: MemoryHolder,
-        request_id: &str,
+        request_id: Option<&str>,
         now: i64,
     ) {
         self.write_account(key, account_id, holder, now, |account| {
-            account.request_id = Some(request_id.to_string());
-        })
-        .await;
-    }
-
-    /// Forgets the account's previous request id and keeps its message ids. Reads a missed key through `restore`
-    /// first, as `write_account` says.
-    pub async fn clear_request_id(
-        &self,
-        key: &MemoryKey,
-        account_id: &str,
-        holder: MemoryHolder,
-        now: i64,
-    ) {
-        self.write_account(key, account_id, holder, now, |account| {
-            account.request_id = None
+            account.request_id = request_id.map(str::to_string);
         })
         .await;
     }
@@ -1080,7 +1066,7 @@ mod tests {
         lifecycle_generation: Some(3),
     };
 
-    /// A version-1 record over one account, the shape `record_request_id` and `touch` would have written.
+    /// A version-1 record over one account, the shape `set_request_id` and `touch` would have written.
     fn seeded(request_id: &str, prompt_id: Option<&str>, last_seen: i64) -> MemoryRecord {
         let message_ids = HashMap::new();
         let v1 = RecordV1Ref {
@@ -1140,7 +1126,7 @@ mod tests {
     async fn the_cap_evicts_the_least_recently_seen_entry() {
         let mem = SessionMemory::new(2, MEMORY_IDLE_MS);
         let (a, b, c) = (key("a"), key("b"), key("c"));
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         mem.touch(&b, None, 2_000);
         // A third entry past the cap evicts `a`, the least recently seen of the two held.
@@ -1161,7 +1147,7 @@ mod tests {
         mem.touch(&a, None, 1_000);
         mem.touch(&b, None, 2_000);
         // Seen again after `b`, so `b` is the least recently seen of the two held when `c` arrives.
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 3_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 3_000)
             .await;
         mem.touch(&c, None, 4_000);
         assert_eq!(
@@ -1177,7 +1163,8 @@ mod tests {
     async fn the_purge_drops_an_entry_idle_past_the_bound() {
         let mem = SessionMemory::new(10, MEMORY_IDLE_MS);
         let a = key("a");
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 0).await;
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 0)
+            .await;
         // The second call must clear both gates: the idle bound itself, and PURGE_INTERVAL_MS since the
         // sweep only runs once a minute, so it lands at their sum rather than at the idle bound alone.
         mem.touch(&a, None, MEMORY_IDLE_MS + PURGE_INTERVAL_MS);
@@ -1192,7 +1179,7 @@ mod tests {
         // well before the sweep runs, but the sweep, not the bound, decides when it is dropped.
         let custom = SessionMemory::new(10, 1_000);
         custom
-            .record_request_id(&a, "acct", HOLDER, "req_a", 0)
+            .set_request_id(&a, "acct", HOLDER, Some("req_a"), 0)
             .await;
         custom.touch(&a, None, PURGE_INTERVAL_MS + 1_000);
         assert_eq!(
@@ -1267,9 +1254,9 @@ mod tests {
     async fn previous_is_isolated_per_account() {
         let mem = SessionMemory::new(10, MEMORY_IDLE_MS);
         let a = key("s");
-        mem.record_request_id(&a, "acct-a", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct-a", HOLDER, Some("req_a"), 1_000)
             .await;
-        mem.record_request_id(&a, "acct-b", HOLDER, "req_b", 1_000)
+        mem.set_request_id(&a, "acct-b", HOLDER, Some("req_b"), 1_000)
             .await;
         assert_eq!(
             mem.previous(&a, "acct-a", HOLDER, "claude-sonnet-4-5")
@@ -1298,7 +1285,7 @@ mod tests {
             MemoryHolder::of(&row(1, 1), 1),
             MemoryHolder::of(&row(2, 1), 1),
         );
-        mem.record_request_id(&a, "acct", first, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", first, Some("req_a"), 1_000)
             .await;
         let refreshed = MemoryHolder::of(&row(1, 1), 2);
         assert_eq!(
@@ -1330,7 +1317,7 @@ mod tests {
         let a = key("a");
         let account = AccountRow::for_tests("acct", AccountKind::ApiKey);
         let first = MemoryHolder::of(&account, 1);
-        mem.record_request_id(&a, "acct", first, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", first, Some("req_a"), 1_000)
             .await;
         assert_eq!(
             mem.previous(&a, "acct", first, "claude-sonnet-4-5")
@@ -1359,7 +1346,7 @@ mod tests {
             ..account.clone()
         };
         let first = MemoryHolder::of(&account, 1);
-        mem.record_request_id(&a, "acct", first, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", first, Some("req_a"), 1_000)
             .await;
         assert_eq!(
             mem.previous(&a, "acct", first, "claude-sonnet-4-5")
@@ -1384,7 +1371,7 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(10, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let a = key("a");
-        mem.record_request_id(&a, "acct", HOLDER, "req", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req"), 1_000)
             .await;
         let batch = mem.snapshot_dirty(1_000);
         assert_eq!(batch.len(), 1);
@@ -1404,7 +1391,7 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let (a, b) = (key("a"), key("b"));
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         mem.touch(&b, None, 2_000);
         let keys = unsaved_keys(&mem, 2_000);
@@ -1417,19 +1404,19 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(2, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let (a, b, c, d, e) = (key("a"), key("b"), key("c"), key("d"), key("e"));
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         // The refused save is what puts the overlay into the regime that sheds records: nothing lands from
         // here on, which is the state a store that stays down leaves behind, one eviction at a time.
         store.fail_next_save.store(true, Ordering::SeqCst);
         mem.flush(1_000).await;
-        mem.record_request_id(&b, "acct", HOLDER, "req_b", 2_000)
+        mem.set_request_id(&b, "acct", HOLDER, Some("req_b"), 2_000)
             .await;
-        mem.record_request_id(&c, "acct", HOLDER, "req_c", 3_000)
+        mem.set_request_id(&c, "acct", HOLDER, Some("req_c"), 3_000)
             .await; // evicts a into the overlay
-        mem.record_request_id(&d, "acct", HOLDER, "req_d", 4_000)
+        mem.set_request_id(&d, "acct", HOLDER, Some("req_d"), 4_000)
             .await; // evicts b into the overlay
-        mem.record_request_id(&e, "acct", HOLDER, "req_e", 5_000)
+        mem.set_request_id(&e, "acct", HOLDER, Some("req_e"), 5_000)
             .await; // evicts c. The overlay is full, a is dropped
         let unsaved = unsaved_keys(&mem, 5_000);
         assert_eq!(
@@ -1446,11 +1433,11 @@ mod tests {
         let store = Arc::new(MapStore::default());
         let mem = Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), 1_000));
         let (a, b) = (key("a"), key("b"));
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         store.fail_next_save.store(true, Ordering::SeqCst);
         mem.flush(1_000).await;
-        mem.record_request_id(&b, "acct", HOLDER, "req_b", 1_500)
+        mem.set_request_id(&b, "acct", HOLDER, Some("req_b"), 1_500)
             .await; // evicts a into the overlay
                     // Past the retention for both: the flush that leaves them out also retires them.
         mem.flush(5_000).await;
@@ -1476,7 +1463,7 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let (a, b, c, d) = (key("a"), key("b"), key("c"), key("d"));
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         let gate = Arc::new(Barrier::new(2));
         *store.hold_save.lock().unwrap() = Some(gate.clone());
@@ -1489,11 +1476,11 @@ mod tests {
         })
         .await;
         // The save is parked with the store answering nothing; evictions keep arriving.
-        mem.record_request_id(&b, "acct", HOLDER, "req_b", 2_000)
+        mem.set_request_id(&b, "acct", HOLDER, Some("req_b"), 2_000)
             .await; // evicts a
-        mem.record_request_id(&c, "acct", HOLDER, "req_c", 3_000)
+        mem.set_request_id(&c, "acct", HOLDER, Some("req_c"), 3_000)
             .await; // evicts b. The overlay is at the cap, a is shed
-        mem.record_request_id(&d, "acct", HOLDER, "req_d", 4_000)
+        mem.set_request_id(&d, "acct", HOLDER, Some("req_d"), 4_000)
             .await; // evicts c. `b` is shed
                     // Captured before the barrier releases: the parked save thread waits on `gate` for a second party
                     // that must arrive whether or not the assertion below holds, or the runtime's drop hangs forever
@@ -1520,11 +1507,11 @@ mod tests {
         let store = Arc::new(MapStore::default());
         let mem = Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), 1_000));
         let (a, b) = (key("a"), key("b"));
-        mem.record_request_id(&a, "acct", HOLDER, "req_old", 0)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_old"), 0)
             .await;
         store.fail_next_save.store(true, Ordering::SeqCst);
         mem.flush(0).await;
-        mem.record_request_id(&b, "acct", HOLDER, "req_b", 5_000)
+        mem.set_request_id(&b, "acct", HOLDER, Some("req_b"), 5_000)
             .await; // evicts a into the overlay
         mem.restore(&a, 5_000).await;
         assert_eq!(
@@ -1551,13 +1538,13 @@ mod tests {
         let (a, b, c, d) = (key("a"), key("b"), key("c"), key("d"));
         // Four sessions at a cap of two: c evicts a, d evicts b, and the overlay holds what the store has not
         // taken yet, reaching the cap and asking for its own flush, rather than shedding either record.
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
-        mem.record_request_id(&b, "acct", HOLDER, "req_b", 2_000)
+        mem.set_request_id(&b, "acct", HOLDER, Some("req_b"), 2_000)
             .await;
-        mem.record_request_id(&c, "acct", HOLDER, "req_c", 3_000)
+        mem.set_request_id(&c, "acct", HOLDER, Some("req_c"), 3_000)
             .await; // evicts a into the overlay
-        mem.record_request_id(&d, "acct", HOLDER, "req_d", 4_000)
+        mem.set_request_id(&d, "acct", HOLDER, Some("req_d"), 4_000)
             .await; // evicts b into the overlay. The overlay is at the cap
         tokio::time::timeout(Duration::from_secs(5), mem.flush_wanted())
             .await
@@ -1576,7 +1563,7 @@ mod tests {
         // A retention shorter than the outage, so the entry falls past it while the saves are failing.
         let mem = Arc::new(SessionMemory::new(10, MEMORY_IDLE_MS).with_store(store.clone(), 1_000));
         let a = key("a");
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         store.fail_next_save.store(true, Ordering::SeqCst);
         mem.flush(1_000).await;
@@ -1607,14 +1594,14 @@ mod tests {
             Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let (a, b) = (key("a"), key("b"));
         mem.touch(&a, Some("p-1"), 1_000);
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         // The one slot goes to another session while a's request is still upstream, and the flush saves what
         // the eviction left in the overlay.
         mem.touch(&b, None, 2_000);
         mem.flush(2_000).await;
         // The write reads the saved record itself before it lands.
-        mem.record_request_id(&a, "other", HOLDER, "req_other", 3_000)
+        mem.set_request_id(&a, "other", HOLDER, Some("req_other"), 3_000)
             .await;
         mem.flush(3_000).await;
         let rows = store.rows.lock().unwrap();
@@ -1658,13 +1645,13 @@ mod tests {
         })
         .await;
         mem.touch(&a, None, 2_000);
-        mem.record_request_id(&a, "acct", HOLDER, "req_new", 2_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_new"), 2_000)
             .await;
         mem.flush(2_000).await;
         assert_eq!(request_id_of(&store, &a).as_deref(), Some("req_new"));
         // At a cap of one this write asks for an eviction, and the key whose read is in flight must not be
         // the one it takes: the guard the read runs afterwards would read an absent key as its own to fill.
-        mem.record_request_id(&key("b"), "acct", HOLDER, "req_b", 3_000)
+        mem.set_request_id(&key("b"), "acct", HOLDER, Some("req_b"), 3_000)
             .await;
         tokio::task::spawn_blocking(move || gate.wait())
             .await
@@ -1700,7 +1687,7 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let b = key("b");
-        mem.record_request_id(&a, "acct", HOLDER, "req_new", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_new"), 1_000)
             .await;
         mem.touch(&b, None, 2_000);
         mem.restore(&a, 3_000).await;
@@ -1722,7 +1709,7 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let (a, b) = (key("a"), key("b"));
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
         mem.touch(&b, None, 2_000);
         mem.flush(2_000).await;
@@ -1746,10 +1733,10 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(10, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let a = key("a");
-        mem.record_request_id(&a, "acct", HOLDER, "req_1", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_1"), 1_000)
             .await;
         let batch = mem.snapshot_dirty(1_000);
-        mem.record_request_id(&a, "acct", HOLDER, "req_2", 2_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_2"), 2_000)
             .await;
         let saved: Vec<(MemoryKey, u64)> = batch.into_iter().map(|(k, _, s)| (k, s)).collect();
         mem.acknowledge(&saved);
@@ -1896,7 +1883,7 @@ mod tests {
         let store = Arc::new(MapStore::default());
         let mem = Arc::new(SessionMemory::new(10, 1_000).with_store(store.clone(), i64::MAX));
         let a = key("a");
-        mem.record_request_id(&a, "acct", HOLDER, "req_kept", 0)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_kept"), 0)
             .await;
         mem.flush(0).await;
         // Overwritten after the flush and read only through the store, not the in-process copy: the two
@@ -1922,7 +1909,7 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(10, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let a = key("a");
-        mem.record_request_id(&a, "acct", HOLDER, "req_old", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_old"), 1_000)
             .await;
         let gate = Arc::new(Barrier::new(2));
         *store.hold_save.lock().unwrap() = Some(gate.clone());
@@ -1936,7 +1923,7 @@ mod tests {
         .await;
         // The first save is at the barrier with the older record; the newer write and the second flush must
         // queue behind it rather than overtake it.
-        mem.record_request_id(&a, "acct", HOLDER, "req_new", 2_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_new"), 2_000)
             .await;
         let second = tokio::spawn({
             let mem = mem.clone();
@@ -1970,7 +1957,7 @@ mod tests {
         let mem =
             Arc::new(SessionMemory::new(10, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         let (a, b) = (key("a"), key("b"));
-        mem.record_request_id(&b, "acct", HOLDER, "req_b", 1_000)
+        mem.set_request_id(&b, "acct", HOLDER, Some("req_b"), 1_000)
             .await;
         let gate = Arc::new(Barrier::new(2));
         *store.hold_load.lock().unwrap() = Some(gate.clone());
@@ -2013,7 +2000,7 @@ mod tests {
             Arc::new(SessionMemory::new(1, MEMORY_IDLE_MS).with_store(store.clone(), i64::MAX));
         assert!(mem.restore(&a, 1_000).await, "the row was read back");
         mem.touch(&key("b"), None, 2_000); // the one slot goes to b
-        mem.record_request_id(&a, "acct", HOLDER, "req_a2", 3_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a2"), 3_000)
             .await;
         mem.flush(3_000).await;
         let rows = store.rows.lock().unwrap();
@@ -2146,7 +2133,7 @@ mod tests {
     async fn last_seen_never_moves_backwards() {
         let mem = SessionMemory::new(2, MEMORY_IDLE_MS);
         let (a, b, c) = (key("a"), key("b"), key("c"));
-        mem.record_request_id(&a, "acct", HOLDER, "req", 2_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req"), 2_000)
             .await;
         mem.record_message_id(&a, "acct", HOLDER, "claude-sonnet-4-5", "msg", 1_000)
             .await;
@@ -2180,11 +2167,11 @@ mod tests {
         .await;
         // Written while its read is in flight, `a` is the oldest of the two held when `c` arrives.
         mem.touch(&a, None, 1_000);
-        mem.record_request_id(&a, "acct", HOLDER, "req_a", 1_000)
+        mem.set_request_id(&a, "acct", HOLDER, Some("req_a"), 1_000)
             .await;
-        mem.record_request_id(&b, "acct", HOLDER, "req_b", 2_000)
+        mem.set_request_id(&b, "acct", HOLDER, Some("req_b"), 2_000)
             .await;
-        mem.record_request_id(&c, "acct", HOLDER, "req_c", 3_000)
+        mem.set_request_id(&c, "acct", HOLDER, Some("req_c"), 3_000)
             .await;
         tokio::task::spawn_blocking(move || gate.wait())
             .await

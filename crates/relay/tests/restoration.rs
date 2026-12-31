@@ -915,6 +915,18 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
 }
 
 #[tokio::test]
+async fn a_workflow_turns_request_id_reaches_the_agents_next_turn() {
+    let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
+    let app = relay_with(AccountKind::Oauth, &up).await;
+    let turn = || subagent_class_request("s-1", "workflow", "agent-1");
+    answered(&app, turn()).await;
+    answered(&app, turn()).await;
+    let line = billing_line(&up.requests()[1].body);
+    assert_eq!(field(&line, "cc_prev_req"), Some("req_up_0001"));
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn the_previous_request_id_survives_a_restart_through_the_store() {
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let dir = tempfile::tempdir().unwrap();

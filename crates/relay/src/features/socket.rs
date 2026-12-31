@@ -275,12 +275,11 @@ pub(crate) async fn open(
         }
         Err(failure) => {
             ending.unanswered();
-            let detail = detail_of(&failure);
             Ok(unreachable(
                 &call,
                 &key.label,
                 case_of(&failure),
-                detail.as_deref(),
+                detail_of(&failure),
             ))
         }
     }

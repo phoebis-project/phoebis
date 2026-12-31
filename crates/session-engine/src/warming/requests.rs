@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use phoebis_bus::{
-    AccountSelected, Outcome, Phase, RequestComplete, RequestObserved, ResponseChunk, ResponseHead,
+    AccountSelected, Outcome, RequestComplete, RequestObserved, ResponseChunk, ResponseHead,
 };
 use phoebis_ledger::Speed;
 use phoebis_routing::{Holder, PinUsage, RegistrySnapshot};
@@ -560,17 +560,12 @@ impl WarmingState {
         if !sessions.live(key, agent_id) {
             return Changes::default();
         }
-        let Some(observation) = warming_ref(&self.agents, key, agent_id)
+        let current_attempt = warming_ref(&self.agents, key, agent_id)
             .expect(AGENT_HELD)
             .current
             .as_ref()
-            .filter(|o| o.attempt == chunk.attempt)
-        else {
-            return Changes::default();
-        };
-        // The delta of an answer with an advisor call sums the turns around the call, so its counts double the prefix
-        // that a probe reads back and can carry the second turn's shorter write.
-        if observation.expected > 0 && matches!(chunk.phase, Some(Phase::MessageDelta { .. })) {
+            .map(|o| o.attempt);
+        if current_attempt != Some(chunk.attempt) {
             return Changes::default();
         }
         self.observe_usage(sessions, key, agent_id, usage)
@@ -779,15 +774,10 @@ impl WarmingState {
             }
         }
         changes.append(self.decide_unanswered(sessions, key, agent_id, read, early));
-        let (ready, armed) = warming_if_held_ref(&self.agents, sessions, key, agent_id)
-            .map(|a| {
-                (
-                    a.current.as_ref().is_some_and(|o| o.ready),
-                    a.current.as_ref().is_some_and(|o| o.expected > 0),
-                )
-            })
-            .unwrap_or((false, false));
-        if ready && !armed {
+        let ready = warming_if_held_ref(&self.agents, sessions, key, agent_id)
+            .and_then(|a| a.current.as_ref())
+            .is_some_and(|o| o.ready);
+        if ready {
             if let Some(usage) = complete.usage.as_ref().map(ProbeUsage::from_bus) {
                 changes.append(self.observe_usage(sessions, key, agent_id, usage));
             }

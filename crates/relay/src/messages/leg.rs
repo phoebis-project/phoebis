@@ -633,6 +633,7 @@ impl Relay {
                 end_guard: &mut *end_guard,
                 funding_ordinal,
                 head: &mut leg_head,
+                holder: leg_build.holder,
                 injected: &head.injected,
                 replayed,
                 selection,
