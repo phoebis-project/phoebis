@@ -17,7 +17,7 @@
 source "$(dirname "$0")/capture/lib.sh"
 
 SAMPLE="$ROOT/scripts/capture/count-sample.txt"
-READ_INPUT="{\"file_path\": \"$SAMPLE\"}"
+READ_INPUT=$(python3 -I -c 'import json, sys; print(json.dumps({"file_path": sys.argv[1]}))' "$SAMPLE")
 PROMPT="Read the file $SAMPLE with the Read tool and tell me its first line."
 CLI_ARGS=(--allowedTools Read)
 HTTP_BASE="http://127.0.0.1:$HTTP_PORT"
