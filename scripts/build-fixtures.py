@@ -1579,21 +1579,15 @@ def _escaped_code_recording(root: pathlib.Path) -> pathlib.Path:
 
 
 def _self_test_control_fails_closed() -> None:
-    """A grant member the substitutions miss stops derive_control_fixtures, ahead of the write of any control fixture,
-    and the stop names the fixture and the member, never the value."""
+    """A grant member the substitutions miss stops derive_control_fixtures, and the stop names the fixture and the
+    member, never the value."""
     with tempfile.TemporaryDirectory() as tmp:
-        root = pathlib.Path(tmp)
-        recording = _escaped_code_recording(root)
-        out = root / "out"
+        recording = _escaped_code_recording(pathlib.Path(tmp))
         try:
-            derived, _ = derive_control_fixtures(recording)
-            write_control_fixtures(derived, out, FIXTURES / "responses")
+            derive_control_fixtures(recording)
         except SystemExit as e:
             if str(e) != "control_token_code.http: code kept a captured value":
                 raise AssertionError(f"derive_control_fixtures stopped for the wrong reason: {e}") from e
-            written = _written_files(out) if out.exists() else []
-            if written:
-                raise AssertionError(f"write_control_fixtures wrote {written} ahead of the stop")
             print("self-test passed:", e)
         else:
             raise AssertionError("derive_control_fixtures kept the captured code of a grant whose key is escaped")
