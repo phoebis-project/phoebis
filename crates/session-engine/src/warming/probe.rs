@@ -914,8 +914,8 @@ impl WarmingState {
     }
 }
 
-/// The word of a stop for an agent that no rule of `probes_until` probes.
-fn ceiling(agent: &Agent, attended: bool) -> Verdict {
+/// The word of a stop for an agent that no rule of `probes_until` probes, which names the rule that ended last.
+fn ceiling(agent: &Agent, attended: bool, ceilings: &Ceilings) -> Verdict {
     if !attended {
         return Verdict::IdleLimit;
     }
@@ -924,6 +924,12 @@ fn ceiling(agent: &Agent, attended: bool) -> Verdict {
             // The wake is a certain return the hold keeps the prompt for, so it outranks a command's part whose
             // ceiling ran out.
             Some(_) => Verdict::Horizon,
+            None if agent.id == MAIN_AGENT
+                && park_ends_at(agent, ceilings)
+                    .is_some_and(|end| agent.idle_window_start() + ceilings.idle_ms > end) =>
+            {
+                Verdict::IdleLimit
+            }
             // A park that passed leaves a worker parked with no park until the mod restates it, and a restored row
             // with no kind lands here too: no rule says probe for a park that ended.
             None => Verdict::ParkedLimit,
@@ -971,6 +977,23 @@ pub(crate) fn idle_ends_at(
     (now - since < ceilings.idle_ms).then(|| since.saturating_add(ceilings.idle_ms))
 }
 
+/// The end of `agent`'s park on a background command or a subagent: `parked_ms` from its start, or its commands'
+/// deadline where that comes first. `None` where the agent holds no such park.
+fn park_ends_at(agent: &Agent, ceilings: &Ceilings) -> Option<i64> {
+    agent
+        .park
+        .filter(|held| held.park.kind().background())
+        .map(|held| {
+            let parked_end = held.began + ceilings.parked_ms;
+            // `Park::passed` ends the background half at its commands' deadline. A subagent's probes end there, since
+            // no idle window follows a subagent's park, and for main the instant counts no idle window that opens when
+            // a park ends, as for the wake.
+            held.park
+                .deadline()
+                .map_or(parked_end, |deadline| deadline.min(parked_end))
+        })
+}
+
 /// The verdict of the ceilings on `agent` at `now` with the instant of `probes_until`: `Verdict::Probe` where the
 /// instant stands, else the word of `ceiling`. The tick hands the instant to the gate, so the verdict and the gate's
 /// hold count from one read of the rules.
@@ -986,7 +1009,7 @@ pub(crate) fn verdict_with_probe_end(
     let probe_end = probes_until(agent, last_request, attended, idle_end, ceilings, now);
     let verdict = match probe_end {
         Some(_) => Verdict::Probe,
-        None => ceiling(agent, attended),
+        None => ceiling(agent, attended, ceilings),
     };
     (verdict, probe_end)
 }
@@ -1009,18 +1032,7 @@ pub(crate) fn probes_until(
     if !attended {
         return idle_end;
     }
-    let background = agent
-        .park
-        .filter(|held| held.park.kind().background() && now - held.began < ceilings.parked_ms)
-        .map(|held| {
-            let parked_end = held.began + ceilings.parked_ms;
-            // `Park::passed` ends the background half at its commands' deadline. A subagent's probes end there, since
-            // no idle window follows a subagent's park, and for main the instant counts no idle window that opens when
-            // a park ends, as for the wake.
-            held.park
-                .deadline()
-                .map_or(parked_end, |deadline| deadline.min(parked_end))
-        });
+    let background = park_ends_at(agent, ceilings).filter(|end| now < *end);
     let wake = agent
         .park
         .and_then(|held| held.park.wake_at())

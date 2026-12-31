@@ -146,6 +146,10 @@ the first release, 0.1.0.
   of the ledger behind `GET /admin/pools` or behind the answer to a pool's write ([Pools](console.md#pools)) writes the
   `warn` line `the pool view could not read the ledger, so traffic and moves are empty` with the field `error`, and the
   answer shows no traffic and no moves, as before. The releases up to 0.5.6 write no line for either.
+- The keepalive of a main conversation that is parked on a background command or a subagent, and whose idle window ends
+  behind the park's ceiling, stops under `idle_limit` ([The ceilings](keepalive.md#the-ceilings)). Its unanswered
+  probes stay pending until their entry lapses, so a return inside the last entry earns its credit. The releases up to
+  0.5.6 stop such a recipe at the same instant under `parked_limit` and write its probes off as wasted at the stop.
 
 ## 0.5.6
 

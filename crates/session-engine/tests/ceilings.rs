@@ -367,6 +367,23 @@ async fn a_park_on_a_task_is_probed_past_the_window_until_max_parked_seconds_or_
 }
 
 #[tokio::test]
+async fn a_park_that_ends_ahead_of_the_idle_window_stops_under_idle_limit() {
+    // A ceiling of 1,800 s ends the park at 30 minutes, inside the idle window of an hour.
+    let mut r = rig(plan(policy(|p| p.max_parked_seconds = Some(1_800)))).await;
+    r.observe("main").await;
+    let start = r.now();
+    park(&mut r, "main", "background", Some(start + 2 * HOUR), None).await;
+    ends_at(
+        &mut r,
+        "main",
+        start + HOUR,
+        Reason::IdleLimit,
+        "idle_limit",
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn a_deadline_ends_the_park_and_restarts_the_window_in_both_orderings() {
     for mod_first in [false, true] {
         let mut r = rig(plan(policy(|_| {}))).await;

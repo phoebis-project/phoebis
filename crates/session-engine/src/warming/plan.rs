@@ -161,14 +161,19 @@ fn walk(
                 break;
             };
             if held.park.deadline() == Some(part) {
-                // The tick discards the recipe where the park's own ceiling ends ahead of the deadline, and a walk that
-                // went on would count probes of a recipe that is gone.
+                // The tick ends the recipe where the park's own ceiling and the idle window end ahead of the deadline,
+                // and a walk that went on would count probes of a recipe that is gone.
                 let parked_end = held.began.saturating_add(ceilings.parked_ms);
                 let end = idle_ends_at(&copy, attended, session.last_real_at, ceilings, parked_end)
                     .unwrap_or(parked_end);
-                if end < part && verdict_at(&copy, end) == Verdict::ParkedLimit {
-                    walk.stop = Reason::ParkedLimit;
-                    return walk;
+                if end < part
+                    && matches!(
+                        verdict_at(&copy, end),
+                        Verdict::IdleLimit | Verdict::ParkedLimit
+                    )
+                {
+                    at = end;
+                    break;
                 }
             }
             copy.end_passed_park(part);
@@ -399,6 +404,25 @@ mod tests {
                     break_even: false,
                 }
             )
+        );
+    }
+
+    #[test]
+    fn an_idle_window_that_ends_between_the_parks_ceiling_and_its_deadline_ends_the_walk() {
+        // The park's ceiling ends at 15:00, the idle window at 15:30 and the command at 15:40, and the probe behind the
+        // one at 14:54 falls due at 15:48.
+        let (mut sessions, warming, key) =
+            idle_main(clock(12, 0, 0), clock(15, 0, 0), ceilings(2 * HOUR, HOUR));
+        park(
+            &mut sessions,
+            &key,
+            clock(13, 0, 0),
+            Park::new(ParkKind::Background, Some(clock(15, 40, 0)), None),
+        );
+        let plan = plan_at(&sessions, &warming, &key, clock(14, 30, 0));
+        assert_eq!(
+            (plan.final_probe_at, plan.stop.reason),
+            (Some(clock(14, 54, 0)), Reason::IdleLimit)
         );
     }
 
