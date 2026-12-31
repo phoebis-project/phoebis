@@ -965,35 +965,6 @@ impl BurnUnit {
             (AccountKind::Oauth, true) | (AccountKind::ApiKey, _) => BurnUnit::Usd,
         }
     }
-
-    /// The copy `price_pin` prices on `window`: under `WindowShare` the banded copy on `five_hour`, since the band
-    /// weighs that window alone and the meter charged it, and the plain `burn` on every other window. Under `Usd` the
-    /// plain `burn`, whatever the window.
-    pub fn read(self, pin: &PinRow, window: &str) -> PinBurn {
-        match self {
-            BurnUnit::WindowShare if window == FIVE_HOUR => pin.burn_banded,
-            BurnUnit::WindowShare | BurnUnit::Usd => pin.burn,
-        }
-    }
-
-    /// The table `rates` prices this unit's copy through: under `WindowShare` the table of `window` for the regime
-    /// `entrypoint` names, the base one for `None`, the 5-hour table on `five_hour` and the 7-day table on every other
-    /// window. On a model week that table answers the pin's Pro-week figure, without the week's factor, since no caller
-    /// asks for the week's own share. Dollars cost the same whatever the entrypoint and the window.
-    pub fn table<'a>(
-        self,
-        rates: &'a BurnRates,
-        entrypoint: Option<&str>,
-        window: &str,
-    ) -> &'a RateTable {
-        match self {
-            BurnUnit::Usd => &rates.dollars,
-            BurnUnit::WindowShare if window == FIVE_HOUR => {
-                rates.five_hour.for_entrypoint(entrypoint)
-            }
-            BurnUnit::WindowShare => rates.seven_day.for_entrypoint(entrypoint),
-        }
-    }
 }
 
 /// The burn averages after which a decayed burn reads zero.

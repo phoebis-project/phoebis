@@ -756,9 +756,9 @@ impl RegimeRates {
 #[derive(Clone, Debug, PartialEq)]
 pub struct BurnRates {
     pub dollars: RateTable,
-    /// The 5-hour share per token of the pin's row under its regime, the table `BurnUnit::table` reads for
-    /// `WindowShare` when `price_pin` prices a pin on `five_hour`. The router's own burn reads price in dollars alone,
-    /// so the admin's Sessions pricing is the reader in production, while the fit and the pace read the per-window map.
+    /// The 5-hour share per token of the pin's row under its regime, the table `price_pin` reads under `WindowShare` on
+    /// `five_hour`. The router's own burn reads price in dollars alone, so the admin's Sessions pricing is the reader in
+    /// production, while the fit and the pace read the per-window map.
     pub five_hour: RegimeRates,
     /// The 7-day share per token under the same regimes, the table a reader prices an account's burn on where its
     /// window set lacks the 5-hour window, and the table the Pro-week figure of every pin's burn reads.
@@ -788,17 +788,29 @@ impl BurnRates {
     /// prompt selects, at the model the copy names (`burn_unmetered_model`), the pin's own for a copy that names none.
     /// On a row with fast cells the fast table carries them whatever the prompt, so a prompt that crosses the threshold
     /// reprices the ordinary usage alone, and on a row without them it carries the row's own sets, so the fast usage
-    /// reprices with the row, as the ledger prices a fast answer there. Under `WindowShare` the copy `BurnUnit::read`
-    /// takes on `window` alone, the banded one on `five_hour`, through the table of the window it prices on under the
-    /// pin's regime: fast usage draws usage credits and a classifier call takes no share of a plan window, so neither
-    /// reaches the plan's figure, while an account in overage or on an API key pays the dollars of both. `None` where a
-    /// type the pin burns has no rate.
+    /// reprices with the row, as the ledger prices a fast answer there. Under `WindowShare` one copy alone, the banded
+    /// one on `five_hour` and the plain one on every other window, through the table of the window it prices on under
+    /// the pin's regime: fast usage draws usage credits and a classifier call takes no share of a plan window, so
+    /// neither reaches the plan's figure, while an account in overage or on an API key pays the dollars of both. `None`
+    /// where a type the pin burns has no rate.
     pub fn price_pin(&self, unit: BurnUnit, pin: &PinRow, window: &str) -> Option<f64> {
         match unit {
             BurnUnit::Usd => self.price_usd(pin, RateTable::price_burn),
-            BurnUnit::WindowShare => unit
-                .table(self, pin.entrypoint.as_deref(), window)
-                .price_burn(&pin.model, &unit.read(pin, window), pin.last_input_tokens),
+            BurnUnit::WindowShare => {
+                // The band weighs the 5-hour window alone, and the meter charged the banded copy there. On a model
+                // week the 7-day table answers the pin's Pro-week figure, without the week's factor, since no caller
+                // asks for the week's own share.
+                let (rates, burn) = if window == FIVE_HOUR {
+                    (&self.five_hour, &pin.burn_banded)
+                } else {
+                    (&self.seven_day, &pin.burn)
+                };
+                rates.for_entrypoint(pin.entrypoint.as_deref()).price_burn(
+                    &pin.model,
+                    burn,
+                    pin.last_input_tokens,
+                )
+            }
         }
     }
 
