@@ -10,7 +10,9 @@ use axum::http::Request;
 use fake_upstream::{parse_head, FakeUpstream};
 use phoebis_bus::Bus;
 use phoebis_ledger::{
-    spawn, Ledger, LedgerConfig, LedgerDb, Metrics, PlanTables, PriceRevisions, Pricing,
+    list_routing_log, spawn, Connection, Direction, EventListRow, Ledger, LedgerConfig, LedgerDb,
+    LedgerError, LogKinds, Metrics, PlanTables, PriceRevisions, Pricing, RoutingLogFilter,
+    RoutingLogRow,
 };
 use phoebis_oauth::Clock;
 use phoebis_profile::{
@@ -719,6 +721,27 @@ pub async fn ledgered(
         h.db.request(id).await.unwrap()
     })
     .await
+}
+
+/// The newest five events of `kind`, newest first, as the routing log lists them.
+pub fn events_of_kind(conn: &Connection, kind: &str) -> Result<Vec<EventListRow>, LedgerError> {
+    let filter = RoutingLogFilter {
+        to: i64::MAX,
+        kinds: Some(LogKinds {
+            events: vec![kind.to_string()],
+            ..LogKinds::default()
+        }),
+        ..RoutingLogFilter::default()
+    };
+    let page = list_routing_log(conn, &filter, Direction::Desc, None, 5)?;
+    Ok(page
+        .rows
+        .into_iter()
+        .filter_map(|row| match row {
+            RoutingLogRow::Event(event) => Some(event),
+            RoutingLogRow::Decision(_) => None,
+        })
+        .collect())
 }
 
 pub fn json_200() -> fake_upstream::Respond {

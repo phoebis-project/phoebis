@@ -8,8 +8,8 @@ use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_ledger::{
-    event_of, recent_events_of_kind, unused_allowance, AllowanceReset, EventRecord, LedgerConfig,
-    LedgerDb, QuotaSampleRecord, SampleSource, TermEnd, WriterRead,
+    event_of, unused_allowance, AllowanceReset, EventRecord, LedgerConfig, LedgerDb,
+    QuotaSampleRecord, SampleSource, TermEnd, WriterRead,
 };
 use phoebis_routing::RouterEvent;
 use phoebis_store::{
@@ -623,31 +623,6 @@ async fn a_pool_save_that_keeps_its_member_list_mirrors_one_event_and_a_save_tha
 }
 
 #[test]
-fn recent_events_of_kind_answers_the_newest_first_and_stops_at_the_limit() {
-    let (db, _dir) = common::temp_ledger();
-    for (at, account_id) in [(100, "a"), (200, "b"), (300, "c")] {
-        db.insert_event(&EventRecord {
-            at,
-            kind: "model_rejected".into(),
-            account_id: Some(account_id.into()),
-            ..Default::default()
-        })
-        .unwrap();
-    }
-    let newest_two = db
-        .read_blocking(|c| recent_events_of_kind(c, "model_rejected", 2))
-        .unwrap();
-    assert_eq!(
-        newest_two
-            .iter()
-            .map(|e| (e.at, e.account_id.as_deref()))
-            .collect::<Vec<_>>(),
-        vec![(300, Some("c")), (200, Some("b"))],
-        "the newest two, newest first"
-    );
-}
-
-#[test]
 fn a_model_scoped_cooldown_lands_with_its_model_in_the_model_column() {
     let (db, _dir) = common::temp_ledger();
     let set = event_of(&RouterEvent::CooldownSet {
@@ -662,7 +637,7 @@ fn a_model_scoped_cooldown_lands_with_its_model_in_the_model_column() {
     .expect("a cooldown row");
     db.insert_event(&set).unwrap();
     let rows = db
-        .read_blocking(|c| recent_events_of_kind(c, "cooldown_set", 10))
+        .read_blocking(|c| events_of_kind(c, "cooldown_set"))
         .unwrap();
     assert_eq!(
         rows.iter().map(|e| e.model.as_deref()).collect::<Vec<_>>(),

@@ -1170,22 +1170,6 @@ pub fn request_events(
     Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
-const RECENT_EVENTS_OF_KIND: &str = concat!(
-    event_select!(),
-    " WHERE kind = ?1 ORDER BY at DESC, rowid DESC LIMIT ?2"
-);
-
-/// The newest `limit` events of one kind, newest first.
-pub fn recent_events_of_kind(
-    conn: &Connection,
-    kind: &str,
-    limit: usize,
-) -> Result<Vec<EventRecord>, LedgerError> {
-    let mut stmt = conn.prepare(RECENT_EVENTS_OF_KIND)?;
-    let rows = stmt.query_map(params![kind, limit as i64], row_to_event)?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
 const RECENT_GAPS: &str = concat!(
     event_select!(),
     " WHERE kind = ?3 AND at >= ?1 ORDER BY at DESC LIMIT ?2"
@@ -7126,27 +7110,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_newest_events_of_a_kind_are_read_by_seeking_to_the_kind() {
-        let plan = plan_of(
-            RECENT_EVENTS_OF_KIND,
-            vec![
-                rusqlite::types::Value::Text("model_rejected".into()),
-                rusqlite::types::Value::Integer(50),
-            ],
-        );
-        assert!(
-            plan.iter()
-                .any(|step| step.starts_with("SEARCH events USING")
-                    && step.contains("events_kind_at")),
-            "{plan:?}"
-        );
-        assert!(
-            !plan.iter().any(|step| step.starts_with("SCAN")),
-            "a poll never walks the whole history: {plan:?}"
-        );
-    }
-
     /// Each named account's arm and the moves' arm seek an index of their own within the range in the page's order, so
     /// none sorts its rows ahead of the merge, on an empty ledger and on statistics shaped like a live file's, where
     /// the table holds thousands of events, an account hundreds and a kind fewer. Each account's arm stops at a page.
@@ -7954,16 +7917,6 @@ mod tests {
                 "{keys:?}: {steps:?}"
             );
         }
-    }
-
-    #[test]
-    fn the_newest_events_of_a_kind_read_keeps_its_plan_under_statistics() {
-        let (_dir, db) = seeded();
-        let steps = plan(&db, RECENT_EVENTS_OF_KIND, params!["pin_migrated", 50]);
-        assert!(
-            seeks(&steps, "events_kind_at", &["kind=?"]) && !walks(&steps, &["events"]),
-            "{steps:?}"
-        );
     }
 
     /// A dry run's sample page for `subject` under `base`, on the first page and on a page past its cursor, composed as

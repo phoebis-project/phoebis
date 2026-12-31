@@ -3176,7 +3176,7 @@ async fn a_completion_cut_after_its_head_writes_one_stream_interrupted_row_its_r
     }
     // The event goes to the writer ahead of its request row, so a landed request has its row written.
     let mut rows =
-        h.db.read(|c| phoebis_ledger::recent_events_of_kind(c, "stream_interrupted", 5))
+        h.db.read(|c| events_of_kind(c, "stream_interrupted"))
             .await
             .unwrap();
     rows.sort_by(|a, b| a.request_id.cmp(&b.request_id));
@@ -3204,9 +3204,8 @@ async fn a_completion_cut_after_its_head_writes_one_stream_interrupted_row_its_r
             Some("claude-sonnet-5")
         )
     );
-    let detail: serde_json::Value = serde_json::from_str(row.detail.as_deref().unwrap()).unwrap();
     assert_eq!(
-        detail,
+        row.detail,
         serde_json::json!({
             "code": "stream_stalled",
             "text": "no chunk for 20 s",
@@ -7926,14 +7925,10 @@ async fn a_registry_change_recorded_ahead_of_the_reload_still_reaches_the_writer
     // wakes on this very record while its own revision check still reads the snapshot from before the edit,
     // the ordering that starves the check without a periodic re-check of its own.
     wait_for_async(Duration::from_secs(5), || async {
-        h.db.read_blocking(|c| phoebis_ledger::recent_events_of_kind(c, "registry_changed", 5))
+        h.db.read_blocking(|c| events_of_kind(c, "registry_changed"))
             .unwrap()
             .into_iter()
-            .find(|e| {
-                e.detail
-                    .as_deref()
-                    .is_some_and(|d| d.contains("pool_members_set"))
-            })
+            .find(|e| e.detail.to_string().contains("pool_members_set"))
     })
     .await;
     h.router.reload().await.unwrap();
@@ -8090,15 +8085,11 @@ async fn budget_member_a(h: &Harness) {
     })
     .await;
     wait_for_async(Duration::from_secs(5), || async {
-        h.db.read(|c| phoebis_ledger::recent_events_of_kind(c, "registry_changed", 5))
+        h.db.read(|c| events_of_kind(c, "registry_changed"))
             .await
             .unwrap()
             .into_iter()
-            .find(|e| {
-                e.detail
-                    .as_deref()
-                    .is_some_and(|d| d.contains("pool_members_set"))
-            })
+            .find(|e| e.detail.to_string().contains("pool_members_set"))
     })
     .await;
 }
@@ -9295,15 +9286,11 @@ async fn a_replay_that_crosses_a_budget_is_followed_by_a_refused_selection() {
     // The mirror's record of the edit lands first, so no event of it reaches the writer behind the batch the test
     // refuses.
     wait_for_async(Duration::from_secs(5), || async {
-        h.db.read(|c| phoebis_ledger::recent_events_of_kind(c, "registry_changed", 5))
+        h.db.read(|c| events_of_kind(c, "registry_changed"))
             .await
             .unwrap()
             .into_iter()
-            .find(|e| {
-                e.detail
-                    .as_deref()
-                    .is_some_and(|d| d.contains("pool_members_set"))
-            })
+            .find(|e| e.detail.to_string().contains("pool_members_set"))
     })
     .await;
     park_poison(&h).await;
