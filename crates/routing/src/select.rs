@@ -2599,6 +2599,8 @@ struct Recorder {
     directed: Option<&'static str>,
     /// The figures of the landing a placement or a move priced, for `Decided::landing`.
     landing: Option<LandingFigures>,
+    /// The slow-down's facts that the shed rule's line carries, read once ahead of the first rule.
+    shed_facts: Vec<Fact>,
 }
 
 /// The pin a renewal kept, as the summary's renewal fact reads it: whether it was cold on this request, the cause
@@ -4226,7 +4228,7 @@ fn move_of<'a>(
 ) -> MoveVerdict<'a> {
     let (now, fallback_ms) = (request.now, request.fallback_ms);
     // Every shed line below carries the account's pace whichever rule answered.
-    let slow_down_facts = slow_down_facts(state, pool, &current.account_id, slowed);
+    rec.shed_facts = slow_down_facts(state, pool, &current.account_id, slowed);
     let prefer_plan = pool.overage_policy == OveragePolicy::PreferPlan;
     let kind = |id: &str| snapshot.account(id).map(|a| a.kind);
     let ctx = ReadContext::new(state, snapshot, affinity);
@@ -4248,7 +4250,6 @@ fn move_of<'a>(
             MigrateReason::Spent,
             "no",
             vec![Fact::bool("fast", true)],
-            &slow_down_facts,
         );
     } else if !pool.shedding.migrate_when_spent {
         rule_line(
@@ -4256,7 +4257,6 @@ fn move_of<'a>(
             MigrateReason::Spent,
             "no",
             vec![Fact::bool("migrate_when_spent", false)],
-            &slow_down_facts,
         );
     } else {
         let holds = holds_allowance(ctx.state, ctx.snapshot, &current.account_id, window, now);
@@ -4266,7 +4266,6 @@ fn move_of<'a>(
                 MigrateReason::Spent,
                 "no",
                 vec![Fact::bool("holds_allowance", true)],
-                &slow_down_facts,
             );
         } else {
             // Where the account holds allowance a line alone closed it, and each `move:spent` record names that
@@ -4341,15 +4340,14 @@ fn move_of<'a>(
                     Fact::int("wait_ms", wait_ms).unit("ms"),
                 ]);
                 rec.step(MigrateReason::Spent.step(), "held", facts);
-                not_run_after(rec, MigrateReason::Spent, &slow_down_facts);
+                not_run_after(rec, MigrateReason::Spent);
                 return MoveVerdict::Wait {
                     until,
                     window: spent_window,
                 };
             }
             let gate = spent_gate(ctx, pool, request, current, eligible, window, rec);
-            if let Some(moved) = concluded(rec, MigrateReason::Spent, facts, gate, &slow_down_facts)
-            {
+            if let Some(moved) = concluded(rec, MigrateReason::Spent, facts, gate) {
                 rec.spent_line = line;
                 return moved;
             }
@@ -4367,7 +4365,6 @@ fn move_of<'a>(
             MigrateReason::Overage,
             "no",
             vec![Fact::bool("fast", true)],
-            &slow_down_facts,
         );
     } else if !prefer_plan {
         rule_line(
@@ -4375,7 +4372,6 @@ fn move_of<'a>(
             MigrateReason::Overage,
             "no",
             vec![Fact::text("overage_policy", pool.overage_policy.as_str())],
-            &slow_down_facts,
         );
     } else if current_kind != Some(AccountKind::Oauth) {
         rule_line(
@@ -4383,7 +4379,6 @@ fn move_of<'a>(
             MigrateReason::Overage,
             "no",
             vec![kind_fact(current_kind)],
-            &slow_down_facts,
         );
     } else if !ctx.state.in_overage(&current.account_id, now, fallback_ms) {
         rule_line(
@@ -4391,7 +4386,6 @@ fn move_of<'a>(
             MigrateReason::Overage,
             "no",
             vec![Fact::bool("in_overage", false)],
-            &slow_down_facts,
         );
     } else {
         let grace_ms = i64::from(pool.failover.overage_move_grace_minutes) * 60_000;
@@ -4401,7 +4395,7 @@ fn move_of<'a>(
             Some(reset) => {
                 facts.push(Fact::int("reset_in_grace", reset - now).unit("ms"));
                 facts.push(Fact::int("grace_ms", grace_ms).unit("ms"));
-                rule_line(rec, MigrateReason::Overage, "no", facts, &slow_down_facts);
+                rule_line(rec, MigrateReason::Overage, "no", facts);
             }
             None => {
                 let gate = gate(
@@ -4415,9 +4409,7 @@ fn move_of<'a>(
                     false,
                     rec,
                 );
-                if let Some(moved) =
-                    concluded(rec, MigrateReason::Overage, facts, gate, &slow_down_facts)
-                {
+                if let Some(moved) = concluded(rec, MigrateReason::Overage, facts, gate) {
                     return moved;
                 }
             }
@@ -4436,7 +4428,6 @@ fn move_of<'a>(
             MigrateReason::ReturnToPlan,
             "no",
             vec![kind_fact(current_kind), Fact::text("mode", mode.as_str())],
-            &slow_down_facts,
         );
     } else {
         let (facts, returns) = match mode {
@@ -4463,13 +4454,7 @@ fn move_of<'a>(
             }
         };
         if !returns {
-            rule_line(
-                rec,
-                MigrateReason::ReturnToPlan,
-                "no",
-                facts,
-                &slow_down_facts,
-            );
+            rule_line(rec, MigrateReason::ReturnToPlan, "no", facts);
         } else {
             let gate = gate(
                 ctx,
@@ -4482,13 +4467,7 @@ fn move_of<'a>(
                 false,
                 rec,
             );
-            if let Some(moved) = concluded(
-                rec,
-                MigrateReason::ReturnToPlan,
-                facts,
-                gate,
-                &slow_down_facts,
-            ) {
+            if let Some(moved) = concluded(rec, MigrateReason::ReturnToPlan, facts, gate) {
                 return moved;
             }
         }
@@ -4502,7 +4481,6 @@ fn move_of<'a>(
             MigrateReason::Drain,
             "no",
             vec![Fact::bool("cold", false)],
-            &slow_down_facts,
         );
     } else if !winding_down(ctx.snapshot, pool, &current.account_id, now) {
         rule_line(
@@ -4510,7 +4488,6 @@ fn move_of<'a>(
             MigrateReason::Drain,
             "no",
             vec![Fact::bool("winding_down", false)],
-            &slow_down_facts,
         );
     } else {
         let gate = gate(
@@ -4525,7 +4502,7 @@ fn move_of<'a>(
             rec,
         );
         let facts = vec![Fact::bool("cold", true), Fact::bool("winding_down", true)];
-        if let Some(moved) = concluded(rec, MigrateReason::Drain, facts, gate, &slow_down_facts) {
+        if let Some(moved) = concluded(rec, MigrateReason::Drain, facts, gate) {
             return moved;
         }
     }
@@ -4538,7 +4515,6 @@ fn move_of<'a>(
             MigrateReason::Shed,
             "not_run",
             vec![Fact::text("round", "off")],
-            &slow_down_facts,
         );
         return MoveVerdict::Stay;
     }
@@ -4669,7 +4645,7 @@ fn move_of<'a>(
             facts.push(Fact::text("round", "within_dwell"));
         }
     } else if waiting.is_none() && stretch_waits.is_none() && young.is_none() {
-        rule_line(rec, MigrateReason::Shed, "no", facts, &slow_down_facts);
+        rule_line(rec, MigrateReason::Shed, "no", facts);
         return MoveVerdict::Stay;
     }
     // A pin on an account cooled for this model is not renewed at step 5, so the fresh placement replaces it:
@@ -4685,7 +4661,7 @@ fn move_of<'a>(
         .is_some()
     {
         facts.push(Fact::bool("cooldown", true));
-        rule_line(rec, MigrateReason::Shed, "no", facts, &slow_down_facts);
+        rule_line(rec, MigrateReason::Shed, "no", facts);
         return MoveVerdict::Stay;
     }
     // A pin moves only when its session asks, so an unmarked pin never moves for utilization and a marked one
@@ -4694,7 +4670,7 @@ fn move_of<'a>(
     let marked = state.shed_marked(key);
     facts.push(Fact::bool("marked", marked));
     if !marked {
-        rule_line(rec, MigrateReason::Shed, "no", facts, &slow_down_facts);
+        rule_line(rec, MigrateReason::Shed, "no", facts);
         return MoveVerdict::Stay;
     }
     if request.fast
@@ -4702,7 +4678,7 @@ fn move_of<'a>(
             == BurnUnit::WindowShare
     {
         facts.push(Fact::bool("window_share_fast", true));
-        rule_line(rec, MigrateReason::Shed, "no", facts, &slow_down_facts);
+        rule_line(rec, MigrateReason::Shed, "no", facts);
         return MoveVerdict::Stay;
     }
     // The shed rule's keep is the no-return test: a pin never returns inside the dwell to the account that shed it.
@@ -4720,7 +4696,7 @@ fn move_of<'a>(
         true,
         rec,
     );
-    concluded(rec, MigrateReason::Shed, facts, gate, &slow_down_facts).unwrap_or(MoveVerdict::Stay)
+    concluded(rec, MigrateReason::Shed, facts, gate).unwrap_or(MoveVerdict::Stay)
 }
 
 /// The end of a rule whose reason held: the move where its gate found a destination, else its `no_destination` line
@@ -4730,13 +4706,12 @@ fn concluded<'a>(
     rule: MigrateReason,
     facts: Vec<Fact>,
     gate: Gate<'a>,
-    slow_down_facts: &[Fact],
 ) -> Option<MoveVerdict<'a>> {
     if gate.set.is_empty() {
-        no_destination(rec, rule, facts, gate, slow_down_facts);
+        no_destination(rec, rule, facts, gate);
         return None;
     }
-    Some(fired(rec, rule, facts, gate, slow_down_facts))
+    Some(fired(rec, rule, facts, gate))
 }
 
 /// A rule that moves the pin: its line with the destinations, the rules after it `not_run`, then the fit table the
@@ -4747,7 +4722,6 @@ fn fired<'a>(
     rule: MigrateReason,
     mut facts: Vec<Fact>,
     gate: Gate<'a>,
-    slow_down_facts: &[Fact],
 ) -> MoveVerdict<'a> {
     let Gate {
         set, reads, step, ..
@@ -4756,35 +4730,29 @@ fn fired<'a>(
         "destinations",
         set.iter().map(|c| c.account_id.clone()).collect(),
     ));
-    rule_line(rec, rule, "fired", facts, slow_down_facts);
-    not_run_after(rec, rule, slow_down_facts);
+    rule_line(rec, rule, "fired", facts);
+    not_run_after(rec, rule);
     rec.walk.push(step);
     MoveVerdict::Move(rule, set, reads)
 }
 
 /// A rule's line, the shed rule's with the slow-down facts the decision's read left beside its own, so every pinned
 /// decision shows the account's pace whichever rule answered.
-fn rule_line(
-    rec: &mut Recorder,
-    rule: MigrateReason,
-    verdict: &'static str,
-    mut facts: Vec<Fact>,
-    slow_down_facts: &[Fact],
-) {
+fn rule_line(rec: &mut Recorder, rule: MigrateReason, verdict: &'static str, mut facts: Vec<Fact>) {
     if rule == MigrateReason::Shed {
-        facts.extend_from_slice(slow_down_facts);
+        facts.extend_from_slice(&rec.shed_facts);
     }
     rec.step(rule.step(), verdict, facts);
 }
 
 /// The lines of the rules after `rule`, `not_run` since `rule` answered.
-fn not_run_after(rec: &mut Recorder, rule: MigrateReason, slow_down_facts: &[Fact]) {
+fn not_run_after(rec: &mut Recorder, rule: MigrateReason) {
     for later in MigrateReason::ORDER
         .into_iter()
         .skip_while(|r| *r != rule)
         .skip(1)
     {
-        rule_line(rec, later, "not_run", Vec::new(), slow_down_facts);
+        rule_line(rec, later, "not_run", Vec::new());
     }
 }
 
@@ -5114,18 +5082,12 @@ fn water_fill(
 /// A rule whose reason held but which found no sibling to move the pin to, with the candidates the end exclusion
 /// dropped where it dropped any: the drain's gate reads no candidate inside the wind-down, so its line names no list.
 /// The fit table follows when the gate read any candidate, so the record says why none passed.
-fn no_destination(
-    rec: &mut Recorder,
-    rule: MigrateReason,
-    mut facts: Vec<Fact>,
-    gate: Gate<'_>,
-    slow_down_facts: &[Fact],
-) {
+fn no_destination(rec: &mut Recorder, rule: MigrateReason, mut facts: Vec<Fact>, gate: Gate<'_>) {
     facts.push(Fact::bool("no_destination", true));
     if !gate.ending.is_empty() {
         facts.push(Fact::list("ending", gate.ending));
     }
-    rule_line(rec, rule, "no", facts, slow_down_facts);
+    rule_line(rec, rule, "no", facts);
     if !gate.step.facts.is_empty() {
         rec.walk.push(gate.step);
     }
@@ -8614,6 +8576,7 @@ fn finish(
         direction: _,
         directed,
         landing: _,
+        shed_facts: _,
     } = rec;
     let settings = pool.map(settings_of);
     let pin = pin.map(|pin| PinFacts { released, ..pin });
