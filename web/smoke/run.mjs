@@ -21873,11 +21873,11 @@ await forView('/analytics', async () => {
     results.push({ name: '/analytics the Burn tab grouped by key under one key of the Keys filter draws that key alone', ok: JSON.stringify(legend) === JSON.stringify(['desktop']), missing: legend });
   }
   {
-    // Nightly's moves of the day are its rollups' moves in, each filed by its hour's turn: shed at 16:00 and 19:00 the
-    // day before, failed over at 08:00, winding down at 10:00 and fast lane cooling at 12:00. The day's two moves an
-    // account's state forced, off the deleted retired workspace at 09:47 and off overflow for its funding at 11:31,
-    // land on primary, so a forced move the filter let through would add its reason here. Studio alone waited on the
-    // slow-down, so nightly holds no held time.
+    // Nightly's moves of the day are its rollups' moves in, each filed by its hour's turn: fast lane cooling at 14:00
+    // and window spent at 18:00 the day before, failed over at 08:00 and 13:00, returned to plan at 09:00, winding down
+    // at 10:00 and account marked at 11:00. The day's two moves an account's state forced, off the deleted retired
+    // workspace at 09:47 and off overflow for its funding at 11:31, land on primary, so a forced move the filter let
+    // through would add its reason here. Studio alone waited on the slow-down, so nightly holds no held time.
     const page = await mount('/analytics?accounts=nightly', { now: CLOCK_ORIGIN });
     const card = cardOf(page, 'Migration rewrites');
     const moves = [...(card?.querySelectorAll('.hbars--moves li') ?? [])].map((li) => [li.querySelector('.hbars__label')?.textContent?.trim() ?? '', li.querySelector('.hbars__value')?.textContent?.trim() ?? '']);
@@ -21885,7 +21885,7 @@ await forView('/analytics', async () => {
     page.unmount();
     results.push({
       name: "/analytics Migration rewrites under one account of the Accounts filter lists that account's moves and held time alone",
-      ok: JSON.stringify(moves) === JSON.stringify([['Failed over', '1'], ['Winding down', '1'], ['Fast lane cooling', '1'], ['Shed', '2']]) && JSON.stringify(held) === JSON.stringify(['Held by the slow-down', 'none in range']),
+      ok: JSON.stringify(moves) === JSON.stringify([['Failed over', '2'], ['Winding down', '1'], ['Fast lane cooling', '1'], ['Account marked', '1'], ['Returned to plan', '1'], ['Window spent', '1']]) && JSON.stringify(held) === JSON.stringify(['Held by the slow-down', 'none in range']),
       missing: [...moves.map((m) => m.join(' ')), `held ${JSON.stringify(held)}`],
     });
   }
@@ -28162,7 +28162,7 @@ await forView('/keys', async () => {
   const ascending = shown('up', ['batch', 'from-pool', 'fleet', 'bench', 'ci', 'notebook', 'laptop', 'desktop'], '?sort=cost&dir=asc', 'Cost, 7d', 'ascending');
   // Laptop's week holds the rejection, the bare 502 and the request sent again after a failed connect of the log's
   // first hour, `req_4c1e8b27-d93`, `req_8f5a2d16-c47` and `req_0e5a7c3b-f92`, each a request the rollups count. Its
-  // 228 are the 62 of the log's day and 166 of the days synthesized before it.
+  // 224 are the 62 of the log's day and 162 of the days synthesized before it.
   // Desktop's holds the two turns of the conversation that moved off the deleted retired workspace and the three turns
   // of the conversation whose pin the purge takes twice. The rounds' chains and the recipes' last requests add 31 seed
   // rows, 8 on laptop and 23 on desktop, and the moved pin's first turn `req_6d2a9f41-c37` and auxiliary call
@@ -28172,7 +28172,7 @@ await forView('/keys', async () => {
   // `ACCOUNT_BOUND_CALL_ID`) add 2 on notebook, and the two turns of the session that all's Fable line moved off
   // primary (`FABLE_LINE_TURN_ID` and `FABLE_LINE_MOVE_ID`) 2 on laptop. Bench's Fable turn of 14:27:40, which the
   // workshop pool refused at its ceiling, sets the key's last use after fleet's and counts in no week.
-  const weeks = ['228 requests, 7d', '155 requests, 7d', '63 requests, 7d', '20 requests, 7d', '3 requests, 7d', '2 requests, 7d', '0 requests, 7d', '0 requests, 7d'];
+  const weeks = ['224 requests, 7d', '155 requests, 7d', '63 requests, 7d', '20 requests, 7d', '3 requests, 7d', '2 requests, 7d', '0 requests, 7d', '0 requests, 7d'];
   const created = ['created Sep 16, 2026', 'created Sep 15, 2026', 'created Sep 13, 2026', 'created Aug 27, 2026', 'created Aug 17, 2026', 'created Aug 13, 2026', 'created Jul 20, 2026', 'created May 19, 2026'];
   const wantPicks = {
     lastUsed: { ...shown('down', ['desktop', 'bench', 'fleet', 'ci', 'laptop', 'notebook', 'batch', 'from-pool'], '?sort=lastUsed', 'Last used', 'descending'), open: false },

@@ -33,8 +33,6 @@ const upstreamIdFrom = (stream: Rng) => (prefix: string) => `${prefix}${stream.u
  * anywhere in the list moves no other row's ids. `storyRow` asks the message id first, then the request id.
  */
 const storyUpstreamIds = (seedId: string, attempt: number): ((prefix: string) => string) => upstreamIdFrom(createRng(fnv1a(`${seedId}/${attempt}`)));
-// The instants inside a request (the write and the stream's close) draw from a stream of their own.
-const phaseRng = createRng(3_571);
 /** The stream's close lands this many milliseconds before the finish at most, so the first content never passes it. */
 const STREAM_TAIL = 30;
 /**
@@ -1321,8 +1319,7 @@ interface StorySeed {
    */
   unfiled?: true;
   /**
-   * A story row that takes no draw from the streams the drawn rows read, so it keeps its written class and instants
-   * and the drawn rows keep each figure, while the row adds to each count that it joins. The routing log derives its
+   * A story row that takes no draw, so it keeps its written class and instants. The routing log derives its
    * records as it does a drawn row's, or writes them by hand where `STORY_IDS` names it, as it does for the rows that
    * stamp a round's window and keep its account pinned to the round and for the three rows of the pin an auxiliary call
    * moves. The derived ones: the contract seat's rows on fleet, the approved Ultra's rows on bench, the last turns of
@@ -1420,7 +1417,6 @@ const MOVED_PIN_AGENT_ID = '6c2b';
 export const MOVED_PIN_TURN_ID = 'req_6d2a9f41-c37';
 export const MOVED_PIN_CALL_ID = 'req_9e1b4c63-a52';
 export const MOVED_PIN_PROBE_ID = 'req_3c7f2e98-d16';
-const MOVED_PIN_ROWS: ReadonlySet<string> = new Set([MOVED_PIN_TURN_ID, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_ID]);
 /**
  * The probe's due time: the turn's entry ends five minutes after its answer, less the 60 s lead and 3.1 s of jitter.
  * The keepalive's tick read the pin on primary then, ahead of the call's 429.
@@ -2351,9 +2347,6 @@ const pinEndOf = (r: Pick<RequestLog, 'kind'>, last: Attempt, renews: boolean): 
   return r.kind === 'count_tokens' ? 'keep' : 'place';
 };
 
-/** The rows in the order the streams drew them, which the passes that draw per row walk, so a seated row keeps its
- *  draws. */
-const DRAWN_ORDER: readonly RequestLog[] = [...REQUESTS];
 /**
  * The drawn turns seated inside their pin's window, by id. A drawn answered turn of one attempt on a pool that pins
  * longer than `SHORTEST_CACHE_LIFETIME`, with no compaction, whose cache read falls under half the size its pin key's
@@ -2662,7 +2655,7 @@ const MOVE_CAUSE_ORDER = ['deleted', 'paused', 'disconnected', 'funding_required
 
 function buildRequestEvents(): Map<string, RequestEvent[]> {
   const out = new Map<string, RequestEvent[]>();
-  for (const r of DRAWN_ORDER) {
+  for (const r of REQUESTS) {
     if (r.sessionId === null || r.kind === 'probe' || !drawnRow(r)) continue;
     const events: RequestEvent[] = [];
     // The pin the event belongs to: the drawer shows a move only where these match the request's own.
@@ -2824,7 +2817,7 @@ const cohortHoldOf = (p: Rng, w: Rng, r: RequestLog, placement: Placement | null
   placement !== null && r.agentId !== 'main' && p.chance(0.5) ? slotHold(placement.rung === 'with_main' ? null : accountId, w.int(180, 4_000), [accountId]) : null;
 
 /**
- * The trace of a row outside the seeded streams: the strategy's pick in its account's tier. The members it passed over
+ * The trace of a row that draws none: the strategy's pick in its account's tier. The members it passed over
  * are the ones its decision's record holds out or ranked, which the routing log fills in once it builds that record.
  */
 function undrawnTrace(r: RequestLog, a: Attempt, last: boolean): SelectionTrace {
@@ -2843,7 +2836,7 @@ function undrawnTrace(r: RequestLog, a: Attempt, last: boolean): SelectionTrace 
  * renewed its pin or placed the session afresh, and a fresh placement names every member it passed over.
  */
 function traceRequests() {
-  for (const r of DRAWN_ORDER) {
+  for (const r of REQUESTS) {
     // The routing log's records write the story's traces, so no obstacle is drawn against what its cards show.
     if (STORY_IDS.has(r.id)) continue;
     if (UNSEEDED_IDS.has(r.id)) {
@@ -2921,8 +2914,7 @@ function identifyRequests() {
 
 /**
  * The drawer lines the draws above leave out, each on an answered single-attempt inference: a placement with the main
- * conversation and no hold, and a hold on the strategy's choice, which names no cohort. Nothing is drawn, so every
- * seeded stream keeps its values.
+ * conversation and no hold, and a hold on the strategy's choice, which names no cohort.
  */
 function seedDrawerBranches() {
   const taken = new Set<string>();
@@ -2953,8 +2945,7 @@ const holdBoundOf = (r: RequestLog) => (poolById.get(r.poolId ?? '')?.retryInPla
  * attempt followed, and on the newest exhausted desktop turn a hold that ran its pool's bound out with every
  * account still at its cap, answered without a dispatch, so the log shows a hold no attempt names. One more failed
  * turn failed over from its attempts and then waited on an account of its lane it had not tried until the deadline of
- * its first hold, so no attempt's trace names the whole wait. Nothing is drawn, so every seeded stream keeps its
- * values.
+ * its first hold, so no attempt's trace names the whole wait.
  */
 function seedHolds() {
   for (const r of REQUESTS) if (!STORY_IDS.has(r.id)) r.held = [...r.attempts].reverse().find((a) => a.selection?.cohortHold)?.selection?.cohortHold ?? null;
@@ -3109,14 +3100,14 @@ function storedTokensOf(r: RequestLog, last: Attempt | null): RequestLog['stored
  * content or close on a token count, and no close on a JSON answer.
  */
 function phaseRequests() {
-  for (const r of DRAWN_ORDER) {
+  for (const r of REQUESTS) {
     const atMs = Date.parse(r.at);
     const first = r.attempts[0] as Attempt | undefined;
     const last = servingAttempt(r);
-    // A row outside the seeded streams takes fixed instants, so every row after it keeps its draws.
     const unseeded = UNSEEDED_IDS.has(r.id);
-    const write = unseeded ? 20 : phaseRng.int(8, 40);
-    const tail = unseeded ? 12 : phaseRng.int(5, STREAM_TAIL);
+    const stream = createRng(fnv1a(`${r.id}/phases`));
+    const write = unseeded ? 20 : stream.int(8, 40);
+    const tail = unseeded ? 12 : stream.int(5, STREAM_TAIL);
     // A stream that failed past its head errored before any content token reached the client.
     if (r.status === 200 && r.outcome === 'failed') r.ttftMs = null;
     const finishedMs = r.durationMs === null ? null : atMs + r.durationMs;
@@ -3580,9 +3571,6 @@ export const DAY_FROM = startOfHour(NOW) - 23 * HOUR;
 const TOTALS_FROM = startOfHour(NOW) - 24 * HOUR;
 const WEEK_FROM = startOfHour(NOW) - 7 * DAY;
 
-// The probes the router held while its ledger caught up draw from a stream of their own, so they shift no other draw.
-const heldRng = createRng(6_133);
-
 /**
  * Who paid for a request, as the ledger keys its rollups off the answer that served it: `billed` for an API key
  * account's answer before anything, then `usage_based` for a usage-based seat's, then a fast answer's credits, then the
@@ -3639,13 +3627,8 @@ type DroppedFigures = Pick<HourlyRollup, 'inputTransformations' | 'inputTransfor
 const emptyDropped = (): DroppedFigures => ({ inputTransformations: emptyCounts(), inputTransformationsMoved: 0, inputTransformationsNone: 0, inputTransformationsReported: 0 });
 
 function rollups(rows: RequestLog[]): HourlyRollup[] {
-  const h = createRng(4_242);
   const groups = new Map<string, RequestLog[]>();
-  // The moved pin's rows join the story behind every drawn figure, so their lane hours take this stream's draws after
-  // every other lane hour's, and their probe takes no part in the pick of the held probe below.
-  const behind = (r: RequestLog) => MOVED_PIN_ROWS.has(r.id);
-  const behindRollups = new Set<HourlyRollup>();
-  for (const r of [...rows.filter((x) => !behind(x)), ...rows.filter(behind)]) {
+  for (const r of rows) {
     const hour = iso(startOfHour(Date.parse(r.at)));
     // A request answered at the cap before any account served it files its account under `-`, and one the relay refused
     // as it authenticated the key files its key and its pool there too, as the ledger files what it could not
@@ -3662,28 +3645,23 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
     const [hour, keyId, poolId, accountId, model, kind, sessionId, funding, client, userAgent] = key.split('|') as [string, string, string, string, string, RequestKind, string, HourlyRollup['funding'], string, string];
     const okRows = list.filter((r) => r.status === 200);
     const isProbe = kind === 'probe';
-    // The seeded draws are the lane hour's, taken once each in this order, so splitting its rows by effort and class
-    // below moves no drawn figure.
+    // The draws are the lane hour's, from a stream of its own, so the parts that its rows split into by effort and
+    // class below share them.
+    const stream = createRng(fnv1a(key));
     // Roughly a third of warm reads on the desktop and laptop keys follow a probe
     // closely enough to credit the probe with the hit.
     // The router credits a read only behind a probe that covered the session, to a turn that arrives after the entry of
     // the turn before it lapsed. The laptop's morning Opus conversation holds no probe and turns inside its entry's
     // hour, so its rows take no draw.
-    const kept = new Set(isProbe || !warmsCaches(keyId, poolId) ? [] : okRows.filter((r) => r.usage.cacheRead > 0 && r.sessionId !== OPUS_MORNING_SESSION_ID && h.chance(0.35)));
+    const kept = new Set(isProbe || !warmsCaches(keyId, poolId) ? [] : okRows.filter((r) => r.usage.cacheRead > 0 && r.sessionId !== OPUS_MORNING_SESSION_ID && stream.chance(0.35)));
     const moved = list.filter((r) => failoversOf(r) > 0 && r.status === 200);
-    // The stream was seeded while a retry on the same account counted as a failover, so a lane hour whose answered
-    // request retried there still draws the chance, and drops it, which keeps every later draw in its place.
-    const retried = list.some((r) => r.status === 200 && r.attempts.some((_, i) => i > 0 && !resentInPlace(r, i)));
-    const migrations = retried && h.chance(0.5) && moved.length > 0 ? 1 : 0;
+    const migrations = moved.length > 0 && stream.chance(0.5) ? 1 : 0;
     const probeCostUsd = isProbe ? sumOf(list, (r) => r.costUsd) : 0;
     // A failed probe with no attempt never reached the upstream, which the ledger counts apart, and a refused request
     // counts in no outcome there. The mock's request row holds no attempt count, so its empty attempt list stands
     // for the count of 0 that the router reads.
-    const probes = isProbe ? { ok: okRows.length, failed: list.length - okRows.length, held: 0, skipped: h.int(0, 2), unsentFailed: list.filter((r) => r.status !== 200 && !r.refused && r.attempts.length === 0).length } : null;
-    // The stream was seeded while a probe lane hour drew probes served by another account, so the hour still draws the
-    // chance and the count, and drops both, which keeps every later draw in its place.
-    if (isProbe && h.chance(0.35)) h.int(1, 2);
-    const waste = isProbe ? wastedProbes(h, okRows.length, probeCostUsd) : ZERO_WASTE;
+    const probes = isProbe ? { ok: okRows.length, failed: list.length - okRows.length, held: 0, skipped: stream.int(0, 2), unsentFailed: list.filter((r) => r.status !== 200 && !r.refused && r.attempts.length === 0).length } : null;
+    const waste = isProbe ? wastedProbes(stream, okRows.length, probeCostUsd) : ZERO_WASTE;
     // A lane's rows share its key, model and kind, which is what decides fast mode in this story; a row refused
     // before any attempt files under the speed it asked for, as the ledger files the speed key alone.
     const speed = foldSpeed(list[0]) === 'fast' ? 'fast' : 'standard';
@@ -3795,13 +3773,12 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
         probeCostUsd,
         ...waste,
       });
-      if (list.every(behind)) behindRollups.add(out[out.length - 1]);
     }
   }
   // The day holds one probe the router held while its ledger caught up, from the default range's first hour on, so the
   // default range draws the slice.
-  const probeRows = out.filter((r) => r.kind === 'probe' && Date.parse(r.hour) >= DAY_FROM && !behindRollups.has(r));
-  if (probeRows.length > 0) heldRng.pick(probeRows).probes.held = 1;
+  const probeRows = out.filter((r) => r.kind === 'probe' && Date.parse(r.hour) >= DAY_FROM);
+  if (probeRows.length > 0) createRng(fnv1a('held')).pick(probeRows).probes.held = 1;
   return out.sort((a, b) => Date.parse(a.hour) - Date.parse(b.hour));
 }
 
@@ -3818,28 +3795,25 @@ function sampled(h: Rng, n: number, median: number, spread: number): number[] {
  * Splits an hour's requests across the diagnosed reasons, most of them clean. Every lane's body carries a member, the
  * client's or the router's, so an hour whose answers draw no comparison (`compares` false) files each under
  * `not_returned`, as the day's rows do: an hour on an API-key account, which answers without the beta, and a probe
- * hour, whose member the relay detaches. Such an hour still `draws` its split and keeps its expiries, so every later
- * draw keeps its place, but on the `ci` lane, whose hours never drew one.
+ * hour, whose member the relay detaches.
  */
-function synthesizeMissReasons(hm: Rng, ok: number, compares: boolean, draws = true): { cacheMissReasons: Record<CacheMissReason, number>; expiredBetweenTurns: number } {
-  const uncompared = () => Object.assign(emptyCacheMissReasons(), { not_returned: ok });
-  if (!draws) return { cacheMissReasons: uncompared(), expiredBetweenTurns: 0 };
+function synthesizeMissReasons(stream: Rng, ok: number, compares: boolean): Record<CacheMissReason, number> {
   const cacheMissReasons = emptyCacheMissReasons();
+  if (!compares) return Object.assign(cacheMissReasons, { not_returned: ok });
   let left = ok;
   const take = (n: number) => {
     const taken = Math.max(0, Math.min(left, n));
     left -= taken;
     return taken;
   };
-  cacheMissReasons.messages_changed = take(hm.chance(0.45) ? hm.int(1, 2) : 0);
-  cacheMissReasons.system_changed = take(hm.chance(0.25) ? 1 : 0);
-  cacheMissReasons.tools_changed = take(hm.chance(0.18) ? 1 : 0);
-  cacheMissReasons.model_changed = take(hm.chance(0.12) ? 1 : 0);
-  cacheMissReasons.previous_message_not_found = take(hm.chance(0.2) ? 1 : 0);
-  cacheMissReasons.unavailable = take(hm.chance(0.1) ? 1 : 0);
+  cacheMissReasons.messages_changed = take(stream.chance(0.45) ? stream.int(1, 2) : 0);
+  cacheMissReasons.system_changed = take(stream.chance(0.25) ? 1 : 0);
+  cacheMissReasons.tools_changed = take(stream.chance(0.18) ? 1 : 0);
+  cacheMissReasons.model_changed = take(stream.chance(0.12) ? 1 : 0);
+  cacheMissReasons.previous_message_not_found = take(stream.chance(0.2) ? 1 : 0);
+  cacheMissReasons.unavailable = take(stream.chance(0.1) ? 1 : 0);
   cacheMissReasons.none = left;
-  const expired = Math.min(cacheMissReasons.none, hm.chance(0.35) ? hm.int(1, 2) : 0);
-  return { cacheMissReasons: compares ? cacheMissReasons : uncompared(), expiredBetweenTurns: expired };
+  return cacheMissReasons;
 }
 
 /**
@@ -3848,10 +3822,10 @@ function synthesizeMissReasons(hm: Rng, ok: number, compares: boolean, draws = t
  * key sent no token reports nothing. No history row of a model that binds its thinking holds a thinking figure in its
  * usage, so no hour lists the account key or counts a move.
  */
-function synthesizeDropped(hd: Rng, lane: Lane, kind: RequestKind, answered: number): DroppedFigures {
+function synthesizeDropped(stream: Rng, lane: Lane, kind: RequestKind, answered: number): DroppedFigures {
   const inputTransformations = emptyCounts();
   const reported = thinkingSourceOf(lane.keyId, lane.poolId, kind) === null ? 0 : answered;
-  const prefix = reported > 0 && hd.chance(0.2) ? hd.int(1, Math.min(2, reported)) : 0;
+  const prefix = reported > 0 && stream.chance(0.2) ? stream.int(1, Math.min(2, reported)) : 0;
   if (prefix > 0) inputTransformations[PREFIX_KEY] = prefix;
   return { inputTransformations, inputTransformationsMoved: 0, inputTransformationsNone: reported - prefix, inputTransformationsReported: reported };
 }
@@ -3878,13 +3852,6 @@ function synthesizedErrors(kind: RequestKind, o: HourlyRollup['requests']): Reco
 export const ZERO_OUTCOMES: HourlyRollup['requests'] = { client_gone: 0, exhausted: 0, incomplete: 0, ok: 0, overloaded: 0, rate_limited: 0, rejected: 0, router_shutdown: 0, undecodable: 0, upstream_error: 0 };
 
 function historicalRollups(): HourlyRollup[] {
-  const h = createRng(99);
-  // A separate stream so the reason split does not shift the rest of the hour's draws.
-  const hm = createRng(521);
-  // Its own stream as well: the desktop key's Opus hours ran part in fast mode.
-  const hf = createRng(7_373);
-  // And the dropped thinking blocks, so every draw of the streams above keeps its place.
-  const hd = createRng(5_519);
   // The desktop key asks for high effort throughout; one laptop hour asked for the most, so a grouping on
   // effort has a third group to show. The first eligible hour takes it rather than leaving it to a draw.
   let maxEffortOwed = true;
@@ -3900,39 +3867,40 @@ function historicalRollups(): HourlyRollup[] {
     const daylight = hourOfDay >= 8 && hourOfDay <= 19 ? 1 : 0.15;
     const volume = daylight * (weekend ? 0.35 : 1);
     for (const lane of LANES) {
+      const stream = createRng(fnv1a(`${t}|${lane.keyId}`));
       // Every desktop hour before the live key's creation belongs to the earlier holder of its id, so every range
       // that reaches past that hour answers the pair of key groups, and no hour carries both generations.
       const earlierHolder = lane.keyId === 'desktop' && t < DELETED_HOLDER_END;
       const generation = earlierHolder ? DELETED_HOLDER_GENERATION : keyGenerationOf(keyById.get(lane.keyId)!);
       const laneWeight = lane.keyId === 'desktop' ? 1 : lane.keyId === 'laptop' ? 0.45 : 0.14;
-      const n = Math.round(volume * laneWeight * h.float(3, 9));
+      const n = Math.round(volume * laneWeight * stream.float(3, 9));
       if (n === 0) continue;
-      const drawn = h.weighted(lane.models);
-      const accountId = h.pick(lane.accountIds);
+      const drawn = stream.weighted(lane.models);
+      const accountId = stream.pick(lane.accountIds);
       const model = modelOn(accountId, drawn);
-      const sessionId = h.pick(SESSION_IDS);
-      const ok = Math.max(0, n - (h.chance(0.2) ? h.int(1, 2) : 0));
+      const sessionId = stream.pick(SESSION_IDS);
+      const ok = Math.max(0, n - (stream.chance(0.2) ? stream.int(1, 2) : 0));
       const err = n - ok;
       const big = model.includes('fable') || model.includes('opus');
       const perReq = big ? 95_000 : 40_000;
-      const cacheRead = Math.round(ok * perReq * h.float(0.6, 0.85));
-      const fresh = Math.round(ok * perReq * h.float(0.12, 0.3));
-      const output = ok * h.int(600, 2_800);
+      const cacheRead = Math.round(ok * perReq * stream.float(0.6, 0.85));
+      const fresh = Math.round(ok * perReq * stream.float(0.12, 0.3));
+      const output = ok * stream.int(600, 2_800);
       const tokens = {
         uncachedInput: Math.round(fresh * 0.2),
         cacheRead,
         cacheWrite5m: Math.round(fresh * 0.55),
         cacheWrite1h: Math.round(fresh * 0.25),
         output,
-        thinking: big ? Math.round(output * h.float(0.2, 0.7)) : 0,
-        webFetch: h.chance(0.3) ? h.int(1, 2) : 0,
-        webSearch: h.chance(0.5) ? h.int(1, ok + 2) : 0,
+        thinking: big ? Math.round(output * stream.float(0.2, 0.7)) : 0,
+        webFetch: stream.chance(0.3) ? stream.int(1, 2) : 0,
+        webSearch: stream.chance(0.5) ? stream.int(1, ok + 2) : 0,
       };
       const usage: Usage = { input: tokens.uncachedInput, cacheRead: tokens.cacheRead, cacheWrite5m: tokens.cacheWrite5m, cacheWrite1h: tokens.cacheWrite1h, output: tokens.output, thinking: tokens.thinking, webFetch: tokens.webFetch, webSearch: tokens.webSearch };
-      const ttfb = sampled(h, ok, big ? 1_300 : 800, 0.5);
-      const ttft = ttfb.map((v) => v + h.int(40, 500));
-      const duration = sampled(h, ok, big ? 14_000 : 6_000, 0.6);
-      const keptRequests = warmsCaches(lane.keyId, lane.poolId) ? Math.round(ok * h.float(0.2, 0.45)) : 0;
+      const ttfb = sampled(stream, ok, big ? 1_300 : 800, 0.5);
+      const ttft = ttfb.map((v) => v + stream.int(40, 500));
+      const duration = sampled(stream, ok, big ? 14_000 : 6_000, 0.6);
+      const keptRequests = warmsCaches(lane.keyId, lane.poolId) ? Math.round(ok * stream.float(0.2, 0.45)) : 0;
       const keptTokens = Math.round((cacheRead / Math.max(1, ok)) * keptRequests);
       // The hour's requests are one aggregate, so its kept tokens split by the share its hour entries wrote.
       const written = tokens.cacheWrite1h + tokens.cacheWrite5m;
@@ -3942,12 +3910,12 @@ function historicalRollups(): HourlyRollup[] {
       // the edge of the synthesized month, where a range bound would cut it.
       const takesMaxEffort = lane.keyId === 'laptop' && maxEffortOwed && t >= startOfHour(NOW) - 6 * DAY;
       if (takesMaxEffort) maxEffortOwed = false;
-      const fast = fastTurn(lane.keyId, model, 'inference') && hf.chance(0.5);
-      const outcomes: HourlyRollup['requests'] = { ...ZERO_OUTCOMES, ok, rate_limited: err > 0 && h.chance(0.6) ? err : 0, overloaded: err > 0 && h.chance(0.3) ? 1 : 0 };
+      const fast = fastTurn(lane.keyId, model, 'inference') && stream.chance(0.5);
+      const outcomes: HourlyRollup['requests'] = { ...ZERO_OUTCOMES, ok, rate_limited: err > 0 && stream.chance(0.6) ? err : 0, overloaded: err > 0 && stream.chance(0.3) ? 1 : 0 };
       // A failed request read and wrote no cache, so it counts as uncached beside the answers that read and wrote none.
       const uncached = Math.max(0, ok - Math.round(ok * 0.85)) + outcomes.rate_limited + outcomes.overloaded;
-      // The hour's first draw after its outcomes, ahead of the literal's own, so the stream keeps its order.
-      const failovers = err > 0 ? h.int(1, 3) : h.chance(0.12) ? 1 : 0;
+      const failovers = err > 0 ? stream.int(1, 3) : stream.chance(0.12) ? 1 : 0;
+      const cacheMissReasons = synthesizeMissReasons(stream, ok, kindOf(accountId) === 'oauth');
       const inference: HourlyRollup = {
         hour: iso(t),
         client: CLIENTS[lane.keyId] ?? '-',
@@ -3970,12 +3938,14 @@ function historicalRollups(): HourlyRollup[] {
         // The hour holds no request rows, so each request it counts made one attempt and each failover one more.
         attempts: ok + outcomes.rate_limited + outcomes.overloaded + failovers,
         failovers,
-        migrations: h.chance(0.08) ? 1 : 0,
+        migrations: stream.chance(0.08) ? 1 : 0,
         tokens,
-        cacheHits: Math.round(ok * h.float(0.6, 0.8)),
-        cacheMisses: Math.round(ok * h.float(0.1, 0.25)),
-        ...synthesizeMissReasons(hm, ok, kindOf(accountId) === 'oauth', lane.keyId !== 'ci'),
-        ...synthesizeDropped(hd, lane, 'inference', ok),
+        cacheHits: Math.round(ok * stream.float(0.6, 0.8)),
+        cacheMisses: Math.round(ok * stream.float(0.1, 0.25)),
+        cacheMissReasons,
+        // A turn of a pool that pins no session finds no entry past its lifetime.
+        expiredBetweenTurns: affinityTtlMsOf(lane.poolId) > 0 && stream.chance(0.35) ? Math.min(cacheMissReasons.none + cacheMissReasons.not_returned, stream.int(1, 2)) : 0,
+        ...synthesizeDropped(stream, lane, 'inference', ok),
         // The route answers no hit map for an hour folded before it counted one.
         cacheMissReasonHits: emptyCounts(),
         // The hour holds the lane's inference turns alone, so its uncached turns count where the lane's turns mark no
@@ -3990,7 +3960,7 @@ function historicalRollups(): HourlyRollup[] {
         tier: accountTier(accountId),
         histograms: {
           durationMs: histogramOf(duration),
-          outputTps: histogramOf(sampled(h, ok, big ? 55 : 80, 0.35)),
+          outputTps: histogramOf(sampled(stream, ok, big ? 55 : 80, 0.35)),
           ttfbMs: histogramOf(ttfb),
           ttftMs: histogramOf(ttft),
         },
@@ -4010,20 +3980,11 @@ function historicalRollups(): HourlyRollup[] {
       // Keepalive probes ride on the pinned key; one row per lane-hour keeps
       // the "include probes" toggle meaningful across the longer ranges.
       if (warmsCaches(lane.keyId, lane.poolId) && daylight === 1) {
-        const probes = h.int(2, 6);
-        const failed = h.chance(0.08) ? 1 : 0;
-        const probeUsage: Usage = { input: 0, cacheRead: probes * h.int(30_000, 80_000), cacheWrite5m: 0, cacheWrite1h: 0, output: probes, ...NO_ANSWER_FACTS };
+        const probes = stream.int(2, 6);
+        const failed = stream.chance(0.08) ? 1 : 0;
+        const probeUsage: Usage = { input: 0, cacheRead: probes * stream.int(30_000, 80_000), cacheWrite5m: 0, cacheWrite1h: 0, output: probes, ...NO_ANSWER_FACTS };
         const probeCost = costOf(model, probeUsage, false, t);
         const probeOutcomes: HourlyRollup['requests'] = { ...ZERO_OUTCOMES, ok: probes, upstream_error: failed };
-        // The stream's draws of this hour keep their order: the probes' count, the failed chance and the read's size
-        // above, then the histograms, `skipped`, the dropped chance and the push's own. The histograms draw outside the
-        // push, since a draw moved into it would move each later one.
-        const histograms = { durationMs: histogramOf(sampled(h, probes, 600, 0.3)), outputTps: emptyHistogram(), ttfbMs: histogramOf(sampled(h, probes, 320, 0.3)), ttftMs: emptyHistogram() };
-        const skipped = h.int(0, 2);
-        // The stream was seeded while a probe hour drew a probe served by another account between `skipped` and the
-        // wasted probes, so the hour still draws that chance there, and drops it, which keeps every later draw in its
-        // place.
-        h.chance(0.3);
         out.push({
           hour: iso(t),
           client: CLIENTS[lane.keyId] ?? '-',
@@ -4049,11 +4010,10 @@ function historicalRollups(): HourlyRollup[] {
           tokens: { uncachedInput: 0, cacheRead: probeUsage.cacheRead, cacheWrite5m: 0, cacheWrite1h: 0, output: probes, ...NO_ANSWER_FACTS },
           cacheHits: probes,
           cacheMisses: 0,
-          // A probe hour holds no turn, and the ledger counts an expiry between turns for a turn alone, so it answers
-          // none and still takes the draw.
-          ...synthesizeMissReasons(hm, probes, false),
+          cacheMissReasons: synthesizeMissReasons(stream, probes, false),
+          // A probe hour holds no turn, and the ledger counts an expiry between turns for a turn alone.
           expiredBetweenTurns: 0,
-          ...synthesizeDropped(hd, lane, 'probe', probes),
+          ...synthesizeDropped(stream, lane, 'probe', probes),
           cacheMissReasonHits: emptyCounts(),
           uncacheable: 0,
           uncached: failed,
@@ -4061,12 +4021,12 @@ function historicalRollups(): HourlyRollup[] {
           cost: costSplitOf(model, probeUsage, false, t),
           ...hourShares(accountId, model, CLIENTS[lane.keyId] ?? null, [{ at: t, usage: probeUsage }]),
           tier: accountTier(accountId),
-          histograms,
+          histograms: { durationMs: histogramOf(sampled(stream, probes, 600, 0.3)), outputTps: emptyHistogram(), ttfbMs: histogramOf(sampled(stream, probes, 320, 0.3)), ttftMs: emptyHistogram() },
           keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
           savingUsd: 0,
-          probes: { ok: probes, failed, held: heldRng.chance(0.04) ? 1 : 0, skipped, unsentFailed: 0 },
+          probes: { ok: probes, failed, held: stream.chance(0.04) ? 1 : 0, skipped: stream.int(0, 2), unsentFailed: 0 },
           probeCostUsd: probeCost,
-          ...wastedProbes(h, probes, probeCost),
+          ...wastedProbes(stream, probes, probeCost),
         });
       }
     }
@@ -4270,7 +4230,6 @@ deriveFigures();
  * cooldown or in overage and the pin churn, drawn for each hour of the month.
  */
 function accountRollups(): AccountRollup[] {
-  const h = createRng(7_777);
   const out: AccountRollup[] = [];
   const start = startOfHour(NOW) - 30 * DAY;
   const end = startOfHour(NOW);
@@ -4362,61 +4321,56 @@ function accountRollups(): AccountRollup[] {
   };
   for (const account of ACCOUNTS) {
     if (account.kind !== 'oauth') continue;
-    // A row that is not paired takes no draw, so each later account keeps its stream, and it reads no pin count, since
-    // no pool holds the row.
+    // A row that is not paired lists its sampled hours with no pin count, since no pool holds the row.
     if (account.status === 'unpaired') {
       listSampled(account);
       continue;
     }
-    // Each window's walk stands for the heads of the attempts that an hour with no request row counts on the account.
-    // The 5-hour walk also keys the cooldown and overage draws.
-    let drift5 = h.float(0.2, 0.7);
-    let drift7 = h.float(0.3, 0.8);
-    let driftF = h.float(0.05, 0.4);
+    const stream = createRng(fnv1a(`${account.id}/rollups`));
     // An hour holds drawn facts from the one the plan started in to the one of the newest window reading, the span in
-    // which the router read the account. Every hour is still drawn, so cutting one account's hours moves no other
-    // account's values. The ledger keeps the readings of a row whose windows the answer withholds, so its last reading
-    // stands in. With no reading `Math.max` answers -Infinity, so such an account holds no drawn hour.
+    // which the router read the account. The ledger keeps the readings of a row whose windows the answer withholds, so
+    // its last reading stands in. With no reading `Math.max` answers -Infinity, so such an account holds no drawn hour.
     const since = account.subscription?.since;
     const from = since ? startOfHour(Date.parse(since)) : start;
     const last = lastReadingOf(account);
     const readings = readWindows(last).map((w) => Date.parse(w.observedAt));
     const until = Math.max(...readings);
-    // The cooldown and overage draws stand for an account whose heads send the 5-hour window, so an account whose set
-    // lacks it draws neither. Its walk is still drawn, so every account after it keeps its stream.
-    const fiveHour = last.windows.some((w) => w.id === '5h');
-    const sevenDay = last.windows.some((w) => w.id === '7d');
+    // Each window's walk stands for the heads of the attempts that an hour with no request row counts on the account,
+    // so a window that the account's set lacks has none. The 5-hour walk also keys the cooldown and overage draws,
+    // which stand for an account whose heads send that window.
+    const holds = (id: WindowId) => last.windows.some((w) => w.id === id);
+    let drift5 = holds('5h') ? stream.float(0.2, 0.7) : null;
+    let drift7 = holds('7d') ? stream.float(0.3, 0.8) : null;
+    let driftF = last.fableWindow === null ? null : stream.float(0.05, 0.4);
+    const walk = (at: number | null, by: number) => (at === null ? null : Math.max(0, Math.min(1, at + stream.float(-by, by))));
     const pinned = pinnedAccounts.has(account.id);
-    for (let t = start; t < end; t += HOUR) {
+    for (let t = Math.max(start, from); t < end && t <= until; t += HOUR) {
       const sampled5 = sampleIndex.get(`${account.id}|5h`)?.get(t);
-      drift5 = Math.max(0, Math.min(1, drift5 + h.float(-0.12, 0.12)));
-      drift7 = Math.max(0, Math.min(1, drift7 + h.float(-0.03, 0.03)));
-      driftF = Math.max(0, Math.min(1, driftF + h.float(-0.03, 0.03)));
-      // The cooldown and overage draws key off the hour's highest 5-hour sample where one stands, else the walk, as the
-      // stream was seeded, so each draw keeps its place.
-      const keyed5 = fiveHour ? (sampled5 ?? drift5) : null;
-      const cooldown = keyed5 !== null && keyed5 >= 0.97 ? h.int(600, 3_600) : 0;
-      const overage = account.extraUsage?.enabled && keyed5 !== null && keyed5 >= 0.9 ? h.int(300, 3_600) : 0;
+      drift5 = walk(drift5, 0.12);
+      drift7 = walk(drift7, 0.03);
+      driftF = walk(driftF, 0.03);
+      // The cooldown and overage draws key off the hour's highest 5-hour sample where one stands, else the walk.
+      const keyed5 = drift5 === null ? null : (sampled5 ?? drift5);
+      const cooldown = keyed5 !== null && keyed5 >= 0.97 ? stream.int(600, 3_600) : 0;
+      const overage = account.extraUsage?.enabled && keyed5 !== null && keyed5 >= 0.9 ? stream.int(300, 3_600) : 0;
       const busy = new Date(t).getHours() >= 8 && new Date(t).getHours() <= 19;
-      const pins = { created: busy ? h.int(0, 3) : h.chance(0.2) ? 1 : 0, migratedIn: busy && h.chance(0.25) ? 1 : 0, migratedOut: cooldown > 0 ? h.int(1, 3) : 0 };
-      if (t < from || t > until) continue;
+      const pins = pinned ? { created: busy ? stream.int(0, 3) : stream.chance(0.2) ? 1 : 0, migratedIn: busy && stream.chance(0.25) ? 1 : 0, migratedOut: cooldown > 0 ? stream.int(1, 3) : 0 } : noPins();
       const counted = attempted.has(`${account.id}|${t}`);
-      const walked = (id: WindowId, held: boolean, walk: number): number | null => (counted && held && !lastSample.get(`${account.id}|${id}`)?.has(t) ? round(walk, 3) : null);
+      const walked = (id: WindowId, at: number | null): number | null => (counted && at !== null && !lastSample.get(`${account.id}|${id}`)?.has(t) ? round(at, 3) : null);
       const read = peaksOf(account.id, t);
       listHour(account, t, {
         cooldownSeconds: cooldown,
         overageSeconds: overage,
-        peak: { '5h': read['5h'] ?? walked('5h', fiveHour, drift5), '7d': read['7d'] ?? walked('7d', sevenDay, drift7), '7d_fable': read['7d_fable'] ?? walked('7d_fable', last.fableWindow !== null, driftF) },
-        pins: pinned ? pins : noPins(),
+        peak: { '5h': read['5h'] ?? walked('5h', drift5), '7d': read['7d'] ?? walked('7d', drift7), '7d_fable': read['7d_fable'] ?? walked('7d_fable', driftF) },
+        pins,
       });
     }
-    // The current hour draws nothing, so the stream of the hours before it stays, and it reads no pin count. Its
-    // cooldown is the time the account stood under at least one row of its own scope, among the account's rows and
-    // the rows that the story attempts' answers set.
+    // The current hour draws nothing and reads no pin count. Its cooldown is the time the account stood under at least
+    // one row of its own scope, among the account's rows and the rows that the story attempts' answers set.
     if (end >= from && end <= until) {
       listHour(account, end, { cooldownSeconds: cooldownSecondsByHour([...seedCooldownRows(account), ...ATTEMPT_COOLDOWNS.filter((x) => x.accountId === account.id)]).get(end) ?? 0 });
     }
-    // A row whose plan ended holds no reading, so its draws list no hour, while the ledger keeps its samples.
+    // A row whose plan ended holds no reading, so it draws no hour, while the ledger keeps its samples.
     if (account.planEndedAt !== null) listSampled(account);
   }
   return out;
