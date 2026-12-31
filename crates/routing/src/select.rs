@@ -7003,10 +7003,10 @@ fn rungs_none(rec: &mut Recorder, reason: &'static str) {
 /// the fresh prior step 6 built. A token count is never placed: it reads no cache, so a warm prefix would only lift it
 /// past the cap and promise its trace a read it can never make. `own` is the request's pin key, whose row the blocker's
 /// fit leaves out. `allowances`, `closes` and `verdicts` are step 6's allowance, close and fit reads by account, which
-/// the rungs reuse where they hold the account: the state is the same, and step 6 reads the fit of a fresh placement
-/// alone. For an account that the lists lack, the rungs read the close and the fit on their own and take the allowance
-/// as held. `verdicts` holds the members that the fit's ladder can place, so one that a line closes or that holds no
-/// allowance has none.
+/// the content and the static rung reuse where they hold the account: the state is the same, and step 6 reads the fit
+/// of a fresh placement alone. For an account that the lists lack, these two rungs read the close and the fit on their
+/// own and take the allowance as held. `verdicts` holds the members that the fit's ladder can place, so one that a line
+/// closes or that holds no allowance has none.
 #[allow(clippy::too_many_arguments)]
 fn placement_of<'a>(
     ctx: ReadContext<'_>,

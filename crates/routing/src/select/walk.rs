@@ -1483,10 +1483,10 @@ impl<'a> Walk<'a, '_> {
         // The candidates placement may choose among, before any of step 6's own partitions: judged on the account
         // itself, never on whether a preference below narrowed the wider set around it.
         let allowed: Vec<&'a Candidate> = selection_set.clone();
-        // The allowance and fit reads, each by account, which the placement's rungs start from rather than reading the
-        // same state again. The allowance list holds each candidate of the set, but it is empty for a request sent
-        // fast, which draws no plan window. The lines' partitions, the fit's ladder and the rungs therefore read no
-        // allowance of their own.
+        // The allowance and fit reads, each by account, which the placement's content and static rungs start from
+        // rather than reading the same state again. The allowance list holds each candidate of the set, but it is
+        // empty for a request sent fast, which draws no plan window. The lines' partitions, the fit's ladder and these
+        // two rungs therefore read no allowance of their own.
         let allowances: Vec<(&'a str, bool)> = if request.fast {
             Vec::new()
         } else {
