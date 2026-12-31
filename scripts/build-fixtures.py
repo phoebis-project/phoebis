@@ -1551,7 +1551,9 @@ def _self_test_control_selection() -> None:
         entry = _control_entry(8, "POST /v1/oauth/token HTTP/1.1", wire.decode("latin1"))
         lines, body = split(control_bytes(entry, "latin1.http"))
         if body != wire or f"Content-Length: {len(wire)}" not in lines:
-            raise AssertionError(f"control_bytes wrote {body!r} under {lines!r}, want the recorded bytes and their length")
+            raise AssertionError(
+                f"control_bytes wrote {body!r} under {lines!r}, want the recorded bytes and their length"
+            )
         print("self-test passed: control_bytes writes the recorded bytes and declares their length")
 
         # The receiver decodes the head as latin1 too, so a header byte above 0x7f has to round-trip the same way.
