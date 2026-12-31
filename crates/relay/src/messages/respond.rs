@@ -22,7 +22,7 @@ use tokio_util::sync::CancellationToken;
 use super::attempts::Waited;
 use super::credential::Credential;
 use super::forward::{is_event_stream, Forward};
-use super::guards::{ending, EndGuard, Guards, HeadGuard, EXHAUSTED, REFUSED, TRANSPORT_ERROR};
+use super::guards::{ending, EndGuard, Guards, HeadGuard, EXHAUSTED, TRANSPORT_ERROR};
 use super::reports::{cooldown_set, failover_reports};
 use super::trace::Trace;
 use super::{Admitted, ProbeObstacle, Relay, RelayOutcome, LOG_TARGET};
@@ -312,8 +312,7 @@ impl Relay {
             );
         }
         let Some(reader) = reader else {
-            // The answer the client gets is the upstream's rejection, and the guards stay with this pass.
-            ctx.ending(REFUSED);
+            let guards = ctx.guards();
             return Next::Respond(
                 self.forward_buffered(
                     ctx.admitted.trace,
@@ -321,7 +320,7 @@ impl Relay {
                     decoded.expect("a head whose reader is gone was drained whole"),
                     outcome,
                     None,
-                    Guards::default(),
+                    guards,
                 )
                 .await,
             );

@@ -245,7 +245,6 @@ impl Drop for HeadGuard {
 
 /// The account ticket and the end report a committed stream carries to its end; dropped with the body, whichever
 /// way it ends.
-#[derive(Default)]
 pub(crate) struct Guards {
     pub(super) _account: Option<AccountTicket>,
     /// The request's end report, sent on drop unless the body's usage disarmed it.

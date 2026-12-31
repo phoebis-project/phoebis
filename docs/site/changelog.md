@@ -99,6 +99,9 @@ the first release, 0.1.0.
   header, behind `User-Agent` and `anthropic-version`, as the pinned Claude Code build does in its gateway model
   discovery. The releases up to 0.5.6 send it as the first. The read for an OAuth account stays as it is, with
   `Authorization` first.
+- The routing log's `reservation_expired` event ([Moves](routing.md#moves)) names the word `transport_error` for a
+  request bound to its account whose upstream `429` comes in a content coding that the router cannot decode, where the
+  releases up to 0.5.6 name `refused`. The client gets the `502` `upstream_undecodable`, as before.
 
 ## 0.5.6
 
