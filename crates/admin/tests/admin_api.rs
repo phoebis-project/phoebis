@@ -8024,7 +8024,8 @@ async fn a_billed_pin_on_a_model_the_price_list_lacks_reads_no_burn() {
         "test",
     )
     .unwrap();
-    // Two pins on the API-key account `direct`, each burning 100 input tokens a second.
+    // Three pins on the API-key account `direct`, each burning 100 input tokens a second. The third one's classifier
+    // calls burn 50 more on a model the list lacks.
     let parts = sessions_harness_priced(revisions, |generation| {
         let pin = |session: &str, model: &str| phoebis_store::PinRow {
             model: model.into(),
@@ -8033,6 +8034,14 @@ async fn a_billed_pin_on_a_model_the_price_list_lacks_reads_no_burn() {
         vec![
             pin("s-listed", "claude-haiku-5-5"),
             pin("s-unlisted", "claude-opus-5"),
+            phoebis_store::PinRow {
+                burn_unmetered: phoebis_store::PinBurn {
+                    input: 50.0,
+                    ..phoebis_store::PinBurn::default()
+                },
+                burn_unmetered_model: Some("claude-opus-5".into()),
+                ..pin("s-classified", "claude-haiku-5-5")
+            },
         ]
     })
     .await;
@@ -8045,12 +8054,17 @@ async fn a_billed_pin_on_a_model_the_price_list_lacks_reads_no_burn() {
         "a billed pin on a listed model reads its dollars an hour: {}",
         session_row(&sessions, "s-listed")
     );
-    let unlisted = session_row(&sessions, "s-unlisted");
-    assert_eq!(
-        (&unlisted["burn"], &unlisted["burn_unit"]),
-        (&serde_json::Value::Null, &serde_json::json!("usd")),
-        "a billed pin on a model the price list lacks reads no figure: {unlisted}"
-    );
+    for (session, lacking) in [
+        ("s-unlisted", "its own model"),
+        ("s-classified", "its classifier calls' model"),
+    ] {
+        let row = session_row(&sessions, session);
+        assert_eq!(
+            (&row["burn"], &row["burn_unit"]),
+            (&serde_json::Value::Null, &serde_json::json!("usd")),
+            "a billed pin reads no figure where the price list lacks {lacking}: {row}"
+        );
+    }
 }
 
 /// The case's own rates: a pin burning a thousand input tokens a second burns five points of the 5-hour window an hour
