@@ -90,7 +90,6 @@ struct LegBuild<'a> {
     holder: MemoryHolder,
     relay: &'a Relay,
     selection: &'a Selection,
-    usage_based: bool,
     uuid_edit: AccountUuidEdit<'a>,
 }
 
@@ -104,7 +103,6 @@ impl LegBuild<'_> {
             holder,
             relay,
             selection,
-            usage_based,
             uuid_edit,
         } = self;
         let memory_key = admitted.memory_key.as_ref();
@@ -115,7 +113,8 @@ impl LegBuild<'_> {
         let mut edited = admitted.raw.to_vec();
         let mut inject_betas: Vec<Injected> = Vec::new();
         let writes_cost_money =
-            BurnUnit::of(account.kind, usage_based, selection.in_overage) == BurnUnit::Usd;
+            BurnUnit::of(account.kind, selection.usage_based, selection.in_overage)
+                == BurnUnit::Usd;
         // Priced per attempt: a migrated attempt reads its destination's overage, and a same-account
         // retry reuses this body rather than pricing again.
         // A probe replays another turn's markers under that turn's agent, so the branch follows the agent for
@@ -457,9 +456,8 @@ impl Relay {
     /// carries. `seq` is the selecting decision's, which every pass of the leg reports its cache map under.
     /// `end_guard` is the request's own end report, which a committed stream takes into its body and every pass of
     /// the leg re-arms with its attempt. `selected` is the ticket the selection charged for the leg's first pass.
-    /// `usage_based` is the account's class, read once by the selection loop, so a reload during the leg never files
-    /// its selection and its outcome under two classes. `credit` is the issuer of the body's fallback credit token
-    /// that the selection read, `None` for a body without a token or a token the relay does not remember.
+    /// `credit` is the issuer of the body's fallback credit token that the selection read, `None` for a body without a
+    /// token or a token the relay does not remember.
     ///
     /// An OAuth 401 runs the refresh ladder on this account: a refresh, and after one that failed without a conclusive
     /// answer a second once the account's backoff clears, the ticket held through the wait. The token endpoint's floor
@@ -475,7 +473,6 @@ impl Relay {
         cancel: &CancellationToken,
         mut selected: Option<AccountTicket>,
         funding_ordinal: Option<u64>,
-        usage_based: bool,
         attempt: &mut u8,
         end_guard: &mut Option<EndGuard>,
     ) -> Leg {
@@ -519,7 +516,6 @@ impl Relay {
             holder: MemoryHolder::of(account, credential.generation),
             relay: self,
             selection,
-            usage_based,
             uuid_edit,
         };
         // Seeded from what this account has already refused, so a leg the operator has not touched since the
@@ -610,7 +606,6 @@ impl Relay {
                 .selected(
                     *attempt,
                     selection,
-                    usage_based,
                     (self.clock)(),
                     cache_ttl_ms(built.ttl),
                     built.prev_req.clone(),

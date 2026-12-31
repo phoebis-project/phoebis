@@ -1426,6 +1426,7 @@ impl<'a> Walk<'a, '_> {
             pin: Some(handed),
             migrated: None,
             in_overage: state.in_overage(&current.account_id, now, fallback_ms),
+            usage_based: snapshot.usage_based(&current.account_id),
             shared_windows: shared_windows(state, &current.account_id),
             trace: SelectionTrace {
                 strategy: pool.strategy.as_str(),
@@ -2320,6 +2321,7 @@ impl<'a> Walk<'a, '_> {
             pin: written.pin,
             migrated,
             in_overage: state.in_overage(&chosen.account_id, request.now, request.fallback_ms),
+            usage_based: snapshot.usage_based(&chosen.account_id),
             shared_windows: shared_windows(state, &chosen.account_id),
             trace: SelectionTrace {
                 strategy: pool.strategy.as_str(),

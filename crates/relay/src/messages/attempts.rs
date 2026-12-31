@@ -483,7 +483,6 @@ impl Relay {
             ticket,
         } = placed;
         passes.attempted.push(selection.account.id.clone());
-        let usage_based = self.router.snapshot().usage_based(&selection.account.id);
         passes.dialed = true;
         match self
             .dispatch_to(
@@ -494,7 +493,6 @@ impl Relay {
                 &cancel,
                 ticket,
                 funding_ordinal,
-                usage_based,
                 &mut passes.attempt,
                 end_guard,
             )
@@ -519,7 +517,7 @@ impl Relay {
                 // ledger files the attempt's funding from.
                 if let Some(outcome) = response.extensions_mut().get_mut::<RelayOutcome>() {
                     outcome.account_kind = Some(selection.account.kind);
-                    outcome.usage_based = usage_based;
+                    outcome.usage_based = selection.usage_based;
                 }
                 Some(response)
             }

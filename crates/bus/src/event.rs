@@ -457,7 +457,7 @@ pub struct AccountSelected {
     /// The incarnation of the account row that the attempt used.
     pub incarnation: u64,
     pub account_kind: String,
-    /// The serving account's class at the attempt, the registry's `usage_based` flag as the leg read it.
+    /// The serving account's class at the attempt, the registry's `usage_based` flag as the selection read it.
     pub usage_based: bool,
     pub pin_epoch: Option<u64>,
     pub started_at: i64,

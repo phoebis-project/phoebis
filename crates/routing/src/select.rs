@@ -703,6 +703,9 @@ pub struct Selection {
     /// The account's overage state at this selection, so an edit that prices a write reads the same fact the
     /// selector did.
     pub in_overage: bool,
+    /// The account's class, usage-based or not, in the snapshot that the selection was made against, so a reload during
+    /// the leg never files the selection and its outcome under two classes.
+    pub usage_based: bool,
     /// The shared windows the account's window set holds at this selection, so the relay reads a window a head leaves
     /// out against the windows the account has. Both for an account with no sample and for a set no clean poll has
     /// settled.
