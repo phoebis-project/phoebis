@@ -52,6 +52,11 @@ impl Capacity {
             SharedWindow::SevenDay => self.seven_day,
         }
     }
+
+    /// Each shared window's name with the capacity on it.
+    fn windows(&self) -> [(&'static str, Option<f64>); 2] {
+        [(FIVE_HOUR, self.five_hour), (SEVEN_DAY, self.seven_day)]
+    }
 }
 
 /// One number for each shared window.
@@ -376,6 +381,17 @@ fn factor_rule(path: &str, factor: f64) -> Result<(), String> {
     }
 }
 
+/// `factor_rule` over both windows of one set of factors, `path` the key the set sits under.
+fn factor_rules(path: &str, factors: &PerWindow) -> Result<(), String> {
+    for (window, factor) in [
+        (FIVE_HOUR, factors.five_hour),
+        (SEVEN_DAY, factors.seven_day),
+    ] {
+        factor_rule(&format!("{path}.{window}"), factor)?;
+    }
+    Ok(())
+}
+
 /// The capacity rule and the anchor rule over one set of tier rows, `path` the key the rows sit under, so the base
 /// rows and each regime's read the same words.
 fn capacity_rules(
@@ -384,7 +400,7 @@ fn capacity_rules(
     anchor: &str,
 ) -> Result<(), String> {
     for (tier, row) in rows {
-        for (window, capacity) in [(FIVE_HOUR, row.five_hour), (SEVEN_DAY, row.seven_day)] {
+        for (window, capacity) in row.windows() {
             if capacity.is_some_and(|c| !c.is_finite() || c <= 0.0) {
                 return Err(format!(
                     "{path}.{tier}.{window}: a capacity is a number above zero, or null"
@@ -395,7 +411,7 @@ fn capacity_rules(
     // The router's burn rates and every tier's capacity ratio read the anchor on each window, so a null there
     // would leave the rates empty and the ratio `None` on a window a share still charges.
     if let Some(row) = rows.get(anchor) {
-        for (window, capacity) in [(FIVE_HOUR, row.five_hour), (SEVEN_DAY, row.seven_day)] {
+        for (window, capacity) in row.windows() {
             if capacity.is_none() {
                 return Err(format!(
                     "{path}.{anchor}.{window}: the anchor tier carries a capacity on both windows"
@@ -459,13 +475,7 @@ impl SubscriptionCosts {
         if peak.from_hour >= peak.to_hour {
             return Err("peak.from_hour: below to_hour".to_string());
         }
-        let factors = &peak.capacity_factor;
-        for (window, factor) in [
-            (FIVE_HOUR, factors.five_hour),
-            (SEVEN_DAY, factors.seven_day),
-        ] {
-            factor_rule(&format!("peak.capacity_factor.{window}"), factor)?;
-        }
+        factor_rules("peak.capacity_factor", &peak.capacity_factor)?;
         // One regime prices an entrypoint, so a token two entries list is refused rather than read by file order.
         let mut listed: HashMap<&str, &str> = HashMap::new();
         for (key, regime) in &self.regimes {
@@ -504,16 +514,10 @@ impl SubscriptionCosts {
                 &regime.capacity,
                 &anchor.tier,
             )?;
-            let factors = &regime.peak.capacity_factor;
-            for (window, factor) in [
-                (FIVE_HOUR, factors.five_hour),
-                (SEVEN_DAY, factors.seven_day),
-            ] {
-                factor_rule(
-                    &format!("regimes.{key}.peak.capacity_factor.{window}"),
-                    factor,
-                )?;
-            }
+            factor_rules(
+                &format!("regimes.{key}.peak.capacity_factor"),
+                &regime.peak.capacity_factor,
+            )?;
         }
         for (name, multiplier) in self.type_multiplier.named() {
             multiplier_rule(&format!("type_multiplier.{name}"), multiplier)?;
@@ -711,7 +715,9 @@ impl SubscriptionCosts {
         band_at: i64,
     ) -> WindowShares {
         let facts = self.row_facts(entrypoint, tier, canonical_model, usage, band_at);
-        priced_windows(canonical_model, |window| self.share_on(&facts, window))
+        plan_windows(canonical_model)
+            .map(|window| (window, self.share_on(&facts, window)))
+            .collect()
     }
 
     /// `share_at` on each of `windows` under each of `tiers`, the band read at `band_at`, with the facts no tier
@@ -964,10 +970,6 @@ impl SubscriptionCosts {
     /// that weighs the model on a window of its own, which prices there even under a null shared weight. The count
     /// sits on the model, beside `weight`, so what `check-config` prints follows the rule the pricers read.
     pub fn weighted_model_count(&self) -> usize {
-        self.weighted_models().len()
-    }
-
-    fn weighted_models(&self) -> HashSet<&str> {
         self.model_weight
             .iter()
             .filter(|(_, weight)| weight.is_some_and(|w| w > 0.0))
@@ -978,7 +980,8 @@ impl SubscriptionCosts {
                     .filter(|(_, o)| o.weight_by_window.as_ref().is_some_and(|w| !w.is_empty()))
                     .map(|(model, _)| model.as_str()),
             )
-            .collect()
+            .collect::<HashSet<&str>>()
+            .len()
     }
 
     /// Whether the account tier holds a capacity on either window under the entrypoint's regime: the regime's row
@@ -1387,9 +1390,11 @@ pub fn price_shares(
         .shares(entrypoint, tier, canonical_model, usage, band_at)
 }
 
-/// The windows a plan row's shares would key, each at zero: what a free call reads. Built from the tier's capacity
-/// alone, with no weight lookup and no pricing call, so a classifier call on a model the weight table lacks reads
-/// the same zero maps as one on a weighted model.
+/// `Some(0.0)` on each window `plan_windows(canonical_model)` walks that `tier` holds a capacity on under the regime
+/// `entrypoint` names: what a free call reads. Built from the tier's capacity alone, with no weight lookup and no
+/// pricing call, so a classifier call on a model the weight table lacks reads the same zero maps as one on a weighted
+/// model. A window the tier does not size is left out rather than nulled, since the readers that walk the map
+/// (`ShareSums::add` and the sums it feeds) would mark that window's figure unpriced for a charge of nothing.
 pub fn free_shares(
     tables: &PlanTables,
     entrypoint: Option<&str>,
@@ -1397,28 +1402,7 @@ pub fn free_shares(
     canonical_model: &str,
     at: i64,
 ) -> WindowShares {
-    zero_windows(
-        tables.revisions.in_force(at),
-        entrypoint,
-        tier,
-        canonical_model,
-    )
-}
-
-/// A free call spends no window, so its Pro-week figure is zero by rule, with no weight lookup.
-pub fn free_equivalent() -> f64 {
-    0.0
-}
-
-/// `Some(0.0)` on each window `priced_windows` walks for the model that `tier` holds a capacity on under the regime
-/// `entrypoint` names. A window the tier does not size is left out rather than nulled, since the readers that walk the
-/// map (`ShareSums::add` and the sums it feeds) would mark that window's figure unpriced for a charge of nothing.
-fn zero_windows(
-    costs: &SubscriptionCosts,
-    entrypoint: Option<&str>,
-    tier: &str,
-    canonical_model: &str,
-) -> WindowShares {
+    let costs = tables.revisions.in_force(at);
     plan_windows(canonical_model)
         .filter(|window| {
             costs
@@ -1430,18 +1414,13 @@ fn zero_windows(
         .collect()
 }
 
+/// A free call spends no window, so its Pro-week figure is zero by rule, with no weight lookup.
+pub fn free_equivalent() -> f64 {
+    0.0
+}
+
 /// `Some(token)` for the relay's `claude-code/<token>` label, `None` for `other`, any other stored label and the
 /// rollups' `-`, so a ledger row prices under the regime its own `client` column names, history included.
 pub fn entrypoint_of_client(client: &str) -> Option<&str> {
     client.strip_prefix("claude-code/")
-}
-
-/// `share` on each window `plan_windows(canonical_model)` walks.
-fn priced_windows(
-    canonical_model: &str,
-    share: impl Fn(&'static str) -> Option<f64>,
-) -> WindowShares {
-    plan_windows(canonical_model)
-        .map(|window| (window, share(window)))
-        .collect()
 }
