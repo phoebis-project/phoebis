@@ -61,22 +61,17 @@ pub(crate) struct Dirty {
     pub fact_kinds: BTreeMap<(SessionRowKey, FactsKind), u64>,
 }
 
-/// What one flush carries, with the revision each row was read at, so the acknowledgment retires only those.
+/// What one flush carries, with the engine's revision at its read, so the acknowledgment retires no later change.
 #[derive(Default)]
 pub(crate) struct Snapshot {
     pub batch: EngineBatch,
     /// The rows held for a save, taken under the lock this snapshot was read under: a save that lands releases them,
     /// and one that fails puts them back in front of the ones held since.
     pub rows_after_save: Vec<RowAfterSave>,
-    sessions: Vec<(SessionRowKey, u64)>,
-    agents: Vec<((SessionRowKey, String), u64)>,
-    /// The agent rows whose body this save seals (true) or clears (false), at the revision each was read at.
-    bodies: Vec<((SessionRowKey, String), u64, bool)>,
-    removed_sessions: Vec<(SessionRowKey, u64)>,
-    removed_agents: Vec<((SessionRowKey, String), u64)>,
-    pools: Vec<(String, u64)>,
-    facts: Vec<(FactsKey, u64)>,
-    fact_kinds: Vec<((SessionRowKey, FactsKind), u64)>,
+    /// The agent rows whose body this save seals (true) or clears (false).
+    bodies: Vec<((SessionRowKey, String), bool)>,
+    /// The engine's revision under the lock that the batch was read under.
+    revision: u64,
 }
 
 /// An agent read back from its two rows: the session engine's record, the warming's, and the observation's fields
@@ -289,16 +284,17 @@ impl Inner {
             .retain(|key, _| key_stands(snapshot, &key.session.key_id, key.session.key_generation));
     }
 
-    /// The batch the dirty sets name, read as the map stands now, each row with the revision it was read at, and the
-    /// ledger rows held for a save. No dirty entry is cleared here: `acknowledge` does that once the save has landed.
-    /// `close` takes the records out of the map and leaves their marks, and `flush_blocking` reads no snapshot behind
-    /// it. A filed set of reported facts goes as its report filed it, whatever the map holds.
+    /// The batch the dirty sets name, read as the map stands now, with the engine's revision and the ledger rows held
+    /// for a save. No dirty entry is cleared here: `acknowledge` does that once the save has landed. `close` takes the
+    /// records out of the map and leaves their marks, and `flush_blocking` reads no snapshot behind it. A filed set of
+    /// reported facts goes as its report filed it, whatever the map holds.
     pub(crate) fn persist_snapshot(&mut self, now: i64) -> Snapshot {
         let mut snapshot = Snapshot {
             rows_after_save: self.warming.take_rows_after_save(),
+            revision: self.revision,
             ..Snapshot::default()
         };
-        for (row, revision) in &self.dirty.sessions {
+        for row in self.dirty.sessions.keys() {
             if let Some(session) = self
                 .sessions
                 .held_by(&session_key_of(row), row.key_generation)
@@ -316,9 +312,8 @@ impl Inner {
                     }
                 }
             }
-            snapshot.sessions.push((row.clone(), *revision));
         }
-        for ((row, agent_id), revision) in &self.dirty.agents {
+        for (row, agent_id) in self.dirty.agents.keys() {
             let key = session_key_of(row);
             if let Some(agent) = self
                 .sessions
@@ -338,11 +333,9 @@ impl Inner {
                             BodyWrite::Seal(_) => Some(true),
                         };
                         if let Some(sealed) = sealed {
-                            snapshot.bodies.push((
-                                (row.clone(), agent_id.clone()),
-                                *revision,
-                                sealed,
-                            ));
+                            snapshot
+                                .bodies
+                                .push(((row.clone(), agent_id.clone()), sealed));
                         }
                         snapshot.batch.agents.push(agent_row);
                         snapshot.batch.warming_agents.push(warming_row);
@@ -352,23 +345,9 @@ impl Inner {
                     }
                 }
             }
-            snapshot
-                .agents
-                .push(((row.clone(), agent_id.clone()), *revision));
         }
-        for (row, revision) in &self.dirty.removed_sessions {
-            snapshot.batch.removed_sessions.push(row.clone());
-            snapshot.removed_sessions.push((row.clone(), *revision));
-        }
-        for ((row, agent_id), revision) in &self.dirty.removed_agents {
-            snapshot
-                .batch
-                .removed_agents
-                .push((row.clone(), agent_id.clone()));
-            snapshot
-                .removed_agents
-                .push(((row.clone(), agent_id.clone()), *revision));
-        }
+        snapshot.batch.removed_sessions = self.dirty.removed_sessions.keys().cloned().collect();
+        snapshot.batch.removed_agents = self.dirty.removed_agents.keys().cloned().collect();
         for (key, filed) in &self.dirty.facts {
             match &filed.value {
                 Some(value) => snapshot.batch.facts.push(FactsRow {
@@ -379,31 +358,31 @@ impl Inner {
                 }),
                 None => snapshot.batch.removed_facts.push(key.clone()),
             }
-            snapshot.facts.push((key.clone(), filed.revision));
         }
-        for ((row, kind), revision) in &self.dirty.fact_kinds {
-            snapshot.batch.removed_fact_kinds.push((row.clone(), *kind));
-            snapshot.fact_kinds.push(((row.clone(), *kind), *revision));
-        }
-        for (pool_id, revision) in &self.dirty.pools {
+        snapshot.batch.removed_fact_kinds = self.dirty.fact_kinds.keys().cloned().collect();
+        for pool_id in self.dirty.pools.keys() {
             snapshot
                 .batch
                 .counters
                 .extend(self.warming.counter_rows(pool_id));
-            snapshot.pools.push((pool_id.clone(), *revision));
         }
         snapshot.batch.purge_counters_before = self.warming.purge_cutoff();
         snapshot
     }
 
-    /// Retires what a landed save carried: an entry leaves only while its revision is the one saved, so a change
-    /// since the snapshot keeps it dirty for the next flush. The body the save sealed or cleared is the registry's
-    /// whatever moved since, while the mark asking for a seal leaves only with its row's entry, since a recipe set
-    /// after the snapshot is a body this save did not carry.
+    /// Retires what a landed save carried: each mark takes a revision above every earlier one, so an entry at or under
+    /// the snapshot's revision is unchanged since the snapshot and leaves, and a later change stays dirty for the next
+    /// flush. The body the save sealed or cleared is the registry's whatever moved since, while the mark asking for a
+    /// seal leaves only with its row's entry, since a recipe set after the snapshot is a body this save did not carry.
     pub(crate) fn acknowledge(&mut self, snapshot: &Snapshot) {
-        for ((row, agent_id), revision, sealed) in &snapshot.bodies {
-            let unchanged =
-                self.dirty.agents.get(&(row.clone(), agent_id.clone())) == Some(revision);
+        let saved = snapshot.revision;
+        for (agent, sealed) in &snapshot.bodies {
+            let unchanged = self
+                .dirty
+                .agents
+                .get(agent)
+                .is_some_and(|revision| *revision <= saved);
+            let (row, agent_id) = agent;
             let key = session_key_of(row);
             if self
                 .sessions
@@ -413,45 +392,16 @@ impl Inner {
                 self.warming.settle_body(&key, agent_id, *sealed, unchanged);
             }
         }
-        fn retire<K: Ord, V>(
-            dirty: &mut BTreeMap<K, V>,
-            saved: &[(K, u64)],
-            revision: impl Fn(&V) -> u64,
-        ) {
-            for (key, saved_revision) in saved {
-                if dirty
-                    .get(key)
-                    .is_some_and(|value| revision(value) == *saved_revision)
-                {
-                    dirty.remove(key);
-                }
-            }
-        }
-        retire(&mut self.dirty.sessions, &snapshot.sessions, |revision| {
-            *revision
-        });
-        retire(&mut self.dirty.agents, &snapshot.agents, |revision| {
-            *revision
-        });
-        retire(
-            &mut self.dirty.removed_sessions,
-            &snapshot.removed_sessions,
-            |revision| *revision,
-        );
-        retire(
-            &mut self.dirty.removed_agents,
-            &snapshot.removed_agents,
-            |revision| *revision,
-        );
-        retire(&mut self.dirty.pools, &snapshot.pools, |revision| *revision);
-        retire(
-            &mut self.dirty.fact_kinds,
-            &snapshot.fact_kinds,
-            |revision| *revision,
-        );
-        retire(&mut self.dirty.facts, &snapshot.facts, |filed| {
-            filed.revision
-        });
+        let dirty = &mut self.dirty;
+        dirty.sessions.retain(|_, revision| *revision > saved);
+        dirty.agents.retain(|_, revision| *revision > saved);
+        dirty
+            .removed_sessions
+            .retain(|_, revision| *revision > saved);
+        dirty.removed_agents.retain(|_, revision| *revision > saved);
+        dirty.pools.retain(|_, revision| *revision > saved);
+        dirty.facts.retain(|_, filed| filed.revision > saved);
+        dirty.fact_kinds.retain(|_, revision| *revision > saved);
         self.warming
             .purge_landed(snapshot.batch.purge_counters_before);
     }
