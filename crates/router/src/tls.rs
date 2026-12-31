@@ -386,21 +386,15 @@ fn leaf_facts(key: &'static str, cert_file: &Path, leaf: &X509) -> Result<LeafFa
     })
 }
 
-/// What a listener serves, for the start and for `check-config`: plain HTTP, or the loaded pair.
-pub enum Serving {
-    Plain,
-    Tls(Loaded),
-}
-
-/// One call per listener: `Plain` for an absent key, `load_pair` for the pair.
-pub fn load(listener: PublicListener, tls: &Option<ListenerTls>) -> Result<Serving, TlsError> {
-    match tls {
-        None => Ok(Serving::Plain),
-        Some(ListenerTls {
-            cert_file,
-            key_file,
-        }) => load_pair(listener, cert_file, key_file).map(Serving::Tls),
-    }
+/// What a listener serves, for the start and for `check-config`: `None` for an absent key, which is plain HTTP, or the
+/// loaded pair.
+pub fn load(
+    listener: PublicListener,
+    tls: &Option<ListenerTls>,
+) -> Result<Option<Loaded>, TlsError> {
+    tls.as_ref()
+        .map(|pair| load_pair(listener, &pair.cert_file, &pair.key_file))
+        .transpose()
 }
 
 /// The scheme word for a listener's URL: `https` when the key names a pair, else `http`.
@@ -425,21 +419,21 @@ pub fn feature_url(listen: SocketAddr) -> String {
 
 /// The `check-config` line for one listener: `{listener} listens on {listen} over plain HTTP`, or `over TLS
 /// (certificate {cert_file}, expires {not_after})` for a loaded pair. `serving` is `load`'s answer for the listener.
-pub fn describe(listener: &str, listen: SocketAddr, serving: &Serving) -> String {
+pub fn describe(listener: &str, listen: SocketAddr, serving: &Option<Loaded>) -> String {
     match serving {
-        Serving::Tls(loaded) => format!(
+        Some(loaded) => format!(
             "{listener} listens on {listen} over TLS (certificate {}, expires {})",
             loaded.cert_file.display(),
             loaded.leaf.not_after
         ),
-        Serving::Plain => format!("{listener} listens on {listen} over plain HTTP"),
+        None => format!("{listener} listens on {listen} over plain HTTP"),
     }
 }
 
 /// The `warning:` lines for a loaded pair, without the `warning: ` prefix: `expiry_line`'s for the leaf, and
 /// `key_file_warnings`' for its key file.
-pub fn warnings(serving: &Serving) -> Vec<String> {
-    let Serving::Tls(loaded) = serving else {
+pub fn warnings(serving: &Option<Loaded>) -> Vec<String> {
+    let Some(loaded) = serving else {
         return Vec::new();
     };
     let mut warnings = Vec::new();
@@ -1038,7 +1032,7 @@ mod tests {
         let (cert, key) = pair.write_to(dir.path(), "proxy");
         let loaded = load_pair(PublicListener::Proxy, &cert, &key).unwrap();
         assert_eq!(loaded.leaf.days_left, 30, "{:?}", loaded.leaf);
-        let warned = warnings(&Serving::Tls(loaded));
+        let warned = warnings(&Some(loaded));
         let line = format!(
             "proxy.tls.cert_file {} expires in 30 days (",
             cert.display()

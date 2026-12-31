@@ -478,7 +478,7 @@ pub async fn run_until(
         (PublicListener::Proxy, &proxy_tls),
         (PublicListener::Admin, &admin_tls),
     ] {
-        if let tls::Serving::Tls(loaded) = serving {
+        if let Some(loaded) = serving {
             tracing::info!(listener = listener.name(), names = ?loaded.leaf.names, not_after = %loaded.leaf.not_after, "serving TLS");
         }
         for warning in tls::warnings(serving) {
@@ -486,8 +486,8 @@ pub async fn run_until(
         }
     }
     let loaded_at = clock();
-    let proxy_live = live_pair(proxy_tls, loaded_at);
-    let admin_live = live_pair(admin_tls, loaded_at);
+    let proxy_live = proxy_tls.map(|loaded| tls::Live::new(loaded, loaded_at));
+    let admin_live = admin_tls.map(|loaded| tls::Live::new(loaded, loaded_at));
     let proxy_acceptor = acceptor(&proxy_live);
     let admin_acceptor = acceptor(&admin_live);
     tls_live.fill(vec![
@@ -962,14 +962,6 @@ fn settings_view(
             .subscription_costs_path
             .as_ref()
             .map(|p| p.display().to_string()),
-    }
-}
-
-/// The listener's pair as the router serves it, for what `tls::load` answered: `None` is plain HTTP.
-fn live_pair(serving: tls::Serving, now: i64) -> Option<tls::Live> {
-    match serving {
-        tls::Serving::Plain => None,
-        tls::Serving::Tls(loaded) => Some(tls::Live::new(loaded, now)),
     }
 }
 
