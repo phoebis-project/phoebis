@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use rusqlite::types::{FromSql, FromSqlResult, ValueRef};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension, ToSql};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::accounts::account_in;
@@ -542,6 +542,26 @@ pub(crate) fn api_key_aad(account_id: &str) -> String {
     format!("{account_id}:api_key")
 }
 
+/// Settles the open refresh attempts that `scope` names at `at`, and answers their count. `scope` numbers its binds
+/// from `?5`.
+pub(crate) fn settle_open_in(
+    conn: &Connection,
+    at: i64,
+    outcome: &AttemptOutcome,
+    scope: &str,
+    binds: &[&dyn ToSql],
+) -> Result<usize, StoreError> {
+    let (word, detail, cause) = (outcome.word(), outcome.detail(), outcome.cause());
+    let settled: [&dyn ToSql; 4] = [&at, &word, &detail, &cause];
+    Ok(conn.execute(
+        &format!(
+            "UPDATE refresh_attempts SET resolved_at = ?1, outcome = ?2, detail = ?3, cause = ?4 \
+             WHERE {scope} AND ({PENDING_WHERE})"
+        ),
+        params_from_iter(settled.into_iter().chain(binds.iter().copied())),
+    )?)
+}
+
 /// Whether the attempt row is there at all, which is what separates a verdict that arrived too late from
 /// one that names an attempt nobody ever opened.
 fn attempt_exists(
@@ -899,23 +919,16 @@ impl Store {
         // Whatever else was still open for this account was waiting on the bundle this commit replaces, so
         // it has its answer. One in flight left open would block every later refresh of the new credential and
         // quarantine the account at the next start.
-        let superseded = AttemptOutcome::Superseded;
-        tx.execute(
-            &format!(
-                "UPDATE refresh_attempts SET resolved_at = ?2, outcome = ?4, detail = ?5, cause = ?6 \
-                 WHERE account_id = ?1 AND id IS NOT ?3 AND ({PENDING_WHERE})"
-            ),
-            params![
-                account_id,
-                now,
-                match kind {
-                    CommitKind::Refresh { attempt_id } => attempt_id.map(|id| id as i64),
-                    CommitKind::Pairing => None,
-                },
-                superseded.word(),
-                superseded.detail(),
-                superseded.cause()
-            ],
+        let own_attempt = match kind {
+            CommitKind::Refresh { attempt_id } => attempt_id.map(|id| id as i64),
+            CommitKind::Pairing => None,
+        };
+        settle_open_in(
+            tx,
+            now,
+            &AttemptOutcome::Superseded,
+            "account_id = ?5 AND id IS NOT ?6",
+            &[&account_id, &own_attempt],
         )?;
 
         if let CommitKind::Refresh {
@@ -924,20 +937,12 @@ impl Store {
         {
             // Scoped by account_id, not just id: an attempt_id that belongs to another account must not
             // be resolved by this commit, even by accident.
-            let committed = AttemptOutcome::Committed;
-            let updated = tx.execute(
-                &format!(
-                    "UPDATE refresh_attempts SET resolved_at = ?2, outcome = ?4, detail = ?5, cause = ?6 \
-                     WHERE id = ?1 AND account_id = ?3 AND ({PENDING_WHERE})"
-                ),
-                params![
-                    id as i64,
-                    now,
-                    account_id,
-                    committed.word(),
-                    committed.detail(),
-                    committed.cause()
-                ],
+            let updated = settle_open_in(
+                tx,
+                now,
+                &AttemptOutcome::Committed,
+                "id = ?5 AND account_id = ?6",
+                &[&(id as i64), &account_id],
             )?;
             // A row that exists but was already settled elsewhere, by a disconnect for instance, leaves the
             // commit alone: the tokens in hand were rotated upstream and losing them to a rollback would
@@ -1154,7 +1159,6 @@ impl Store {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let now = self.now_ms();
-        let (label, detail, cause) = (outcome.word(), outcome.detail(), outcome.cause());
         let account_id: Option<String> = tx
             .query_row(
                 "SELECT account_id FROM refresh_attempts WHERE id = ?1",
@@ -1175,13 +1179,7 @@ impl Store {
         if current.is_some_and(|current| current as u64 != incarnation) {
             return Err(StoreError::Stale);
         }
-        let updated = tx.execute(
-            &format!(
-                "UPDATE refresh_attempts SET resolved_at = ?2, outcome = ?3, detail = ?4, cause = ?5 \
-                 WHERE id = ?1 AND ({PENDING_WHERE})"
-            ),
-            params![attempt_id as i64, now, label, detail, cause],
-        )?;
+        let updated = settle_open_in(&tx, now, &outcome, "id = ?5", &[&(attempt_id as i64)])?;
         tx.commit()?;
         Ok(updated > 0)
     }

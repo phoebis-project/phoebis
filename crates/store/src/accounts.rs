@@ -5,6 +5,7 @@ use std::sync::LazyLock;
 
 use rusqlite::{params, OptionalExtension, Row};
 
+use crate::credentials::settle_open_in;
 use crate::registry::{
     organization_type_of, plan_of, usage_based_of, Cancellation, Json, SubscriptionTerm,
 };
@@ -474,19 +475,12 @@ impl Store {
         )?;
         // A disconnect settles every open attempt: one still in flight from before the disconnect would block
         // every refresh after re-pairing, and an uncertain one is about the credentials that go here.
-        let disconnected = AttemptOutcome::Disconnected;
-        tx.execute(
-            &format!(
-                "UPDATE refresh_attempts SET resolved_at = ?2, outcome = ?3, detail = ?4, cause = ?5 \
-                 WHERE account_id = ?1 AND ({PENDING_WHERE})"
-            ),
-            params![
-                id,
-                now,
-                disconnected.word(),
-                disconnected.detail(),
-                disconnected.cause()
-            ],
+        settle_open_in(
+            &tx,
+            now,
+            &AttemptOutcome::Disconnected,
+            "account_id = ?5",
+            &[&id],
         )?;
         tx.commit()?;
         Ok(new_generation as u64)
