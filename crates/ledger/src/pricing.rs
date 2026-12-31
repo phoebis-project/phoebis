@@ -1164,12 +1164,33 @@ mod tests {
             Some(1.0)
         );
         assert_eq!(
+            usd("claude-haiku-5-5", Speed::Fast, Band::LongContext),
+            Some(5.0),
+            "a fast answer on a row without fast cells reads the band's cells"
+        );
+        assert_eq!(
             usd("claude-sonnet-5-5", Speed::Standard, Band::LongContext),
             Some(3.0)
         );
         assert_eq!(
             usd("claude-mystery-9", Speed::Standard, Band::Standard),
             None
+        );
+        // No row of the test table carries both blocks, so the case writes one: standard 1, fast 2, long-context 3.
+        let both = PriceRevisions::from_yaml(
+            "revisions:\n  - effective: 2026-01-01\n    models:\n      m: {input: 1, cache_write_5m: 1, \
+             cache_write_1h: 1, cache_read: 1, output: 1, \
+             fast: {input: 2, cache_write_5m: 2, cache_write_1h: 2, cache_read: 2, output: 2}, \
+             long_context: {over: 10, input: 3, cache_write_5m: 3, cache_write_1h: 3, cache_read: 3, output: 3}}\n",
+            "test",
+        )
+        .unwrap();
+        assert_eq!(
+            both.latest()
+                .estimate_banded("m", Speed::Fast, Band::LongContext, input(1_000_000))
+                .map(|split| split.input_usd),
+            Some(2.0),
+            "the fast cells win over the long-context ones"
         );
     }
 
