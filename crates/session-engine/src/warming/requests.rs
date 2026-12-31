@@ -338,9 +338,6 @@ impl WarmingState {
         }
         self.retained += recipe.size;
         let warming = warming_mut(&mut self.agents, key, agent_id).expect(AGENT_HELD);
-        // The probe replays this request's headers, so it meters under the entrypoint they carry.
-        warming.entrypoint =
-            phoebis_ledger::entrypoint_of_client(&observed.client.class).map(String::from);
         warming.current = Some(Observation {
             id: observed.request_id.clone(),
             attempt: 0,

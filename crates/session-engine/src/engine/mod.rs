@@ -53,7 +53,7 @@ use crate::warming::probe::{
 };
 use crate::warming::recipe::make_recipe;
 use crate::warming::requests::reported_prompt;
-use crate::warming::savings::{AttemptFunding, SavingsUnit};
+use crate::warming::savings::AttemptFunding;
 use crate::warming::state::{Change, Changes, WarmingState};
 use crate::warming::usage::ProbeUsage;
 use crate::warming::view::WarmingCounts;
@@ -1262,7 +1262,6 @@ impl Engine {
         job: &ProbeJob,
         exchange: Exchange,
         record: &ProbeRecord,
-        covered_unit: Option<SavingsUnit>,
         now: i64,
     ) -> bool {
         let mut inner = self.lock();
@@ -1270,7 +1269,7 @@ impl Engine {
         if inner.closed {
             return false;
         }
-        inner.warm(|w, s| w.apply_probe(s, job, exchange, record, covered_unit, now));
+        inner.warm(|w, s| w.apply_probe(s, job, exchange, record, now));
         true
     }
 }

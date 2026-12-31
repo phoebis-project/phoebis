@@ -12,7 +12,7 @@ use crate::warming::agent::{warming_if_held_mut, warming_mut, warming_ref, Agent
 use crate::warming::causes::{Reason, SettlementOutcome, Wasted};
 use crate::warming::config::floor_ttl_ms;
 use crate::warming::recipe::Recipe;
-use crate::warming::savings::{AttemptFunding, RowClient, SavingsUnit};
+use crate::warming::savings::{AttemptFunding, RowClient};
 use crate::warming::state::{Changes, WarmingState};
 use crate::warming::usage::ProbeUsage;
 use crate::warming::view::{recipe_state, RecipeState};
@@ -28,10 +28,6 @@ pub const CHAIN_CONTRADICTION_COVERAGE: f64 = 0.9;
 pub(crate) struct PriorCoverage {
     pub account: Option<String>,
     pub covered: bool,
-    /// The unit the covering probe's cost settled in, decided by the kind the probe's answer carried, so an account
-    /// that leaves the registry while its probe is in flight still lands a unit. `None` when the answer named no
-    /// account (one the relay built before any selection), in which case the credit never fires.
-    pub unit: Option<SavingsUnit>,
     pub model: String,
     /// The covering recipe's speed, which the credited request's has to match.
     pub fast: bool,
@@ -65,8 +61,6 @@ impl PriorCoverage {
         // The account that served this request, after any failover, has to be the one the covering probe warmed. A
         // prefix cached elsewhere by ordinary traffic is no probe's to credit.
         let same_account = self.account.as_deref() == account;
-        // A probe whose answer named no account (one the relay built before any selection) settled in no unit and
-        // funds nothing to credit, whatever `same_account` says of the account it was meant for.
         self.covered
             && gap_exceeded
             && entry_alive
@@ -74,7 +68,6 @@ impl PriorCoverage {
             && same_speed
             && same_account
             && read > 0
-            && self.unit.is_some()
     }
 
     /// Whether a request that started at `request_started` arrived inside the previous turn's own entry.
@@ -209,7 +202,6 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
         (Some(probe), _) => PriorCoverage {
             account: probe.charge.account.clone(),
             covered: probe.covered,
-            unit: probe.unit,
             model: probe.model.clone(),
             fast: probe.fast,
             real_at,
@@ -219,7 +211,6 @@ pub(crate) fn prior_coverage(warming: &AgentWarming, now: i64) -> Option<PriorCo
         (None, Some(kept)) => PriorCoverage {
             account: kept.charge.account.clone(),
             covered: kept.covered,
-            unit: kept.unit,
             model: kept.canonical_model.clone(),
             fast: kept.fast,
             real_at,
@@ -282,7 +273,6 @@ pub(crate) struct AsideRecipe {
     pub cold: u32,
     pub failures: u32,
     pub canonical_model: String,
-    pub entrypoint: Option<String>,
     /// The account the recipe was armed on with its incarnation, so a recipe put back stands on the holder it was armed
     /// on.
     pub holder: Option<Holder>,
@@ -368,13 +358,11 @@ impl Skipped {
     }
 }
 
-/// One probe the next real request has not answered yet: what it used and the unit it settled in, the lineage a
-/// request has to match to be read as its answer, and the end of the entry it wrote, which a later probe of its chain
-/// extends by reading the entry back.
+/// One probe the next real request has not answered yet: what it used, the lineage a request has to match to be read as
+/// its answer, and the end of the entry it wrote, which a later probe of its chain extends by reading the entry back.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct UnansweredProbe {
     pub charge: ProbeCharge,
-    pub unit: Option<SavingsUnit>,
     pub fast: bool,
     pub model: String,
     /// `job.started + ttl_ms` as the landing computes the entry's end, for a probe that read the whole prefix and
@@ -401,7 +389,6 @@ pub(crate) struct Kept {
     /// What the probe proved, carried from its `UnansweredProbe` by `Kept::of`, so a turn that arrives after the
     /// ceiling moved the probe here reads the evidence the unanswered list held.
     pub covered: bool,
-    pub unit: Option<SavingsUnit>,
     /// The label a probe written off at a ceiling settles under when its chain's last entry lapses with no turn:
     /// `idle_limit` today. A turn that reads the probe leaves the label in place, so one that ends without deciding the
     /// probe hands it back to the lapse sweep. `None` for a probe a real request superseded, which waits for that
@@ -421,7 +408,6 @@ impl Kept {
             fast: probe.fast,
             entry_expires: probe.expires,
             covered: probe.covered,
-            unit: probe.unit,
             pending: None,
         }
     }
@@ -642,7 +628,6 @@ impl WarmingState {
                     holder,
                     pool_id,
                     canonical_model,
-                    entrypoint,
                     reason: _,
                     horizon_stop: _,
                     last_guard: _,
@@ -670,7 +655,6 @@ impl WarmingState {
                     cold: *cold,
                     failures: *failures,
                     canonical_model: canonical_model.clone(),
-                    entrypoint: entrypoint.clone(),
                     holder: holder.clone(),
                     pool_id: pool_id.clone(),
                     key_generation: *key_generation,
@@ -731,7 +715,6 @@ impl WarmingState {
             cold,
             failures,
             canonical_model,
-            entrypoint,
             holder,
             pool_id,
             key_generation,
@@ -745,7 +728,6 @@ impl WarmingState {
         warming.cold = cold;
         warming.failures = failures;
         warming.canonical_model = canonical_model;
-        warming.entrypoint = entrypoint;
         warming.holder = holder;
         warming.pool_id = pool_id;
         warming.key_generation = key_generation;

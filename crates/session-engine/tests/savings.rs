@@ -4381,8 +4381,7 @@ fn plan_funded_spec() -> RigSpec {
     }
 }
 
-/// A probe on plan quota settles in a window share where an api_key account's settles in dollars, and the request
-/// it kept warm is credited all the same.
+/// A request that a probe on plan quota kept warm is credited, as one behind a probe of an api_key account is.
 #[tokio::test]
 async fn a_request_kept_warm_on_a_plan_funded_account_is_credited() {
     let mut r = rig(plan_funded_spec()).await;
@@ -4392,13 +4391,6 @@ async fn a_request_kept_warm_on_a_plan_funded_account_is_credited() {
     r.advance(270_000);
     r.step().await;
     assert_eq!(r.view("main").probes_today, 1);
-    let payload = r.saved("main").await;
-    assert_eq!(
-        payload["unanswered"][0]["unit"].as_str(),
-        Some("window_share"),
-        "the probe settled in a share of the window: {}",
-        payload["unanswered"]
-    );
     r.advance(60_000);
     r.up.push_credential_rule(OAUTH_SECRET, "/v1/messages", warm_answer());
     let kept = r.observe_with("main", &body).await;

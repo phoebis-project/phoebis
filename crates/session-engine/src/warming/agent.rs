@@ -72,9 +72,6 @@ pub(crate) struct AgentWarming {
     /// The canonical model of the request the recipe came from, as the relay resolved it: the price lookups,
     /// the rollup keys, the cooldown scope, and the views read this, never the caller's spelling in the recipe.
     pub canonical_model: String,
-    /// The entrypoint of the observed request's `client` label, what its probes price under, and `None` for a label
-    /// that names none.
-    pub entrypoint: Option<String>,
     pub reason: Reason,
     /// Whether a `horizon` hold sent the router its stop and no lift followed yet. Held beside `reason`, which a
     /// disabled pool or a probe that lands under the hold writes over. Never saved: the saved `horizon` reason lifts
@@ -142,7 +139,6 @@ impl AgentWarming {
             holder: None,
             pool_id: String::new(),
             canonical_model: String::new(),
-            entrypoint: None,
             reason: Reason::AwaitingRequest,
             horizon_stop: false,
             last_guard: None,

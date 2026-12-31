@@ -286,6 +286,11 @@ the first release, 0.1.0.
   lifetime ends ([Selection](routing.md#selection)), as a pin of the same lifetime does, where the releases up to 0.5.6
   read it warm for that one millisecond. A request at that instant is placed by the next shallower entry or by the
   strategy.
+- The saved form of a keepalive probe holds no unit, the word for a share of the 7-day window or for dollars, and no
+  entrypoint. A registry of an earlier release loads as before ([A router restart](keepalive.md#a-router-restart)). A
+  release from 0.4.0 to 0.5.6 that opens the registry behind this one credits no kept-warm request for a probe that
+  landed here, which costs each agent one credit at most, in the statistics alone. The documented return to an older
+  release restores the backup ([Upgrades and renewals](operations.md#upgrades)).
 
 ## 0.5.6
 

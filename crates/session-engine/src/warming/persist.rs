@@ -19,7 +19,7 @@ use crate::warming::observation::{
     BookedCredit, Kept, Observation, PriorCoverage, ProbeCharge, RowAfterSave, UnansweredProbe,
 };
 use crate::warming::recipe::Recipe;
-use crate::warming::savings::{AttemptFunding, RowClient, SavingsUnit};
+use crate::warming::savings::{AttemptFunding, RowClient};
 use crate::warming::state::WarmingState;
 use crate::warming::usage::ProbeUsage;
 
@@ -62,10 +62,6 @@ pub(crate) struct PersistedWarming {
     pub account_incarnation: Option<u64>,
     pub pool_id: String,
     pub canonical_model: String,
-    /// Absent from a row saved before agents carried one, which loads as `None`, the base regime, until the next
-    /// request names one.
-    #[serde(default)]
-    pub entrypoint: Option<String>,
     /// Absent from a row saved before agents carried one, which loads as `None`, so the recipe's probes and skips key
     /// the reserved client until a turn of its agent arms the recipe again and completes.
     #[serde(default)]
@@ -195,7 +191,6 @@ pub(crate) struct PersistedRecipe {
 pub(crate) struct PersistedPrior {
     pub account: Option<String>,
     pub covered: bool,
-    pub unit: Option<String>,
     pub model: String,
     pub fast: bool,
     pub real_at: i64,
@@ -274,7 +269,6 @@ impl PersistedCharge {
 pub(crate) struct PersistedUnanswered {
     #[serde(flatten)]
     pub charge: PersistedCharge,
-    pub unit: Option<SavingsUnit>,
     pub fast: bool,
     pub model: String,
     pub expires: i64,
@@ -291,7 +285,6 @@ pub(crate) struct PersistedKept {
     pub fast: bool,
     pub entry_expires: i64,
     pub covered: bool,
-    pub unit: Option<SavingsUnit>,
     pub pending: Option<Wasted>,
 }
 
@@ -336,16 +329,6 @@ fn probe_usage(saved: PersistedUsage) -> ProbeUsage {
     }
 }
 
-fn unit_word(unit: SavingsUnit) -> String {
-    unit.as_str().to_string()
-}
-
-fn unit_of(word: &str) -> Option<SavingsUnit> {
-    [SavingsUnit::Usd, SavingsUnit::WindowShare]
-        .into_iter()
-        .find(|unit| unit.as_str() == word)
-}
-
 /// A word the payload carries for an optional value: `None` reads as none, and a word `parse` does not know refuses
 /// the observation.
 fn optional<T>(word: Option<String>, parse: impl FnOnce(&str) -> Option<T>) -> Option<Option<T>> {
@@ -388,7 +371,6 @@ impl PersistedWarming {
                 prior: o.prior.as_ref().map(|prior| PersistedPrior {
                     account: prior.account.clone(),
                     covered: prior.covered,
-                    unit: prior.unit.map(unit_word),
                     model: prior.model.clone(),
                     fast: prior.fast,
                     real_at: prior.real_at,
@@ -420,7 +402,6 @@ impl PersistedWarming {
             account_incarnation: warming.holder.as_ref().map(|holder| holder.incarnation),
             pool_id: warming.pool_id.clone(),
             canonical_model: warming.canonical_model.clone(),
-            entrypoint: warming.entrypoint.clone(),
             client_label: warming
                 .current
                 .as_ref()
@@ -442,7 +423,6 @@ impl PersistedWarming {
                 .iter()
                 .map(|probe| PersistedUnanswered {
                     charge: PersistedCharge::of(&probe.charge),
-                    unit: probe.unit,
                     fast: probe.fast,
                     model: probe.model.clone(),
                     expires: probe.expires,
@@ -460,7 +440,6 @@ impl PersistedWarming {
                     fast: kept.fast,
                     entry_expires: kept.entry_expires,
                     covered: kept.covered,
-                    unit: kept.unit,
                     pending: kept.pending,
                 })
                 .collect(),
@@ -514,7 +493,6 @@ impl PersistedWarming {
         warming.canonical_model = self.canonical_model;
         warming.reason = self.reason;
         warming.last_guard = self.last_guard;
-        warming.entrypoint = self.entrypoint;
         warming.hold_counted = self.hold_counted;
         warming.paused = self.paused;
         warming.unanswered = self
@@ -522,7 +500,6 @@ impl PersistedWarming {
             .into_iter()
             .map(|probe| UnansweredProbe {
                 charge: probe.charge.restore(),
-                unit: probe.unit,
                 fast: probe.fast,
                 model: probe.model,
                 expires: probe.expires,
@@ -540,7 +517,6 @@ impl PersistedWarming {
                 fast: kept.fast,
                 entry_expires: kept.entry_expires,
                 covered: kept.covered,
-                unit: kept.unit,
                 pending: kept.pending,
             })
             .collect();
@@ -566,24 +542,17 @@ impl PersistedObservation {
     /// speed and the dispatch TTL.
     pub(crate) fn restore(self, row: &KeepaliveAgentRow, body: Vec<u8>) -> Option<Observation> {
         let headers: Vec<(String, String)> = serde_json::from_str(&row.headers).ok()?;
-        let prior = match self.prior {
-            None => None,
-            Some(prior) => {
-                // A word this build does not know refuses the observation, even on a prior with no end that the restore
-                // drops. The load keeps the agent and its warming and lists the observation as unopened.
-                let unit = optional(prior.unit, unit_of)?;
-                prior.until.map(|until| PriorCoverage {
-                    account: prior.account,
-                    covered: prior.covered,
-                    unit,
-                    model: prior.model,
-                    fast: prior.fast,
-                    real_at: prior.real_at,
-                    ttl_ms: prior.ttl_ms,
-                    until,
-                })
-            }
-        };
+        let prior = self.prior.and_then(|prior| {
+            prior.until.map(|until| PriorCoverage {
+                account: prior.account,
+                covered: prior.covered,
+                model: prior.model,
+                fast: prior.fast,
+                real_at: prior.real_at,
+                ttl_ms: prior.ttl_ms,
+                until,
+            })
+        });
         let client = RowClient {
             client: self.client_label,
             user_agent: user_agent_of(&headers),
@@ -796,31 +765,5 @@ mod tests {
                 serde_json::from_str(&serde_json::to_string(&Jitter(value)).unwrap()).unwrap();
             assert_eq!(back.0.to_bits(), value.to_bits());
         }
-    }
-
-    #[test]
-    fn a_persisted_agent_without_an_entrypoint_loads_with_none() {
-        let mut warming = AgentWarming::new(0, KeepaliveTiming::default());
-        warming.entrypoint = Some("cli".into());
-        let payload = serde_json::to_value(PersistedWarming::of(&warming)).unwrap();
-        let saved: PersistedWarming = serde_json::from_value(payload.clone()).unwrap();
-        assert_eq!(
-            saved.entrypoint.as_deref(),
-            Some("cli"),
-            "the agent's entrypoint is saved with it"
-        );
-        let mut before = payload;
-        before
-            .as_object_mut()
-            .expect("the payload is an object")
-            .remove("entrypoint");
-        let loaded: PersistedWarming =
-            serde_json::from_value(before).expect("a payload saved before the member loads");
-        assert_eq!(loaded.entrypoint, None);
-        let (restored, _) = loaded.restore(KeepaliveTiming::default());
-        assert_eq!(
-            restored.entrypoint, None,
-            "its probes price at the base regime until the next request names one"
-        );
     }
 }

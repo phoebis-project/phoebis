@@ -3116,8 +3116,8 @@ async fn a_skip_after_a_restart_files_under_overage_where_the_recipes_request_ra
 }
 
 /// A probe the save carries unanswered keeps what the credit of the first request after a restart reads: its coverage,
-/// its entry, its model, its speed and its unit. The requests ask fast, since the upstream shares no cached prefix
-/// across speeds and a probe restored at the other speed credits nothing.
+/// its entry, its model and its speed. The requests ask fast, since the upstream shares no cached prefix across speeds
+/// and a probe restored at the other speed credits nothing.
 #[tokio::test]
 async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_save_kept_unanswered() {
     let mut r = rig(on_disk()).await;
@@ -3141,9 +3141,9 @@ async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_save_k
 }
 
 /// A probe the idle limit leaves pending keeps what the credit of the first request after a restart reads through the
-/// save: its coverage, its entry, its model, its speed and its unit. The requests ask fast, as in the case of the
-/// probe saved unanswered. `the_credit_after_a_restart_reads_its_gap_from_the_last_turn_that_answered` reads the other
-/// four members of a kept probe through the save, so the speed alone is this case's own catch.
+/// save: its coverage, its entry, its model and its speed. The requests ask fast, as in the case of the probe saved
+/// unanswered. `the_credit_after_a_restart_reads_its_gap_from_the_last_turn_that_answered` reads the other three
+/// members of a kept probe through the save, so the speed alone is this case's own catch.
 #[tokio::test]
 async fn a_fast_request_after_a_restart_is_credited_through_the_probe_the_idle_limit_left_pending()
 {

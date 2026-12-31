@@ -9,9 +9,9 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::http::{header, Request};
 use bytes::Bytes;
-use phoebis_ledger::{Band, PlanTables, PriceTable, Speed};
+use phoebis_ledger::{Band, PriceTable, Speed};
 use phoebis_relay::{ProbeObstacle, RelayOutcome};
-use phoebis_routing::{seconds_ms, Holder};
+use phoebis_routing::{seconds_ms, BurnUnit, Holder};
 use serde_json::Value;
 
 use crate::engine::{Engine, Inner};
@@ -26,9 +26,7 @@ use crate::warming::observation::{
     note_ttl_change, Kept, ProbeCharge, RowAfterSave, Settlement, UnansweredProbe,
 };
 use crate::warming::recipe::Recipe;
-use crate::warming::savings::{
-    probe_cost, settlement_unit, typed, unpriced_reason, AttemptFunding, RowClient, SavingsUnit,
-};
+use crate::warming::savings::{typed, AttemptFunding, RowClient};
 use crate::warming::state::{Changes, WarmingState};
 use crate::warming::usage::{ProbeUsage, MAX_USAGE_BYTES};
 
@@ -51,12 +49,9 @@ pub(crate) struct ProbeJob {
     pub holder: Holder,
     pub pool_id: String,
     pub canonical_model: String,
-    /// The agent's entrypoint at dispatch, which the probe's headers carry, so the probe settles under the regime it
-    /// was sent with even when the agent observes another before it lands.
-    pub entrypoint: Option<String>,
-    /// The observation's client label, user agent, request class and effort at dispatch, taken beside `entrypoint` for
-    /// the same reason: the probe's own request row keys the client of the headers it replays and the class and the
-    /// effort of the request it replays, and its settlement keys them too.
+    /// The observation's client label, user agent, request class and effort at dispatch, since the agent can observe
+    /// another request before the probe lands: the probe's own request row keys the client of the headers it replays
+    /// and the class and the effort of the request it replays, and its settlement keys them too.
     pub client: RowClient,
     /// The observation's `cc_prev_req` value at dispatch, which the probe's marker carries.
     pub prev_req: Option<String>,
@@ -151,37 +146,6 @@ pub(crate) enum RetryWait {
     Step,
     /// The quota `429`'s header: it replaces the step only where it is longer.
     AtLeast(i64),
-}
-
-/// The unit a probe settles in: the one `settlement_unit` decides under the regime of the probe's `entrypoint`, or
-/// dollars where the share it names cannot be priced. Only the unit is kept, since the credit reads its presence and
-/// the ledger prices the probe's counts.
-#[allow(clippy::too_many_arguments)]
-fn settled_unit(
-    default_unit: SavingsUnit,
-    tables: &PlanTables,
-    entrypoint: Option<&str>,
-    tier: Option<&str>,
-    account: &str,
-    canonical_model: &str,
-    usage: ProbeUsage,
-    at: i64,
-) -> SavingsUnit {
-    let unit = settlement_unit(default_unit, tables, entrypoint, tier, canonical_model, at);
-    if unit == SavingsUnit::WindowShare
-        && probe_cost(tables, entrypoint, tier, canonical_model, usage, at).is_none()
-    {
-        // `settlement_unit` reads `priced`, which asks exactly what `share_at` needs (a weight on the 7-day window and
-        // a capacity for the tier on it), so this branch is unreachable. It stays as the defensive read of a `None`.
-        tracing::debug!(
-            account,
-            model = canonical_model,
-            unpriced = unpriced_reason(tables, entrypoint, canonical_model, at),
-            "a probe the cost model cannot price on the 7-day window share settles in dollars"
-        );
-        return SavingsUnit::Usd;
-    }
-    unit
 }
 
 /// The `Retry-After` seconds a quota 429 or a `ledger_behind` 503 carries, `None` for a missing header or one that does
@@ -351,43 +315,25 @@ pub(crate) async fn run_job(
     };
     let revisions = engine.parts.pricing.revisions();
     let table = revisions.in_force(at);
-    let tables = engine.parts.tables.clone();
     let mut record = probe_record(&job, &exchange, table, at);
-    // The serving account's kind decides the unit this probe's cost settles in. It rides the relay's answer, so a
-    // registry write mid-exchange never changes which account this probe is charged against, and an answer the relay
-    // never built names no account: its probe settles in dollars and the credit path never matches it.
-    // A fast answer draws usage credits whatever the account's funding, so it settles in dollars. The answer's speed
-    // decides rather than the recipe's: a fast recipe answered at standard speed spent the plan, as its request row
-    // files it.
+    // A fast answer draws usage credits whatever the account's funding. The answer's speed decides rather than the
+    // recipe's: a fast recipe answered at standard speed spent the plan, as its request row files it.
     let funding = record.charge.funding;
-    let default_unit = match funding.kind {
-        Some(kind) if record.charge.usage.speed != Speed::Fast => {
-            SavingsUnit::of(kind, funding.usage_based, funding.in_overage)
-        }
-        _ => SavingsUnit::Usd,
-    };
+    let on_plan = record.charge.usage.speed != Speed::Fast
+        && funding.kind.is_some_and(|kind| {
+            BurnUnit::of(kind, funding.usage_based, funding.in_overage) == BurnUnit::WindowShare
+        });
     let snapshot = engine.parts.router.snapshot();
     let account = record.charge.account.as_deref().unwrap_or_default();
     // The tier the router prices the account by, as its snapshot holds it, the read the kept-warm credit makes, so
     // the probe's row, its cost and its credit carry one tier. None for a free organization, a usage-based seat and
-    // a plan the cost model does not price, which settle in dollars.
-    record.charge.tier = (default_unit == SavingsUnit::WindowShare)
+    // a plan the cost model does not price.
+    record.charge.tier = on_plan
         .then(|| snapshot.priced_tier(account).map(String::from))
         .flatten();
-    let unit = settled_unit(
-        default_unit,
-        &tables,
-        job.entrypoint.as_deref(),
-        record.charge.tier.as_deref(),
-        account,
-        &job.canonical_model,
-        record.charge.usage,
-        at,
-    );
-    let covered_unit = funding.kind.map(|_| unit);
     // Behind the fenced half the flag is clear, and a later probe of the same agent may hold it, so the guard gives the
     // worker back alone.
-    guard.answer_applied = engine.apply_probe(&job, exchange, &record, covered_unit, now);
+    guard.answer_applied = engine.apply_probe(&job, exchange, &record, now);
     // Read off the answer rather than off what the fenced half did with it, so a probe whose recipe moved on while it
     // was in flight, or paused on its answer, still counts as the upstream served it.
     let cache_read = covers(&record.charge.usage, job.expected);
@@ -484,7 +430,6 @@ impl WarmingState {
             holder,
             pool_id: warming.pool_id.clone(),
             canonical_model: warming.canonical_model.clone(),
-            entrypoint: warming.entrypoint.clone(),
             client: observation.client.clone(),
             prev_req: observation.prev_req.clone(),
             recipe: observation.recipe.clone(),
@@ -526,7 +471,6 @@ impl WarmingState {
         job: &ProbeJob,
         exchange: Exchange,
         record: &ProbeRecord,
-        covered_unit: Option<SavingsUnit>,
         now: i64,
     ) -> Changes {
         let mut changes = Changes::default();
@@ -581,7 +525,6 @@ impl WarmingState {
                         // The landing's coverage checks never ran on this path, so the probe earns no credit,
                         // and a turn on its lineage that reads the cache leaves it unwasted.
                         covered: false,
-                        unit: covered_unit,
                         pending: Some(Wasted::IdleLimit),
                     });
                     changes.agent_row(key, agent_id);
@@ -629,7 +572,6 @@ impl WarmingState {
         let (requested_ms, ttl) = entry_ttl(job, &result, &record.charge.usage, previous_ms);
         warming.unanswered.push(UnansweredProbe {
             charge,
-            unit: covered_unit,
             fast: job.recipe.fast,
             model: warming.canonical_model.clone(),
             expires: job.started + ttl,
@@ -1055,7 +997,6 @@ mod tests {
     use crate::warming::config::{KeepaliveLimits, KeepaliveTiming};
     use crate::warming::observation::Observation;
     use phoebis_ledger::PriceRevisions;
-    use phoebis_routing::SEVEN_DAY;
 
     use super::*;
 
@@ -1133,7 +1074,6 @@ mod tests {
             },
             pool_id: "main".into(),
             canonical_model: "m".into(),
-            entrypoint: None,
             client: RowClient::default(),
             prev_req: None,
             recipe: Recipe {
@@ -1269,7 +1209,7 @@ mod tests {
             let changes =
                 inner
                     .warming
-                    .apply_probe(&inner.sessions, &job, exchange, &record, None, 2_000);
+                    .apply_probe(&inner.sessions, &job, exchange, &record, 2_000);
             inner.apply_changes(changes);
             assert!(
                 inner.warming.ledger_rows.is_empty(),
@@ -1563,184 +1503,6 @@ mod tests {
             retry_after_secs(&not_a_number),
             None,
             "a header that does not parse"
-        );
-    }
-
-    const MAX_20X: Option<&str> = Some("default_claude_max_20x");
-    /// 1970-01-01 00:00 UTC, a Wednesday afternoon in the band's zone and outside its hours.
-    const OFF_BAND: i64 = 0;
-    /// Monday 2026-09-21 at 14:00 UTC, 07:00 in the band's zone and inside its hours.
-    const IN_BAND: i64 = 1_789_999_200_000;
-
-    fn million_input() -> ProbeUsage {
-        ProbeUsage {
-            input: 1_000_000,
-            ..ProbeUsage::default()
-        }
-    }
-
-    #[test]
-    fn a_plan_funded_probe_on_an_unlisted_model_settles_in_dollars() {
-        let tables = PlanTables::shipped();
-        let usage = ProbeUsage {
-            write: 2_000,
-            five_minutes: 2_000,
-            ..ProbeUsage::default()
-        };
-        let unit = settled_unit(
-            SavingsUnit::WindowShare,
-            &tables,
-            None,
-            MAX_20X,
-            "o",
-            "unlisted-model",
-            usage,
-            OFF_BAND,
-        );
-        assert_eq!(
-            unit,
-            SavingsUnit::Usd,
-            "the cost model has no weight, so the unit falls back too"
-        );
-    }
-
-    // The test model's regime `desk` sizes the `default_claude_max_20x` 7-day window apart from the base row, so a
-    // probe sent under it costs the base share scaled by the base week over the regime's, each as its band weighs it.
-    #[test]
-    fn a_probes_cost_and_its_settlement_follow_the_agents_entrypoint() {
-        let tables = phoebis_ledger::test_tables::subscription_costs();
-        let at = phoebis_ledger::test_tables::JANUARY_2026;
-        let cost = |entrypoint| {
-            probe_cost(
-                &tables,
-                entrypoint,
-                MAX_20X,
-                "claude-opus-5-5",
-                million_input(),
-                at,
-            )
-            .expect("a weighted model on a sized tier")
-        };
-        let week = |entrypoint| {
-            let row = tables
-                .revisions
-                .in_force(at)
-                .capacity_of(entrypoint, MAX_20X.unwrap())
-                .and_then(|row| row.seven_day)
-                .expect("the tier sizes its week");
-            row / tables.band_segments(SEVEN_DAY, entrypoint, at, at)[0].weight
-        };
-        let ratio = week(None) / week(Some("desk"));
-        let (interactive, base) = (cost(Some("desk")), cost(None));
-        assert!(
-            (interactive / base - ratio).abs() < 1e-12,
-            "the probe's share under the regime is {ratio} of the base one: {interactive} against {base}"
-        );
-        for entrypoint in [Some("desk"), None] {
-            assert_eq!(
-                settled_unit(
-                    SavingsUnit::WindowShare,
-                    &tables,
-                    entrypoint,
-                    MAX_20X,
-                    "o",
-                    "claude-opus-5-5",
-                    million_input(),
-                    at,
-                ),
-                SavingsUnit::WindowShare,
-                "{entrypoint:?}"
-            );
-        }
-    }
-
-    // One input token's units over the `default_claude_max_20x` 7-day window, with the band's factor on the week
-    // inside the price.
-    #[test]
-    fn a_plan_funded_probe_on_a_listed_model_settles_in_seven_day_share() {
-        // The first cost entry alone, so the September instant below reads its figures.
-        let tables = PlanTables {
-            revisions: phoebis_ledger::test_tables::first_entry_costs(),
-            path: None,
-            source: "test".to_string(),
-        };
-        let costs = tables.revisions.in_force(OFF_BAND);
-        let units = costs
-            .weight("claude-opus-5-5", SEVEN_DAY)
-            .expect("Opus 5.5 weighs the week")
-            * costs.type_multiplier.input;
-        let week = costs
-            .capacity_of(None, MAX_20X.unwrap())
-            .and_then(|row| row.seven_day)
-            .expect("the tier sizes its week");
-        let one_input = ProbeUsage {
-            input: 1,
-            ..ProbeUsage::default()
-        };
-        let unit = settled_unit(
-            SavingsUnit::WindowShare,
-            &tables,
-            None,
-            MAX_20X,
-            "o",
-            "claude-opus-5-5",
-            one_input,
-            OFF_BAND,
-        );
-        assert_eq!(unit, SavingsUnit::WindowShare);
-        let share =
-            |at: i64| probe_cost(&tables, None, MAX_20X, "claude-opus-5-5", one_input, at).unwrap();
-        let cost = share(OFF_BAND);
-        assert!(
-            (cost - units / week).abs() < 1e-12,
-            "one Opus 5.5 input token is its {units} units over the week's {week}: {cost}"
-        );
-        let banded = share(IN_BAND);
-        let factor = tables.band_segments(SEVEN_DAY, None, IN_BAND, IN_BAND)[0].weight;
-        assert!(
-            (banded - units / week * factor).abs() < 1e-12,
-            "the band's factor on the week is inside the price at the settlement instant: {banded}"
-        );
-    }
-
-    #[test]
-    fn a_plan_funded_probe_on_an_account_without_a_tier_settles_in_dollars() {
-        let tables = PlanTables::shipped();
-        let unit = settled_unit(
-            SavingsUnit::WindowShare,
-            &tables,
-            None,
-            None,
-            "o",
-            "claude-opus-5",
-            million_input(),
-            OFF_BAND,
-        );
-        assert_eq!(
-            unit,
-            SavingsUnit::Usd,
-            "no tier names the window the share would be of, so the probe settles in dollars"
-        );
-    }
-
-    #[test]
-    fn a_plan_funded_probe_on_a_model_of_no_weighted_tier_settles_in_dollars() {
-        // The test table places Mystery 2 in a tier with no weighted model, so nothing weighs it.
-        let tables = phoebis_ledger::test_tables::subscription_costs();
-        let unit = settled_unit(
-            SavingsUnit::WindowShare,
-            &tables,
-            None,
-            MAX_20X,
-            "o",
-            "claude-mystery-2",
-            million_input(),
-            OFF_BAND,
-        );
-        assert_eq!(
-            unit,
-            SavingsUnit::Usd,
-            "Mystery 2 has no weight to read, so the share is unpriced and the dollar unit governs"
         );
     }
 

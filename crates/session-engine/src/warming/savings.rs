@@ -1,11 +1,11 @@
 //! The keepalive's rows in the ledger: what a probe cost, which request a probe kept warm, what a stopped recipe
-//! wasted and which due probe went unsent, as the rollup rows carry them, and the pricing a probe's cost reads.
+//! wasted and which due probe went unsent, as the rollup rows carry them, and a probe answer's tokens by type.
 
 use std::collections::BTreeMap;
 
 use phoebis_bus::{user_agent_of, RequestObserved};
-use phoebis_ledger::{KeepaliveDelta, PlanTables, Record, Speed, UNATTRIBUTED};
-use phoebis_routing::{PinUsage, SEVEN_DAY};
+use phoebis_ledger::{KeepaliveDelta, Record, Speed, UNATTRIBUTED};
+use phoebis_routing::PinUsage;
 use phoebis_store::AccountKind;
 use serde::{Deserialize, Serialize};
 
@@ -15,9 +15,6 @@ use crate::warming::causes::SettlementOutcome;
 use crate::warming::config::ONE_HOUR_MS;
 use crate::warming::observation::{BookedCredit, RowAfterSave, Settlement, Skipped};
 use crate::warming::usage::ProbeUsage;
-
-/// The routing crate's unit selector, so the keepalive and the shedding round never disagree on a pin's unit.
-pub type SavingsUnit = phoebis_routing::BurnUnit;
 
 /// The serving attempt's funding as the credit and the probe price it: one `Copy` value the saved forms convert at
 /// `of` and `restore`, each saved form keeping its own members. The default is an attempt no account served yet.
@@ -58,31 +55,9 @@ impl RowClient {
     }
 }
 
-/// A probe's estimated cost as the share of the `tier`'s 7-day window at `at` (the band inside the price) under the
-/// regime of the agent's `entrypoint`, the base one for `None`. `None` for a model the cost model gives no weight on
-/// the window or an account tier it has no capacity for on it. A probe's dollars are its own request row's counts,
-/// which the ledger prices.
-pub(crate) fn probe_cost(
-    tables: &PlanTables,
-    entrypoint: Option<&str>,
-    tier: Option<&str>,
-    canonical_model: &str,
-    usage: ProbeUsage,
-    at: i64,
-) -> Option<f64> {
-    tables.share_at(
-        SEVEN_DAY,
-        entrypoint,
-        tier?,
-        canonical_model,
-        typed(usage),
-        at,
-    )
-}
-
 /// A probe answer's tokens by type. An answer that reports the aggregate `cache_creation_input_tokens` and no TTL
-/// breakdown is priced as five-minute writes, which is how the relay's own usage parser reads the same answer; the
-/// estimate would otherwise miss a charge the request ledger recognizes.
+/// breakdown is priced as five-minute writes, which is how the relay's own usage parser reads the same answer. The
+/// wasted counts would otherwise miss a charge the request ledger recognizes.
 pub(crate) fn typed(usage: ProbeUsage) -> PinUsage {
     let (write_5m, write_1h) = match (usage.five_minutes, usage.one_hour) {
         (0, 0) => (usage.write, 0),
@@ -94,49 +69,6 @@ pub(crate) fn typed(usage: ProbeUsage) -> PinUsage {
         write_5m,
         write_1h,
         output: usage.output,
-    }
-}
-
-/// `row` when the cost model in force at `at` gives the model no weight on the 7-day window, else `tier`: the only
-/// two reasons left, since the loader refuses an anchor tier without a capacity on the unit's window and a weighted
-/// model prices every type. Read under the regime of `entrypoint`.
-pub(crate) fn unpriced_reason(
-    tables: &PlanTables,
-    entrypoint: Option<&str>,
-    canonical_model: &str,
-    at: i64,
-) -> &'static str {
-    if !tables.priced(
-        SEVEN_DAY,
-        entrypoint,
-        &tables.revisions.in_force(at).unit.tier,
-        canonical_model,
-        at,
-    ) {
-        "row"
-    } else {
-        "tier"
-    }
-}
-
-/// The unit a probe settles in: the share of the account's 7-day window where the cost model weighs the model on the
-/// week and the account's tier carries a capacity on it, dollars otherwise, or for any other funding. A
-/// `default_unit` other than the window share is that funding's own and passes through as it is. Read under the
-/// regime of `entrypoint` on the cost model in force at `at`.
-pub(crate) fn settlement_unit(
-    default_unit: SavingsUnit,
-    tables: &PlanTables,
-    entrypoint: Option<&str>,
-    tier: Option<&str>,
-    canonical_model: &str,
-    at: i64,
-) -> SavingsUnit {
-    let priced =
-        tier.is_some_and(|tier| tables.priced(SEVEN_DAY, entrypoint, tier, canonical_model, at));
-    if default_unit == SavingsUnit::WindowShare && !priced {
-        SavingsUnit::Usd
-    } else {
-        default_unit
     }
 }
 
@@ -297,7 +229,6 @@ mod tests {
     /// so a probe answer that carries only the aggregate costs what the same answer with the split costs.
     #[test]
     fn an_aggregate_only_cache_write_costs_a_five_minute_write() {
-        let tables = PlanTables::shipped();
         let split = ProbeUsage {
             write: 2_000,
             five_minutes: 2_000,
@@ -308,53 +239,6 @@ mod tests {
             ..ProbeUsage::default()
         };
         assert_eq!(typed(aggregate), typed(split));
-        let cost = |usage| {
-            probe_cost(
-                &tables,
-                None,
-                Some("default_claude_max_20x"),
-                "claude-sonnet-5",
-                usage,
-                0,
-            )
-        };
-        let priced = cost(split).expect("a priced model");
-        assert!(priced > 0.0, "{priced}");
-        assert_eq!(cost(aggregate), Some(priced));
-    }
-
-    #[test]
-    fn an_unpriced_probe_reads_row_for_a_model_without_a_weight_and_tier_for_a_tier_without_a_week()
-    {
-        // The test table weighs Opus 5.5, leaves Opus 5 null, has no row for Opus 9 and places Mystery 2 in a tier with
-        // no weighted model, so only Opus 5.5 has a weight of its own and the other three price nothing. Its Team row
-        // sizes a 5-hour window and no week.
-        let tables = phoebis_ledger::test_tables::subscription_costs();
-        let at = phoebis_ledger::test_tables::JANUARY_2026;
-        for model in ["claude-opus-5", "claude-opus-9", "claude-mystery-2"] {
-            assert_eq!(unpriced_reason(&tables, None, model, at), "row", "{model}");
-        }
-        assert_eq!(
-            unpriced_reason(&tables, None, "claude-opus-5-5", at),
-            "tier"
-        );
-        assert_eq!(
-            unpriced_reason(&tables, None, "claude-opus-5-5-20260401", at),
-            "tier",
-            "a dated id reads its undated weight"
-        );
-        assert_eq!(
-            settlement_unit(
-                SavingsUnit::WindowShare,
-                &tables,
-                None,
-                Some("default_claude_team"),
-                "claude-opus-5-5",
-                at
-            ),
-            SavingsUnit::Usd,
-            "a weighted model on a tier without a week settles in dollars, its reason the tier"
-        );
     }
 
     #[test]
