@@ -190,22 +190,19 @@ fn placeholder_alone(body: &[u8], location: &CchLocation) -> bool {
 
 /// The array and object walk every span helper needs before reading its own terminal value; kept in one place
 /// so a fix to array indexing or member matching (an escaped key, say) lands once instead of once per helper.
-/// `Some(true)` once `s` sits at the last segment's value, `Some(false)` for an empty path, `None` on mismatch.
-fn walk_to_last_segment(s: &mut Scanner<'_>, path: &[&str]) -> Option<bool> {
-    s.ws();
-    for (depth, key) in path.iter().enumerate() {
-        let last = depth + 1 == path.len();
+/// `Some` once `s` sits at the last segment's value, which for an empty path is the value ahead of `s`, `None` on
+/// mismatch.
+fn walk_to_last_segment(s: &mut Scanner<'_>, path: &[&str]) -> Option<()> {
+    for key in path {
+        s.ws();
         if let Ok(index) = key.parse::<usize>() {
             enter_element(s, index)?;
         } else {
             scan_object(s, |member| member == key.as_bytes())?;
         }
-        if last {
-            return Some(true);
-        }
-        s.ws();
     }
-    Some(false)
+    s.ws();
+    Some(())
 }
 
 /// Steps into the array at `s` and past its first `index` elements, `s` left at the element's value. The one
@@ -389,9 +386,7 @@ impl<'a> TopLevelMembers<'a> {
     pub fn string_member_span(&self, path: &[&str]) -> Option<(usize, usize)> {
         let (name, rest) = path.split_first()?;
         let (_, mut s) = self.raw_value(name)?;
-        if !rest.is_empty() {
-            walk_to_last_segment(&mut s, rest)?;
-        }
+        walk_to_last_segment(&mut s, rest)?;
         string_at(s)
     }
 
@@ -998,32 +993,13 @@ fn each_member<'a>(
 /// members as `each_member` hands them. Every other element, and a `system` of another shape, is skipped whole.
 fn each_first_block_member<'a>(
     s: &mut Scanner<'a>,
-    member: impl FnMut(&mut Scanner<'a>, &[u8]) -> Result<(), CchError>,
+    mut member: impl FnMut(&mut Scanner<'a>, &[u8]) -> Result<(), CchError>,
 ) -> Result<(), CchError> {
-    s.ws();
-    if s.body.get(s.pos) != Some(&b'[') {
-        return s.value(false);
-    }
-    s.pos += 1;
-    s.inside(|s| {
-        s.ws();
-        if s.eat(b']') {
-            return Ok(());
-        }
-        if s.body.get(s.pos) == Some(&b'{') {
-            each_member(s, Keys::Decoded, member)?;
+    each_object_element(s, |s, place| {
+        if place == 0 {
+            each_member(s, Keys::Decoded, &mut member)
         } else {
-            s.value(false)?;
-        }
-        loop {
-            s.ws();
-            if s.eat(b']') {
-                return Ok(());
-            }
-            if !s.eat(b',') {
-                return Err(CchError::Json(s.pos));
-            }
-            s.value(false)?;
+            s.value(false)
         }
     })
 }
@@ -1290,7 +1266,8 @@ impl<'a> Scanner<'a> {
     /// A scanner at the value `path` names, `None` where the walk does not reach the path's last segment.
     fn at_path(body: &'a [u8], path: &[&str]) -> Option<Self> {
         let mut s = Scanner::new(body);
-        walk_to_last_segment(&mut s, path)?.then_some(s)
+        walk_to_last_segment(&mut s, path)?;
+        Some(s)
     }
     fn ws(&mut self) {
         while self.body.get(self.pos).is_some_and(|b| JSON_WS.contains(b)) {
@@ -1634,7 +1611,7 @@ mod tests {
             "one level less reads as serde reads it"
         );
         let mut s = scanner_at(&under_it, 0, 0);
-        assert_eq!(walk_to_last_segment(&mut s, &path), Some(true));
+        assert_eq!(walk_to_last_segment(&mut s, &path), Some(()));
         assert_eq!(
             s.depth, 3,
             "the root, the walked array and the element stand counted at the member's value"
@@ -1689,7 +1666,7 @@ mod tests {
             "one level less reads as serde reads it"
         );
         let mut s = scanner_at(&under_it, 0, 0);
-        assert_eq!(walk_to_last_segment(&mut s, &path), Some(true));
+        assert_eq!(walk_to_last_segment(&mut s, &path), Some(()));
         assert_eq!(
             s.depth, 3,
             "the root, the walked array and the element stand counted at the member's value"
