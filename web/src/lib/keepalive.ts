@@ -274,12 +274,24 @@ export function statusOf(session: Pick<Session, 'lifecycle'>, finished: boolean)
 }
 
 /**
- * The Status sub line: `seen {ago}` while the mod reports (`presenceAgeSeconds`), `silent {span}` in the warning tone
- * while it is silent (the span since `companionSince`), null where no mod reports and where the age or the instant
- * the line reads is absent, so no age is made up.
+ * When a session's companion last reported, in Unix milliseconds. The route answers an age, which is as old as the
+ * answer that carried it, so the instant counts back from when that answer landed. Null where either is absent.
  */
-export function presenceOf(session: Pick<Session, 'companion' | 'companionSince' | 'presenceAgeSeconds'>, now: number): { text: string; tone: 'muted' | 'warning' } | null {
-  if (session.companion === 'reporting') return session.presenceAgeSeconds === null ? null : { text: `seen ${fmtDuration(session.presenceAgeSeconds * 1000)} ago`, tone: 'muted' };
+export function lastSeenAt(session: Pick<Session, 'presenceAgeSeconds'>, fetchedAt: string | null): number | null {
+  return fetchedAt === null || session.presenceAgeSeconds === null ? null : Date.parse(fetchedAt) - session.presenceAgeSeconds * 1000;
+}
+
+/**
+ * The Status sub line: `seen {ago}` while the mod reports (the time since `lastSeenAt`), `silent {span}` in the warning
+ * tone while it is silent (the span since `companionSince`), null where no mod reports and where the instant the line
+ * counts from is absent, so no age is made up. The page's clock ticks every few seconds and a read can land ahead of
+ * its next tick, so the age runs to the later of the two.
+ */
+export function presenceOf(session: Pick<Session, 'companion' | 'companionSince' | 'presenceAgeSeconds'>, fetchedAt: string | null, now: number): { text: string; tone: 'muted' | 'warning' } | null {
+  if (session.companion === 'reporting') {
+    const seen = lastSeenAt(session, fetchedAt);
+    return seen === null || fetchedAt === null ? null : { text: `seen ${fmtDuration(Math.max(now, Date.parse(fetchedAt)) - seen)} ago`, tone: 'muted' };
+  }
   if (session.companion === 'silent') return session.companionSince === null ? null : { text: `silent ${fmtDuration(now - Date.parse(session.companionSince))}`, tone: 'warning' };
   return null;
 }

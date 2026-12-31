@@ -24,7 +24,7 @@ import { tierOrder } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { keyOptions, SESSIONS_DIMENSIONS } from '@/lib/filterBar';
 import { SESSION_CHARS, fmtAbsolute, fmtDuration, fmtInt, fmtRelative, fmtShare, fmtUsd, joinPresent, keyLifetime, modelTitle, plural, shortId, shortModel, weekShort } from '@/lib/format';
-import { agentCount, type AgentFigures, agentFigures, agentFiltersStand, agentLabel, CAUSE_HINT, CAUSE_LABEL, contextCell, type EarlierAgent, earlierAgents, expiryOf, figuresOf, groupSessions, hiddenLines, isFinished, lastActivity, lifecycleSplit, lineAccountOf, lineTotals, lineWordOf, type ListingLimits, MAIN_AGENT, matches, matchingAgents, openMark, orderLines, orderSessionRows, pinTtlMs, presenceOf, projectOf, recipeFiler, repositoryOf, requestCount, requestsSpan, sessionLabel, sessionLines, type SessionLine, shortPlace, STATUS_TONE, statusOf, type StatusWord, WARNING_CAUSES } from '@/lib/keepalive';
+import { agentCount, type AgentFigures, agentFigures, agentFiltersStand, agentLabel, CAUSE_HINT, CAUSE_LABEL, contextCell, type EarlierAgent, earlierAgents, expiryOf, figuresOf, groupSessions, hiddenLines, isFinished, lastActivity, lastSeenAt, lifecycleSplit, lineAccountOf, lineTotals, lineWordOf, type ListingLimits, MAIN_AGENT, matches, matchingAgents, openMark, orderLines, orderSessionRows, pinTtlMs, presenceOf, projectOf, recipeFiler, repositoryOf, requestCount, requestsSpan, sessionLabel, sessionLines, type SessionLine, shortPlace, STATUS_TONE, statusOf, type StatusWord, WARNING_CAUSES } from '@/lib/keepalive';
 import { failedFirst, toggled, useAsync, useNow, useQueryFilters, useWeekReading } from '@/lib/hooks';
 import { minuteSpan, type BadgeTone } from '@/lib/quota';
 import { costCellOf, rateUnder, spendHint, spendHover, spendUnitOf } from '@/lib/requests';
@@ -362,8 +362,9 @@ function parkDetail(a: KeepaliveRecipe, now: number): string {
 }
 
 /** The presence line's hover: the companion word's sentence and the instant the line counts from. */
-function presenceTitle(session: Session, now: number): string | undefined {
-  if (session.companion === 'reporting' && session.presenceAgeSeconds !== null) return `${COMPANION_HINT.reporting} Last seen ${fmtAbsolute(iso(now - session.presenceAgeSeconds * 1000))}.`;
+function presenceTitle(session: Session, fetchedAt: string | null): string | undefined {
+  const seen = lastSeenAt(session, fetchedAt);
+  if (session.companion === 'reporting' && seen !== null) return `${COMPANION_HINT.reporting} Last seen ${fmtAbsolute(iso(seen))}.`;
   if (session.companion === 'silent' && session.companionSince !== null) return `${COMPANION_HINT.silent} Silent since ${fmtAbsolute(session.companionSince)}.`;
   return undefined;
 }
@@ -462,6 +463,7 @@ export function SessionsPage() {
           row={row}
           open={expanded.has(id)}
           onToggle={() => toggle(id)}
+          fetchedAt={sessions.fetchedAt}
           now={now}
           columns={columns}
           cost={cost}
@@ -779,8 +781,8 @@ const movedWord = (session: Pick<Session, 'shed'>): string | null => {
 };
 
 /** The mod's state for a session: `reporting` with `seen {ago}`, `silent` with how long, or `none` muted. */
-function CompanionChip({ now, session }: { now: number; session: Session }) {
-  const presence = presenceOf(session, now);
+function CompanionChip({ fetchedAt, now, session }: { fetchedAt: string | null; now: number; session: Session }) {
+  const presence = presenceOf(session, fetchedAt, now);
   if (session.companion === 'reporting')
     return (
       <>
@@ -788,7 +790,7 @@ function CompanionChip({ now, session }: { now: number; session: Session }) {
           reporting
         </Badge>
         {presence && (
-          <span className="sub srow__presence" title={presenceTitle(session, now)}>
+          <span className="sub srow__presence" title={presenceTitle(session, fetchedAt)}>
             {presence.text}
           </span>
         )}
@@ -801,7 +803,7 @@ function CompanionChip({ now, session }: { now: number; session: Session }) {
           silent
         </Badge>
         {session.companionSince !== null && (
-          <span className="sub" title={presenceTitle(session, now)}>
+          <span className="sub" title={presenceTitle(session, fetchedAt)}>
             {fmtDuration(now - Date.parse(session.companionSince))}
           </span>
         )}
@@ -862,6 +864,7 @@ function SessionRows({
   row,
   open,
   onToggle,
+  fetchedAt,
   now,
   columns,
   cost,
@@ -879,6 +882,8 @@ function SessionRows({
   cost: CostContext;
   /** Whether a fork link last led here. */
   current: boolean;
+  /** When the answer that the list draws landed, which the age of a companion's report counts from. */
+  fetchedAt: string | null;
   /** Whether the Account and the Model filters stand, which accent the "+N" of their column. */
   filtered: { account: boolean; model: boolean };
   /** How many agents the Agents filters fold out of the open row, null while none stands. */
@@ -939,7 +944,7 @@ function SessionRows({
   const mainRecipe = row.agents.find((a) => a.agentId === MAIN_AGENT) ?? null;
   const park = status.word === 'parked' && mainRecipe !== null ? parkDetail(mainRecipe, now) : '';
   const statusTitle = joinPresent([LIFECYCLE_HINT[status.word], park], '\n');
-  const presence = presenceOf(session, now);
+  const presence = presenceOf(session, fetchedAt, now);
   const split = Object.entries(row.split).flatMap(([word, n]) => (n > 0 ? [`${fmtInt(n)} ${word}`] : []));
   const relation = forkRelation(baseAccountId, session.pinned ? session.accountId : null);
   // The earlier agents are the ones no line names, a released line hidden by the filters among the named.
@@ -1004,7 +1009,7 @@ function SessionRows({
               </Badge>
             )}
             {presence && (
-              <span className={presence.tone === 'warning' ? 'sub srow__presence srow__presence--warning' : 'sub srow__presence'} title={presenceTitle(session, now)}>
+              <span className={presence.tone === 'warning' ? 'sub srow__presence srow__presence--warning' : 'sub srow__presence'} title={presenceTitle(session, fetchedAt)}>
                 {presence.text}
               </span>
             )}
@@ -1079,7 +1084,7 @@ function SessionRows({
         )}
         {visible.has('companion') && (
           <td className="col-fit">
-            <CompanionChip now={now} session={session} />
+            <CompanionChip fetchedAt={fetchedAt} now={now} session={session} />
           </td>
         )}
         {visible.has('context') && (
@@ -1212,7 +1217,7 @@ function SessionRows({
                       ),
                     },
                     { label: 'Placements', value: String(session.placements) },
-                    { label: 'Companion', value: <CompanionChip now={now} session={session} /> },
+                    { label: 'Companion', value: <CompanionChip fetchedAt={fetchedAt} now={now} session={session} /> },
                   ]}
                 />
                 <Facts

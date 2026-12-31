@@ -308,10 +308,12 @@ test("statusOf reads finished before the lifecycle word, unreported where no wor
   assert.deepEqual(d.statusOf(session('unknown'), false), { tone: 'neutral', word: 'unknown' });
 });
 
-test("presenceOf reads a silent companion's span from when it fell silent and a reporting one's presence age", () => {
+test("presenceOf reads a silent companion's span from when it fell silent and a reporting one's age on from its report", () => {
   const silent = { companion: 'silent', companionSince: iso(NOW - (2 * HOUR + 18 * MINUTE)), presenceAgeSeconds: 9 };
-  assert.deepEqual(d.presenceOf(silent, NOW), { text: 'silent 2h 18m', tone: 'warning' });
-  assert.deepEqual(d.presenceOf({ ...silent, companion: 'reporting', companionSince: null }, NOW), { text: 'seen 9s ago', tone: 'muted' });
+  const reporting = { ...silent, companion: 'reporting', companionSince: null };
+  assert.deepEqual(d.presenceOf(silent, iso(NOW), NOW), { text: 'silent 2h 18m', tone: 'warning' });
+  assert.deepEqual(d.presenceOf(reporting, iso(NOW), NOW), { text: 'seen 9s ago', tone: 'muted' });
+  assert.deepEqual(d.presenceOf({ ...reporting, presenceAgeSeconds: 3 }, iso(NOW - 10 * MINUTE), NOW), { text: 'seen 10m ago', tone: 'muted' }, 'the answer landed ten minutes ago and named an age of 3 seconds');
 });
 
 test('earlierAgents lists the agents with ledgered requests that no line names, in id order, main never among them', () => {
