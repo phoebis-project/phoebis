@@ -1020,42 +1020,16 @@ fn slow_down_held_ms(held: Option<&str>) -> Option<u64> {
 /// The 17 columns of a probe or kept-warm rollup row the keepalive overview folds, which `read_overview_rollups`
 /// answers. The overview reads a day of every row on each poll and holds a reader connection through the decode, so it
 /// reads these alone in place of all 62 a `RollupRow` decodes, the four histograms among them.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct OverviewRollupRow {
     pub kind: String,
-    pub funding: String,
     pub pool_id: String,
     pub account_id: String,
-    pub succeeded: u64,
-    pub failed: u64,
-    pub rate_limited: u64,
-    pub exhausted: u64,
-    pub rejected: u64,
-    pub incomplete: u64,
-    pub probe_unsent: u64,
-    pub probes_held: u64,
-    pub probes_skipped: u64,
+    pub probes: ProbeView,
     pub kept_warm_requests: u64,
     pub wasted_probes: u64,
     pub wasted_probe_reasons: BTreeMap<String, u64>,
     pub early_return_probes: u64,
-}
-
-impl OverviewRollupRow {
-    pub fn probe_view(&self) -> ProbeView {
-        ProbeView {
-            exhausted: self.exhausted,
-            failed: self.failed,
-            funding: Funding::of_rollup(&self.funding),
-            incomplete: self.incomplete,
-            probe_unsent: self.probe_unsent,
-            probes_held: self.probes_held,
-            probes_skipped: self.probes_skipped,
-            rate_limited: self.rate_limited,
-            rejected: self.rejected,
-            succeeded: self.succeeded,
-        }
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2757,18 +2731,20 @@ pub fn read_overview_rollups(
         }
         kept.push(OverviewRollupRow {
             kind: kind.to_string(),
-            funding: r.get(3)?,
             pool_id: r.get(4)?,
             account_id: r.get(5)?,
-            succeeded: u(6)?,
-            failed: u(7)?,
-            rate_limited: u(8)?,
-            exhausted: u(9)?,
-            rejected: u(10)?,
-            incomplete: u(11)?,
-            probe_unsent: u(16)?,
-            probes_held: u(12)?,
-            probes_skipped: u(13)?,
+            probes: ProbeView {
+                exhausted: u(9)?,
+                failed: u(7)?,
+                funding: Funding::of_rollup(&r.get::<_, String>(3)?),
+                incomplete: u(11)?,
+                probe_unsent: u(16)?,
+                probes_held: u(12)?,
+                probes_skipped: u(13)?,
+                rate_limited: u(8)?,
+                rejected: u(10)?,
+                succeeded: u(6)?,
+            },
             kept_warm_requests,
             wasted_probes: u(14)?,
             wasted_probe_reasons: counts_at(r, 15)?,

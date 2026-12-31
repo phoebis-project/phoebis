@@ -212,7 +212,7 @@ pub(crate) async fn overview(
     for row in &rows {
         let probe = row.kind == phoebis_bus::Kind::Probe.as_str();
         if probe {
-            probes.add_row(row.probe_view());
+            probes.add_row(row.probes);
         }
         // A row filed under no pool lists under its account, where the idle-age counters count that account's
         // windows, so the two sources meet on one row.
@@ -224,7 +224,7 @@ pub(crate) async fn overview(
         let entry = pools.entry(pool.clone()).or_default();
         entry.credited += row.kept_warm_requests;
         if probe {
-            entry.probes += row.succeeded;
+            entry.probes += row.probes.succeeded;
         }
         entry.wasted += row.wasted_probes;
         entry.early_returns += row.early_return_probes;
