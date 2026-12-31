@@ -36,13 +36,6 @@ def parse_hello(b):
         except Exception as ex: e['parse_error']=str(ex)
         exts.append(e)
     out['extensions']=exts; return out
-def summary(h):
-    if 'error' in h: return str(h)
-    s=[f"ver={h['client_version']} sid={h['session_id_len']} len={h['hello_len']} ciphers={','.join(h['ciphers'])}", "  ext-order: "+' '.join(e['name'] for e in h['extensions'])]
-    for e in h['extensions']:
-        extra={k:v for k,v in e.items() if k not in('type','name','len')}
-        if extra: s.append(f"  {e['name']}(len={e['len']}): {extra}")
-    return '\n'.join(s)
 
 
 SERVER_NAME = 0

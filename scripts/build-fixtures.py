@@ -222,10 +222,6 @@ def control_bytes(entry, name: str) -> bytes:
     return ("\r\n".join(lines) + "\r\n\r\n").encode("latin1") + payload
 
 
-def control(entry, name, out):
-    (out / name).write_bytes(control_bytes(entry, name))
-
-
 def derive_control_fixtures(control_dir: pathlib.Path) -> tuple[list[tuple[str, bytes]], list[tuple[str, str]]]:
     """The control fixtures the control receiver's recordings in `control_dir` hold, one file per phase, each as its
     name and the bytes control_bytes gives it, then each fixture the recording lacks with the reason. Nothing is
@@ -288,16 +284,6 @@ def write_control_fixtures(derived: list[tuple[str, bytes]], out: pathlib.Path, 
         for name in ("profile.json", "roles.json", "token.json", "usage.json"):
             shutil.copyfile(responses / name, out / "responses" / name)
     return [name for name, _ in derived]
-
-
-def control_fixtures(
-    control_dir: pathlib.Path, out: pathlib.Path, responses: pathlib.Path
-) -> tuple[list[str], list[tuple[str, str]]]:
-    """Derive the control fixtures from `control_dir` and write them into `out`. Every fixture's bytes come before the
-    first write, so a stop in control_bytes leaves no control fixture written. Returns the names written, then each
-    fixture the recording lacks with the reason."""
-    derived, missing = derive_control_fixtures(control_dir)
-    return write_control_fixtures(derived, out, responses), missing
 
 
 def session_id(entry) -> str | None:
@@ -1501,8 +1487,8 @@ def _self_test_control_selection() -> None:
         (root / "phase-1.json").write_text(json.dumps(first))
         return root
 
-    def split(path: pathlib.Path) -> tuple[list, bytes]:
-        head_bytes, _, body = path.read_bytes().partition(b"\r\n\r\n")
+    def split(data: bytes) -> tuple[list, bytes]:
+        head_bytes, _, body = data.partition(b"\r\n\r\n")
         return head_bytes.decode().split("\r\n"), body
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -1513,16 +1499,17 @@ def _self_test_control_selection() -> None:
             (responses / name).write_text(json.dumps({"canned": name}) + "\n")
 
         full = root / "full"
-        names, _ = control_fixtures(recording(root / "control-full", first_nonces), full, responses)
+        derived, _ = derive_control_fixtures(recording(root / "control-full", first_nonces))
+        names = write_control_fixtures(derived, full, responses)
         if sorted(names) != all_names:
-            raise AssertionError(f"control_fixtures returned {names}, want {all_names}")
+            raise AssertionError(f"write_control_fixtures returned {names}, want {all_names}")
         written = sorted(p.name for p in full.glob("control_*.http"))
         if written != all_names:
-            raise AssertionError(f"control_fixtures wrote {written}, want {all_names}")
-        _, body = split(full / "control_token.http")
+            raise AssertionError(f"write_control_fixtures wrote {written}, want {all_names}")
+        _, body = split((full / "control_token.http").read_bytes())
         if body != b'{"grant_type":"refresh_token","refresh_token":"sk-ant-ort01-PLACEHOLDER"}':
             raise AssertionError(f"the token fixture carries {body!r}, want the first refresh grant redacted")
-        lines, body = split(full / "control_token_code.http")
+        lines, body = split((full / "control_token_code.http").read_bytes())
         for wanted in (
             b'"grant_type":"authorization_code"',
             b'"code":"' + CODE_PLACEHOLDER.encode() + b'"',
@@ -1536,23 +1523,27 @@ def _self_test_control_selection() -> None:
                 raise AssertionError(f"the code fixture kept the grant's {value!r}")
         if f"Content-Length: {len(body)}" not in lines:
             raise AssertionError(f"the code fixture's head declares no Content-Length {len(body)}: {lines!r}")
-        usage_line = split(full / "control_usage.http")[0][0]
+        usage_line = split((full / "control_usage.http").read_bytes())[0][0]
         if usage_line != "GET /api/oauth/usage?x=1 HTTP/1.1":
             raise AssertionError(f"the usage fixture opens with {usage_line!r}, want its query kept")
         for name in responses_names:
             if (full / "responses" / name).read_bytes() != (responses / name).read_bytes():
-                raise AssertionError(f"control_fixtures did not copy responses/{name}")
-        print("self-test passed: control_fixtures takes the first request of each kind and copies the responses")
+                raise AssertionError(f"write_control_fixtures did not copy responses/{name}")
+        print(
+            "self-test passed: derive_control_fixtures takes the first request of each kind,",
+            "and write_control_fixtures copies the responses",
+        )
 
         # The builder's own write reads the canned responses from the tree it writes to.
-        control_fixtures(root / "control-full", full, full / "responses")
+        write_control_fixtures(derived, full, full / "responses")
         for name in responses_names:
             if (full / "responses" / name).read_bytes() != (responses / name).read_bytes():
-                raise AssertionError(f"control_fixtures changed responses/{name} copying it onto itself")
-        print("self-test passed: control_fixtures leaves the responses alone when source and target are one")
+                raise AssertionError(f"write_control_fixtures changed responses/{name} copying it onto itself")
+        print("self-test passed: write_control_fixtures leaves the responses alone when source and target are one")
 
         partial = root / "partial"
-        names, missing = control_fixtures(recording(root / "control-partial", None), partial, responses)
+        derived, missing = derive_control_fixtures(recording(root / "control-partial", None))
+        names = write_control_fixtures(derived, partial, responses)
         want = [name for name in all_names if name != "control_token_code.http"]
         if sorted(names) != want or (partial / "control_token_code.http").exists():
             raise AssertionError(f"a recording without a code grant wrote {names}, want {want}")
@@ -1562,54 +1553,53 @@ def _self_test_control_selection() -> None:
         print("self-test passed: a recording without a code grant writes the four other fixtures")
 
         again = root / "again"
-        control_fixtures(recording(root / "control-again", other_nonces), again, responses)
+        derived, _ = derive_control_fixtures(recording(root / "control-again", other_nonces))
+        write_control_fixtures(derived, again, responses)
         if (again / "control_token_code.http").read_bytes() != (full / "control_token_code.http").read_bytes():
             raise AssertionError("two code grants differing in their nonces alone wrote different fixtures")
         print("self-test passed: two code grants differing in their nonces alone write the same fixture")
 
         reordered = {"code_verifier": other_nonces[1], "grant_type": "authorization_code", "state": other_nonces[0]}
         entry = _control_entry(7, "POST /v1/oauth/token HTTP/1.1", json.dumps(reordered, separators=(",", ":")))
-        control(entry, "reordered.http", root)
-        body = (root / "reordered.http").read_bytes()
+        body = control_bytes(entry, "reordered.http")
         if any(nonce.encode() in body for nonce in other_nonces):
-            raise AssertionError(f"control kept a nonce of a grant in another member order: {body!r}")
-        print("self-test passed: control replaces the nonces in any member order")
+            raise AssertionError(f"control_bytes kept a nonce of a grant in another member order: {body!r}")
+        print("self-test passed: control_bytes replaces the nonces in any member order")
 
         # json.dumps's default separators put a space after each colon, which a client is free to send as well.
         spaced = {"grant_type": "authorization_code", "code": "DUMMYCODE", "state": first_nonces[0]}
         spaced["code_verifier"] = first_nonces[1]
-        control(_control_entry(9, "POST /v1/oauth/token HTTP/1.1", json.dumps(spaced)), "spaced.http", root)
-        _, body = split(root / "spaced.http")
+        entry = _control_entry(9, "POST /v1/oauth/token HTTP/1.1", json.dumps(spaced))
+        _, body = split(control_bytes(entry, "spaced.http"))
         for wanted in (
             f'"code": "{CODE_PLACEHOLDER}"',
             f'"code_verifier": "{CODE_VERIFIER_PLACEHOLDER}"',
             f'"state": "{STATE_PLACEHOLDER}"',
         ):
             if wanted.encode() not in body:
-                raise AssertionError(f"control wrote no {wanted!r} for a grant with spaces: {body!r}")
+                raise AssertionError(f"control_bytes wrote no {wanted!r} for a grant with spaces: {body!r}")
         for value in first_nonces + ("DUMMYCODE",):
             if value.encode() in body:
-                raise AssertionError(f"control kept the spaced grant's {value!r}")
-        print("self-test passed: control replaces the code and the nonces of a grant serialized with spaces")
+                raise AssertionError(f"control_bytes kept the spaced grant's {value!r}")
+        print("self-test passed: control_bytes replaces the code and the nonces of a grant serialized with spaces")
 
         # The receiver records a body's bytes decoded as latin1, so a byte above 0x7f has to reach the fixture as the
         # same byte, and Content-Length has to count the bytes written.
         wire = b'{"grant_type":"refresh_token","name":"caf\xc3\xa9"}'
-        control(_control_entry(8, "POST /v1/oauth/token HTTP/1.1", wire.decode("latin1")), "latin1.http", root)
-        lines, body = split(root / "latin1.http")
+        entry = _control_entry(8, "POST /v1/oauth/token HTTP/1.1", wire.decode("latin1"))
+        lines, body = split(control_bytes(entry, "latin1.http"))
         if body != wire or f"Content-Length: {len(wire)}" not in lines:
-            raise AssertionError(f"control wrote {body!r} under {lines!r}, want the recorded bytes and their length")
-        print("self-test passed: control writes the recorded bytes and declares their length")
+            raise AssertionError(f"control_bytes wrote {body!r} under {lines!r}, want the recorded bytes and their length")
+        print("self-test passed: control_bytes writes the recorded bytes and declares their length")
 
         # The receiver decodes the head as latin1 too, so a header byte above 0x7f has to round-trip the same way.
         wire_header = b"X-Note: caf\xc3\xa9"
         entry = _control_entry(10, "GET /api/oauth/profile HTTP/1.1")
         entry["headers"].append(wire_header.decode("latin1"))
-        control(entry, "latin1_head.http", root)
-        head_bytes = (root / "latin1_head.http").read_bytes().partition(b"\r\n\r\n")[0]
+        head_bytes = control_bytes(entry, "latin1_head.http").partition(b"\r\n\r\n")[0]
         if wire_header not in head_bytes.split(b"\r\n"):
-            raise AssertionError(f"control wrote the head {head_bytes!r}, want the recorded header bytes")
-        print("self-test passed: control writes the recorded header bytes")
+            raise AssertionError(f"control_bytes wrote the head {head_bytes!r}, want the recorded header bytes")
+        print("self-test passed: control_bytes writes the recorded header bytes")
 
 
 def _escaped_code_recording(root: pathlib.Path) -> pathlib.Path:
@@ -1627,23 +1617,24 @@ def _escaped_code_recording(root: pathlib.Path) -> pathlib.Path:
 
 
 def _self_test_control_fails_closed() -> None:
-    """A grant member the substitutions miss stops control_fixtures before it writes any control fixture, and the stop
-    names the fixture and the member, never the value."""
+    """A grant member the substitutions miss stops derive_control_fixtures, ahead of the write of any control fixture,
+    and the stop names the fixture and the member, never the value."""
     with tempfile.TemporaryDirectory() as tmp:
         root = pathlib.Path(tmp)
         recording = _escaped_code_recording(root)
         out = root / "out"
         try:
-            control_fixtures(recording, out, FIXTURES / "responses")
+            derived, _ = derive_control_fixtures(recording)
+            write_control_fixtures(derived, out, FIXTURES / "responses")
         except SystemExit as e:
             if str(e) != "control_token_code.http: code kept a captured value":
-                raise AssertionError(f"control_fixtures stopped for the wrong reason: {e}") from e
+                raise AssertionError(f"derive_control_fixtures stopped for the wrong reason: {e}") from e
             written = _written_files(out) if out.exists() else []
             if written:
-                raise AssertionError(f"control_fixtures wrote {written} before it stopped")
+                raise AssertionError(f"write_control_fixtures wrote {written} ahead of the stop")
             print("self-test passed:", e)
         else:
-            raise AssertionError("control_fixtures wrote a code grant whose escaped key kept the captured code")
+            raise AssertionError("derive_control_fixtures kept the captured code of a grant whose key is escaped")
 
 
 def _self_test_control_bytes_refuses_a_duplicate_key() -> None:
