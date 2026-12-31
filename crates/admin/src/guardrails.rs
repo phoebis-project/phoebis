@@ -1043,7 +1043,7 @@ pub(crate) async fn patch(
 pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     answer_write(&state, move |state| {
         state
             .store

@@ -408,7 +408,7 @@ pub(crate) async fn patch(
 pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     answer_write(&state, move |state| {
         state
             .store
@@ -558,7 +558,7 @@ pub(crate) async fn clear_cooldown(
 pub(crate) async fn clear_funding(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     answer_write(&state, move |state| {
         let row = account(state, &id)?;
         if row.state != AccountState::FundingRequired {

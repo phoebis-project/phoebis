@@ -705,7 +705,7 @@ pub(crate) async fn rotate(
 pub(crate) async fn revoke(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     answer_key_write(&state, move |state| {
         state.store.revoke_api_key(&id, (state.clock)(), ACTOR)
     })
@@ -729,12 +729,12 @@ pub(crate) async fn revoke(
 pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     answer_key_write(&state, move |state| state.store.delete_api_key(&id, ACTOR)).await
 }
 
 /// The 204 a key's revoke or delete answers once the registry reloads, or the write's refusal.
-async fn answer_key_write<F>(state: &Arc<AdminState>, write: F) -> Response
+async fn answer_key_write<F>(state: &Arc<AdminState>, write: F) -> Result<Response, Response>
 where
     F: FnOnce(&AdminState) -> Result<(), StoreError> + Send + 'static,
 {

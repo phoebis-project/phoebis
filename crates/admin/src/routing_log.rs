@@ -18,7 +18,7 @@ use utoipa::ToSchema;
 use crate::accounts::within;
 use crate::analytics::ledger_failure;
 use crate::openapi::{DirectionWords, ErrorBody, LedgerFailure};
-use crate::requests::{list_param, text_param};
+use crate::requests::{cursor_param, list_param, text_param};
 use crate::routes::{bad_request, failure, AdminQuery};
 use crate::AdminState;
 
@@ -26,7 +26,7 @@ const DEFAULT_LIMIT: u32 = 25;
 const MAX_LIMIT: u32 = 200;
 
 /// A value that parses as an integer is Unix milliseconds, else an RFC 3339 instant.
-fn time(raw: Option<&str>, name: &'static str) -> Result<Option<i64>, String> {
+fn time(raw: Option<&str>, name: &'static str) -> Result<Option<i64>, Response> {
     let Some(raw) = raw else {
         return Ok(None);
     };
@@ -35,7 +35,7 @@ fn time(raw: Option<&str>, name: &'static str) -> Result<Option<i64>, String> {
     }
     jiff::Timestamp::from_str(raw)
         .map(|t| Some(t.as_millisecond()))
-        .map_err(|_| format!("{name} is not a time"))
+        .map_err(|_| bad_request(&format!("{name} is not a time")))
 }
 
 /// The routing decisions and the events of a range, merged into one page, newest first by default and oldest first
@@ -590,10 +590,8 @@ pub(crate) async fn list(
     AdminQuery(q): AdminQuery<RoutingLogQuery>,
 ) -> Result<Response, Response> {
     let now = (state.clock)();
-    let (from, to) = match (time(q.from.as_deref(), "from"), time(q.to.as_deref(), "to")) {
-        (Ok(from), Ok(to)) => (from.unwrap_or(now - HOUR_MS), to.unwrap_or(now)),
-        (Err(error), _) | (_, Err(error)) => return Err(bad_request(&error)),
-    };
+    let from = time(q.from.as_deref(), "from")?.unwrap_or(now - HOUR_MS);
+    let to = time(q.to.as_deref(), "to")?.unwrap_or(now);
     // An emptied list reads as an absent one, every kind, as the emptied fields below read as absent.
     let kinds = Some(list_param(q.kinds.as_deref()))
         .filter(|kinds| !kinds.is_empty())
@@ -606,13 +604,11 @@ pub(crate) async fn list(
         "limit is 1 to 200",
     )? as usize;
     let dir = q.dir.unwrap_or_default();
-    let cursor = q
-        .cursor
-        .as_deref()
-        .map(|c| {
-            RoutingLogCursor::parse(c).ok_or_else(|| bad_request("cursor is <at>:<rank>:<id>"))
-        })
-        .transpose()?;
+    let cursor = cursor_param(
+        q.cursor.as_deref(),
+        RoutingLogCursor::parse,
+        "<at>:<rank>:<id>",
+    )?;
     let filter = RoutingLogFilter {
         from,
         to,

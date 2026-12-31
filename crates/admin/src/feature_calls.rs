@@ -12,8 +12,8 @@ use utoipa::ToSchema;
 
 use crate::analytics::ledger_failure;
 use crate::openapi::{ErrorBody, LedgerFailure};
-use crate::requests::{list_param, page_size};
-use crate::routes::{bad_request, AdminQuery};
+use crate::requests::{cursor_param, list_param, page_size};
+use crate::routes::AdminQuery;
 use crate::AdminState;
 
 /// One page of the feature calls.
@@ -88,14 +88,11 @@ pub(crate) async fn list(
     AdminQuery(q): AdminQuery<FeatureCallsQuery>,
 ) -> Result<Response, Response> {
     let limit = page_size(q.limit);
-    let cursor = q
-        .cursor
-        .as_deref()
-        .map(|c| {
-            RequestCursor::parse(c, RequestOrder::ReceivedAt)
-                .ok_or_else(|| bad_request("cursor is <received_at>:<id>"))
-        })
-        .transpose()?;
+    let cursor = cursor_param(
+        q.cursor.as_deref(),
+        |c| RequestCursor::parse(c, RequestOrder::ReceivedAt),
+        "<received_at>:<id>",
+    )?;
     let filter = FeatureCallFilter {
         accounts: list_param(q.accounts.as_deref()),
         features: list_param(q.features.as_deref()),

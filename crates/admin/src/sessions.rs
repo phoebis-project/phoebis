@@ -539,10 +539,8 @@ pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
     });
     // Each read is a snapshot of its own, so they wait together and their order carries no meaning.
     let (reported, read) = tokio::join!(crate::routes::reported_samples(state), read);
-    let (activity, mut identities, placements, mut figures) = match read {
-        Ok(read) => read,
-        Err(e) => return Err(crate::analytics::ledger_failure(e)),
-    };
+    let (activity, mut identities, placements, mut figures) =
+        read.map_err(crate::analytics::ledger_failure)?;
     // The lacked windows depend on the account alone, so they are collected once for every share map of the answer.
     let lacked: Vec<(&str, Vec<&'static str>)> = reported
         .keys()

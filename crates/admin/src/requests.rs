@@ -953,6 +953,17 @@ pub(crate) fn text_param(value: Option<&str>) -> Option<String> {
     value.filter(|v| !v.is_empty()).map(String::from)
 }
 
+/// A page's cursor through its `parse`, else the 400 that names its `form`.
+pub(crate) fn cursor_param<T>(
+    value: Option<&str>,
+    parse: impl FnOnce(&str) -> Option<T>,
+    form: &str,
+) -> Result<Option<T>, Response> {
+    value
+        .map(|v| parse(v).ok_or_else(|| bad_request(&format!("cursor is {form}"))))
+        .transpose()
+}
+
 /// `GET /admin/requests`'s query.
 #[derive(serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -1063,20 +1074,16 @@ pub(crate) async fn list(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RequestsQuery>,
 ) -> Result<Response, Response> {
-    let statuses: Result<Vec<u16>, _> = list_param(q.statuses.as_deref())
+    let statuses = list_param(q.statuses.as_deref())
         .iter()
         .map(|s| s.parse::<u16>())
-        .collect();
-    let Ok(statuses) = statuses else {
-        return Err(bad_request("statuses are numbers"));
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| bad_request("statuses are numbers"))?;
+    let single = |value: Option<&str>| {
+        Patterns::new(text_param(value).into_iter().collect()).map_err(bad_request)
     };
-    let single = |value: Option<String>| Patterns::new(value.into_iter().collect());
-    let (Ok(user_agent), Ok(client)) = (
-        single(text_param(q.user_agent.as_deref())),
-        single(text_param(q.client.as_deref())),
-    ) else {
-        return Err(bad_request(phoebis_ledger::PATTERNS_TOO_LONG));
-    };
+    let user_agent = single(q.user_agent.as_deref())?;
+    let client = single(q.client.as_deref())?;
     let filter = RequestFilter {
         text: text_param(q.text.as_deref()),
         request: text_param(q.request.as_deref()),
@@ -1113,13 +1120,11 @@ pub(crate) async fn list(
     let limit = page_size(q.limit);
     let order = q.order.unwrap_or_default();
     let dir = q.dir.unwrap_or_default();
-    let cursor = q
-        .cursor
-        .as_deref()
-        .map(|c| {
-            RequestCursor::parse(c, order).ok_or_else(|| bad_request("cursor is <value>:<id>"))
-        })
-        .transpose()?;
+    let cursor = cursor_param(
+        q.cursor.as_deref(),
+        |c| RequestCursor::parse(c, order),
+        "<value>:<id>",
+    )?;
     let shares = ShareContext::read(&state);
     let live = LiveKeys::from_snapshot(&state.router.snapshot());
     let read = state

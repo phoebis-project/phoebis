@@ -384,7 +384,10 @@ pub(crate) async fn account_answer(
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-async fn pause(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
+async fn pause(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     set_enabled(&state, id, false).await
 }
 
@@ -402,12 +405,19 @@ async fn pause(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> 
         (status = 503, response = RegistryUnavailable),
     ),
 )]
-async fn resume(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
+async fn resume(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     set_enabled(&state, id, true).await
 }
 
 /// Selection reads `enabled` off the snapshot, so a pause that is only in the store still takes traffic.
-async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Response {
+async fn set_enabled(
+    state: &Arc<AdminState>,
+    id: String,
+    enabled: bool,
+) -> Result<Response, Response> {
     answer_write(state, move |state| {
         account(state, &id)?;
         state
@@ -434,7 +444,10 @@ async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Resp
 )]
 // Disconnects the slot: the lifecycle bump deletes both credential kinds, and everything still holding
 // the old identity's state goes with them.
-async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
+async fn disconnect(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     answer_write(&state, move |state| {
         let row = account(state, &id)?;
         state
@@ -1534,6 +1547,22 @@ impl ConfirmRefusal {
         }
     }
 
+    fn identity(error: StoreError) -> ConfirmRefusal {
+        match error {
+            StoreError::IdentityTaken => {
+                ConfirmRefusal::conflict("that upstream account is already paired to another slot")
+            }
+            other => ConfirmRefusal::unstored(other),
+        }
+    }
+
+    fn credential(error: StoreError, label: &str) -> ConfirmRefusal {
+        match error {
+            StoreError::Crypto => ConfirmRefusal::sealed(label),
+            other => ConfirmRefusal::unstored(other),
+        }
+    }
+
     fn unstored(error: StoreError) -> ConfirmRefusal {
         ConfirmRefusal {
             detail: "storage failure".to_string(),
@@ -1591,13 +1620,10 @@ fn commit_confirm(
                     accounts::ACTOR,
                 )
                 .map_err(|error| match error {
-                    StoreError::IdentityTaken => ConfirmRefusal::conflict(
-                        "that upstream account is already paired to another slot",
-                    ),
                     // The start's read found no row and a create landed since, so the row standing under the
                     // id belongs to that create, untouched and without a credential.
                     StoreError::IdTaken(_) => ConfirmRefusal::conflict(accounts::DUPLICATE_ID),
-                    other => ConfirmRefusal::unstored(other),
+                    other => ConfirmRefusal::identity(other),
                 })?;
             (row, true)
         }
@@ -1625,20 +1651,12 @@ fn commit_confirm(
                 state
                     .store
                     .set_identity(&row.id, &identity)
-                    .map_err(|error| match error {
-                        StoreError::IdentityTaken => ConfirmRefusal::conflict(
-                            "that upstream account is already paired to another slot",
-                        ),
-                        other => ConfirmRefusal::unstored(other),
-                    })?;
+                    .map_err(ConfirmRefusal::identity)?;
             }
             let expected = state
                 .store
                 .credentials(&row.id)
-                .map_err(|error| match error {
-                    StoreError::Crypto => ConfirmRefusal::sealed(&row.label),
-                    other => ConfirmRefusal::unstored(other),
-                })?
+                .map_err(|error| ConfirmRefusal::credential(error, &row.label))?
                 .map(|bundle| bundle.generation);
             // The lifecycle carried from the exchange, not `row`'s own read: the store's fence is the one that
             // counts, and it has to be checked against what the pairing started from, not against a read this
@@ -1661,8 +1679,7 @@ fn commit_confirm(
                         "the credential changed while pairing, so start the pairing again",
                     ),
                     // A bundle without a refresh token opens the row it replaces to carry that token forward.
-                    StoreError::Crypto => ConfirmRefusal::sealed(&row.label),
-                    other => ConfirmRefusal::unstored(other),
+                    other => ConfirmRefusal::credential(other, &row.label),
                 })?;
             (row, false)
         }
@@ -3509,23 +3526,17 @@ pub(crate) async fn reload_or_refuse(
 }
 
 /// Runs a registry write with its reload and answers the 204, or the refusal of either.
-pub(crate) async fn answer_write<F>(state: &Arc<AdminState>, write: F) -> Response
+pub(crate) async fn answer_write<F>(state: &Arc<AdminState>, write: F) -> Result<Response, Response>
 where
     F: FnOnce(&AdminState) -> Result<(), Response> + Send + 'static,
 {
-    let written = on_store_answer(state, move |state| {
+    let reload = on_store_answer(state, move |state| {
         write(state)?;
         Ok(state.start_reload())
     })
-    .await;
-    let reload = match written {
-        Ok(reload) => reload,
-        Err(refusal) => return refusal,
-    };
-    match reload_or_refuse(reload).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(refusal) => refusal,
-    }
+    .await?;
+    reload_or_refuse(reload).await?;
+    Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 /// The answer to a write that landed but that routing has not been told about. Shared, so a route that

@@ -68,7 +68,7 @@ pub(crate) async fn gate(
         |m| m.as_str().to_string(),
     );
     let path = request.uri().path().to_string();
-    let (caller, response) = match admit(&state, &method, &path, &request) {
+    let (caller, response) = match admit(&state, &request) {
         Ok(Admitted { caller, renewal }) => {
             if let Some(caller) = caller.clone() {
                 request.extensions_mut().insert(caller);
@@ -169,12 +169,8 @@ struct Admitted {
     renewal: Option<HeaderValue>,
 }
 
-fn admit(
-    state: &AdminState,
-    method: &Method,
-    path: &str,
-    request: &Request,
-) -> Result<Admitted, Response> {
+fn admit(state: &AdminState, request: &Request) -> Result<Admitted, Response> {
+    let (method, path) = (request.method(), request.uri().path());
     let mutation = is_mutation(method);
     let login = is_login(method, path);
     let logout = *method == Method::DELETE && path == LOGIN_PATH;
