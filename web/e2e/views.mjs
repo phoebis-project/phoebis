@@ -12848,6 +12848,22 @@ async function recentTableUnderScrollbar(theme) {
   }
 }
 
+/** The Dashboard opened from the sidebar of a Pools view scrolled 400 px down, which draws from its top. */
+async function viewOpensAtTop(theme) {
+  const say = (what) => failures.push(`${theme} / opened from a scrolled view: ${what}`);
+  const offset = () => page.evaluate(() => Math.round(window.scrollY));
+  await loadAtOrigin('/pools', '.pool .serving');
+  await page.evaluate(() => window.scrollTo(0, 400));
+  const left = await offset();
+  await page.locator('.sidebar').getByRole('link', { exact: true, name: 'Dashboard' }).click();
+  await advance(LOAD_MS);
+  await page.waitForSelector('.stat-grid', { timeout: 15_000 });
+  const opened = await offset();
+  measurements.push(`${theme} / opened from a Pools view ${left} px down: ${opened} px down`);
+  if (left === 0) say('the Pools view does not scroll, so the read shows nothing');
+  if (opened !== 0) say(`the Dashboard draws from ${opened} px down`);
+}
+
 /** The first Tab of the Dashboard loaded at 390 by 800, on the menu button while the closed drawer holds no Tab stop. */
 async function closedDrawerTabStop(theme) {
   try {
@@ -14898,9 +14914,10 @@ try {
         await page.evaluate((t) => localStorage.setItem('phoebis.theme', t), theme);
         await bodyWidthFloor(theme);
       }
-      // The shell's Tab stops read no theme, so one run catches them.
+      // The shell's scroll and Tab stops read no theme, so one run catches both.
       at = 'light / the shell';
       await page.evaluate(() => localStorage.setItem('phoebis.theme', 'light'));
+      await viewOpensAtTop('light');
       await closedDrawerTabStop('light');
     }
     // Headless Chromium hides scrollbars, and with them the gutter a list in flow gives a clipping wrap, which pushes

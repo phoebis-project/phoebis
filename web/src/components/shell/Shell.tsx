@@ -1,10 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { NavLink, Outlet, useLocation, useMatches } from 'react-router-dom';
+import { NavLink, Outlet, useLocation, useMatches, useNavigationType } from 'react-router-dom';
 import { api } from '@/api';
 import { setBuildHook } from '@/api/http';
 import { useSession, useToastQueue } from '@/app/session';
 import { useAppSettings, type ThemeChoice } from '@/app/settings';
-import { useAsync, useMediaQuery } from '@/lib/hooks';
+import { useAsync, useLatest, useMediaQuery } from '@/lib/hooks';
 import { ChartInkProvider } from '@/components/charts/useChartInk';
 import { Button, Descriptions, PAGE_NOT_FOUND, Segmented, Toast, Toggle } from '@/components/ui/primitives';
 import { IconActivity, IconArrowRight, IconChart, IconFunnel, IconGauge, IconGrid, IconKey, IconLayers, IconList, IconMonitor, IconMoon, IconRoute, IconSessions, IconSliders, IconSun, IconUser } from '@/components/ui/icons';
@@ -45,7 +45,8 @@ const navLink = (item: NavItem) => (
 );
 
 export function Shell() {
-  const { pathname } = useLocation();
+  const { hash, pathname } = useLocation();
+  const navigation = useNavigationType();
   const { expertView, setExpertView, setSettingsAnswer, setTheme, setUnit, setWeek, theme, unit, week } = useAppSettings();
   const narrow = useMediaQuery('(max-width: 900px)');
   const { done, logout } = useSession();
@@ -75,6 +76,13 @@ export function Shell() {
     setNavOpen(false);
   }
   const base = `/${pathname.split('/')[1] ?? ''}`;
+  // The scroll keys on the view alone, since a request's details open at a path of their own over the log that the
+  // reader scrolled. The browser places a Back and a Forward, and a page scrolls to the anchor its address names.
+  const arrival = useLatest({ hash, navigation });
+  useEffect(() => {
+    if (arrival.current.navigation === 'POP' || arrival.current.hash !== '') return;
+    document.scrollingElement?.scrollTo({ top: 0 });
+  }, [arrival, base]);
   // The `*` route's match says that the address names no view. A missing row of the table does not: the router matches
   // a view's path in each case of its letters, and a redirect renders the shell once on its way.
   const notFound = useMatches().some((m) => m.params['*'] !== undefined);
