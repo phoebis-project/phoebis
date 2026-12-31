@@ -29,7 +29,7 @@ import { SpeedChip } from '@/components/ui/SpeedChip';
 import { sumTileOf, Tile } from '@/components/ui/Tile';
 import { IconPencil, IconPlus } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, Expert, Field, FieldHint, GroupedDialog, GroupLink, GroupPart, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
+import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, Expert, Field, FieldHint, GroupedDialog, GroupLink, GroupPart, Input, Menu, Meter, NumberInput, PageLink, Pill, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
 import { defaultRegime, regimeNames, regimeOf, regimeOptions, shownRegime } from '@/lib/costs';
@@ -216,9 +216,9 @@ function PresetPills({ label, value, onPick, hints }: { hints: Record<SheddingPr
   return (
     <span className="chips" role="group" aria-label={label}>
       {PRESET_PILLS.map((name) => (
-        <button key={name} type="button" className={`pill ${value === name ? 'is-active' : ''}`} aria-pressed={value === name} title={hints[name]} onClick={() => onPick(name)}>
+        <Pill key={name} active={value === name} title={hints[name]} onClick={() => onPick(name)}>
           {PRESET_LABEL[name]}
-        </button>
+        </Pill>
       ))}
     </span>
   );
@@ -1963,17 +1963,14 @@ function PoolDialog({
             }
           >
             <span className="chips" role="group" aria-label="Session affinity">
-              {AFFINITY_PICKS.map((pick) => {
-                const on = !form.customAffinity && form.affinity === pick.seconds;
-                return (
-                  <button key={pick.label} type="button" className={`pill ${on ? 'is-active' : ''}`} aria-pressed={on} onClick={() => setForm((f) => ({ ...f, affinity: pick.seconds, customAffinity: false }))}>
-                    {pick.label}
-                  </button>
-                );
-              })}
-              <button type="button" className={`pill ${form.customAffinity ? 'is-active' : ''}`} aria-pressed={form.customAffinity} onClick={() => set('customAffinity', true)}>
+              {AFFINITY_PICKS.map((pick) => (
+                <Pill key={pick.label} active={!form.customAffinity && form.affinity === pick.seconds} onClick={() => setForm((f) => ({ ...f, affinity: pick.seconds, customAffinity: false }))}>
+                  {pick.label}
+                </Pill>
+              ))}
+              <Pill active={form.customAffinity} onClick={() => set('customAffinity', true)}>
                 custom
-              </button>
+              </Pill>
             </span>
             <NumberInput
               min={60}

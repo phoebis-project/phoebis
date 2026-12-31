@@ -65,7 +65,7 @@ class PinnedDate extends WallClock {
 }
 globalThis.Date = PinnedDate;
 
-const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_END, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, Pill, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
+const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_END, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
 
 /** The dash's title where a plan row priced nothing, the words a tile and its hover carry. */
 const UNPRICED_TITLE = 'No subscription request priced: its model has no weight in the cost model';
@@ -2240,7 +2240,7 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
 }
 {
   // A pill passes `active` only as a toggle, and every pill the view draws is a one-shot action, so none reads as
-  // pressed or not. No view draws a toggle pill, so the toggle pair and an action pill beside it are mounted here.
+  // pressed or not.
   const pills = [...m.container.querySelectorAll('button.pill')];
   const pressed = pills.filter((p) => p.hasAttribute('aria-pressed')).map((p) => `${p.textContent?.trim()}: aria-pressed ${p.getAttribute('aria-pressed')}`);
   const labels = [...new Set(pills.map((p) => p.textContent?.trim() ?? ''))].sort();
@@ -2248,15 +2248,6 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
     name: '/quota the Refresh all and Refresh pills are actions and carry no pressed state',
     ok: JSON.stringify(labels) === JSON.stringify(['Refresh', 'Refresh all']) && pressed.length === 0,
     missing: [JSON.stringify(labels), ...pressed.slice(0, 5)],
-  });
-  const { createElement: h, Fragment } = React;
-  const node = await mountNode(h(Fragment, null, h(Pill, { active: true, onClick() {} }, 'On'), h(Pill, { active: false, onClick() {} }, 'Off'), h(Pill, { onClick() {} }, 'Act')));
-  const read = [...node.container.querySelectorAll('button.pill')].map((p) => [p.textContent?.trim() ?? '', p.getAttribute('aria-pressed')]);
-  node.unmount();
-  results.push({
-    name: 'a toggle pill reads pressed or not, and an action pill beside it carries no pressed state',
-    ok: JSON.stringify(read) === JSON.stringify([['On', 'true'], ['Off', 'false'], ['Act', null]]),
-    missing: [JSON.stringify(read)],
   });
 }
 {
