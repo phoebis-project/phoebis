@@ -4,11 +4,11 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::header::{ACCEPT, CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
+use axum::http::header::{ACCEPT, CONTENT_SECURITY_POLICY, X_CONTENT_TYPE_OPTIONS};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
+use axum::{Json, Router};
 use phoebis_bus::Kind;
 use phoebis_oauth::Clock;
 use phoebis_relay::{anthropic_error, authenticated_key, new_request_id, no_store_routes};
@@ -268,30 +268,15 @@ async fn usage(State(state): State<Arc<UsageState>>, headers: HeaderMap) -> Resp
         now,
         windows: Windows { day, week },
     };
+    let nosniff = [(X_CONTENT_TYPE_OPTIONS, "nosniff")];
     if html {
-        return (
-            StatusCode::OK,
-            [
-                (CONTENT_TYPE, "text/html; charset=utf-8"),
-                (
-                    CONTENT_SECURITY_POLICY,
-                    "default-src 'none'; style-src 'unsafe-inline'",
-                ),
-                (X_CONTENT_TYPE_OPTIONS, "nosniff"),
-            ],
-            render_html(&answer),
-        )
-            .into_response();
+        let policy = [(
+            CONTENT_SECURITY_POLICY,
+            "default-src 'none'; style-src 'unsafe-inline'",
+        )];
+        return (policy, nosniff, Html(render_html(&answer))).into_response();
     }
-    (
-        StatusCode::OK,
-        [
-            (CONTENT_TYPE, "application/json"),
-            (X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        serde_json::to_string(&answer).unwrap_or_else(|_| "{}".into()),
-    )
-        .into_response()
+    (nosniff, Json(answer)).into_response()
 }
 
 /// Whether the caller asked for the page rather than the document. The header is read as media ranges with
