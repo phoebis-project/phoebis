@@ -38,7 +38,7 @@ export function StatusBadge({ status, attempts = 1 }: { attempts?: number; statu
   return (
     <Badge tone={statusTone(status)} title={attempts > 1 ? `${attempts} attempts` : undefined}>
       {status ?? '-'}
-      {attempts > 1 && <span className="badge__extra">×{attempts}</span>}
+      {attempts > 1 && <span>×{attempts}</span>}
     </Badge>
   );
 }
