@@ -594,7 +594,8 @@ the interval. "Cost, 24h" and each card's Cost 24h read in the top bar's unit: u
 traffic as its figure in the chosen week over its billed dollars, a side with no traffic left out and the subscription
 side a dash with the Dashboard's hover where a request of the day priced nothing. The billed dollars count a billed
 keepalive probe's, while the request counts leave the probes out. A pool sums its members' accounts, so its figure
-carries no hint. Every field's meaning is on [Pools, keys and routing](routing.md#pools).
+carries no hint. Before the first pool the place of the cards reads "No pools yet" with "Create pool". Every field's
+meaning is on [Pools, keys and routing](routing.md#pools).
 
 Each card carries the pool's name, its status badge (active, degraded, disabled or exhausted), its keys as a link ("No
 keys yet", "1 key", `{n} keys`, or "Keys unavailable" when the keys read failed), an edit button and "Delete". The edit
@@ -911,8 +912,9 @@ rules`, with "(replace)" where they replace the pool's, or "Pool rules" or "No r
 Status carries the key's state with `used {ago}` and, after a rotation, `{n} sessions still on the previous secret`. The
 menu offers Edit, Rotate (`Rotate {name}`), Revoke (`Revoke {name}`: "Requests with this key are rejected immediately.
 Its history stays in the ledger.") and Delete (`Delete {name}`: "Removes the key and detaches its request history from
-the key name. This cannot be undone."). Before the first key the table reads "No keys yet" with "Create key". What a
-key's settings mean is on [Keys](routing.md#keys).
+the key name. This cannot be undone."). Before the first key the table reads "No keys yet" with "Create key", and "No
+keys match" with "Clear the search or a filter." where the search and the filters hide each key. What a key's settings
+mean is on [Keys](routing.md#keys).
 
 "Create key" and Rotate end on the dialog "Key created" or "Key rotated", which shows the secret once with a copy
 button under "Copy the secret now. The router stores only a hash, so it cannot be shown again." and "Set it as

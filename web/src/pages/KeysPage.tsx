@@ -368,18 +368,21 @@ export function KeysPage() {
                           </tr>
                         );
                       })}
-                  {keys.data?.length === 0 && (
-                    // A filter that matches no key keeps the table bare. Only a registry with no key at all says so.
+                  {keys.data !== null && rows.length === 0 && (
                     <tr>
                       <td colSpan={8}>
-                        <EmptyState
-                          title="No keys yet"
-                          action={
-                            <Button size="sm" onClick={() => setDialog({ initialGroup: null, key: null })}>
-                              Create key
-                            </Button>
-                          }
-                        />
+                        {keys.data.length > 0 ? (
+                          <EmptyState title="No keys match" body="Clear the search or a filter." />
+                        ) : (
+                          <EmptyState
+                            title="No keys yet"
+                            action={
+                              <Button size="sm" onClick={() => setDialog({ initialGroup: null, key: null })}>
+                                Create key
+                              </Button>
+                            }
+                          />
+                        )}
                       </td>
                     </tr>
                   )}

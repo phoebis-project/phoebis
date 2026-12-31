@@ -33169,7 +33169,7 @@ await forView(['/', '/accounts', '/analytics', '/guardrails', '/keys', '/pools',
     ['/quota', (c, t) => t.includes('No accounts to list') && t.includes('The view lists a subscription account that is paired, not awaiting re-authentication and whose plan has not ended.') && c.querySelector('.qcard') === null, 'No accounts to list with its sentence, no account card'],
     ['/accounts', (c, t) => t.includes('The router holds no account yet'), 'The router holds no account yet'],
     // Under native, the shell's default, the cost tile reads an empty day's zero in each unit.
-    ['/pools', (c) => c.querySelector('.pool-grid')?.childElementCount === 0 && zeroTiles(c).slice(0, 4).join(' ') === '0 0 0 0' && pairLines(c).join(' over ') === '0% subscription over $0.00 billed', 'no pool card, tiles 0 0 0 0, the cost tile 0% subscription over $0.00 billed'],
+    ['/pools', (c) => c.querySelector('.pool-grid .empty__title')?.textContent === 'No pools yet' && c.querySelector('.pool') === null && zeroTiles(c).slice(0, 4).join(' ') === '0 0 0 0' && pairLines(c).join(' over ') === '0% subscription over $0.00 billed', 'No pools yet and no pool card, tiles 0 0 0 0, the cost tile 0% subscription over $0.00 billed'],
     ['/keys', (c, t) => t.includes('No keys yet'), 'No keys yet'],
     ['/guardrails', (c) => c.querySelector('.guardrails__table .empty__title')?.textContent === 'No guardrails yet', 'No guardrails yet inside the table'],
     ['/requests', (c, t) => t.includes('No requests match'), 'No requests match'],

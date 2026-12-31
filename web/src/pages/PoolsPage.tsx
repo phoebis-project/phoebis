@@ -29,7 +29,7 @@ import { SpeedChip } from '@/components/ui/SpeedChip';
 import { sumTileOf, Tile } from '@/components/ui/Tile';
 import { IconPencil, IconPlus } from '@/components/ui/icons';
 import { PopoverHost, useHoldHost } from '@/components/ui/Popover';
-import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, ErrorState, Expert, Field, FieldHint, GroupedDialog, GroupLink, GroupPart, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
+import { Badge, BadgeLink, Button, Card, ConfirmDialog, Dialog, EmptyState, ErrorState, Expert, Field, FieldHint, GroupedDialog, GroupLink, GroupPart, Input, Menu, Meter, NumberInput, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, SwitchedNumber, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { accountHref, EDIT_PARAMS, editHref, POOL_SORT_KEYS, poolKeysHref, POOLS_CODEC, sortDirOf, type PoolsAddress } from '@/lib/address';
 import { CAUSE_MOVE_REASONS, FAILOVER_MOVE_REASONS, fundedRankOf, RULE_MOVE_REASONS, moveLabel, namedCostLabel, nativeSidesOf, sidesLine, sumFunded, type WeekReading } from '@/lib/analytics';
 import { defaultRegime, regimeNames, regimeOf, regimeOptions, shownRegime } from '@/lib/costs';
@@ -372,6 +372,16 @@ export function PoolsPage() {
         {/* A failed read leaves the cards on the last answer's items, or none before the first. This line says so. */}
         {attention.error !== null && <AttentionLine items={attention.items} error={attention.error} loadedAt={attention.loadedAt} now={now} refresh={refreshAttention} />}
         <div className="pool-grid">
+          {ordered?.length === 0 && (
+            <EmptyState
+              title="No pools yet"
+              action={
+                <Button size="sm" onClick={() => setDialog({ initialGroup: null, pool: null })}>
+                  Create pool
+                </Button>
+              }
+            />
+          )}
           {ordered
             ? ordered.map((p) => (
                 <PoolCard
