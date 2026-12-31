@@ -1789,6 +1789,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_restored_record_without_a_holder_is_read_for_none_and_replaced_at_the_first_write() {
+        let store = Arc::new(MapStore::default());
+        let a = key("a");
+        // The record of a release up to 0.5.6, which names no holder.
+        store.rows.lock().unwrap().insert(
+            a.clone(),
+            MemoryRecord {
+                record_version: RECORD_VERSION,
+                payload: r#"{"accounts":{"acct":{"message_ids":{"claude-sonnet-4-5":"msg_a"},"request_id":"req_a"}},"prompt_id":null}"#
+                    .into(),
+                last_seen: 500,
+            },
+        );
+        let mem = Arc::new(SessionMemory::new(10, MEMORY_IDLE_MS).with_store(store, i64::MAX));
+        assert!(mem.restore(&a, 1_000).await, "the record decodes");
+        assert_eq!(
+            mem.previous(&a, "acct", HOLDER, "claude-sonnet-4-5"),
+            Previous::default()
+        );
+        mem.record_message_id(&a, "acct", HOLDER, "claude-sonnet-4-5", "msg_b", 2_000)
+            .await;
+        assert_eq!(
+            mem.previous(&a, "acct", HOLDER, "claude-sonnet-4-5"),
+            Previous {
+                message_id: Some("msg_b".into()),
+                request_id: None,
+            },
+            "the holder's own write leaves the record's request id behind"
+        );
+    }
+
+    #[tokio::test]
     async fn a_restored_entry_keeps_its_prompt_id_until_a_header_names_another() {
         let store = Arc::new(MapStore::default());
         let a = key("a");
