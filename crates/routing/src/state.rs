@@ -349,11 +349,13 @@ pub struct UtilizationSample {
     pub polled_at: Option<i64>,
 }
 
-/// What `record_sample` did: the windows whose reading moved and, under a poll, the shared windows it dropped.
+/// What `record_sample` did: the windows whose reading moved and, under a settling poll, the shared windows it dropped.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Recorded {
     pub moved: Vec<String>,
     pub dropped: Vec<String>,
+    /// Whether the sample is the poll that settled the account's window set.
+    pub settled: bool,
 }
 
 impl UtilizationSample {
@@ -3144,7 +3146,11 @@ impl RoutingState {
                 self.end_slow_down(key, entry, now);
             }
         }
-        Recorded { moved, dropped }
+        Recorded {
+            moved,
+            dropped,
+            settled: settles,
+        }
     }
 
     /// Books the shares on their windows at `at`; a window with no entry keeps its reading. A charge lives until a

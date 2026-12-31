@@ -5514,8 +5514,11 @@ impl Task {
                 // announced reaches the router here and nowhere else. Only a sample newer than the stored one
                 // answers for the account now: a head and a poll can cross, and the older one's reading is one
                 // the window has already moved past.
-                let Recorded { moved, dropped } =
-                    self.state.record_sample(&account_id, sample.clone(), now);
+                let Recorded {
+                    moved,
+                    dropped,
+                    settled,
+                } = self.state.record_sample(&account_id, sample.clone(), now);
                 let mut writes = Vec::new();
                 if !moved.is_empty() {
                     for row in self.state.recovered_cooldowns(
@@ -5595,17 +5598,7 @@ impl Task {
                         incarnation,
                     });
                 }
-                // The set carries the instant of the poll that settled it, so a poll older than the set writes none.
-                let settled = sample.poll
-                    && sample
-                        .windows
-                        .keys()
-                        .any(|window| window == FIVE_HOUR || window == SEVEN_DAY)
-                    && self
-                        .state
-                        .sample(&account_id)
-                        .and_then(|stored| stored.polled_at)
-                        == Some(sample.observed_at);
+                // The set carries the instant of the poll that settled it, so no other sample changes its row.
                 if settled {
                     writes.extend(
                         self.state
