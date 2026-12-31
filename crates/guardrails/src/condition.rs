@@ -241,7 +241,7 @@ pub struct Condition {
 
 /// A condition as the API and the console spell it, every member a string, so an unknown word is a reason rather
 /// than a deserialization failure.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConditionWords {
     pub subject: String,
@@ -522,7 +522,10 @@ mod tests {
         ConditionWords {
             subject: subject.to_string(),
             operator: operator.to_string(),
-            ..ConditionWords::default()
+            value: None,
+            name: None,
+            path: None,
+            selector: None,
         }
     }
 
