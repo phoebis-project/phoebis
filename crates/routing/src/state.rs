@@ -460,8 +460,8 @@ pub enum StateWrite {
     UpsertAffinity(Vec<AffinityRow>),
     UpsertCooldown(CooldownRow),
     UpsertCredits(CreditsRow),
-    /// The record that the purge wrote for a pin it took as expired, or that the release wrote for a pin whose creating
-    /// request ended in a client error.
+    /// The record that the purge wrote for a pin it took as expired, that the release wrote for a pin whose creating
+    /// request ended in a client error, or that a failover wrote for the pin it took.
     UpsertLapsedAgent(LapsedAgentRow),
     /// One clock hour of a model week's record at the sum the state holds after a completion added to it.
     UpsertModelWeekHour(ModelWeekHourRow),
@@ -1626,9 +1626,9 @@ pub struct RoutingState {
     /// are, and it leaves with the row in `take_pin`, so a restart holds none.
     head_marks: HashMap<PinKey, HeadMark>,
     in_flight: InFlight,
-    /// Each lapsed agent's record by the key of the pin that the purge took as expired or that a client error released,
-    /// that key's dated form once a resolution moved it. A placement of the agent reads the record in place of a fresh
-    /// session's figures. Written through and loaded at the start.
+    /// Each lapsed agent's record by the key of the pin that the purge took as expired, that a client error released or
+    /// that a failover took, that key's dated form once a resolution moved it. A placement of the agent reads the
+    /// record in place of a fresh session's figures. Written through and loaded at the start.
     lapsed_agents: HashMap<PinKey, LapsedAgentRow>,
     /// The instant a selection first read each account at a line on a window, by account id, then by window and line,
     /// for as long as the close stands (`note_close`). An account whose map holds no close reads as one with no entry.

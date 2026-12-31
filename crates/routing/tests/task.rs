@@ -22598,6 +22598,64 @@ async fn a_session_whose_fresh_pin_drew_a_client_error_is_placed_again_with_its_
 }
 
 #[tokio::test]
+async fn a_session_whose_failover_found_no_account_comes_back_with_its_burn() {
+    // The record serves the return from memory, and from the store behind a restart.
+    for restarted in [false, true] {
+        let store = shedding_store(&["a"]);
+        with_tier(&store, "a");
+        // s1 burns 4.0 input tokens a second, 0.04 of the 5-hour window an hour, and no other pin gives a fresh
+        // session a median.
+        store
+            .upsert_pin(&stored_pin(&store, "s1", "a", 1, 4.0))
+            .unwrap();
+        let now = Arc::new(AtomicI64::new(AT));
+        // No purge tick runs, so the decision is the first event behind the cooldown's end.
+        let config = || RouterConfig {
+            hold_first_purge: true,
+            ..priced_config()
+        };
+        let mut handle = spawn(store.clone(), clock(&now), config()).unwrap();
+        handle.report(windows("a", 0.1, 0.1, AT)).await;
+        // Past the minute in which a landing reads the row that the failover took.
+        let back = AT + 120_000;
+        let mut refusal = cooled("a", "account", back, "rate_limit", FIVE_HOUR);
+        if let Report::Cooldown { pin, .. } = &mut refusal {
+            *pin = Some(session_pin(&handle, "s1").await);
+        }
+        handle.report(refusal).await;
+        let retry = handle
+            .select(quota_turn(&handle, Some("s1"), AT))
+            .await
+            .unwrap();
+        assert!(
+            matches!(retry.result, SelectResult::Exhausted(_)),
+            "{:?}",
+            retry.result
+        );
+        if restarted {
+            handle.shutdown().await.unwrap();
+            handle = spawn(store.clone(), clock(&now), config()).unwrap();
+        }
+        now.store(back, Ordering::SeqCst);
+        let mut events = handle.subscribe_events();
+        handle
+            .select(quota_turn(&handle, Some("s1"), back))
+            .await
+            .unwrap();
+        let booked = next_decision(&mut events)
+            .await
+            .1
+            .outcome
+            .reservation
+            .and_then(|reservation| reservation.burn.get(FIVE_HOUR).copied());
+        assert!(
+            close(booked, 0.04),
+            "the session's own burn, restarted {restarted}: {booked:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_hold_class_request_behind_a_released_pin_returns_to_the_refused_requests_account() {
     // b first in the pool's order, so the strategy places a fresh session on b.
     let store = shedding_store(&["b", "a"]);

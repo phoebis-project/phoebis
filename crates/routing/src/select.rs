@@ -7021,9 +7021,9 @@ fn subscription_ended(snapshot: &RegistrySnapshot, account_id: &str, now: i64) -
 /// set under the incarnation that answered the refusal, and under its in-flight cap unless the live pin is already
 /// there, since a renewal reads no cap. A count creates no pin and follows its pin, a probe warms the pin it was sent
 /// for, a request that `follows_bound` follows the pin of a session that holds account state as a count does, and the
-/// binding of a non-portable request is decided at the bind past the pin's idle expiry or its release at a client error
-/// ahead of this read or at step 3 behind it, whether it holds or a request bound by web search results or advisor
-/// results alone leaves it, so none of them reads a credit. `credit_unread` is that reading.
+/// binding of a non-portable request is decided at the bind past the pin's idle expiry, its release at a client error
+/// or its loss to a failover ahead of this read or at step 3 behind it, whether it holds or a request bound by web
+/// search results or advisor results alone leaves it, so none of them reads a credit. `credit_unread` is that reading.
 fn credit_candidate<'a>(
     request: &SelectRequest,
     credit_unread: bool,

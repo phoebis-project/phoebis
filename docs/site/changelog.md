@@ -110,6 +110,14 @@ the first release, 0.1.0.
   account without a rejection of the model, while another account rejected it, gets `accounts_at_cap` too where it
   waited for a slot alone. Those releases answer it `404 model_rejected`. In both cases a request that dialed an account
   gets `503 accounts_unavailable`.
+- A session that a failover takes off its account comes back with its own burn average, its thinking sums and the mark
+  of a compaction, also where no request lands it on an account within a minute ([Selection](routing.md#selection)). The
+  router keeps the three for 7 days after the pin's last use, as it does for a pin that expired for idleness. The
+  releases up to 0.5.6 place such a session as a new one, with the pool's median burn. From the failover until the
+  session lands, a request of it that references a file or a container goes to the account that the lost pin stood on,
+  for those 7 days. While that account cannot serve, the client gets that account's refusal, such as `429`
+  `accounts_exhausted`, where those releases place the request on another account. The companion's session read ([The
+  companion routes](relay.md#the-companion-routes)) shows the lost pin as `lapsed`, where those releases show none.
 
 ## 0.5.6
 

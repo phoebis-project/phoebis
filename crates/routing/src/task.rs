@@ -4286,8 +4286,8 @@ impl Task {
                     _ => {}
                 }
                 // A failover's landing finds no row under the key, since the failover took it, and neither does a
-                // lapsed agent's return, whose record stands in for the row that the purge or a release at a client
-                // error took.
+                // lapsed agent's return, whose record stands in for the row that the purge, a release at a client
+                // error or a failover past its minute took.
                 let stood_on = before
                     .as_ref()
                     .or(request.failed_over.as_ref().map(|failed| &failed.row))
@@ -5244,10 +5244,8 @@ impl Task {
                     cause: cause.as_str(),
                 });
                 // The reason stays `mark` for a failover the relay sent unmarked too, which names no cause.
-                if let Some(write) = self.invalidate_failover(&pin, key, &account_id, "mark", cause)
-                {
-                    self.write(vec![write]);
-                }
+                let writes = self.invalidate_failover(&pin, key, &account_id, "mark", cause);
+                self.write(writes);
             }
             Report::PinReleased {
                 mut pin,
@@ -5931,9 +5929,11 @@ impl Task {
     }
 
     /// A failover's invalidation of the pin under `key` on `account_id`: the row leaves the state with the `released`
-    /// mark it carried, and its entry stands for the session's landing under `reason` and `cause`. Answers the pin's
-    /// delete where the invalidation took a row. A row whose session holds account state stays, and the function
-    /// answers none.
+    /// mark it carried, and its entry stands for the session's landing under `reason` and `cause`. It also keeps a
+    /// lapsed agent's record of the row, as an idle expiry does, because the entry ends after `MIGRATION_WINDOW_MS` and
+    /// a session whose failover found no account can come back later. Answers the writes of the loss: the pin's delete,
+    /// and the record where the snapshot holds the key's pool. A row whose session holds account state stays, and the
+    /// function answers an empty list.
     fn invalidate_failover(
         &mut self,
         pin: &PinRef,
@@ -5941,14 +5941,23 @@ impl Task {
         account_id: &str,
         reason: &'static str,
         cause: Option<MoveCause>,
-    ) -> Option<StateWrite> {
-        let row = self.state.invalidate_pin(pin, account_id)?;
+    ) -> Vec<StateWrite> {
+        let Some(row) = self.state.invalidate_pin(pin, account_id) else {
+            return Vec::new();
+        };
         let now = (self.clock)();
-        if let Some(event) = released_mark(&self.snapshot(), &row, now) {
+        let snapshot = self.snapshot();
+        if let Some(event) = released_mark(&snapshot, &row, now) {
             self.emit(event);
         }
+        let mut writes = vec![StateWrite::DeletePin(key.clone())];
+        if let Some(pool) = snapshot.key_pool(&key.key_id) {
+            let record = self.state.lapsed_record_of(pool, &row, now);
+            self.state.keep_lapsed_agent(record.clone());
+            writes.push(StateWrite::UpsertLapsedAgent(record));
+        }
         self.invalidated.insert(
-            key.clone(),
+            key,
             Invalidated {
                 row,
                 life: Life::Failover {
@@ -5958,7 +5967,7 @@ impl Task {
                 },
             },
         );
-        Some(StateWrite::DeletePin(key))
+        writes
     }
 
     /// Starts the one registry load, which answers every reload waiting now. Off the loop: a selection is answered
@@ -7002,9 +7011,9 @@ enum DeferredKey {
         scope: CooldownScope,
     },
     Credits(String),
-    /// A lapsed agent's record, apart from `Pin` under the same key: the purge and the release at a client error each
-    /// write a pin's delete and its record's upsert together, and under one key the later write would replace the
-    /// delete.
+    /// A lapsed agent's record, apart from `Pin` under the same key: the purge, the release at a client error and a
+    /// failover each write a pin's delete and its record's upsert together, and under one key the later write would
+    /// replace the delete.
     LapsedAgent(PinKey),
     /// A model week's hour of an account: each write carries the hour's whole sum, so the last one stands for all.
     ModelWeekHour {

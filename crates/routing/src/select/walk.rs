@@ -507,17 +507,17 @@ impl<'a> Walk<'a, '_> {
         // The row's account stands among the request's candidates, which step 3 reads for a request bound by web search
         // results or advisor results alone.
         let mut serves = false;
-        // The account and the incarnation that hold the session's state once its pin expired for idleness or a client
-        // error released it, while the snapshot carries them and the pin's last use lies inside `LAPSED_AGENT_MS`: the
-        // row's that idled out, else the lapsed agent's record's, to which the bind ahead of step 4 holds a request of
-        // the hold class.
+        // The account and the incarnation that hold the session's state once its pin expired for idleness, a client
+        // error released it or a failover took it, while the snapshot carries them and the pin's last use lies inside
+        // `LAPSED_AGENT_MS`: the row's that idled out, else the lapsed agent's record's, to which the bind ahead of
+        // step 4 holds a request of the hold class.
         let mut lapsed_holder: Option<Holder> = None;
         // What a placement of a returning agent reads in place of a fresh session's figures while the pin's last use
-        // lies inside `LAPSED_AGENT_MS`: the record that the purge or a release at a client error left under the
-        // request's key, or the one a row idle past the TTL stands in for, since the same selection writes the pin that
-        // carries the figures. An owned copy, since the booking and the pin's write borrow the state mutably. A token
-        // count, a probe and a request that follows a bound row or record place no pin, so they read neither. The
-        // second member says the state holds it as a record, which the pin's write takes.
+        // lies inside `LAPSED_AGENT_MS`: the record that the purge, a release at a client error or a failover left
+        // under the request's key, or the one a row idle past the TTL stands in for, since the same selection writes
+        // the pin that carries the figures. An owned copy, since the booking and the pin's write borrow the state
+        // mutably. A token count, a probe and a request that follows a bound row or record place no pin, so they read
+        // neither. The second member says the state holds it as a record, which the pin's write takes.
         let mut lapsed: Option<(LapsedAgentRow, bool)> = None;
         let reads_lapsed = !(request.count || request.probe.is_some());
         if let Some(session) = session {
@@ -831,12 +831,12 @@ impl<'a> Walk<'a, '_> {
         } = *self;
         let state = &*self.state;
         let rec = &mut *self.rec;
-        // A request of the hold class whose session's pin expired for idleness or a client error released it stays
-        // bound to the account that holds the state it references, for as long as the idle row or the lapsed agent's
-        // record stands, the pin's last use lies inside `LAPSED_AGENT_MS` and the snapshot carries that holder: no
-        // measure shows a second account resolving a file or a container, so no other is tried. `bound_to` is that
-        // account's candidate in the eligible set. An account outside it fences the request ahead of step 4, and so
-        // does one in it that `spent_fence` refuses for its allowance.
+        // A request of the hold class whose session's pin expired for idleness, was released at a client error or was
+        // taken by a failover stays bound to the account that holds the state it references, for as long as the idle
+        // row or the lapsed agent's record stands, the pin's last use lies inside `LAPSED_AGENT_MS` and the snapshot
+        // carries that holder: no measure shows a second account resolving a file or a container, so no other is tried.
+        // `bound_to` is that account's candidate in the eligible set. An account outside it fences the request ahead of
+        // step 4, and so does one in it that `spent_fence` refuses for its allowance.
         let bound = pin_step
             .lapsed_holder
             .as_ref()
@@ -1077,10 +1077,10 @@ impl<'a> Walk<'a, '_> {
         if handed_on {
             own = pin_step.own_key.clone().map_or(Own::None, Own::Stale);
         }
-        // Past the idle expiry or a release at a client error the account that holds the state answers for a bound
-        // request as a live pin's account does above: with its own obstacle outside the eligible set, and with the
-        // spent window's or the line's answer inside it where `spent_fence` refuses the request. The row or the record
-        // stays, so the bind keeps its start at the pin's last use.
+        // Past the idle expiry, a release at a client error or a failover the account that holds the state answers for
+        // a bound request as a live pin's account does above: with its own obstacle outside the eligible set, and with
+        // the spent window's or the line's answer inside it where `spent_fence` refuses the request. The row or the
+        // record stays, so the bind keeps its start at the pin's last use.
         if let Some(account_id) = directed.bound {
             let exhaustion = if directed.bound_to.is_none() {
                 let obstacle = own_obstacle(state, snapshot, pool, request, account_id);
