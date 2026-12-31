@@ -7,17 +7,19 @@ refusal is and what ends it. The build and the tests are on [Development](develo
 
 ## Backup
 
-The router's state lives in three files. `storage.path` is the registry: the accounts and their sealed credentials,
-the cooldowns, the keys, the pins, the pools, the pricing versions and the relay's session memory. The registry also
-holds what a companion mod reports, sealed under the storage key: the branches, paths, remotes and titles of a session,
-and the descriptions, names and types of its agents. Each backup of it carries the sealed rows. The registry keeps a
-session's own facts until `sessions.expire_after_seconds` has passed since the session's last report, and an agent's
-facts until `stats.retention_days` has, and the hourly retention pass removes them. The deletion of a key removes the
-facts of its sessions at once. `stats.ledger_path` is the ledger: the attempts, captured bodies, events, requests,
-rollups and samples. `storage.encryption_key_file` is the key that seals every credential the registry holds.
-`phoebis backup` takes a snapshot of both databases and names the key file, and it never copies the key. A router with
-the `features` block holds two more files in the data directory, `feature-ca.pem` and `feature-ca-key.pem`, the feature
-CA and its key, which `phoebis backup` leaves out too (step 5 of [Restore](#restore)).
+The router's state lives in three files. `storage.path` is the registry: the accounts and their sealed credentials, the
+cooldowns, the keys, the pins, the pools and the relay's session memory. The registry also holds what a companion mod
+reports, sealed under the storage key: the branches, paths, remotes and titles of a session, and the descriptions, names
+and types of its agents. Each backup of it carries the sealed rows. The registry keeps a session's own facts until
+`sessions.expire_after_seconds` has passed since the session's last report, and an agent's facts until
+`stats.retention_days` has, and the hourly retention pass removes them. The deletion of a key removes the facts of its
+sessions at once. `stats.ledger_path` is the ledger: the attempts, captured bodies, events, requests, rollups and
+samples. `storage.encryption_key_file` is the key that seals every credential the registry holds. `phoebis backup` takes
+a snapshot of both databases and names the key file, and it never copies the key. A router with the `features` block
+holds two more files in the data directory, `feature-ca.pem` and `feature-ca-key.pem`, the feature CA and its key, which
+`phoebis backup` leaves out too (step 5 of [Restore](#restore)). `phoebis backup` copies neither the configuration file
+nor the two price files that `stats.api_prices_path` and `stats.subscription_costs_path` name, so keep a copy of each
+one that the host has.
 
 Both databases are SQLite in WAL mode. A plain file copy taken while the service runs can land mid-transaction and
 split a database file from its `-wal` file, losing the last transactions. SQLite's online backup API copies a
@@ -31,11 +33,21 @@ failing account earns, pins, usage windows, and an operator's cooldown clear) co
 writer wake, so a power loss can lose the last of it: the router rebuilds it from the next requests, and an operator
 redoes a clear it undid.
 
+<a id="service-commands"></a>
+
+`--config` defaults to `./config.yaml`, so on the [service layout](installation.md#install-as-a-service) each command
+names the file. The three lines take a backup, check the file and read the running router:
+
 ```sh
-phoebis backup --to /path/to/backups/$(date +%F)
+sudo -u phoebis phoebis backup --config /etc/phoebis/config.yaml --to /path/to/backups/$(date +%F)
+sudo phoebis check-config --config /etc/phoebis/config.yaml
+sudo bash -c 'set -a; . /etc/phoebis/phoebis.env; set +a; exec phoebis status --config /etc/phoebis/config.yaml'
 ```
 
-Under the container the command runs in the running container and writes onto the data volume. `docker compose cp`
+The backup runs as the user `phoebis`, who owns the databases, so its directory needs a parent that this user can write,
+here `/path/to/backups`. `status` needs the admin secret, which the third line takes from the environment file.
+
+Under the container `phoebis backup` runs in the running container and writes onto the data volume. `docker compose cp`
 copies the directory out of the volume onto the host, or a bind mount over `/var/lib/phoebis/backups` puts it there:
 
 ```sh
@@ -104,9 +116,9 @@ sealed the registry, in this order:
    the first start wrote them, at `0600` and owned by the service user. Without them the first start creates a new CA
    with a new fingerprint, and each user of the claude.ai features needs that fingerprint before the launch script
    starts a client again ([The CA over time](claude-ai-features.md#the-ca-over-time)).
-6. Run `phoebis check-config`.
+6. Run [`phoebis check-config`](#service-commands).
 7. Start the router: `sudo systemctl start phoebis`, or `docker compose up -d`.
-8. Confirm with `phoebis status`, which reads `ready`.
+8. Confirm with [`phoebis status`](#service-commands), which reads `ready`.
 
 Under the container the two copies go onto the `phoebis-data` volume, owned by uid 65532 at `0600`, from the host or
 from a one-off container that mounts the volume, as the [storage key](#the-storage-key) recovery runs. Steps 6 and 8
@@ -122,6 +134,14 @@ starts empty, so the keepalive ledger, the parked records, the request log, the 
 samples are gone, while the cooldowns and pins rebuild from the next requests. A ledger restored alone brings back the
 statistics, and the registry starts empty, so every account is paired again and every key is minted anew with a new
 secret, and the ledger's rows name account and key ids that nothing resolves.
+
+### The age of a backup
+
+A restored registry stands at the instant of its backup, so each later change to it is gone. A key that was deleted,
+revoked or rotated since then authenticates again under its old secret. A login kept with "Stay logged in" that a logout
+ended since then is accepted again, inside its 30 days and under the same admin secret. A subscription account that the
+router refreshed since then may need [pairing](pairing.md) again, since the refresh can have replaced the refresh token
+that the backup holds.
 
 ## The storage key
 
@@ -165,7 +185,7 @@ recovery, not a configuration step, and the accounts, pools and keys it leaves s
 service layout, as root:
 
 1. Stop the service: `sudo systemctl stop phoebis`.
-2. Take a [backup](#backup): `phoebis backup --to <dir>`.
+2. Take a backup with [`phoebis backup`](#service-commands).
 3. Run `sudo phoebis recover-key --config /etc/phoebis/config.yaml --owner phoebis`. A key file already in place is
    read as the new key. When the file `storage.encryption_key_file` names is missing, the run generates the key in
    memory and writes its file once the operator confirms (at once under `--yes`), as `init` does, at `0600` and owned
@@ -396,15 +416,19 @@ container that carries `sqlite3` and mounts that volume.
 
 On the host:
 
-1. Build the new binary: `cargo build --release`.
-2. Validate the live configuration file with the binary just built, not the one still installed, since step 5 is
-   what replaces that one: `sudo target/release/phoebis check-config --config /etc/phoebis/config.yaml`. The secret is
-   optional here (an unset one prints `warning: environment variable {name} is unset or empty`), and `check-config`
-   takes no lock and opens no socket, so it is safe to run while the old binary still serves traffic. It reads the key
-   file and proves it against the registry's canary, so a key file that drifted is caught before the restart.
+1. Unpack the release's archive with all but the last line of [Download a release](installation.md#download-a-release),
+   or build the new binary with `cargo build --release`. The last line installs the binary and waits for step 5, since
+   step 2 proves the file and the key with the new binary while the old one is still installed. `<new binary>` in steps
+   2 and 5 stands for `phoebis-<version>-<target>/phoebis` from the archive or for `target/release/phoebis` from the
+   build.
+2. Validate the live configuration file with the new binary:
+   `sudo <new binary> check-config --config /etc/phoebis/config.yaml`. The secret is optional here (an unset one prints
+   `warning: environment variable {name} is unset or empty`), and `check-config` takes no lock and opens no socket, so
+   it is safe to run while the old binary still serves traffic. It reads the key file and proves it against the
+   registry's canary, so a key file that drifted is caught before the restart.
 3. Read the release's [changelog](changelog.md) entry for a bootstrap key it names as changed.
-4. Take a [backup](#backup): `phoebis backup --to <dir>`.
-5. Install the new binary: `sudo install -m 0755 target/release/phoebis /usr/local/bin/phoebis`.
+4. Take a backup with [`phoebis backup`](#service-commands).
+5. Install the new binary: `sudo install -m 0755 <new binary> /usr/local/bin/phoebis`.
 6. Restart the service: `sudo systemctl restart phoebis`. The stop runs under one budget of 35 seconds, which cuts its
    phases in this order: the session engine's and the cache warming's shutdown and the listeners' drain of in-flight
    requests, the relayed bodies still running, the catalog's retries, a credential refresh still in flight, the ledger's
@@ -413,10 +437,10 @@ On the host:
    flush and the store's close run whatever is left. The process then stops its runtime within what remains of the
    budget, so a ledger or routing write the budget cut, which still runs on a blocking thread, ends with the process,
    and a warn line names that write. The unit's `TimeoutStopSec=40` leaves five seconds past the budget.
-7. Confirm the upgrade with `phoebis --version`, then `phoebis status` for `ready`, or `GET /admin/system` for
-   `version`, `storage_ok`, `ready`, `ledger.dropped` and `ledger.write_failures` each reading `0`, and
-   `router.dropped_reports` all reading `0`. `router.dropped_reports` counts the reports a closed queue refused at
-   shutdown, zero on a running router, and a loop that stopped keeping up shows as `router.queued` at `command_depth`
+7. Confirm the upgrade with `phoebis --version`, then [`phoebis status`](#service-commands) for `ready`, or
+   `GET /admin/system` for `version`, `storage_ok`, `ready`, `ledger.dropped` and `ledger.write_failures` each reading
+   `0`, and `router.dropped_reports` all reading `0`. `router.dropped_reports` counts the reports a closed queue refused
+   at shutdown, zero on a running router, and a loop that stopped keeping up shows as `router.queued` at `command_depth`
    and as keys holding their requests past the answer.
 
 Under the container, the same sequence is: read the changelog, take the backup (`docker compose exec phoebis phoebis
@@ -468,12 +492,13 @@ ledger at schema 13. Both refuse to open a file a newer build wrote: the registr
 registry a pre-release build wrote with phoebis init`, and the ledger with the same words, `ledger` in place of
 `registry`. `phoebis check-config` reads both versions read-only, taking no lock, and refuses first with the same
 sentence under `reading the registry at {path}` or `reading the ledger at {path}`. Returning to an older binary after an
-upgrade therefore means restoring from the backup, not downgrading the binary in place. The registry runs its migrations
-before it proves the storage key, so a start that is refused because its key does not open the registry has already
-moved the registry to the new build's schema, and a return to the older binary then takes the backup. A key file that
-the start cannot read is refused before the registry is opened and moves no schema. `phoebis check-config` proves the
-key and migrates nothing, so running it ahead of the restart, as step 2 of the list above does, finds a wrong key while
-the older binary can still open the file.
+upgrade therefore means restoring from the backup, not downgrading the binary in place, and the return undoes what
+changed since that backup ([The age of a backup](#the-age-of-a-backup)). The registry runs its migrations before it
+proves the storage key, so a start that is refused because its key does not open the registry has already moved the
+registry to the new build's schema, and a return to the older binary then takes the backup. A key file that the start
+cannot read is refused before the registry is opened and moves no schema. `phoebis check-config` proves the key and
+migrates nothing, so running it ahead of the restart, as step 2 of the list above does, finds a wrong key while the
+older binary can still open the file.
 
 A start can walk the ledger's retained requests before it opens the listeners, to count them again. The first start of a
 build does so under a fold rule that the build adds, and any start does so where its price list, the shipped one or an
