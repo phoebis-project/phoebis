@@ -384,8 +384,8 @@ const failedChunk = (error: unknown): boolean =>
 /**
  * The error element of each page, which the layout route under the shell carries. It sits with the primitives rather
  * than beside the routes, since `App.tsx` builds its router as it loads, which an import of the element from there
- * would run. A failed chunk reads apart from an error while drawing, since only the former means the bundle changed
- * under the tab.
+ * would run. A failed chunk reads apart from an error while drawing, since only the former comes from the router: it
+ * restarts or runs a newer build than the tab.
  */
 export function PageLoadFailed(): JSX.Element {
   const chunk = failedChunk(useRouteError());
@@ -394,7 +394,7 @@ export function PageLoadFailed(): JSX.Element {
       title={chunk ? 'This page could not load' : 'This page hit an error'}
       body={
         chunk
-          ? "The console's files changed under this tab, and a reload did not fetch the current ones. Reload to try again."
+          ? "This page's files did not load. The router may be restarting or run a newer build than this tab. Reload to try again."
           : 'Something went wrong while drawing this page. Reload to try again, and if it comes back, note what you opened last.'
       }
       action={<Button onClick={() => window.location.reload()}>Reload</Button>}

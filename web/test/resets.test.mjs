@@ -33,8 +33,11 @@ test('the estimate leaves where it prints the reading', () => {
 test('a lost answer is not a refusal', () => {
   const path = '/admin/accounts/a/limit-resets/rg-a-1/use';
   const grant = { id: 'rg-a-1', resetsTotal: 1 };
-  const lost = d.resetAnswer({ thrown: new d.ApiError(0, 'Failed to fetch', null, path) }, 'a', grant, NOW);
+  const lost = d.resetAnswer({ thrown: new d.ApiError(0, d.NO_ANSWER, null, path) }, 'a', grant, NOW);
   assert.deepEqual({ kind: lost.kind, notUsed: lost.sentence.includes('not used') }, { kind: 'unconfirmed', notUsed: false }, 'a call that got no answer');
+  assert.equal(lost.sentence.split('the router did not answer').length - 1, 1, 'the sentence says once that no answer came');
+  const front = d.resetAnswer({ thrown: new d.ApiError(0, `POST ${path} answered 200 with a body that is no JSON`, null, path) }, 'a', grant, NOW);
+  assert.ok(front.sentence.includes('answered 200 with a body that is no JSON'), "a front's page in place of the answer keeps its words");
   const failed = d.resetAnswer({ thrown: new d.ApiError(500, 'internal error', null, path) }, 'a', grant, NOW);
   assert.deepEqual({ kind: failed.kind, notUsed: failed.sentence.includes('not used') }, { kind: 'unconfirmed', notUsed: false }, 'a 500 with no code');
   const busy = d.resetAnswer({ thrown: new d.ApiError(409, 'a reset of this account is being used now', 'limit_reset_in_flight', path) }, 'a', grant, NOW);

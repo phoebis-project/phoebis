@@ -571,7 +571,7 @@ test('the session probe raises the status it got and 0 for no answer', async () 
   stub(() => answer(503, { error: 'service unavailable' }));
   await assert.rejects(new HttpApi().getSession(), (e) => e instanceof ApiError && e.status === 503);
   stub(() => Promise.reject(new TypeError('fetch failed')));
-  await assert.rejects(new HttpApi().getSession(), (e) => e instanceof ApiError && e.status === 0 && e.message === 'fetch failed');
+  await assert.rejects(new HttpApi().getSession(), (e) => e instanceof ApiError && e.status === 0 && e.message === 'the router did not answer');
 });
 
 /**

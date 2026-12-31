@@ -39,6 +39,9 @@ export interface Failure {
   status: number;
 }
 
+/** The message of a call that got no answer. It stands in for the browser's own text, which differs by browser. */
+export const NO_ANSWER = 'the router did not answer';
+
 interface Hooks {
   onFailure: (failure: Failure) => void;
   onForbidden: (message: string) => void;
@@ -199,7 +202,7 @@ export async function call<T = unknown>(method: string, path: string, body?: unk
   } catch (e) {
     // A router that never answered, or not within the deadline: the page below draws its error state, and the hook
     // says which route. A superseded read reports nothing, since the newer read answers the page.
-    const message = messageOf(e);
+    const message = e instanceof TypeError ? NO_ANSWER : messageOf(e);
     if (!silent && !caller?.aborted) reportFailure({ message, path, status: 0 });
     throw new ApiError(0, message, null, path);
   }

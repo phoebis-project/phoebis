@@ -1,4 +1,4 @@
-import { ApiError } from '@/api/http';
+import { ApiError, NO_ANSWER } from '@/api/http';
 import type { LimitResets, RateLimitWindow, ResetGrant, ResetUse, WindowId } from '@/api/types';
 import { lookup } from './counts';
 import { fmtAbsolute, fmtDate, fmtEndsIn, fmtPct, instant, listWords, messageOf, upperFirst } from './format';
@@ -138,8 +138,9 @@ export function resetAnswer(result: { use: ResetUse } | { thrown: unknown }, acc
     if (code === 'limit_reset_refused') return refused(`the upstream turned the claim away, so the reset was not used (${message}).`);
     if (code === 'limit_reset_unanswered') return open(`the upstream gave no usable answer (${message}), so the reset may have been used.`);
     if (e instanceof ApiError && e.status >= 400 && e.status < 500) return refused(`${message}, so the reset was not used.`);
-    // A call that got no answer, and a 5xx without a code, may follow a claim that left.
-    return open(`the router did not answer (${message}), so the reset may have been used.`);
+    // A call that got no answer, and a 5xx without a code, may follow a claim that left. The message decides on the
+    // parenthesis, since a front's page in place of JSON fails with the status 0 too and has words of its own.
+    return open(`${NO_ANSWER}${message === NO_ANSWER ? '' : ` (${message})`}, so the reset may have been used.`);
   }
   const { use } = result;
   if (use.outcome === 'used') return { kind: 'used', sentence: '' };

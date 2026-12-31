@@ -33,10 +33,12 @@ async function settled() {
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 }
 
-/** A tab's session storage and its reload, recorded, kept across the two loads as a tab keeps them. */
+/** A tab's session storage and its reload, recorded, kept across the two loads as a tab keeps them, over a router that
+ *  answers. */
 const tab = () => {
   const items = new Map();
   const env = {
+    answers: () => Promise.resolve(true),
     reloads: 0,
     reload: () => {
       env.reloads += 1;
@@ -97,7 +99,7 @@ test('a page chunk that fails again after the reload draws its error inside the 
   const failed = shell?.querySelector('.empty--error[role="alert"]');
   assert.deepEqual(
     [shell?.querySelector('nav')?.textContent ?? null, failed?.querySelector('.empty__title')?.textContent ?? null, failed?.querySelector('.empty__body')?.textContent ?? null, failed?.querySelector('button')?.textContent ?? null],
-    ['Pools', 'This page could not load', "The console's files changed under this tab, and a reload did not fetch the current ones. Reload to try again.", 'Reload'],
+    ['Pools', 'This page could not load', "This page's files did not load. The router may be restarting or run a newer build than this tab. Reload to try again.", 'Reload'],
     "the element draws in the shell's outlet, the shell around it",
   );
   assert.equal(env.reloads, 1, 'the second failure reloads nothing on its own');
@@ -134,7 +136,7 @@ test("a page chunk that fails with WebKit's import error reads as a failed chunk
   const webkit = () => Promise.reject(new TypeError('Importing a module script failed.'));
   await load(env, lazy(reloadOnChunkFailure(webkit, env)));
   const second = await quietly(() => load(env, lazy(reloadOnChunkFailure(webkit, env))));
-  assert.deepEqual(outlet(second), ['Pools', 'This page could not load', "The console's files changed under this tab, and a reload did not fetch the current ones. Reload to try again.", 'Reload']);
+  assert.deepEqual(outlet(second), ['Pools', 'This page could not load', "This page's files did not load. The router may be restarting or run a newer build than this tab. Reload to try again.", 'Reload']);
   assert.equal(env.reloads, 1, 'the first failure reloads the tab once and the second throws to the element');
 });
 

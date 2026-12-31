@@ -695,7 +695,7 @@ test('a logout that the router did not answer keeps the view open, with one fail
     globalThis.fetch = async () => { throw new TypeError('fetch failed'); };
     await queue.logOut();
     assert.equal(queue.mounted(), true, 'the session still stands, so its view stays drawn');
-    assert.deepEqual(queue.pairs(), [['failure', 'Log out failed, so this browser is still logged in: fetch failed']]);
+    assert.deepEqual(queue.pairs(), [['failure', 'Log out failed, so this browser is still logged in: the router did not answer']]);
   }));
 
 test('a value typed into an open dialog stands behind a 401 and the login that follows', () =>

@@ -3,7 +3,7 @@ import type { GuardrailInput, GuardrailPatch, GuardrailRange, GuardrailTestInput
 import { decodeLimitResets, decodeResetUse, decodeSettings, keyStatusOf, perFeature, strOrNull } from '@/api/decode';
 import { decodeStreamCut } from '@/api/decode';
 import { clientLeft } from '@/api/fold';
-import { ApiError, catalogUnion, noteBuild, slug } from '@/api/http';
+import { ApiError, catalogUnion, NO_ANSWER, noteBuild, slug } from '@/api/http';
 import type {
   Account, AccountCatalog, AccountInput, AccountRollup, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, DecisionRecord, FeatureAccountIds, FeatureCall, FeatureCallPage, FeatureCallQuery, FeatureWord, KeepaliveOverview, KeyFeatureAccount, KeyModels, LimitResetsRead, MemberEligibility,
   ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, PoolMember, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestEvent, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
@@ -103,9 +103,6 @@ const POLL_UNREAD = 'the poll has not read this account yet';
 const POOL_STALE = 'the pool changed while it was being edited, so reload and try again';
 const POOL_TAKEN = 'a pool with this id exists';
 const STORE_BUSY = 'store busy';
-
-/** The message of a read that the router never answered, which the transport words from the failure it met. */
-const NEVER_ANSWERED = 'the router did not answer';
 
 /** Strictly later than the stamp it replaces, as the route's fence stamps, so a save inside one millisecond still
  * moves it and an edit read before it cannot pass. */
@@ -1493,7 +1490,7 @@ export class MockApi implements Api {
   }
 
   getSettings() {
-    if (settingsFail()) return Promise.reject(new ApiError(0, NEVER_ANSWERED, null));
+    if (settingsFail()) return Promise.reject(new ApiError(0, NO_ANSWER, null));
     return latency(this.settings);
   }
 

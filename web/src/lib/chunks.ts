@@ -1,17 +1,26 @@
-/** The tab's reload and session storage, read when a load settles, so a bundle without a DOM can import this. */
+/** The router, the tab's reload and its session storage, read when a load settles, so a bundle without a DOM can import
+ *  this. */
 export interface ReloadEnv {
+  answers: () => Promise<boolean>;
   reload: () => void;
   storage: () => Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>;
 }
 
-const browser: ReloadEnv = { reload: () => window.location.reload(), storage: () => window.sessionStorage };
+const browser: ReloadEnv = {
+  // A front ahead of a stopped router answers a 502 of its own, so the status counts.
+  answers: () => fetch('/', { cache: 'no-store' }).then((response) => response.ok, () => false),
+  reload: () => window.location.reload(),
+  storage: () => window.sessionStorage,
+};
 
 const RELOADED = 'phoebis.chunkReload';
 
 /**
  * Wraps a page chunk's import. An upgrade renames the chunks, so a tab opened before it asks for files the server no
  * longer has; the console reloads once to fetch the current entry. The mark in session storage stops a chunk that is
- * missing after the reload too from reloading for ever: that failure is answered as the error it is.
+ * missing after the reload too from reloading for ever: that failure is answered as the error it is. So is one while
+ * the router does not answer, since a reload would replace the console with the browser's own error page. It sets no
+ * mark, so the tab keeps its one reload for the upgrade behind the restart.
  */
 export function reloadOnChunkFailure<T>(load: () => Promise<T>, env: ReloadEnv = browser): () => Promise<T> {
   return () =>
@@ -24,14 +33,14 @@ export function reloadOnChunkFailure<T>(load: () => Promise<T>, env: ReloadEnv =
         }
         return module;
       },
-      (error: unknown) => {
+      async (error: unknown) => {
         try {
           const storage = env.storage();
-          if (storage.getItem(RELOADED) === null) {
+          if (storage.getItem(RELOADED) === null && (await env.answers())) {
             storage.setItem(RELOADED, '1');
             env.reload();
             // The fallback stays drawn until the reload replaces the page.
-            return new Promise<T>(() => {});
+            return await new Promise<T>(() => {});
           }
         } catch {
           // A tab without storage cannot mark a reload, so it never reloads.
