@@ -22,8 +22,7 @@ use crate::headers::starts_with_ignoring_case;
 use crate::hold::{Inspect, INSPECT_BUFFER};
 use crate::sse::SkippingParser;
 use crate::stream::{
-    relay_body, AffinityFacts, BodyRead, Checkin, HeldText, OnError, OnMessageId, OnWhole, Publish,
-    Relayed, Renewal, Waiting,
+    relay_body, BodyRead, Checkin, Committed, HeldText, Publish, Relayed, Renewal, Waiting,
 };
 
 /// Upstream response headers the relay keeps to itself: the connection and framing ones describe the upstream
@@ -102,21 +101,17 @@ impl Relay {
 
     pub(super) async fn stream(&self, forward: Forward<'_>) -> Response {
         let Forward {
-            affinity,
             cancel,
             checkin,
+            committed,
             mut guards,
             head,
             held,
             incarnation,
-            on_error,
-            on_message_id,
-            on_whole,
             outcome,
             prefix,
             rate_limit_event,
             reader,
-            renewal,
             trace,
         } = forward;
         let coding = match encoding(head) {
@@ -160,6 +155,7 @@ impl Relay {
         let publish = Publish {
             trace: trace.detached(),
             clock: self.clock.clone(),
+            committed,
             outcome: outcome.clone(),
             incarnation,
             catalog: self.catalog.clone(),
@@ -176,7 +172,6 @@ impl Relay {
                 None => BodyRead::Unread,
             },
             held,
-            on_error,
             usage: Usage::default(),
             response: ResponseFacts::default(),
             index: 0,
@@ -186,10 +181,6 @@ impl Relay {
             stream_error: None,
             saw_stop: false,
             message_id: None,
-            on_message_id,
-            on_whole,
-            renewal,
-            affinity,
         };
         let body = relay_body(
             Relayed {
@@ -271,11 +262,10 @@ impl Relay {
 
 /// A response whose head is settled and whose body is still on the wire.
 pub(super) struct Forward<'a> {
-    /// The conversation report a committed answer sends, beside the renewal; `None` for a rejection.
-    pub(super) affinity: Option<AffinityFacts>,
     pub(super) cancel: CancellationToken,
     /// The pool a cleanly ended body hands its connection back to, `None` where the connection closes with the body.
     pub(super) checkin: Option<Checkin>,
+    pub(super) committed: Committed,
     /// The response's in-flight counts, which ride the body to its end.
     pub(super) guards: Guards,
     pub(super) head: &'a ResponseHead,
@@ -283,19 +273,12 @@ pub(super) struct Forward<'a> {
     pub(super) held: Option<Inspect>,
     /// The serving account's incarnation, which a refusal's fallback credit token is recorded under.
     pub(super) incarnation: u64,
-    /// Set for a committed stream, which is watched for a rate-limit error arriving after the commit.
-    pub(super) on_error: Option<OnError>,
-    pub(super) on_message_id: Option<OnMessageId>,
-    pub(super) on_whole: Option<OnWhole>,
     pub(super) outcome: RelayOutcome,
     pub(super) prefix: Bytes,
     /// Set where a held 200's first event is a `rate_limit_error`: that answer is the upstream's rate limit as a
     /// 429 is, so it keeps the rate-limit families.
     pub(super) rate_limit_event: bool,
     pub(super) reader: BodyReader<Conn>,
-    /// A pinned request's report, sent when the body ends: a committed answer's renewal, or the release of a
-    /// pin its own rejection ends.
-    pub(super) renewal: Option<Renewal>,
     pub(super) trace: &'a Trace,
 }
 

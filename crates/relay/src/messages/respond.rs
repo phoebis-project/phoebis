@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use axum::response::Response;
 use bytes::Bytes;
-use futures::future::BoxFuture;
 use phoebis_bus::{AttemptOutcome, DiagnosticsSource, Kind};
 use phoebis_oauth::AcquireError;
 use phoebis_routing::{
@@ -37,7 +36,7 @@ use crate::hold::{hold, Commit, Held, Inspect};
 use crate::memory::{Injected, MemoryHolder};
 use crate::ratelimit::{retry_after, HeadReading};
 use crate::stream::{
-    drain_bounded, AffinityFacts, Checkin, Drained, OnError, OnMessageId, OnWhole, Renewal,
+    drain_bounded, AffinityFacts, AnswerMemory, Checkin, Committed, Drained, OnError, Renewal,
     TurnClass, Waiting, MAX_BUFFERED_BODY,
 };
 use crate::CacheTtl;
@@ -208,8 +207,7 @@ impl Relay {
                     // bytes, and the reader produces the rest.
                     (_, reader) => {
                         let affinity = (head.status == 200).then(|| self.affinity(&ctx)).flatten();
-                        let on_message_id = self.message_id_hook(&ctx);
-                        let on_whole = self.whole_answer_hook(&ctx, &head);
+                        let memory = self.answer_memory(&ctx, &head);
                         let (prefix, held, on_error) = match held {
                             None => (Bytes::new(), None, None),
                             Some(Held { bytes, inspect, .. }) => {
@@ -219,23 +217,24 @@ impl Relay {
                         };
                         let guards = ctx.guards();
                         self.stream(Forward {
-                            affinity,
                             cancel: ctx.cancel.clone(),
                             checkin: kept,
+                            committed: Committed {
+                                affinity,
+                                memory,
+                                on_error,
+                                renewal,
+                            },
                             guards,
                             head: &head,
                             held,
                             incarnation: ctx.account.incarnation,
-                            on_error,
-                            on_message_id,
-                            on_whole,
                             outcome,
                             prefix: buffered.unwrap_or(prefix),
                             rate_limit_event: false,
                             reader: reader.expect(
                                 "a head the table reads no body for, or one cut at the bound, still holds its reader",
                             ),
-                            renewal,
                             trace: ctx.admitted.trace,
                         })
                         .await
@@ -275,22 +274,18 @@ impl Relay {
             let guards = ctx.guards();
             return Next::Respond(
                 self.stream(Forward {
-                    affinity: None,
                     cancel: ctx.cancel.clone(),
                     checkin: None,
+                    committed: Committed::default(),
                     guards,
                     head: &head,
                     held: Some(held.inspect),
                     incarnation: ctx.account.incarnation,
-                    on_error: None,
-                    on_message_id: None,
-                    on_whole: None,
                     outcome,
                     prefix: held.bytes,
                     rate_limit_event,
                     reader: reader
                         .expect("a streaming head still holds the reader the hold read from"),
-                    renewal: None,
                     trace: ctx.admitted.trace,
                 })
                 .await,
@@ -329,21 +324,17 @@ impl Relay {
         let guards = ctx.guards();
         Next::Respond(
             self.stream(Forward {
-                affinity: None,
                 cancel: ctx.cancel.clone(),
                 checkin: kept,
+                committed: Committed::default(),
                 guards,
                 head: &head,
                 held: None,
                 incarnation: ctx.account.incarnation,
-                on_error: None,
-                on_message_id: None,
-                on_whole: None,
                 outcome,
                 prefix: buffered.unwrap_or_default(),
                 rate_limit_event: false,
                 reader,
-                renewal: None,
                 trace: ctx.admitted.trace,
             })
             .await,
@@ -668,64 +659,37 @@ impl Relay {
         }
     }
 
-    /// The hook that remembers the answer's message id, for a request that carried or received the member.
-    fn message_id_hook(&self, ctx: &Responding<'_>) -> Option<OnMessageId> {
+    /// What the answer writes into the session memory, `None` where it writes neither the message id nor the previous
+    /// request id.
+    fn answer_memory(&self, ctx: &Responding<'_>, head: &ResponseHead) -> Option<AnswerMemory> {
+        let key = ctx.admitted.memory_key.as_ref()?;
         // An answer is remembered only for a request that carried or received the member, so a helper the gate
-        // refused never becomes the next turn's named predecessor.
-        ctx.admitted
-            .memory_key
-            .as_ref()
-            .filter(|_| ctx.diagnostics.is_some())
-            .map(|key| {
-                let memory = self.memory.clone();
-                let key = key.clone();
-                let account_id = ctx.account.id.clone();
-                let holder = ctx.holder;
-                // The same wire-spelling key that `LegBuild::build` reads `previous` under, not the resolved identity.
-                let model = ctx.admitted.identity.folded_model.clone();
-                let clock = self.clock.clone();
-                Box::new(move |id: String| {
-                    // Awaited on the body task before the next piece goes out, so the caller's next
-                    // request finds the id in memory and a shutdown flush carries it; the restore is
-                    // a store read only on a miss. Stamped at fire time, so a slow body never moves
-                    // `last_seen` back to the head's clock.
-                    Box::pin(async move {
-                        let now = (clock)();
-                        memory
-                            .record_message_id(&key, &account_id, holder, &model, &id, now)
-                            .await;
-                    }) as BoxFuture<'static, ()>
-                }) as OnMessageId
-            })
-    }
-
-    /// The hook that writes the session memory's previous request id, `None` where the answer leaves it as it is. An
-    /// answer that ends short joins no transcript, so the write waits for the whole answer.
-    fn whole_answer_hook(&self, ctx: &Responding<'_>, head: &ResponseHead) -> Option<OnWhole> {
-        let key = ctx.admitted.memory_key.clone()?;
-        let request_id = match ctx.admitted.class {
+        // refused never becomes the next turn's named predecessor. The model is the wire-spelling key that
+        // `LegBuild::build` reads `previous` under, not the resolved identity.
+        let model = ctx
+            .diagnostics
+            .is_some()
+            .then(|| ctx.admitted.identity.folded_model.clone());
+        // An answer that ends short joins no transcript, so this write waits for the whole answer.
+        let previous = match ctx.admitted.class {
             // A compaction's summary takes the transcript's place, so no answer stands ahead of the next turn.
-            TurnClass::Compaction => None,
+            TurnClass::Compaction => Some(None),
             // The client's own builder names the last whole answer of its transcript, which only a conversation turn's
             // answer joins.
             TurnClass::Main | TurnClass::Subagent | TurnClass::Workflow => {
-                Some(head.get("request-id")?.to_string())
+                head.get("request-id").map(|id| Some(id.to_string()))
             }
-            TurnClass::Other => return None,
+            TurnClass::Other => None,
         };
-        let memory = self.memory.clone();
-        let account_id = ctx.account.id.clone();
-        let holder = ctx.holder;
-        let clock = self.clock.clone();
-        Some(Box::new(move || {
-            Box::pin(async move {
-                // Stamped at fire time, as the message id's hook is.
-                let now = (clock)();
-                memory
-                    .set_request_id(&key, &account_id, holder, request_id.as_deref(), now)
-                    .await;
-            })
-        }))
+        (model.is_some() || previous.is_some()).then(|| AnswerMemory {
+            account_id: ctx.account.id.clone(),
+            clock: self.clock.clone(),
+            holder: ctx.holder,
+            key: key.clone(),
+            memory: self.memory.clone(),
+            model,
+            previous,
+        })
     }
 
     /// The hook that records a rate-limit error behind the commit.
@@ -1045,7 +1009,7 @@ pub(super) struct Responding<'a> {
     pub(super) can_retry_in_place: bool,
     pub(super) cancel: &'a CancellationToken,
     pub(super) credential_generation: u64,
-    /// The source of the member on this pass's body, read for the completion event, the session memory's hook and
+    /// The source of the member on this pass's body, read for the completion event, the session memory's writes and
     /// the affinity report's id: an answer is remembered only for a request that carried or received the member.
     pub(super) diagnostics: Option<DiagnosticsSource>,
     /// `RelayOutcome::diagnostics_named` for this pass's body.

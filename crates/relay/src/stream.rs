@@ -34,6 +34,7 @@ use crate::errors::{
 };
 use crate::hold::INSPECT_BUFFER;
 use crate::identity::PendingReports;
+use crate::memory::{MemoryHolder, MemoryKey, SessionMemory};
 use crate::messages::{
     cut_code, upstream_code, Completion, Guards, RelayOutcome, Trace, CANCELED, REFUSED,
     TRANSPORT_ERROR,
@@ -69,11 +70,64 @@ pub(crate) const STREAM_DECODED_CHUNK_MAX: usize = 1 << 20;
 /// mailbox refuses waits behind the client's answer and ahead of the answer's own end reports.
 pub(crate) type OnError = Box<dyn FnOnce(Bytes, &mut Waiting) + Send>;
 
-/// Records the answer's message id in the session memory, awaited on the body task before the next piece goes out.
-pub(crate) type OnMessageId = Box<dyn FnOnce(String) -> BoxFuture<'static, ()> + Send>;
+/// What an answer runs once it is committed. A rejection that goes out as it came runs none of it.
+#[derive(Default)]
+pub(crate) struct Committed {
+    /// The report on the answer's conversation, sent beside the renewal.
+    pub affinity: Option<AffinityFacts>,
+    pub memory: Option<AnswerMemory>,
+    /// Fired once, on the first `error` event after the commit. Set for a held stream alone.
+    pub on_error: Option<OnError>,
+    /// The report on the answer's pin, sent with the usage that `Publish::finish` assembled.
+    pub renewal: Option<Renewal>,
+}
 
-/// Runs once an answer has arrived whole, awaited on the body task ahead of the piece that ends it for the client.
-pub(crate) type OnWhole = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
+/// What an answer writes into the session memory for its conversation's next turn. Each write is taken as it runs, so
+/// it runs once, and it reads the clock there, so a slow body never moves `last_seen` back to the head's clock.
+pub(crate) struct AnswerMemory {
+    pub account_id: String,
+    pub clock: Clock,
+    pub holder: MemoryHolder,
+    pub key: MemoryKey,
+    pub memory: Arc<SessionMemory>,
+    /// The model as the wire spelled it, under which the message id is remembered. `None` where the answer's id is not
+    /// remembered.
+    pub model: Option<String>,
+    /// The previous request id that a whole answer leaves, the inner `None` clearing it. `None` where the answer leaves
+    /// it as it is.
+    pub previous: Option<Option<String>>,
+}
+
+impl AnswerMemory {
+    /// Awaited on the body task the moment the id is known, before the next piece goes out: the caller's next request
+    /// reads the id before this body has finished, and a shutdown flush carries it. The restore is a store read only
+    /// on a miss.
+    async fn message_id(&mut self, id: &str) {
+        if let Some(model) = self.model.take() {
+            let now = (self.clock)();
+            self.memory
+                .record_message_id(&self.key, &self.account_id, self.holder, &model, id, now)
+                .await;
+        }
+    }
+
+    /// Awaited on the body task where the answer has arrived whole, ahead of the piece that ends it for the client: a
+    /// stream that saw its stop and no error, or any other body of a 2xx read to its end.
+    async fn whole(&mut self) {
+        if let Some(previous) = self.previous.take() {
+            let now = (self.clock)();
+            self.memory
+                .set_request_id(
+                    &self.key,
+                    &self.account_id,
+                    self.holder,
+                    previous.as_deref(),
+                    now,
+                )
+                .await;
+        }
+    }
+}
 
 /// The held bytes of a stream as the pre-commit hold read them: their text and the events the hold took from them,
 /// the committing one last. The bus copy publishes these rather than decoding and parsing the held bytes again.
@@ -157,6 +211,7 @@ pub(crate) enum BodyRead {
 pub(crate) struct Publish {
     pub trace: Trace,
     pub clock: Clock,
+    pub committed: Committed,
     pub outcome: RelayOutcome,
     /// The serving account's incarnation, which a refusal's fallback credit token is recorded under, so a holder
     /// created again under the id takes no credit.
@@ -171,8 +226,6 @@ pub(crate) struct Publish {
     pub read: BodyRead,
     /// The held bytes' text and events when the hold handed its parser over, taken by the prefix.
     pub held: Option<HeldText>,
-    /// Fired once, on the first `error` event after the commit; `None` for a stream nothing watches.
-    pub on_error: Option<OnError>,
     pub usage: Usage,
     pub response: ResponseFacts,
     pub index: u32,
@@ -186,17 +239,6 @@ pub(crate) struct Publish {
     pub saw_stop: bool,
     /// The id of the message this response carries, once `message_start` or the JSON answer named it.
     pub message_id: Option<String>,
-    /// Runs once, with the id, the moment it is known, and is awaited there: a later request on the same
-    /// session reads the id before this body has finished, so the hand-off cannot wait for `finish`, and a
-    /// flush must not overtake it.
-    pub on_message_id: Option<OnMessageId>,
-    /// Runs once, where the answer has arrived whole: a stream that saw its stop and no error, or any other body of a
-    /// 2xx read to its end.
-    pub on_whole: Option<OnWhole>,
-    /// The pin a committed answer renews, or a rejection releases, sent with the usage `finish` assembled.
-    pub renewal: Option<Renewal>,
-    /// The conversation report a committed answer sends, beside the renewal.
-    pub affinity: Option<AffinityFacts>,
 }
 
 /// A pinned answer's report on its pin, sent once the answer has ended and its usage is known: a renewal, or
@@ -454,13 +496,13 @@ impl Publish {
         self.bytes += piece.len() as u64;
         // The held events were the verdict's to read, the committing one among them; only what follows them is
         // watched for a late error.
-        let on_error = self.on_error.take();
+        let on_error = self.committed.on_error.take();
         let mut phases: Vec<Phase> = held
             .events
             .iter()
             .filter_map(|event| self.phase_of(event, waiting))
             .collect();
-        self.on_error = on_error;
+        self.committed.on_error = on_error;
         phases.extend(self.parsed(waiting));
         self.emit_phases(held.text, phases);
         self.fire_pending_hook().await;
@@ -577,7 +619,7 @@ impl Publish {
                 self.stream_error.get_or_insert_with(|| {
                     crate::classify::filed_error_type(&event.data).unwrap_or_else(|| "error".into())
                 });
-                if let Some(on_error) = self.on_error.take() {
+                if let Some(on_error) = self.committed.on_error.take() {
                     on_error(event.data.clone(), waiting);
                 }
                 None
@@ -614,7 +656,8 @@ impl Publish {
                 // Read after `finish`, which counts an event the stream ended inside while it was being discarded.
                 (last, parser.skipped(), None)
             }
-            // Taken, so a copy up to `bound` is freed before the hook and the completion are awaited.
+            // Taken, so a copy up to `bound` is freed before the session memory's writes and the completion are
+            // awaited.
             BodyRead::Json { body, .. } => (
                 None,
                 (0, 0),
@@ -726,7 +769,7 @@ impl Publish {
             .first_content_at
             .map(|at| at - self.outcome.received_at);
         let usage = Some(std::mem::take(&mut self.usage)).filter(|usage| !usage.is_empty());
-        if let Some(renewal) = self.renewal.take() {
+        if let Some(renewal) = self.committed.renewal.take() {
             renewal.send(
                 (self.clock)(),
                 status,
@@ -736,7 +779,7 @@ impl Publish {
                 waiting,
             );
         }
-        let usage_sent = match self.affinity.take() {
+        let usage_sent = match self.committed.affinity.take() {
             Some(affinity) => affinity.send(
                 (self.clock)(),
                 usage.as_ref(),
@@ -774,18 +817,16 @@ impl Publish {
     }
 
     /// The id is handed off once, on first sight: `message_start` names it for a stream, the whole document for a
-    /// JSON answer, and neither arrives twice. `chunk` and `finish` await the hook once `phase_of` returns.
+    /// JSON answer, and neither arrives twice. `chunk` and `finish` await its write once `phase_of` returns.
     fn saw_message_id(&mut self, id: String) {
         self.message_id.get_or_insert(id);
     }
 
     /// Awaited from `chunk`, `prefix` and `finish` once `phase_of` has had its turn, so an id and a stream's stop from
-    /// each path fire their hooks the same way. A hook is taken, so it fires once.
+    /// each path reach the session memory the same way.
     async fn fire_pending_hook(&mut self) {
-        if let Some(id) = self.message_id.as_ref() {
-            if let Some(hook) = self.on_message_id.take() {
-                hook(id.clone()).await;
-            }
+        if let (Some(id), Some(memory)) = (&self.message_id, &mut self.committed.memory) {
+            memory.message_id(id).await;
         }
         if self.saw_stop && self.stream_error.is_none() {
             self.fire_whole().await;
@@ -793,8 +834,8 @@ impl Publish {
     }
 
     async fn fire_whole(&mut self) {
-        if let Some(hook) = self.on_whole.take() {
-            hook().await;
+        if let Some(memory) = &mut self.committed.memory {
+            memory.whole().await;
         }
     }
 }
