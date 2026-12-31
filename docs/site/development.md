@@ -232,9 +232,9 @@ exits with that status, so capturing and comparing are the same command. The sys
 a re-capture on a later day differs there, and `--check` prints a bounded diff of each changed body to tell that apart
 from a change in the request shape. `scripts/capture-count-tokens.sh` reproduces the count half beside it, in the same
 namespace and with the same dummy credentials: three runs, one per credential mode, past
-`scripts/capture/count_receiver.py`, which answers the first request with a canned tool call so the count the Read tool
-sends before a large file reaches the wire. It finishes by running
-`python3 -I scripts/build-fixtures.py --count <output-dir> --check`.
+`scripts/capture/http_raw.py`, which the script starts with the Read tool and its input, so the receiver answers the
+first request with a canned call of that tool and the count the tool sends before a large file reaches the wire. It
+finishes by running `python3 -I scripts/build-fixtures.py --count <output-dir> --check`.
 
 `scripts/capture-control.sh` records the control plane in the same namespace. The control hosts are ones the client
 dials by name, which `ANTHROPIC_BASE_URL` cannot redirect, so `scripts/capture/mkcerts.sh` writes a throwaway CA into
@@ -266,10 +266,10 @@ features in the same namespace, with the same throwaway CA and the dummy OAuth t
 variables of a feature setup with `CLAUDE_CODE_ARTIFACT=1` and the nonessential traffic left on, so the client opens the
 artifacts MCP session through its fetch path and, past an invented connector list the control receiver answers, a
 connector session toward `mcp-proxy.anthropic.com`. In the first run the model receiver,
-`scripts/capture/count_receiver.py`, answers the turn with a call of the Artifact tool that publishes an invented page,
-and the control receiver answers the publish and the page's read with invented bodies, so the client arms the page's
-watch and dials its socket, `GET /api/frame/sync` on `api.anthropic.com`. This run leaves the artifacts session
-unanswered, since a client whose session lists its tools takes them in place of the Artifact tool. In the second run
+`scripts/capture/http_raw.py`, answers the turn with a call of the Artifact tool that publishes an invented page, and
+the control receiver answers the publish and the page's read with invented bodies, so the client arms the page's watch
+and dials its socket, `GET /api/frame/sync` on `api.anthropic.com`. This run leaves the artifacts session unanswered,
+since a client whose session lists its tools takes them in place of the Artifact tool. In the second run
 the model receiver answers with a call of the session's `publish_files` on the same page, and the control receiver
 answers the session's `server/discover`, its `tools/list` with `authorize_upload` and `publish_files`, and the
 `tools/call` of `authorize_upload` with invented bodies in the form the server sends, so the client sends the page's

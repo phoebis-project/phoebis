@@ -10,8 +10,8 @@
 # credential in the environment, and gives the client lib.sh's dummy OAuth token. Two print-mode runs of the client
 # carry the variables of a feature setup: HTTPS_PROXY at scripts/capture/control_receiver.py on port 48444, which
 # presents the leaf scripts/capture/mkcerts.sh makes for the feature hosts, NODE_EXTRA_CA_CERTS at that run's CA, and
-# ANTHROPIC_BASE_URL at scripts/capture/count_receiver.py on port 48442, which answers the first model request with a
-# tool call that publishes an invented page, and each later one with its canned 400. CLAUDE_CODE_ARTIFACT=1 opens the
+# ANTHROPIC_BASE_URL at scripts/capture/http_raw.py on port 48442, which answers the first model request with a tool
+# call that publishes an invented page, and each later one with its canned 400. CLAUDE_CODE_ARTIFACT=1 opens the
 # artifacts MCP session in print mode, and CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which closes that session, stays
 # unset, so the session's POST /api/artifacts/mcp carries the fetch path's hello toward api.anthropic.com. The control
 # receiver answers the connector list with one invented connector, whose session then opens toward
@@ -106,7 +106,7 @@ feature_run() {
   mkdir -p "$STATE/home"
   # A print-mode run has no one to approve the call.
   CLI_ARGS=(--allowedTools "$tool")
-  start_receiver count_receiver.py "$HTTP_PORT" "$dir/inference" "$CLEAN_DURATION" "$PAGE" "$tool" "$input"
+  start_receiver http_raw.py "$HTTP_PORT" "$dir/inference" "$CLEAN_DURATION" "$tool" "$input"
   start_control_receiver "$dir/recording.json" "$CLEAN_DURATION" "$OUT/certs" "$FIXTURES/responses" \
     "$dir/hellos.json" "$@" || { echo "$SCRIPT_NAME: the control receiver did not start" >&2; exit 1; }
   ALLOW_NONESSENTIAL_TRAFFIC=1 runcli "$label" feature-hellos hi \

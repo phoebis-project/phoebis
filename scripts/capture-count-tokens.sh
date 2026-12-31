@@ -11,32 +11,27 @@
 #   1. oauth: OAuth token
 #   2. oauth-fp: OAuth token with the first-party override
 #   3. apikey: API key
-# then `python3 -I scripts/build-fixtures.py --count <output-dir> --check`, exiting with its status. The capture ends
-# non-zero where its receiver exits with a failure.
+# then `python3 -I scripts/build-fixtures.py --count <output-dir> --check`, exiting with its status. The capture stops
+# where a receiver exits within a second of its start, and ends non-zero where one exits with a failure.
 
 source "$(dirname "$0")/capture/lib.sh"
 
 SAMPLE="$ROOT/scripts/capture/count-sample.txt"
+READ_INPUT="{\"file_path\": \"$SAMPLE\"}"
 PROMPT="Read the file $SAMPLE with the Read tool and tell me its first line."
 CLI_ARGS=(--allowedTools Read)
 HTTP_BASE="http://127.0.0.1:$HTTP_PORT"
 
-start_count_receiver() { # $1=output
-  python3 "$CAPTURE_DIR/count_receiver.py" "$HTTP_PORT" "$1" "$SHORT_DURATION" "$SAMPLE" &
-  RECEIVER_PID=$!
-  sleep 1
-}
-
-start_count_receiver "$OUT/count_oauth"
+start_receiver http_raw.py "$HTTP_PORT" "$OUT/count_oauth" "$SHORT_DURATION" Read "$READ_INPUT"
 runcli oauth co "$PROMPT" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" CLAUDE_CODE_OAUTH_TOKEN="$DUMMY_OAUTH_TOKEN"
 stop_receiver
-start_count_receiver "$OUT/count_oauth_fp"
+start_receiver http_raw.py "$HTTP_PORT" "$OUT/count_oauth_fp" "$SHORT_DURATION" Read "$READ_INPUT"
 runcli oauth-first-party cof "$PROMPT" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" CLAUDE_CODE_OAUTH_TOKEN="$DUMMY_OAUTH_TOKEN" \
   _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1
 stop_receiver
-start_count_receiver "$OUT/count_apikey"
+start_receiver http_raw.py "$HTTP_PORT" "$OUT/count_apikey" "$SHORT_DURATION" Read "$READ_INPUT"
 runcli apikey ca "$PROMPT" \
   ANTHROPIC_BASE_URL="$HTTP_BASE" ANTHROPIC_API_KEY="$DUMMY_API_KEY"
 stop_receiver
