@@ -6,27 +6,28 @@ sidebar's order, each with its screenshot, what the view shows, what each contro
 mechanism behind a view lives on its own page, which each section links. Every data table alternates its row tone, and
 a row's hover or selection reads over it. A count of a thousand or more groups its digits, such as 1,204 requests.
 
-Every list view (Accounts, Analytics, Guardrails, Keys, Pools, Quota, Requests, the Routing log and Sessions) opens on
-one filter bar, which draws the slots the view has in one order: the range pills, the search, Add filter, the view's own
-controls with its primary action last, among them on a view with an order the Sort control, a button reading the key and
-its direction whose popover offers the view's keys and Ascending or Descending, the choice carried in the address, and
-at the right edge the split Refresh button and the count of what the view lists. The control starts on Name on Accounts,
-Analytics, Guardrails, Keys and Pools, on Default order on Quota, on Time newest first on Requests and the Routing log,
-and on Created on Sessions. When the window is too narrow for the bar's controls on one line, the trailing ones wrap
-onto a second row. Add filter opens a popover over the view's filters, and each filter in force stands as a chip on a
-line under the bar. The Refresh button's body reads the view again now, and its dropdown sets auto reload to Off, 5 s,
-10 s, 30 s or 1 min, 5 s when a view opens and off on Requests and the Routing log. Auto reload waits while the tab is
-hidden, while a drawer, a dialog or a menu is open and on an older page, with a muted mark and the cause in the
-dropdown's hover. A tick that arrives while the view's previous read is still in flight is skipped, and the first tick
-after it lands reads again. On Requests and the Routing log a tick also waits while the list for the view's filters is
-still loading, unless its last read failed. When a wait ends or the interval changes a full interval after the last
-answer, the view reads at once, unless a read is still in flight, which leaves the read to the next tick. A read with no
-answer after a minute fails as if the router never answered, and the next tick reads again. The filters, the search and
-the range live in the view's address, so a reload or a shared link keeps them, and the interval stays with the open
-page. An Accounts address that names no account opens the first account the router lists among the rows the list shows,
-or the router's first account where the filters hide every row. An address that names an id the router does not hold
-keeps its address: the list selects no row, and the detail's place reads "No account holds the id" with that id and "The
-ledger keeps its requests.", with the link "Open its requests" to the Requests view filtered to that id.
+Every list view (Accounts, Analytics, Guardrails, Keys, Meter, Pools, Quota, Requests, the Routing log and Sessions)
+opens on one filter bar, which draws the slots the view has in one order: the range pills, the search, Add filter, the
+view's own controls with its primary action last, among them on a view with an order the Sort control, a button reading
+the key and its direction whose popover offers the view's keys and Ascending or Descending, the choice carried in the
+address, and at the right edge the split Refresh button and the count of what the view lists. The control starts on Name
+on Accounts, Analytics, Guardrails, Keys and Pools, on Default order on Quota, on Time newest first on Requests and the
+Routing log, and on Created on Sessions. When the window is too narrow for the bar's controls on one line, the trailing
+ones wrap onto a second row. Add filter opens a popover over the view's filters, and each filter in force stands as a
+chip on a line under the bar. The Refresh button's body reads the view again now, and its dropdown sets auto reload to
+Off, 5 s, 10 s, 30 s or 1 min, 5 s when a view opens and off on Meter, Requests and the Routing log. Auto reload waits
+while the tab is hidden, while a drawer, a dialog or a menu is open and on an older page, with a muted mark and the
+cause in the dropdown's hover. A tick that arrives while the view's previous read is still in flight is skipped, and the
+first tick after it lands reads again. On Requests and the Routing log a tick also waits while the list for the view's
+filters is still loading, unless its last read failed. When a wait ends or the interval changes a full interval after
+the last answer, the view reads at once, unless a read is still in flight, which leaves the read to the next tick. A
+read with no answer after a minute fails as if the router never answered, and the next tick reads again. The filters,
+the search and the range live in the view's address, so a reload or a shared link keeps them, and the interval stays
+with the open page. An Accounts address that names no account opens the first account the router lists among the rows
+the list shows, or the router's first account where the filters hide every row. An address that names an id the router
+does not hold keeps its address: the list selects no row, and the detail's place reads "No account holds the id" with
+that id and "The ledger keeps its requests.", with the link "Open its requests" to the Requests view filtered to that
+id.
 
 ## The shell
 
@@ -2186,7 +2187,7 @@ the factor's return. The kinds and what each row records:
 | window cleared | A quota window read under its limit again after a reading at the limit, with the readings before and after and the reset unchanged. |
 | window dropped | A weekly quota window fell by more than 5 points under its unchanged reset, the trace a used limit reset or a plan change leaves, with the reading before, the reading after as the poll that wrote the event read it, the reset, and Plan changed where the account's plan or tier changed with the drop. |
 | window reset | A quota window reset, with the reading before it and Read from, the usage sample or the clock walk that announced it. |
-| window spent | A response head, the poll or the prediction read a quota window at its limit, once per reset cycle: a newer head or poll reading of the same cycle within two points of 1.0 after it neither clears nor repeats it, a head naming no reset, taken before the announced reset, is of the same cycle, and the cycle runs from the instant the wall was announced or, for a wall restored at a start, from the stored reading's instant. |
+| window spent | A response head, the poll or the prediction read a quota window at its limit, once per reset cycle. A newer head or poll reading of the same cycle within two points of 1.0 neither clears nor repeats a wall that a reading announced. For such a wall a head naming no reset, taken before the announced reset, is of the same cycle, and the cycle runs from the instant the wall was announced or, for a wall restored at a start, from the stored reading's instant. The first reading of the same cycle that lands under 1.0 clears a wall that the prediction announced. |
 
 Other views open the log on what they show: a Requests row and its drawer on the request a quarter hour either side, the
 Sessions row menu's "View in routing log" on the session's decisions an hour either side of its last activity, a pool
