@@ -10430,6 +10430,33 @@ fn a_paused_member_beside_a_rejection_still_reports_model_rejected() {
 }
 
 #[test]
+fn an_attempted_member_beside_a_rejection_is_no_model_rejection() {
+    let s = snapshot(Pool {
+        members: vec![("a", 0), ("b", 0)],
+        ..Pool::default()
+    });
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    st.record_cooldown(cooled(
+        "a",
+        "model:claude-sonnet-4-5",
+        1_000 + HOUR,
+        "model_rejection",
+        MODEL_REJECTED_REASON,
+    ));
+    let (result, _) = select(
+        &mut st,
+        &s,
+        &request(&s, None, "claude-sonnet-4-5", true, &["b"], 1_000),
+        &mut rng(),
+    );
+    assert_eq!(
+        result,
+        SelectResult::Exhausted(Exhaustion::Untimed),
+        "b failed this request without a word on the model"
+    );
+}
+
+#[test]
 fn a_non_portable_request_whose_pinned_member_is_cooling_for_a_rejection_reports_model_rejected() {
     let s = snapshot(Pool::default());
     let mut st = RoutingState::from_load(RoutingLoad::default());

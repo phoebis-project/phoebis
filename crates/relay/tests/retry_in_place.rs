@@ -658,6 +658,70 @@ async fn a_reset_wait_a_short_head_timeout_would_outlast_is_refused_and_the_sibl
 }
 
 #[tokio::test]
+async fn a_refused_reset_wait_of_a_pools_one_cooled_account_keeps_the_reset() {
+    let up = FakeUpstream::start(messages(json_200())).await;
+    let h = harness_with_limits(
+        &up,
+        &[oauth("a", A, 0)],
+        PoolSpec::default(),
+        phoebis_relay::Limits {
+            head_timeout: Duration::from_secs(20),
+            ..default_limits()
+        },
+    )
+    .await;
+    let first = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, MODEL, "s1"))
+        .await
+        .unwrap();
+    assert_eq!(outcome(&first).account_id, "a", "s1 pins to a");
+    drain(first).await;
+    // Another session's 429 reads a's 5-hour window spent with its reset 25 s out: inside the retry bound and past the
+    // head timeout.
+    up.push_credential_rule(A, "/v1/messages", json_429_spent(NOW / 1_000 + 25));
+    let spent = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, MODEL, "s2"))
+        .await
+        .unwrap();
+    assert_eq!(spent.status().as_u16(), 429);
+    let mut events = h.router.subscribe_events();
+    // Bounded on the wall clock: a wait for the reset would run on the harness's clock, which never reaches it.
+    let resp = tokio::time::timeout(
+        Duration::from_secs(5),
+        h.app.clone().oneshot(request_for(KEY, MODEL, "s1")),
+    )
+    .await
+    .expect("the request answers without waiting for the reset")
+    .unwrap();
+    let id = outcome(&resp).request_id;
+    let seen = router_events_until(&mut events, |event| {
+        matches!(event, RouterEvent::Decision { summary, record, .. } if record.request.request_id == id && summary.kind == "exhausted")
+    })
+    .await;
+    assert_eq!(
+        decision_facts_of(&seen, &id),
+        [(1, 1, "held"), (2, 1, "exhausted")],
+        "the hold for the reset is answered and its wait refused"
+    );
+    let header = |name: &str| resp.headers().get(name).map(|v| v.to_str().unwrap());
+    // The cooldown ends one second past the reset.
+    assert_eq!(
+        (
+            resp.status().as_u16(),
+            header("x-phoebis-error-code"),
+            header("retry-after"),
+            header("anthropic-ratelimit-unified-reset"),
+        ),
+        (429, Some("accounts_exhausted"), Some("26"), Some("1026"))
+    );
+    up.shutdown().await;
+}
+
+#[tokio::test]
 async fn a_reset_inside_a_short_head_timeout_is_waited_out_in_place_and_the_pin_renews_there() {
     let up = FakeUpstream::start(vec![]).await;
     // a's reset 10 s out, and the cooldown's one-second margin past it, lie inside the head timeout.

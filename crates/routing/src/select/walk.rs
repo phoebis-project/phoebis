@@ -1923,8 +1923,22 @@ impl<'a> Walk<'a, '_> {
                     .partition(|(id, _)| Some(id) == pinned_account.as_ref());
                 let weighed: Vec<&(String, Obstacle)> = pinned.into_iter().chain(others).collect();
                 let names = weighed.iter().map(|(id, o)| weighed_name(id, o)).collect();
-                let exhaustion =
+                let attempted = weighed.iter().any(|(_, o)| *o == Obstacle::Attempted);
+                let mut exhaustion =
                     exhaustion_of(weighed.into_iter().map(|(_, o)| o.clone()).collect());
+                // The slot that the request waited for frees on its own, so the end of a sibling's cooldown or of its
+                // line's window dates no answer. The relay sets `held_out` for a refused reset wait too, so the
+                // condition reads `Attempted` beside it: a cooled account reads its cooldown instead, and its reset
+                // stays the answer.
+                if request.held_out
+                    && attempted
+                    && matches!(
+                        exhaustion,
+                        Exhaustion::Timed { .. } | Exhaustion::Protected { .. }
+                    )
+                {
+                    exhaustion = Exhaustion::Untimed;
+                }
                 rec.step(
                     "exhausted",
                     "exhausted",

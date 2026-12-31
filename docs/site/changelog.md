@@ -102,6 +102,14 @@ the first release, 0.1.0.
 - The routing log's `reservation_expired` event ([Moves](routing.md#moves)) names the word `transport_error` for a
   request bound to its account whose upstream `429` comes in a content coding that the router cannot decode, where the
   releases up to 0.5.6 name `refused`. The client gets the `502` `upstream_undecodable`, as before.
+- A request whose wait for a slot ran out ([In-flight caps](routing.md#in-flight-caps)) gets `429 accounts_at_cap` with
+  a `Retry-After` of at most 19 seconds also where another account of the pool is cooled or stands at a line of the pool
+  ([The ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)). The releases up to 0.5.6
+  answer `429 accounts_exhausted` beside the cooled account and `429 accounts_protected` beside the one at the line,
+  each with a `Retry-After` to the end of that cooldown or window, which can lie days ahead. A request that tried an
+  account without a rejection of the model, while another account rejected it, gets `accounts_at_cap` too where it
+  waited for a slot alone. Those releases answer it `404 model_rejected`. In both cases a request that dialed an account
+  gets `503 accounts_unavailable`.
 
 ## 0.5.6
 

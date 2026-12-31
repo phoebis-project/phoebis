@@ -792,7 +792,8 @@ pub const RETRY_AFTER_WINDOW: &str = "retry_after";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Exhaustion {
-    /// No candidate is eligible, and every cooldown in the way is a rejection of the request's model.
+    /// No candidate is eligible, every cooldown in the way is a rejection of the request's model, and no account reads
+    /// `Obstacle::Attempted`.
     ModelRejected,
     Timed {
         deadline: i64,
@@ -8009,6 +8010,7 @@ fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
             };
         }
     }
+    let attempted = obstacles.contains(&Obstacle::Attempted);
     // Each end keeps the line it belongs to, so an earliest end that is a line's answers that line.
     let cooldowns: Vec<(i64, String, String, Option<Line>)> = obstacles
         .into_iter()
@@ -8054,7 +8056,8 @@ fn exhaustion_of(obstacles: Vec<Obstacle>) -> Exhaustion {
             deadline: *deadline,
             window: window.clone(),
         },
-        None if !cooldowns.is_empty() => Exhaustion::ModelRejected,
+        // An account that reads `Attempted` did not reject the model, so the rejections beside it are not the pool's.
+        None if !cooldowns.is_empty() && !attempted => Exhaustion::ModelRejected,
         None => Exhaustion::Untimed,
     }
 }
