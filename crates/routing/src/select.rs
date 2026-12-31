@@ -3688,8 +3688,11 @@ fn fit_read(
         // The projection is the account's alone, and the runway adds the pin's own burn to it.
         let account_burn = projection.banded.plus(&planned_burn);
         let rewrite = rewrite.get(window).copied().unwrap_or(0.0);
-        let burn = match pin_burn.get(window) {
-            Some(rate) => account_burn.plus(&Banded::of(*rate, &segments(pin_regime))),
+        let pin_banded = pin_burn
+            .get(window)
+            .map(|rate| Banded::of(*rate, &segments(pin_regime)));
+        let burn = match &pin_banded {
+            Some(banded) => account_burn.plus(banded),
             None => account_burn.clone(),
         };
         let limit = ceiling(pool, window);
@@ -3697,8 +3700,8 @@ fn fit_read(
         // A destination whose room rests on the moved pin's own burn estimate fills at its next under-read, and the
         // next round sheds the pin back, so a move's runway reads to a line the band holds under the ceiling. The
         // rewrite's test and a fresh placement read the ceiling.
-        let line = match (judge, pin_burn.get(window)) {
-            (Judge::Move, Some(rate)) => limit - SHED_FIT_BAND * rate * seconds(span),
+        let line = match (judge, &pin_banded) {
+            (Judge::Move, Some(banded)) => limit - SHED_FIT_BAND * banded.increase(),
             _ => limit,
         };
         read.projection

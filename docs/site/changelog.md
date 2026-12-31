@@ -123,6 +123,10 @@ the first release, 0.1.0.
   ([Selection](routing.md#selection)). The same holds for the landing of a failover. The account's row in the decision
   record reads `spent`, as that of a spent account with a priced tier does. The releases up to 0.5.6 read such an
   account as `fits`, so a session can land there ahead of an account with allowance.
+- The margin of a move, half the session's own burn over the time to the horizon ([Moves](routing.md#moves)), weighs
+  that burn by the band of each hour up to the horizon ([Plan meter](statistics.md#plan-meter)). The releases up to
+  0.5.6 take the rate of the instant for the whole time. Shortly before the peak band, a session outside the interactive
+  regime therefore needs more 5-hour room on an account to fit it, and near the end of the band it needs less.
 
 ## 0.5.6
 

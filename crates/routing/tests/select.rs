@@ -33532,9 +33532,9 @@ fn the_runway_on_a_crossing_span_reaches_the_room_earlier_than_one_rate_would() 
         members: vec![("a", 0), ("b", 1)],
         ..Pool::default()
     });
-    // 36 input tokens a second, 0.36 of the 5-hour window an hour, moved off a spent `a` onto `b`, whose span to its
+    // 18 input tokens a second, 0.18 of the 5-hour window an hour, moved off a spent `a` onto `b`, whose span to its
     // reset three hours out enters the band after half an hour.
-    let mut st = loaded(vec![gated_pin("s1", "a", 36.0)]);
+    let mut st = loaded(vec![gated_pin("s1", "a", 18.0)]);
     st.set_share(banded_pricer(T + 30 * MINUTE, T + 10 * HOUR));
     st.record_sample("a", refreshing(1.0, T + 9 * HOUR, T + 9 * HOUR, T - 500), 0);
     st.record_sample(
@@ -33550,9 +33550,10 @@ fn the_runway_on_a_crossing_span_reaches_the_room_earlier_than_one_rate_would() 
     );
     let fit = line(&d.record, "fit");
     let runway = number(fact_of(fit, "runway_ms", "b"));
-    let rate = 0.36 / 3_600.0;
-    // The move's line sits half the pin's 1.08 at the rate read at T over the three hours under the ceiling.
-    let room = 0.95 - 0.54 - 0.1 - number(fact_of(fit, "rewrite_five_hour", "b"));
+    let rate = 0.18 / 3_600.0;
+    // The pin takes 0.09 in the half hour before the band and 0.90 in the two and a half hours inside it, and the
+    // move's line sits half of that 0.99 under the ceiling.
+    let room = 0.95 - 0.495 - 0.1 - number(fact_of(fit, "rewrite_five_hour", "b"));
     let walk = 1_800.0 + (room - rate * 1_800.0) / (2.0 * rate);
     assert!(
         runway < room / rate * 1_000.0,
@@ -33562,6 +33563,40 @@ fn the_runway_on_a_crossing_span_reaches_the_room_earlier_than_one_rate_would() 
         (runway - walk * 1_000.0).abs() <= 1.0,
         "the half hour at the rate read at T and the rest at twice it: {runway} against {}",
         walk * 1_000.0
+    );
+}
+
+#[test]
+fn a_moves_margin_weighs_the_band_ahead_of_the_horizon() {
+    let s = tiered(gate_pool());
+    // s1 names no entrypoint, burns 0.18 of the 5-hour window an hour and holds no context, so its move off the spent
+    // a prices no rewrite. Each sibling resets an hour out and the band starts in ten minutes: s1 takes 0.03 up to it
+    // and 0.15 * 2 = 0.30 inside it, 0.33 in all, and the margin is half of that, 0.165. At the rate read at T the
+    // margin would be half of 0.18, 0.09.
+    let mut st = loaded(vec![PinRow {
+        last_input_tokens: 0,
+        ..burning("s1", "a", 18.0, true, T)
+    }]);
+    st.set_share(banded_pricer(T + 10 * MINUTE, T + 10 * HOUR));
+    st.record_sample("a", refreshing(1.0, T + 9 * HOUR, T + 9 * HOUR, T - 500), 0);
+    // Under the ceiling of 0.95 b has a room of 0.45, over 0.33 + 0.09 = 0.42 and under 0.33 + 0.165 = 0.495, and c
+    // has 0.50, over both.
+    st.record_sample("b", refreshing(0.50, T + HOUR, T + 72 * HOUR, T - 500), 0);
+    st.record_sample("c", refreshing(0.45, T + HOUR, T + 72 * HOUR, T - 500), 0);
+    let d = decide(
+        &mut st,
+        &s,
+        &request(&s, Some("s1"), "claude-sonnet-5", true, &[], T),
+        &mut rng(),
+    );
+    assert_eq!(
+        (candidate(&d.record, "b").fit, candidate(&d.record, "c").fit),
+        (Some("rewrite_only"), Some("fits"))
+    );
+    assert_eq!(
+        landed(d.result),
+        ("c".into(), Some(MigrateReason::Spent)),
+        "the move passes b, whose tier the pool prefers"
     );
 }
 
