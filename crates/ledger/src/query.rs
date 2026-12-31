@@ -5456,17 +5456,11 @@ fn series_edges(from: i64, to: i64, bucket_seconds: i64) -> Result<(i64, i64), L
     Ok((first, last))
 }
 
-/// The bucket edges a `SeriesFilter` reads over, past the guard every series reader shares.
+/// The bucket edges a `SeriesFilter` reads over, past the guard every series reader shares. A six-hour or daily
+/// bucket's first edge can lie before the hour that holds `from`, so a reader of the rollups binds that hour, and a
+/// reader that keeps its points on the bucket grid still sums no hour before the range's own.
 fn bucket_range(filter: &SeriesFilter) -> Result<(i64, i64), LedgerError> {
     series_edges(filter.from, filter.to, filter.bucket_seconds)
-}
-
-/// The rollup hours a `SeriesFilter` reads, from the hour that holds `from` up to the hour ceiling of `to`, in seconds,
-/// past the guard every series reader shares. A six-hour or daily bucket's first edge can lie before the first of these
-/// hours, so a reader that keeps its points on the bucket grid still sums no hour before the range's own.
-fn rollup_hours(filter: &SeriesFilter) -> Result<(i64, i64), LedgerError> {
-    let (_, last) = bucket_range(filter)?;
-    Ok((hour_of(filter.from), last))
 }
 
 /// The request bounds of a range in milliseconds: the start of the hour that holds `from`, and the hour ceiling of `to`
@@ -6020,14 +6014,13 @@ pub fn held_series(
 }
 
 /// The moves of the range by reason, then by destination fit (`ending`, `fits`, `least_bad`, `rewrite_only`, `spent`,
-/// `unknown`), from the rollups' `{reason}/{fit}` key, so a chart can split each reason by its own fits. A key without
-/// `/` reads fit `unknown`.
+/// `unknown`), from the rollups' `{reason}/{fit}` key, so a chart can split each reason by its own fits.
 pub fn moves_by_reason_and_fit(
     conn: &Connection,
     filter: &SeriesFilter,
 ) -> Result<BTreeMap<String, BTreeMap<String, u64>>, LedgerError> {
-    let (from_hour, to_hour) = rollup_hours(filter)?;
-    let mut args: Vec<rusqlite::types::Value> = vec![from_hour.into(), to_hour.into()];
+    let (_, last) = bucket_range(filter)?;
+    let mut args: Vec<rusqlite::types::Value> = vec![hour_of(filter.from).into(), last.into()];
     let mut clauses = vec!["hour >= ?1 AND hour < ?2 AND migrations_json != '{}'".to_string()];
     in_list("account_id", &filter.accounts, &mut args, &mut clauses);
     let mut stmt = conn.prepare(&format!(
@@ -6045,7 +6038,9 @@ pub fn moves_by_reason_and_fit(
     let mut out: BTreeMap<String, BTreeMap<String, u64>> = BTreeMap::new();
     for migrations in &rows {
         for (key, count) in migrations {
-            let (reason, fit) = key.split_once('/').unwrap_or((key, "unknown"));
+            let Some((reason, fit)) = key.split_once('/') else {
+                continue;
+            };
             *out.entry(reason.to_string())
                 .or_default()
                 .entry(fit.to_string())
