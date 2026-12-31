@@ -35,7 +35,7 @@ import { keyOptions, notLoadedReason, REQUESTS_DIMENSIONS } from '@/lib/filterBa
 import { effectiveInterval, ENDED_RANGE, FOLLOW_OVERRUN, pollQuery, readEnd, rowsRefreshTitle, shownWords, spanEnded } from '@/lib/follow';
 import { bytesDropped, fmtAbsolute, fmtCompact, fmtDatedTime, fmtInt, fmtMs, fmtRelative, fmtTime, fmtUsd, fmtWeek, forkLabel, modelTitle, plural, shortAgent, shortId, shortModel, tokensTotal } from '@/lib/format';
 import { guardrailLabel, guardrailOptions } from '@/lib/guardrails';
-import { useAsync, useHashSection, useNow, useQueryFilters, useRangeTakenAt, useWeekReading } from '@/lib/hooks';
+import { useAsync, useHashSection, useLoadedAt, useNow, useQueryFilters, useRangeTakenAt, useWeekReading } from '@/lib/hooks';
 import { TRANSFORMATION_KEYS, transformationLabel, transformationOrder } from '@/lib/inputTransformations';
 import { costCellOf, costHeaderTitle, type CostTable, type CostUnit, costUnitOf, FREE_SHARE_TITLE, FUNDING_WORD, heldWords, NO_SHARE_TITLE, orderedTokens, requestCostUnit, requestHintArgs, requestOrder, revisionsTitle } from '@/lib/requests';
 import { requestsWiden } from '@/lib/requestsLink';
@@ -295,8 +295,9 @@ export function RequestsPage() {
   // first page and a custom range read an end.
   const { atFirst, cursor, next, pagedTo, previous, reset: resetPaging } = usePaging(address);
   // The range ends where the list was loaded, so the first page and a custom range's cursor pages read against the
-  // window the list was loaded under, a preset's cursor page to the router's clock, and Refresh moves the end to now.
-  const [loadedAt, setLoadedAt] = useState(() => clock.now());
+  // window the list was loaded under, a preset's cursor page to the router's clock, and a filter change or Refresh
+  // moves the end to now.
+  const [loadedAt, markLoaded] = useLoadedAt(address);
   // Off on the logs until the reader picks an interval, and page state, so a link or a reload opens the log off.
   const [intervalMs, setIntervalMs] = useState(0);
   const { cause: holdCause, host } = useHoldHost();
@@ -342,7 +343,7 @@ export function RequestsPage() {
   const refresh = () => {
     resetPaging();
     setFollowed(null);
-    setLoadedAt(clock.now());
+    markLoaded();
     void settings.reload();
   };
   // The page size and the order are how the operator reads the log rather than what it narrows to, so Reset filters

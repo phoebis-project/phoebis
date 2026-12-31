@@ -532,6 +532,16 @@ export function useRangeTakenAt(range: RangeValue): number {
   return taken.at;
 }
 
+/**
+ * The instant a log's list was loaded, where a preset's range ends: the mount, the render that brings another address,
+ * since the new list pages from its own start, and each call of the function beside it, which Refresh makes.
+ */
+export function useLoadedAt(address: string): [number, () => void] {
+  const [loaded, setLoaded] = useState(() => ({ at: clock.now(), for: address }));
+  if (loaded.for !== address) setLoaded({ at: clock.now(), for: address });
+  return [loaded.at, () => setLoaded({ at: clock.now(), for: address })];
+}
+
 const attention = createAttentionPoll(() => api.getAttention());
 
 /**

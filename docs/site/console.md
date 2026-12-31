@@ -1110,10 +1110,11 @@ chosen week under Native, with the hover "Free on the plan: a client classifier 
 hint, `$0.00` over `equivalent` under All in dollars and Dollar equivalent with the same hover ahead of its zero figure,
 and a dash under Billed dollars, while on an overage or API-key account it reads its dollars as any billed request does.
 The table pages by "Rows" (10, 25, 50 or 100, 25 by default) with First, Previous and Next, holds the requests up to the
-moment you opened it so paging does not shift, and the split Refresh button's body brings it up to now. An empty table
-reads "No requests match" with "Widen the range or clear a filter." and "Reset filters", which clears the filters, the
-search and the range. A failed read of the list draws "Could not load the request log" with the error and Try again,
-which reads the list again, in place of the rows. What each figure means is on [Statistics](statistics.md).
+moment you opened it or last changed a filter, the order, the range, "Rows" or the search, so paging does not shift, and
+the split Refresh button's body brings it up to now. An empty table reads "No requests match" with "Widen the range or
+clear a filter." and "Reset filters", which clears the filters, the search and the range. A failed read of the list
+draws "Could not load the request log" with the error and Try again, which reads the list again, in place of the rows.
+What each figure means is on [Statistics](statistics.md).
 
 Auto reload is off when the view opens. The split Refresh button's dropdown sets it to Off, 5 s, 10 s, 30 s or 1 min,
 and the choice stays with the open page, out of its address. At each interval it reads the list again, a preset's range
@@ -1220,11 +1221,12 @@ the bar, and the split Refresh button. Both sections read the one range. The sec
 address, so a reload or a shared link keeps them, while the four filters stay with the open page, through a look at
 Model requests, and start empty on a reload. The table pages 50 calls at a time with First, Previous and Next, and a
 change of the range or of a filter returns to the first page. Under a preset each read runs up to now, from the start
-the range took when the page loaded or Refresh last ran, and a custom range reads its own window. Refresh, titled "Reads
-the list again now" under a preset, takes the range again for both sections. Auto reload is off when the page opens and
-keeps its interval through a look at Model requests. The dropdown offers the request list's intervals: each one reads
-the first page again, and it waits on an older page and while a menu or popover under the bar is open. While Feature
-calls shows, the request list reads nothing on its interval.
+the range took when the page loaded, when Refresh last ran or when the range or a filter of Model requests last changed,
+and a custom range reads its own window. Refresh, titled "Reads the list again now" under a preset, takes the range
+again for both sections. Auto reload is off when the page opens and keeps its interval through a look at Model requests.
+The dropdown offers the request list's intervals: each one reads the first page again, and it waits on an older page and
+while a menu or popover under the bar is open. While Feature calls shows, the request list reads nothing on its
+interval.
 
 An empty table with no filter reads "No feature calls in this range" with "A row appears once a key's pool selects an
 account for a feature and a client in a feature setup uses it." and the link "How the claude.ai features work", which

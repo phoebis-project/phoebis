@@ -21,7 +21,7 @@ import { tierOrder } from '@/lib/costs';
 import { chipText, notLoadedReason, ROUTING_LOG_DIMENSIONS } from '@/lib/filterBar';
 import { effectiveInterval, ENDED_RANGE, FOLLOW_OVERRUN, readEnd, rowsRefreshTitle, spanEnded } from '@/lib/follow';
 import { fmtAbsolute, fmtDatedTime, plural, upperFirst } from '@/lib/format';
-import { toggled, useAsync, useQueryFilters, useRangeTakenAt, useWeekReading } from '@/lib/hooks';
+import { toggled, useAsync, useLoadedAt, useQueryFilters, useRangeTakenAt, useWeekReading } from '@/lib/hooks';
 import { byOf, catalogModel, compareRows, DECISION_KIND_LABEL, DECISION_KIND_TONE, entityHref, EVENT_KIND_LABEL, eventTone, factsOf, identityOf, KIND_PRESETS, type LogLink, logHref, movedFrom, registryTarget, words } from '@/lib/routingLog';
 
 const PAGE_SIZE = 25;
@@ -70,8 +70,8 @@ export function RoutingLogPage() {
   const toggle = (id: string) => setOpened((o) => ({ for: pageKey, ids: toggled(o.for === pageKey ? o.ids : new Set(), id) }));
   const widen = (link: LogLink) => void navigate(logHref(link));
   // The last hour ends where the list was loaded, so a cursor page is read against the window its cursor came from.
-  // Refresh moves the end to now.
-  const [loadedAt, setLoadedAt] = useState(() => clock.now());
+  // A filter change or Refresh moves the end to now.
+  const [loadedAt, markLoaded] = useLoadedAt(address);
   // Off on the logs until the reader picks an interval, and page state, so a link or a reload opens the log off.
   const [intervalMs, setIntervalMs] = useState(0);
   const { cause: holdCause, host } = useHoldHost();
@@ -115,7 +115,7 @@ export function RoutingLogPage() {
   const refresh = () => {
     resetPaging();
     setFollowed(null);
-    setLoadedAt(clock.now());
+    markLoaded();
     void log.reload();
     void settings.reload();
   };

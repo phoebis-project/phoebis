@@ -194,7 +194,8 @@ the first release, 0.1.0.
   [Requests](console.md#requests) view, in its [Feature calls](console.md#feature-calls) section and on the
   [Routing log](console.md#routing-log). In the releases up to 0.5.6 the table keeps the rows that it read before a
   change of a filter, the order, the page or the range. In the Feature calls section a failed auto reload draws the
-  error too, until the next read answers.
+  error too, until the next read answers. Under a preset range the two logs end at the last change of a filter, the
+  order or the range, where those releases keep the end at the moment the view opened or Refresh last ran.
 
 ## 0.5.6
 

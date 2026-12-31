@@ -99,6 +99,18 @@ test('a filter change whose read fails draws the error and no row of the filter 
   assert.deepEqual([page.errorTitle(), page.read(SESSIONS)], ['Could not load the routing log', []]);
 });
 
+test('a list behind a filter change ends at the change', async () => {
+  const ends = [];
+  api.listRoutingLog = async (query) => {
+    ends.push(query.to);
+    return logPage([]);
+  };
+  const page = await mount('/routing-log');
+  act(() => clock.tick(600_000));
+  await page.to('/routing-log?accounts=primary');
+  assert.deepEqual(ends, ['2026-10-14T12:00:00.000Z', '2026-10-14T12:10:00.000Z']);
+});
+
 test('a filter changed away and back draws its new list', async () => {
   // The first list, the poll over it, the other account's list and the first account's new one, in the order read.
   const answers = [[FIRST], [SECOND, FIRST], [], [THIRD, SECOND, FIRST]];
