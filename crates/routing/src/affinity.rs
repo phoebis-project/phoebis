@@ -599,14 +599,6 @@ impl AffinityMap {
         rows
     }
 
-    pub fn len(&self) -> usize {
-        self.entries.values().map(HashMap::len).sum()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.entries.values().all(HashMap::is_empty)
-    }
-
     /// An existing entry with the same account, key and generation is refreshed in place and its key marked
     /// dirty, and any other case (new, or held by another key) replaces it and yields a row. `warmth` is the TTL and
     /// the prefix size the response confirmed: without it a refreshed entry on the report's lane keeps its warm
@@ -845,7 +837,7 @@ mod tests {
         let mut map = AffinityMap::default();
         let rows = map.record(&report("k", "a", 1_000));
         assert_eq!(rows.len(), 2, "the two message boundaries");
-        assert_eq!(map.len(), 2);
+        assert_eq!(map.entries["m"].len(), 2);
         let mut second = report("k", "a", 2_000);
         second.message_boundaries =
             Arc::from(["b1".to_string(), "b2".to_string(), "b3".to_string()]);
@@ -1169,7 +1161,7 @@ mod tests {
             2,
             "the stranded entries still age out on their own ttl"
         );
-        assert!(map.is_empty());
+        assert!(map.entries.is_empty());
     }
 
     #[test]
@@ -1184,7 +1176,7 @@ mod tests {
             rows.is_empty(),
             "a report with no boundary names no entry, so nothing is recorded under its root"
         );
-        assert!(map.is_empty());
+        assert!(map.entries.is_empty());
     }
 
     #[test]
