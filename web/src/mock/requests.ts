@@ -3450,11 +3450,12 @@ export const membersAt = (pool: PoolSeed, at: number) => [
 
 /**
  * The router's answer when no member is left, read off the members' obstacles in the engine's precedence: the fast
- * lane's soonest reset, the usage credits where every obstacle is theirs, the soonest dated cooldown, budget or line,
- * the last answered as `protected` with the line's word, a model refusal alone, or nothing dated. A line's obstacle is
- * the one that a refusing line gives an account it holds out, named by the line's word and dated by its window's reset.
+ * lane's soonest reset, the usage credits where every obstacle is theirs, nothing dated behind a wait for a slot that
+ * ran out (`heldOut`), the soonest dated cooldown, budget or line, the last answered as `protected` with the line's
+ * word, a model refusal alone, or nothing dated. A line's obstacle is the one that a refusing line gives an account it
+ * holds out, named by the line's word and dated by its window's reset.
  */
-export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacle'>[]): Omit<Exhaustion, 'status'> {
+export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacle'>[], heldOut: boolean): Omit<Exhaustion, 'status'> {
   const answer = (kind: string, o: Partial<Omit<Exhaustion, 'status'>> = {}) => ({ deadline: null, kind, obstacle: null, reason: null, window: null, ...o });
   const obstacles = candidates.flatMap((c) => (c.obstacle ? [c.obstacle] : []));
   const untilOf = (until: string | null) => (until === null ? Number.POSITIVE_INFINITY : Date.parse(until));
@@ -3462,6 +3463,9 @@ export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacl
   if (fastLane.length) return answer('fast_lane', { deadline: iso(Math.min(...fastLane)) });
   const credits = obstacles.flatMap((o) => (o.name === 'credits' ? [o.reason] : o.name === 'budget' || isLineWord(o.name) ? [null] : o.name === 'cooldown' ? [o.reason === 'fast_credits' ? o.window : null] : []));
   if (credits.length && credits.every((x) => x !== null)) return answer('fast_credits', { reason: credits[0] });
+  const attempted = obstacles.some((o) => o.name === 'attempted');
+  // The slot that the request waited for frees on its own, so no sibling's cooldown or line dates the answer.
+  if (heldOut && attempted) return answer('untimed');
   const dated = obstacles.flatMap((o): { line: string | null; reason: string | null; until: number; window: string | null }[] =>
     o.name === 'budget'
       ? [{ line: null, reason: 'budget', until: untilOf(o.until), window: 'overage' }]
@@ -3474,7 +3478,8 @@ export function exhaustionOf(candidates: readonly Pick<RecordCandidate, 'obstacl
   const timed = dated.filter((d) => d.reason !== 'model_rejected').sort((x, y) => x.until - y.until)[0];
   if (timed?.line) return answer('protected', { deadline: iso(timed.until), obstacle: timed.line, window: timed.window });
   if (timed) return answer('timed', { deadline: iso(timed.until), window: timed.window });
-  return answer(dated.length ? 'model_rejected' : 'untimed');
+  // An attempted member did not reject the model, so the rejections beside it are not the pool's.
+  return answer(dated.length && !attempted ? 'model_rejected' : 'untimed');
 }
 
 /** Whether a request waited out its pool's bound with no attempt. Each hand-written row that names a hold carries an
@@ -3508,7 +3513,9 @@ function answerExhausted() {
     const pool = poolById.get(r.poolId ?? '')!;
     const at = requestEnd(r);
     const fast = r.shape.requestedSpeed === 'fast';
-    const { kind } = exhaustionOf(membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, []) })));
+    // With no member left, the request tried or waited on each one that nothing else holds out.
+    const members = membersAt(pool, at).map(({ account }) => ({ obstacle: obstacleOf(account, pool, at, r.canonicalModel, fast, [account.id]) }));
+    const { kind } = exhaustionOf(members, ranOutBeforeAttempts(r) || ranOutAfterAttempts(r));
     const answer = EXHAUSTION_ANSWERS[kind];
     if (r.attempts.length > 0) Object.assign(r, answer);
     else if (kind === 'untimed') Object.assign(r, CAP_ANSWER);

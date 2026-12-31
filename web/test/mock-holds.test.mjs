@@ -19,13 +19,13 @@ const storyAt = async (at) => {
 // In UTC, the first minute draws a turn whose attempt's trace already held; the second draws no failed turn with one
 // attempt, so a turn that failed over takes the story. Behind its dialed legs the relay answers the turn by the kind of
 // exhaustion that its pool's members name where the hold ran out (`exhaustion_code` and `exhaustion_class` in
-// crates/relay/src/exhaustion.rs, `exhaustion_status` in crates/routing/src/select.rs): untimed at the first minute and
-// timed at the second. The relay sets a request's hold deadline at its first hold (`hold_deadline` in
-// crates/relay/src/messages/attempts.rs), 60 s on in both pools. The first turn's hold of 990 ms started at its
-// arrival, 07:27:40.502, and its attempt ended at 07:27:42.037, so its last wait runs 58,465 ms to the deadline. The
-// second turn held nothing ahead of its attempts, so its last wait runs the whole bound from its last attempt's end,
-// 23:36:58.061. Each column after the answer: the row's id, its duration, its hold, and its exhausted record's instant
-// with the ms of its last hold.
+// crates/relay/src/exhaustion.rs, `exhaustion_status` in crates/routing/src/select.rs): untimed at both minutes, since
+// the slot frees on its own, although primary is cooled behind its 429 at the second. The relay sets a request's hold
+// deadline at its first hold (`hold_deadline` in crates/relay/src/messages/attempts.rs), 60 s on in both pools. The
+// first turn's hold of 990 ms started at its arrival, 07:27:40.502, and its attempt ended at 07:27:42.037, so its last
+// wait runs 58,465 ms to the deadline. The second turn held nothing ahead of its attempts, so its last wait runs the
+// whole bound from its last attempt's end, 23:36:58.061. Each column after the answer: the row's id, its duration, its
+// hold, and its exhausted record's instant with the ms of its last hold.
 const CLOCKS = [
   [
     '2026-09-18T06:30:00Z',
@@ -39,7 +39,7 @@ const CLOCKS = [
   [
     '2026-09-16T19:30:00Z',
     'a failover',
-    ['accounts_exhausted', 429, 'exhausted'],
+    ['accounts_unavailable', 503, 'exhausted'],
     'req_3912c294-7a2',
     61_299,
     { cohort: null, heldMs: 60_000, waitedOn: ['overflow'], waits: [{ heldMs: 60_000, reason: 'cap' }] },

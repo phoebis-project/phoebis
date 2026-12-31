@@ -1922,15 +1922,15 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
   });
 
   // Neither suite instant draws a run-out beside a member that refused the model or beside members whose credits the
-  // fast lane could not draw, so each of the two is read at a load of its own. A refused model alone answers 404, so at
-  // its load the status that the case on the held records reads covers the exhaustion.
+  // fast lane could not draw, so each of the two is read at a load of its own. At the refused model's load the case on
+  // the held records covers the exhaustion by its status 503, since a pool that refused the model answers 404.
   const exhaustionStories = [[at, story], ...(at === '2026-09-16T14:30:00Z' ? [['2026-09-24T21:30:00Z', creditsDay]] : [])];
   const runOutStories = [...exhaustionStories, ...(at === '2026-09-16T14:30:00Z' ? [['2026-09-28T23:30:00Z', (loading = loading.then(() => storyAt('2026-09-28T23:30:00Z')))]] : [])];
   const readExhaustions = async (when, s) => {
     const NAMED = {
       '2026-09-16T14:30:00Z': { 'req_088d831e-907': 'untimed', 'req_94711878-69e': 'untimed' },
       '2026-09-24T21:30:00Z': { 'req_458d2232-379': 'untimed', 'req_9fdbf121-47f': 'fast_credits' },
-      '2026-10-11T04:40:00Z': { 'req_66ec63d0-295': 'untimed', 'req_705342aa-3c6': 'timed' },
+      '2026-10-11T04:40:00Z': { 'req_66ec63d0-295': 'untimed', 'req_705342aa-3c6': 'untimed' },
     }[when];
     const runOuts = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'exhausted' && r.request.holds.at(-1)?.ranOut);
     assert.deepEqual(runOuts.map((r) => r.requestId).sort(), Object.keys(NAMED), "the story's run-outs");
@@ -1938,11 +1938,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
       const id = `${r.requestId}/${r.seq}`;
       const named = r.candidates.map((c) => `${c.accountId} ${c.obstacle?.name}`).join(', ');
       assert.equal(r.outcome.exhaustion?.kind, NAMED[r.requestId], `${id}: ${named}`);
-      // An obstacle a wait or a refusal names keeps the answer from reading untimed, and with every member tried or
-      // off by the operator nothing else is left to name.
-      const blocked = r.candidates.some((c) => !['attempted', 'operator', 'subscription_ended'].includes(c.obstacle?.name));
-      if (blocked) assert.notEqual(r.outcome.exhaustion?.kind, 'untimed', `${id}: ${named}`);
-      else assert.equal(r.outcome.exhaustion?.kind, 'untimed', `${id}: ${named}`);
+      // The slot that the request waited for frees on its own, so a sibling's cooldown dates no answer. Blocked credits
+      // name theirs ahead of that rule (`exhaustion_of` in crates/routing/src/select.rs).
+      const credits = r.candidates.some((c) => c.obstacle?.name === 'credits');
+      assert.equal(r.outcome.exhaustion?.kind, credits ? 'fast_credits' : 'untimed', `${id}: ${named}`);
     }
     // With no leg dialed the relay answers an untimed exhaustion as the cap and each other kind by its own code and
     // status, with the outcome at attempt 0, where the fast credits read rejected (`FailureClass::outcome` in
@@ -1992,9 +1991,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
     // req_088d831e-907, so each is passed over after overflow, which fits alone in tier 2/1/0. Nightly's score of
     // 0.00861 tops secondary's 0.00329 in tier 0/0/0, so it goes first of the two. The row reads the hold that ran out,
     // the exhaustion's own fact and the status the request was answered with, as `answer_fact` in
-    // crates/routing/src/select.rs writes it: a model no member serves 404, an untimed exhaustion behind a dialed leg
-    // 503, the cap 429 with no leg dialed, a timed one 429 with its retry at the first cooldown's end, primary's 69 s
-    // behind its 429 of 07:41:58.039, and the fast credits' 429 where the members' credits are blocked.
+    // crates/routing/src/select.rs writes it: an untimed exhaustion behind a dialed leg 503, also beside secondary's
+    // refusal of the model in req_0028f00a-3c0 and primary's cooldown in req_705342aa-3c6, the cap 429 with no leg
+    // dialed, and the fast credits' 429 where the members' credits are blocked.
     const held = ['held', 60_000, 'ms'];
     const none = ['retry', 'none', 'text'];
     const RUN_OUTS = {
@@ -2007,11 +2006,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
         'req_9fdbf121-47f': { facts: [held, ['cause', 'extra_usage_disabled', 'text'], ['answer', 429, null]], held: ['primary', 'overflow'] },
       },
       '2026-09-28T23:30:00Z': {
-        'req_0028f00a-3c0': { facts: [held, none, ['answer', 404, null]], held: ['primary', 'overflow'] },
+        'req_0028f00a-3c0': { facts: [held, none, ['answer', 503, null]], held: ['primary', 'overflow'] },
       },
       '2026-10-11T04:40:00Z': {
         'req_66ec63d0-295': { facts: [held, none, ['answer', 429, null]], held: ['primary', 'overflow', 'nightly', 'secondary'] },
-        'req_705342aa-3c6': { facts: [held, ['retry', Date.parse('2026-10-10T07:43:07.039Z'), 'time'], ['answer', 429, null]], held: ['nightly', 'overflow', 'secondary'] },
+        'req_705342aa-3c6': { facts: [held, none, ['answer', 503, null]], held: ['nightly', 'overflow', 'secondary'] },
       },
     }[when];
     const runOuts = s.requests.filter(ranOutRow);
@@ -2587,8 +2586,8 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
           assert.equal(r.walk.find((w) => w.step === 'eligible')?.verdict, 'none', walk);
           assert.ok(r.candidates.every((c) => c.obstacle !== null), `${id}: a member left eligible`);
           for (const h of r.request.holds) assert.equal(r.candidates.find((c) => c.accountId === h.accountId)?.obstacle?.name, 'attempted', `${id}: ${h.accountId}`);
-          // The exhaustion is named after the members' obstacles, so only a set of attempted members reads untimed.
-          assert.ok(r.candidates.every((c) => c.obstacle.name === 'attempted') || r.outcome.exhaustion.kind !== 'untimed', `${id}: ${r.candidates.map((c) => `${c.accountId} ${c.obstacle.name}`).join(', ')}`);
+          // The slot frees on its own, so neither a cooldown nor a refusal of the model beside it names the exhaustion.
+          assert.ok(['fast_credits', 'fast_lane', 'untimed'].includes(r.outcome.exhaustion.kind), `${id}: ${r.candidates.map((c) => `${c.accountId} ${c.obstacle.name}`).join(', ')}`);
         }
       } else {
         // A rung places the request itself, and the strategy picks only where no rung matched.

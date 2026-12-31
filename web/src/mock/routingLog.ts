@@ -2034,7 +2034,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
   }
   // A member that a refusing line dropped carries the line's one obstacle, dated by the reset of the line's window.
   const held = candidates.map((c) => ({ obstacle: c.obstacle ?? (isLineWord(c.partition) && c.closed !== null ? { name: c.partition, reason: null, scope: null, until: c.closed.until, window: c.closed.window } : null) }));
-  const named = spec.kind === 'exhausted' ? (spec.exhaustion ?? exhaustionOf(held)) : null;
+  const named = spec.kind === 'exhausted' ? (spec.exhaustion ?? exhaustionOf(held, ranOutHold(spec) !== undefined)) : null;
   const exhaustion = named && { ...named, status: exhaustionStatus(spec, named) };
   if (exhaustion && walksPlacement(spec)) {
     const facts = [fact('kind', exhaustion.kind), fact('deadline', exhaustion.deadline === null ? null : Date.parse(exhaustion.deadline), 'time'), fact('window', exhaustion.window)];
