@@ -6272,7 +6272,8 @@ struct SessionAttempt {
 /// statement the read runs. A request is admitted within an hour of any attempt's start, so the request's own index
 /// carries the range. The named keys and pools price their own requests' attempts alone, as `session_scope` binds them.
 /// The index is named: under statistics a named key that holds most requests draws the planner to `requests_key`,
-/// which reads that key's whole range for the rows of twenty sessions.
+/// which reads that key's whole range for the rows of twenty sessions. `sessions` names at least one, since an empty
+/// list adds no clause.
 fn session_attempts_statement(
     from: i64,
     to: i64,
@@ -6280,24 +6281,19 @@ fn session_attempts_statement(
     keys: &[KeySelector],
     pools: &[String],
 ) -> (String, Vec<rusqlite::types::Value>) {
-    let placeholders = sessions.iter().map(|_| "?").collect::<Vec<_>>().join(",");
-    let mut bind: Vec<rusqlite::types::Value> = sessions
-        .iter()
-        .map(|s| rusqlite::types::Value::Text(s.clone()))
-        .collect();
-    bind.push(rusqlite::types::Value::Integer(from));
-    bind.push(rusqlite::types::Value::Integer(to));
-    bind.push(rusqlite::types::Value::Integer(from - HOUR_MS));
-    bind.push(rusqlite::types::Value::Integer(to));
-    // The scope's numbered marks follow every bare one, which SQLite numbers in the order they appear.
+    let mut bind = vec![
+        rusqlite::types::Value::Integer(from),
+        rusqlite::types::Value::Integer(to),
+    ];
     let mut clauses = Vec::new();
+    in_list("r.session_id", sessions, &mut bind, &mut clauses);
     session_scope(keys, pools, &mut bind, &mut clauses);
-    let scoped: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
+    let named: String = clauses.iter().map(|c| format!(" AND {c}")).collect();
     let sql = format!(
         "SELECT r.session_id, a.account_id, a.started_at, a.request_id, a.attempt, {PRICED_ATTEMPT_COLUMNS} \
          FROM attempts a JOIN requests r INDEXED BY requests_session ON r.id = a.request_id \
-         WHERE r.session_id IN ({placeholders}) AND a.started_at >= ? AND a.started_at < ? \
-         AND r.received_at >= ? AND r.received_at < ?{scoped}"
+         WHERE a.started_at >= ?1 AND a.started_at < ?2 \
+         AND r.received_at >= ?1 - {HOUR_MS} AND r.received_at < ?2{named}"
     );
     (sql, bind)
 }
@@ -6310,9 +6306,6 @@ fn read_session_attempts(
     keys: &[KeySelector],
     pools: &[String],
 ) -> Result<Vec<SessionAttempt>, LedgerError> {
-    if sessions.is_empty() {
-        return Ok(Vec::new());
-    }
     let (sql, bind) = session_attempts_statement(from, to, sessions, keys, pools);
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt
