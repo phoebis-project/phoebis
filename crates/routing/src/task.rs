@@ -680,9 +680,6 @@ impl RouterEvent {
 
 #[derive(Clone, Debug)]
 pub struct RouterConfig {
-    /// The meter's peak band at a renewal's instant: a pin's banded copy folds its tokens times it, the plain
-    /// copy does not.
-    pub band: BandWeight,
     /// Dates an overage whose evidence names no reset in a projections answer, in the pins' standing and in the probe
     /// holds, as a selection's request carries its own copy: the configuration's `routing.cooldown_fallback_seconds`.
     pub cooldown_fallback: Duration,
@@ -708,7 +705,6 @@ pub struct RouterConfig {
 impl Default for RouterConfig {
     fn default() -> Self {
         RouterConfig {
-            band: BandWeight::default(),
             cooldown_fallback: Duration::from_secs(60),
             funding_retry: Duration::from_secs(300),
             hold_first_purge: false,
@@ -842,39 +838,6 @@ impl BurnRates {
     /// alone.
     pub fn price_listed_pin(&self, pin: &PinRow) -> Option<f64> {
         self.price_usd(pin, RateTable::price_listed_burn)
-    }
-}
-
-/// The weight the meter puts on a charge landing on a window at an instant, read under the regime of the request's
-/// entrypoint (the base one for `None`), since each regime carries its own band factor. The ledger's peak band decides
-/// it, and this crate cannot name the ledger's table, so the band arrives as a function. The default weighs every
-/// instant 1.
-#[derive(Clone)]
-pub struct BandWeight(Arc<Weigh>);
-
-type Weigh = dyn Fn(&str, Option<&str>, i64) -> f64 + Send + Sync;
-
-impl BandWeight {
-    pub fn new(
-        weigh: impl Fn(&str, Option<&str>, i64) -> f64 + Send + Sync + 'static,
-    ) -> BandWeight {
-        BandWeight(Arc::new(weigh))
-    }
-
-    pub fn at(&self, window: &str, entrypoint: Option<&str>, at: i64) -> f64 {
-        (self.0)(window, entrypoint, at)
-    }
-}
-
-impl Default for BandWeight {
-    fn default() -> BandWeight {
-        BandWeight::new(|_, _, _| 1.0)
-    }
-}
-
-impl std::fmt::Debug for BandWeight {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("BandWeight")
     }
 }
 
@@ -5402,12 +5365,16 @@ impl Task {
                                 // The meter charges a request inside the peak band more, by its own regime's
                                 // factor, so the banded copy weighs it by the band of the row's regime at the
                                 // renewal, the row's entrypoint as the renewal leaves it. Dollars cost the same at
-                                // every hour.
-                                let band = self.config.band.at(
+                                // every hour. The span is empty, since the band is then read by the local hour of
+                                // `now`, as the meter reads it. A span of any length is cut at the band's edges, which
+                                // differ from that hour where a zone repeats a part of one.
+                                let band = self.config.share.band_segments(
                                     FIVE_HOUR,
                                     renewed.entrypoint.as_deref(),
                                     now,
-                                );
+                                    now,
+                                )[0]
+                                .weight;
                                 // A fast answer is usage credits: its tokens land in the row's fast copy, priced
                                 // later through the fast table (`BurnRates::fast`). A standard answer folds into the
                                 // plain and banded copies, the banded one weighed by the band. Every copy an answer

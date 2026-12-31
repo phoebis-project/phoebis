@@ -7,7 +7,7 @@ use fake_upstream::{stays_for, wait_for, wait_for_async};
 use phoebis_oauth::{Clock, ExtraUsage, UsageSnapshot, UsageWindow};
 use phoebis_routing::{
     credits_from_usage, decide, lane_key, resolve, sample_from_usage, shed_dwell_ms, spawn,
-    AffinityChain, AffinityReport, AffinityRow, BandWeight, BurnRates, BurnUnit, ClientClass,
+    AffinityChain, AffinityReport, AffinityRow, BandSegment, BurnRates, BurnUnit, ClientClass,
     ConversationLookup, CreditsState, DecisionRecord, DecisionSummary, Exhaustion, Generations,
     HoldFacts, HoldReason, Holder, Judged, JudgedCharge, KeyRefusal, LongContextRates, MemberSpend,
     MoveCause, PinRef, PinUsage, Portability, PredecessorQuery, Presented, RateTable, Rates,
@@ -10937,19 +10937,20 @@ async fn the_burn_lands_in_the_store_with_the_input_size_and_the_ttl() {
 async fn a_renewal_inside_the_band_folds_a_heavier_banded_copy_and_the_same_plain_rates() {
     // Monday 2026-09-21 at 14:00 and at 20:00 UTC.
     let (inside, outside) = (1_789_999_200_000_i64, 1_790_020_800_000_i64);
-    let band = BandWeight::new(|window: &str, _, at: i64| {
-        let hour = at.rem_euclid(86_400_000) / 3_600_000;
-        if window == FIVE_HOUR && (12..18).contains(&hour) {
+    let share = SharePricer::default().with_band_segments(|window, _, from, to| {
+        let hour = from.rem_euclid(86_400_000) / 3_600_000;
+        let weight = if window == FIVE_HOUR && (12..18).contains(&hour) {
             1.45
         } else {
             1.0
-        }
+        };
+        vec![BandSegment { from, to, weight }]
     });
     let store = seeded(&["a"]);
     let now = Arc::new(AtomicI64::new(1_000));
     let config = RouterConfig {
-        band,
         rates: quarter_dollar_rates(),
+        share,
         ..RouterConfig::default()
     };
     let handle = spawn(store, clock(&now), config).unwrap();
@@ -10993,19 +10994,14 @@ async fn a_renewal_inside_the_band_folds_a_heavier_banded_copy_and_the_same_plai
 
 #[tokio::test]
 async fn a_renewal_weighs_its_banded_copy_by_the_band_of_the_entrypoint_its_own_request_named() {
-    let band = BandWeight::new(
-        |_, entrypoint: Option<&str>, _| {
-            if entrypoint == Some("desk") {
-                1.5
-            } else {
-                1.0
-            }
-        },
-    );
+    let share = SharePricer::default().with_band_segments(|_, entrypoint, from, to| {
+        let weight = if entrypoint == Some("desk") { 1.5 } else { 1.0 };
+        vec![BandSegment { from, to, weight }]
+    });
     let store = averaged(seeded(&["a"]));
     let now = Arc::new(AtomicI64::new(1_000));
     let config = RouterConfig {
-        band,
+        share,
         ..RouterConfig::default()
     };
     let handle = spawn(store, clock(&now), config).unwrap();

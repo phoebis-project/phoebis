@@ -648,8 +648,9 @@ impl SharePricer {
     }
 
     /// `band_segments(window, entrypoint, from, to)`: the span cut at the band's edges for the window under the
-    /// regime the entrypoint names. One segment at weight 1 until this is set, so a task spawned without the tables
-    /// projects at one rate.
+    /// regime the entrypoint names, and for an empty span one segment at the band's weight at that instant. One segment
+    /// at weight 1 until this is set, so a task spawned without the tables projects at one rate and folds a renewal's
+    /// banded copy unweighed.
     pub fn with_band_segments(
         self,
         segments: impl Fn(&str, Option<&str>, i64, i64) -> Vec<BandSegment> + Send + Sync + 'static,

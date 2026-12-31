@@ -880,7 +880,6 @@ fn router_config(
     routing: &RoutingConfig,
     now: i64,
 ) -> phoebis_routing::RouterConfig {
-    let band = tables.clone();
     let measured = tables.clone();
     let rate_tables = tables.clone();
     let equivalent_tables = tables.clone();
@@ -888,9 +887,6 @@ fn router_config(
     let segment_tables = tables.clone();
     let regime_tables = tables.clone();
     phoebis_routing::RouterConfig {
-        band: phoebis_routing::BandWeight::new(move |window, entrypoint, at| {
-            band.band_factor(window, entrypoint, at)
-        }),
         rates: tables.burn_rates(prices.in_force(now), now),
         share: phoebis_routing::SharePricer::new(
             move |window, entrypoint, tier, model, usage, at| {
@@ -1233,6 +1229,18 @@ mod tests {
     /// Monday 2026-09-21 at 14:00 UTC: the start the tests build the router's tables at.
     const START: i64 = 1_789_999_200_000;
 
+    /// The weight of the 5-hour window's band at `at`, as a renewal reads it.
+    fn band_weight(
+        config: &phoebis_routing::RouterConfig,
+        entrypoint: Option<&str>,
+        at: i64,
+    ) -> f64 {
+        config
+            .share
+            .band_segments(phoebis_routing::FIVE_HOUR, entrypoint, at, at)[0]
+            .weight
+    }
+
     #[test]
     fn the_router_config_prices_a_windows_share_through_the_shipped_plan_tables() {
         let tables = phoebis_ledger::PlanTables::shipped();
@@ -1499,12 +1507,12 @@ mod tests {
             "every entrypoint the regime lists reads its table"
         );
         assert_eq!(
-            config.band.at(five_hour, Some("desk"), in_band),
+            band_weight(&config, Some("desk"), in_band),
             1.0,
             "the regime carries no band"
         );
         assert_eq!(
-            config.band.at(five_hour, None, in_band),
+            band_weight(&config, None, in_band),
             2.0,
             "the base band halves the base capacity"
         );
@@ -1750,18 +1758,13 @@ mod tests {
                 < 1e-12,
             "the fast table prices a usage as the price table estimates a fast answer"
         );
-        let banded = config.band.at(phoebis_routing::FIVE_HOUR, None, in_band);
+        let banded = band_weight(&config, None, in_band);
         assert_eq!(
             banded,
-            tables.band_factor(phoebis_routing::FIVE_HOUR, None, in_band),
+            tables.band_segments(phoebis_routing::FIVE_HOUR, None, in_band, in_band)[0].weight,
             "the router weighs the band as the model it loaded does"
         );
-        assert_eq!(
-            config
-                .band
-                .at(phoebis_routing::FIVE_HOUR, None, out_of_band),
-            1.0
-        );
+        assert_eq!(band_weight(&config, None, out_of_band), 1.0);
         assert!(
             banded > 1.0,
             "a charge inside the band weighs more than one outside it: {banded}"
