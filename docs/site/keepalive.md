@@ -361,8 +361,8 @@ The console's words for the causes are in the labels table under [In the console
 
 Each state reads these causes:
 
-- `retained`: `awaiting_cache_evidence`, `awaiting_selection`, `lease_expired`, `probing`, `request_canceled`,
-  `request_failed`, `scheduled`.
+- `retained`: `awaiting_cache_evidence`, `awaiting_selection`, `probing`, `request_canceled`, `request_failed`,
+  `scheduled`.
 - `held`: `affinity_too_short`, `budget`, `cooled`, `credits`, `horizon`, `ineligible_credential`, `keepalive_off`,
   `ledger_behind`, `no_probe_cache_evidence`, `overage`, `paused`, `pin_moved`, `pool_disabled`, `probe_pool_exhausted`,
   `probe_quota_exhausted`, `probe_transport_error`, `reauth`, `retryable_probe_error`, `slow_probe`, `spent`.
@@ -585,7 +585,6 @@ The state's cause on the Sessions view reads a label in place of the engine's id
 | wake too far | `horizon` |
 | idle limit | `idle_limit` |
 | ineligible credential | `ineligible_credential` |
-| instance mismatch | `instance_mismatch` |
 | instance replaced | `instance_replaced` |
 | invalid cache control | `invalid_cache_control` |
 | invalid model | `invalid_model` |
@@ -593,7 +592,6 @@ The state's cause on the Sessions view reads a label in place of the engine's id
 | invalid request | `invalid_request` |
 | keepalive off | `keepalive_off` |
 | key permits no cache warming | `key_opted_out` |
-| lease expired | `lease_expired` |
 | ledger behind | `ledger_behind` |
 | missing account | `missing_account` |
 | no cache evidence | `no_cache_evidence` |

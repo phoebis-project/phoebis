@@ -7,8 +7,6 @@ use crate::sessions::state::{
 };
 use crate::sessions::view::CompanionState;
 use crate::warming::agent::{warming_mut, AgentWarming};
-#[cfg(any(test, feature = "debug-hooks"))]
-use crate::warming::causes::Reason;
 use crate::warming::state::{Changes, WarmingState};
 
 /// The UTC day `ms` falls on, counted from the epoch. The day counters and their reader both go through it, so the
@@ -346,21 +344,12 @@ impl WarmingState {
         }
     }
 
-    /// A lease that lapsed: main's window closes, and a build under `debug-hooks` counts the lapse once for each agent
-    /// of the session.
+    /// A lease that lapsed: main's window closes.
     pub(crate) fn lease_lapsed(&mut self, sessions: &SessionsState, key: &SessionKey) {
-        // The recipes stay: a silent companion is not an ended session, and the idle limits bound what the
-        // engine spends on it. The lapse is counted once per agent, as the Go engine counted it, but no
-        // agent's own reason is rewritten: a recipe the scheduler keeps probing would otherwise read held
-        // in every view until its next probe.
-        let session = &sessions.entries[key];
-        #[cfg(any(test, feature = "debug-hooks"))]
-        {
-            let agents = session.agents.len() as u64;
-            *self.reasons.entry(Reason::LeaseExpired).or_default() += agents;
-        }
-        // A lapse is no return, so main's window ends here.
-        if let Some(main) = session.agents.get(MAIN_AGENT) {
+        // A lapse is no return, so main's window ends here. The recipes stay: a silent companion is not an ended
+        // session, and the idle limits bound what the engine spends on it. No agent's reason is rewritten either, so a
+        // recipe the scheduler keeps probing reads its own cause in every view.
+        if let Some(main) = sessions.entries[key].agents.get(MAIN_AGENT) {
             warming_mut(&mut self.agents, key, MAIN_AGENT)
                 .expect(AGENT_HELD)
                 .close_idle_episode(main);

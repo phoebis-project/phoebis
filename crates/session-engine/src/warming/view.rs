@@ -77,15 +77,15 @@ fn kind(reason: Reason) -> Kind {
         // A failed or canceled request leaves the last answered recipe armed, so its word says the prompt is kept.
         AwaitingCacheEvidence
         | AwaitingSelection
-        | LeaseExpired
         | Probing
         | RequestCanceled
         | RequestFailed
         | Scheduled => Kind::Retained,
         AgentLimit | AwaitingRequest | FixedThinking | ForcedTool | HeadersTooLarge
-        | InstanceMismatch | InvalidCacheControl | InvalidModel | InvalidRequest
-        | NoCacheEvidence | RequestLimit | RequestTooLarge | SessionLimit | StorageLimit
-        | StructuredOutput | UnsupportedShape => Kind::NotRetained,
+        | InvalidCacheControl | InvalidModel | InvalidRequest | NoCacheEvidence | RequestLimit
+        | RequestTooLarge | SessionLimit | StorageLimit | StructuredOutput | UnsupportedShape => {
+            Kind::NotRetained
+        }
         AffinityTooShort | Budget | Cooled | Credits | Horizon | IneligibleCredential
         | KeepaliveOff | Overage | Paused | PinMoved | PoolDisabled | Reauth | Spent => Kind::Gate,
         // A probe's transient failure, and a probe that read no cache, keep the prompt and retry on the ladder until
