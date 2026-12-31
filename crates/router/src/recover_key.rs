@@ -360,36 +360,24 @@ fn lock_file_for(registry: &Path, owner: (u32, u32)) -> Result<(), String> {
     }
 }
 
-/// Removes the key file `write_key` wrote with the directories it created, and answers the one line naming what went,
-/// followed by a line for each that stayed. The directories of a key file that stays are not empty, so they are left
-/// untried.
+/// Removes the key file `write_key` wrote with the directories it created. Where the key file stays, the answer is its
+/// one line, and its directories are left untried, since they are not empty. Otherwise the answer names the key file
+/// that went, followed by a line for a directory that stayed.
 fn remove_created(path: &Path, dirs: &[PathBuf]) -> String {
-    let mut removed = Vec::new();
-    let mut stayed = Vec::new();
-    match std::fs::remove_file(path) {
-        Ok(()) => {
-            removed.push(format!("the key file {}", path.display()));
-            if let Err((dir, error)) = remove_dirs(dirs) {
-                stayed.push(format!(
-                    "the directory this run created at {} was not removed: {error}",
-                    dir.display()
-                ));
-            }
-        }
-        Err(error) => stayed.push(format!(
+    if let Err(error) = std::fs::remove_file(path) {
+        return format!(
             "the storage key this run created at {} was not removed: {error}",
             path.display()
-        )),
+        );
     }
-    let mut lines = Vec::new();
-    if !removed.is_empty() {
-        lines.push(format!(
-            "removed {} this run created",
-            removed.join(" and ")
+    let mut lines = format!("removed the key file {} this run created", path.display());
+    if let Err((dir, error)) = remove_dirs(dirs) {
+        lines.push_str(&format!(
+            "\nthe directory this run created at {} was not removed: {error}",
+            dir.display()
         ));
     }
-    lines.extend(stayed);
-    lines.join("\n")
+    lines
 }
 
 /// The deepest first, so each one is empty by the time it goes.
