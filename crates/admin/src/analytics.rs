@@ -9,12 +9,12 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use indexmap::IndexMap;
 use phoebis_ledger::{
-    breakdown_paged, bucket_seconds, burn_groups_paged, guardrail_counts, held_series, hour_ceil,
-    hour_end, hour_of, hourly_window_samples, lead_over_pace, moves_by_reason_and_fit,
-    names_one_account, parse_range, read_account_rollups_at, read_reconciliations, rewrite_series,
-    series_paged, session_burn_series, term_end_of, transformations_reported_from,
-    AccountRollupRow, FundingFilter, GroupBy, GroupRow, HourlyWindowSample, LedgerError, LiveKeys,
-    Patterns, RollupFilter, SeriesFilter, TermEnd,
+    breakdown_paged, bucket_seconds, burn_groups_paged, guardrail_counts, held_series,
+    holds_one_account, hour_ceil, hour_end, hour_of, hourly_window_samples, lead_over_pace,
+    moves_by_reason_and_fit, names_one_account, parse_range, read_account_rollups_at,
+    read_reconciliations, rewrite_series, series_paged, session_burn_series, term_end_of,
+    transformations_reported_from, AccountRollupRow, FundingFilter, GroupBy, GroupRow,
+    HourlyWindowSample, LedgerError, LiveKeys, Patterns, RollupFilter, SeriesFilter, TermEnd,
 };
 use phoebis_routing::{
     account_window_id, term, window_deadline, BurnUnit, UtilizationSample, FIVE_HOUR, SEVEN_DAY,
@@ -336,9 +336,6 @@ pub(crate) async fn series(
     let ((from, to), group_by, filter, live, now) = selection(&state, &q)?;
     let bucket = bucket_seconds(from, to);
     let prices = state.pricing.revisions();
-    // The ask clones every account's sample on the routing task's command channel, and only a group that holds one
-    // account's rows reads it.
-    let bounded = group_by == GroupBy::Account || names_one_account(&filter.accounts);
     let read = series_paged(
         state.ledger.db(),
         &filter,
@@ -351,13 +348,7 @@ pub(crate) async fn series(
         &state.tables,
         now,
     );
-    let samples = async {
-        if bounded {
-            reported_samples(&state).await
-        } else {
-            BTreeMap::new()
-        }
-    };
+    let samples = samples_where(&state, holds_one_account(group_by, &filter.accounts));
     let whole_from = transformations_reported_from(state.ledger.db());
     let (reported, read, whole_from) = tokio::join!(samples, read, whole_from);
     let mut points = read.map_err(ledger_failure)?;
@@ -408,9 +399,6 @@ pub(crate) async fn breakdown(
 ) -> Result<Response, Response> {
     let ((from, to), group_by, filter, live, now) = selection(&state, &q)?;
     let prices = state.pricing.revisions();
-    // The ask clones every account's sample on the routing task's command channel, and only a group that holds one
-    // account's rows reads it.
-    let bounded = group_by == GroupBy::Account || names_one_account(&filter.accounts);
     let read = breakdown_paged(
         state.ledger.db(),
         &filter,
@@ -422,13 +410,7 @@ pub(crate) async fn breakdown(
         &state.tables,
         now,
     );
-    let samples = async {
-        if bounded {
-            reported_samples(&state).await
-        } else {
-            BTreeMap::new()
-        }
-    };
+    let samples = samples_where(&state, holds_one_account(group_by, &filter.accounts));
     let (reported, read) = tokio::join!(samples, read);
     let mut rows = read.map_err(ledger_failure)?;
     bound_shares(&mut rows, group_by, &filter.accounts, &reported);
@@ -439,6 +421,16 @@ pub(crate) async fn breakdown(
         rows,
     })
     .into_response())
+}
+
+/// The router's reported samples where the answer reads them, else no entry.
+async fn samples_where(state: &AdminState, read: bool) -> BTreeMap<String, UtilizationSample> {
+    // The ask clones every account's sample on the routing task's command channel.
+    if read {
+        reported_samples(state).await
+    } else {
+        BTreeMap::new()
+    }
 }
 
 /// Takes out of each row's `cost_shares` the shared windows its one account's set lacks: the account the group key
@@ -1013,16 +1005,10 @@ pub(crate) async fn burn(
             }
         }
     };
-    // The ask clones every account's sample on the routing task's command channel, and only a group that holds one
-    // account's rows reads it.
-    let bounded = by == Some(GroupBy::Account) || one_account.is_some();
-    let samples = async {
-        if bounded {
-            reported_samples(&state).await
-        } else {
-            BTreeMap::new()
-        }
-    };
+    let samples = samples_where(
+        &state,
+        by == Some(GroupBy::Account) || one_account.is_some(),
+    );
     let (reported, read) = tokio::join!(samples, read);
     let series = read.map_err(ledger_failure)?;
     let points = series
@@ -1359,13 +1345,7 @@ pub(crate) async fn unused_allowance(
             (end <= to.min(now)).then_some((id, held, end))
         })
         .collect();
-    // The ask clones every account's sample on the routing task's command channel, and only an ended term's pairs
-    // read it.
-    let reported = if ended.is_empty() {
-        BTreeMap::new()
-    } else {
-        reported_samples(&state).await
-    };
+    let reported = samples_where(&state, !ended.is_empty()).await;
     let term_ends: BTreeMap<String, TermEnd> = ended
         .into_iter()
         .map(|(id, held, end)| {

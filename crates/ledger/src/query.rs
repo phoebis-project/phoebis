@@ -2150,7 +2150,7 @@ impl ProbeCounts {
 /// Whether every group of a read holds one account's rows, the one place the own-window shares add: the account
 /// grouping, or a filter naming exactly one account under any grouping. A read answers the shares only there, since
 /// shares of different accounts' windows do not add, and each row's own account tier prices it.
-fn holds_one_account(by: GroupBy, accounts: &[String]) -> bool {
+pub fn holds_one_account(by: GroupBy, accounts: &[String]) -> bool {
     by == GroupBy::Account || names_one_account(accounts)
 }
 
