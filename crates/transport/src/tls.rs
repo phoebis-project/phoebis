@@ -60,7 +60,7 @@ pub fn trust_extra_ca(builder: &mut SslConnectorBuilder, pem: &str) -> Result<()
     Ok(())
 }
 
-/// Dials `addrs` in turn, so a host whose network refuses outgoing IPv6 still gets a connection over IPv4.
+/// Dials `addrs` in turn, so a machine whose network refuses outgoing IPv6 still gets a connection over IPv4.
 pub async fn connect_tls(
     connector: &SslConnector,
     host: &str,

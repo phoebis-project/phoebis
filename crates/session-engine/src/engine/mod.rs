@@ -190,9 +190,9 @@ impl Engine {
         self.inner.lock().expect(LOCK_POISONED)
     }
 
-    /// How many times each reason was written since the start, an agent's own or one that no agent's reason takes.
-    /// Compiled only under the `debug-hooks` feature, which the crate's own dev-dependency turns on for its suites:
-    /// no view reads the count, so a release build keeps none.
+    /// How many times `set_reason` wrote each reason since the start. Compiled only under the `debug-hooks` feature,
+    /// which the crate's own dev-dependency turns on for its suites: no view reads the count, so a release build keeps
+    /// none.
     #[cfg(any(test, feature = "debug-hooks"))]
     pub fn reasons(&self) -> BTreeMap<Reason, u64> {
         self.lock().warming.reasons.clone()

@@ -887,7 +887,7 @@ impl SessionMemory {
                 },
             );
         }
-        // A hook stamped at the head can land after a later write. The newer time stands.
+        // A write whose stamp was read ahead of its restore can land after a later one. The newer time stands.
         inner.entries.raise(key, now)
     }
 

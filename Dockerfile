@@ -35,9 +35,9 @@ COPY --from=planner /src/recipe.json recipe.json
 # The recipe carries dummy sources and an empty build script, so no npm runs here.
 RUN cargo chef cook --release --locked --recipe-path recipe.json --package phoebis-router
 COPY . .
-# The context leaves `.git` out, so the commit reaches the build only as this argument, in the environment of both
-# steps below. It sits after the cook, since every RUN after an argument misses the cache when its value changes,
-# and a new commit would otherwise cook the dependencies again.
+# The context leaves `.git` out, so the commit reaches the build only as this argument, in the environment of the
+# console's build and of the router's build below. It sits after the cook, since every RUN after an argument misses the
+# cache when its value changes, and a new commit would otherwise cook the dependencies again.
 ARG PHOEBIS_BUILD_COMMIT=unknown
 # The console is built in a step of its own, since the cargo step below sets PHOEBIS_SKIP_UI_BUILD=1 and the crate's
 # build script then runs no npm. A failed npm command fails the image here, where a tree with no bundle would get the

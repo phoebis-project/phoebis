@@ -513,7 +513,7 @@ impl WarmingState {
         changes
     }
 
-    /// Counts one cause: an agent's reason as `set_reason` writes it, or one that no agent's reason takes.
+    /// Counts one write of an agent's reason by `set_reason`.
     #[cfg(any(test, feature = "debug-hooks"))]
     pub(crate) fn count(&mut self, reason: Reason) {
         *self.reasons.entry(reason).or_default() += 1;
