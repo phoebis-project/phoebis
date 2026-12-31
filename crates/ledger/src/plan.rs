@@ -4,7 +4,6 @@
 //! request's completion, and a model week is sized against the 7-day window. A model without a weight, or of no model
 //! tier, prices nothing, and so does an account tier left out or set to `null`.
 
-use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -575,8 +574,8 @@ impl SubscriptionCosts {
                 return Err(format!("model_tier.{model}: {tier} is not in tier_order"));
             }
         }
-        // Every weighted model has a tier, so the cost reference's rows and the model order never guess one for a model
-        // the file lists.
+        // Every weighted model has a tier, so the console's cost reference and its model order never guess one for a
+        // model the file lists.
         for model in self.model_weight.keys().chain(self.overrides.keys()) {
             if !self.model_tier.contains_key(model) {
                 return Err(format!("model_tier: no tier for {model}"));
@@ -598,54 +597,6 @@ impl SubscriptionCosts {
         self.regime_of(entrypoint)
             .and_then(|regime| tier_row(&regime.capacity, tier))
             .or_else(|| tier_row(&self.capacity, tier))
-    }
-
-    /// The `model_tier` entry for the id, else for its undated base, else the `tier_order` name that is the first
-    /// segment of the undated id after `claude-` (`listing::tier_segment`), else `None`.
-    pub fn tier_of(&self, canonical_model: &str) -> Option<&str> {
-        if let Some(tier) =
-            phoebis_routing::listing::row_for(canonical_model, |k| self.model_tier.get(k))
-        {
-            return Some(tier.as_str());
-        }
-        // A model can serve traffic before a release lists it, so its id names the tier the model order reads until
-        // one does. A model without a weight prices nothing whatever its tier.
-        let named = phoebis_routing::listing::tier_segment(canonical_model)?;
-        self.tier_order
-            .iter()
-            .find(|tier| *tier == named)
-            .map(String::as_str)
-    }
-
-    /// By the tier's position in `tier_order` (no tier last), then version descending (the numeric segments after
-    /// the tier name, compared from the left), then by id. The file's own order is not consulted.
-    pub fn model_order(&self, ids: &[&str]) -> Vec<String> {
-        let mut keyed: Vec<_> = ids
-            .iter()
-            .map(|id| {
-                let position = self
-                    .tier_of(id)
-                    .and_then(|tier| self.tier_order.iter().position(|t| t == tier))
-                    .unwrap_or(self.tier_order.len());
-                (position, Reverse(version_of(id)), id.to_string())
-            })
-            .collect();
-        keyed.sort();
-        keyed.into_iter().map(|(_, _, id)| id).collect()
-    }
-
-    /// The first model of `model_order` over the `model_weight` keys with a weight whose `tier_of` is `tier`.
-    pub fn latest_weighted(&self, tier: &str) -> Option<&str> {
-        let weighted: Vec<&str> = self
-            .model_weight
-            .iter()
-            .filter(|(model, weight)| weight.is_some() && self.tier_of(model) == Some(tier))
-            .map(|(model, _)| model.as_str())
-            .collect();
-        let first = self.model_order(&weighted).into_iter().next()?;
-        self.model_weight
-            .get_key_value(&first)
-            .map(|(model, _)| model.as_str())
     }
 
     /// The shared window `window` prices on and the model-week divisor: the two shared windows price on themselves;
@@ -1044,14 +995,6 @@ impl SubscriptionCosts {
     }
 }
 
-/// The numeric segments of the undated id after its name segment (`claude-opus-4-8` reads `[4, 8]`).
-fn version_of(canonical_model: &str) -> Vec<u32> {
-    let rest = phoebis_routing::listing::undated_id(canonical_model);
-    let rest = rest.strip_prefix("claude-").unwrap_or(rest);
-    let (_, version) = rest.split_once('-').unwrap_or((rest, ""));
-    version.split('-').filter_map(|p| p.parse().ok()).collect()
-}
-
 /// The cost model's unit and revisions. Serializes with the unit first, then the revisions, as the file reads.
 #[derive(Clone, Debug, PartialEq, serde::Serialize)]
 pub struct CostRevisions {
@@ -1255,10 +1198,6 @@ impl PlanTables {
             .band_segments(window, entrypoint, from, to)
     }
 
-    pub fn rate_table(&self, window: &str, entrypoint: Option<&str>, at: i64) -> RateTable {
-        self.revisions.in_force(at).rate_table(window, entrypoint)
-    }
-
     /// The `window` tables of the revision in force at `at`, one per regime it names, each read through the regime's
     /// first listed entrypoint, with every listed entrypoint mapped to its regime, and the base table every other
     /// entrypoint and none fall back to.
@@ -1346,18 +1285,6 @@ impl PlanTables {
         self.revisions
             .in_force(at)
             .priced(window, entrypoint, tier, canonical_model)
-    }
-
-    pub fn tier_of(&self, canonical_model: &str, at: i64) -> Option<&str> {
-        self.revisions.in_force(at).tier_of(canonical_model)
-    }
-
-    pub fn latest_weighted(&self, tier: &str, at: i64) -> Option<&str> {
-        self.revisions.in_force(at).latest_weighted(tier)
-    }
-
-    pub fn model_order(&self, ids: &[&str], at: i64) -> Vec<String> {
-        self.revisions.in_force(at).model_order(ids)
     }
 }
 

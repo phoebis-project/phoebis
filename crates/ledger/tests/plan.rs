@@ -410,64 +410,14 @@ fn the_tables_price_at_the_revision_in_force_at_the_instant_and_hold_the_next_on
     assert_eq!(tables.band_factor(FIVE_HOUR, None, IN_BAND), 2.0);
     // The second revision's Opus 5.5 weight of 4 over the anchor's 5-hour row of 5.
     assert_eq!(
-        tables.rate_table(FIVE_HOUR, None, OUT_OF_BAND).rows[OPUS].input,
+        tables
+            .revisions
+            .in_force(OUT_OF_BAND)
+            .rate_table(FIVE_HOUR, None)
+            .rows[OPUS]
+            .input,
         Some(0.8)
     );
-}
-
-#[test]
-fn a_model_reads_its_listed_tier_then_its_undated_tier_then_the_tier_its_id_names() {
-    let tables = tables();
-    for (model, tier) in [
-        ("claude-opus-5-5", Some("opus")),
-        ("claude-opus-5-5-20260401", Some("opus")),
-        ("claude-opus-6", Some("opus")),
-        ("claude-mystery-2", Some("mystery")),
-        ("gpt-5", None),
-    ] {
-        assert_eq!(tables.tier_of(model, JANUARY_2026), tier, "{model}");
-    }
-}
-
-#[test]
-fn the_model_order_reads_the_tier_order_then_the_newer_version_then_the_id() {
-    let shuffled = [
-        "claude-haiku-4-5",
-        "gpt-5",
-        "claude-opus-4-8",
-        "claude-mystery-2",
-        "claude-sonnet-5-5",
-        "claude-opus-5",
-        "claude-fable-5-1",
-        "claude-opus-5-5",
-    ];
-    assert_eq!(
-        tables().model_order(&shuffled, JANUARY_2026),
-        [
-            "claude-fable-5-1",
-            "claude-opus-5-5",
-            "claude-opus-5",
-            "claude-opus-4-8",
-            "claude-sonnet-5-5",
-            "claude-haiku-4-5",
-            "claude-mystery-2",
-            "gpt-5",
-        ]
-    );
-}
-
-#[test]
-fn the_latest_weighted_model_of_a_tier_is_the_first_in_the_model_order_with_a_weight() {
-    let tables = tables();
-    for (tier, model) in [
-        ("fable", Some("claude-fable-5-1")),
-        ("opus", Some("claude-opus-5-5")),
-        ("sonnet", Some("claude-sonnet-5-5")),
-        ("haiku", Some("claude-haiku-4-5")),
-        ("mystery", None),
-    ] {
-        assert_eq!(tables.latest_weighted(tier, JANUARY_2026), model, "{tier}");
-    }
 }
 
 // Team holds 10 units on the 5-hour window and none on the week.
