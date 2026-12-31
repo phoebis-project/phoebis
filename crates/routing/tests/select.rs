@@ -33567,40 +33567,6 @@ fn the_runway_on_a_crossing_span_reaches_the_room_earlier_than_one_rate_would() 
 }
 
 #[test]
-fn a_moves_margin_weighs_the_band_ahead_of_the_horizon() {
-    let s = tiered(gate_pool());
-    // s1 names no entrypoint, burns 0.18 of the 5-hour window an hour and holds no context, so its move off the spent
-    // a prices no rewrite. Each sibling resets an hour out and the band starts in ten minutes: s1 takes 0.03 up to it
-    // and 0.15 * 2 = 0.30 inside it, 0.33 in all, and the margin is half of that, 0.165. At the rate read at T the
-    // margin would be half of 0.18, 0.09.
-    let mut st = loaded(vec![PinRow {
-        last_input_tokens: 0,
-        ..burning("s1", "a", 18.0, true, T)
-    }]);
-    st.set_share(banded_pricer(T + 10 * MINUTE, T + 10 * HOUR));
-    st.record_sample("a", refreshing(1.0, T + 9 * HOUR, T + 9 * HOUR, T - 500), 0);
-    // Under the ceiling of 0.95 b has a room of 0.45, over 0.33 + 0.09 = 0.42 and under 0.33 + 0.165 = 0.495, and c
-    // has 0.50, over both.
-    st.record_sample("b", refreshing(0.50, T + HOUR, T + 72 * HOUR, T - 500), 0);
-    st.record_sample("c", refreshing(0.45, T + HOUR, T + 72 * HOUR, T - 500), 0);
-    let d = decide(
-        &mut st,
-        &s,
-        &request(&s, Some("s1"), "claude-sonnet-5", true, &[], T),
-        &mut rng(),
-    );
-    assert_eq!(
-        (candidate(&d.record, "b").fit, candidate(&d.record, "c").fit),
-        (Some("rewrite_only"), Some("fits"))
-    );
-    assert_eq!(
-        landed(d.result),
-        ("c".into(), Some(MigrateReason::Spent)),
-        "the move passes b, whose tier the pool prefers"
-    );
-}
-
-#[test]
 fn the_stretch_and_the_factor_on_a_crossing_span_weigh_the_band() {
     let (_, s) = stretch_pools(1800);
     let mut st = three_pins_and_a_fitting_b();

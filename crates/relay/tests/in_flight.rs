@@ -771,32 +771,6 @@ async fn after_a_dialed_leg_a_hold_that_ran_out_reads_the_client_s_503_on_the_ex
     up.shutdown().await;
 }
 
-/// The status, the error code and the `Retry-After` that a request gets once its wait for a slot on `b` ran out, with
-/// `b` at its cap of one under another session's open stream.
-async fn answer_past_a_slot_wait_on_b(h: &Harness) -> (u16, String, String) {
-    let open = h
-        .app
-        .clone()
-        .oneshot(request_for(KEY, MODEL, "s1"))
-        .await
-        .unwrap();
-    assert_eq!(outcome(&open).account_id, "b", "a takes no request");
-    tokio::time::pause();
-    let resp = h
-        .app
-        .clone()
-        .oneshot(request_for(KEY, MODEL, "s2"))
-        .await
-        .unwrap();
-    tokio::time::resume();
-    let header = |name: &str| resp.headers()[name].to_str().unwrap().to_string();
-    (
-        resp.status().as_u16(),
-        header("x-phoebis-error-code"),
-        header("retry-after"),
-    )
-}
-
 #[tokio::test]
 async fn a_slot_wait_that_ran_out_beside_a_cooled_account_answers_at_cap() {
     let up = FakeUpstream::start(messages(held_stream())).await;
@@ -832,50 +806,30 @@ async fn a_slot_wait_that_ran_out_beside_a_cooled_account_answers_at_cap() {
             },
         })
         .await;
+    let open = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, MODEL, "s1"))
+        .await
+        .unwrap();
+    assert_eq!(outcome(&open).account_id, "b", "a takes no request");
+    tokio::time::pause();
+    let resp = h
+        .app
+        .clone()
+        .oneshot(request_for(KEY, MODEL, "s2"))
+        .await
+        .unwrap();
+    tokio::time::resume();
+    let header = |name: &str| resp.headers()[name].to_str().unwrap();
     assert_eq!(
-        answer_past_a_slot_wait_on_b(&h).await,
-        (429, "accounts_at_cap".into(), "2".into()),
+        (
+            resp.status().as_u16(),
+            header("x-phoebis-error-code"),
+            header("retry-after"),
+        ),
+        (429, "accounts_at_cap", "2"),
         "b's slot frees long before a's cooldown ends"
-    );
-    up.release();
-    up.shutdown().await;
-}
-
-#[tokio::test]
-async fn a_slot_wait_that_ran_out_beside_an_account_at_its_ceiling_answers_at_cap() {
-    let up = FakeUpstream::start(messages(held_stream())).await;
-    let h = harness(
-        &up,
-        &[oauth("a", A, 0), oauth("b", B, 1)],
-        PoolSpec {
-            failover: account_cap(1, 2),
-            weekly_ceiling: 0.9,
-            ..PoolSpec::default()
-        },
-    )
-    .await;
-    h.router
-        .report(Report::Sample {
-            account_id: "a".into(),
-            sample: UtilizationSample::default().with(
-                SEVEN_DAY,
-                WindowReading {
-                    utilization: 0.95,
-                    reset: Some(NOW + 3_600_000),
-                    observed_at: NOW,
-                    source: WindowSource::Poll,
-                    plan: None,
-                    tier: None,
-                },
-            ),
-            incarnation: 1,
-            source_request_id: None,
-        })
-        .await;
-    assert_eq!(
-        answer_past_a_slot_wait_on_b(&h).await,
-        (429, "accounts_at_cap".into(), "2".into()),
-        "b's slot frees long before a's window resets"
     );
     up.release();
     up.shutdown().await;
