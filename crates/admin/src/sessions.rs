@@ -539,7 +539,7 @@ pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
     });
     // Each read is a snapshot of its own, so they wait together and their order carries no meaning.
     let (reported, read) = tokio::join!(crate::routes::reported_samples(state), read);
-    let (activity, identities, placements, mut figures) = match read {
+    let (activity, mut identities, placements, mut figures) = match read {
         Ok(read) => read,
         Err(e) => return Err(crate::analytics::ledger_failure(e)),
     };
@@ -796,17 +796,10 @@ pub(crate) async fn rows(state: &AdminState) -> Result<Vec<Session>, Response> {
             entry.account_id = recipe.account_id.clone();
         }
     }
-    let mut identity_by_key: std::collections::BTreeMap<
-        SessionSpendKey,
-        phoebis_ledger::SessionIdentity,
-    > = identities
-        .into_iter()
-        .map(|i| (session_key(&i.key_id, i.key_generation, &i.session_id), i))
-        .collect();
     for (key, entry) in rows.iter_mut() {
-        let identity = identity_by_key.remove(key);
+        let identity = identities.remove(key);
         entry.fork_depth = identity.as_ref().and_then(|i| i.fork_depth);
-        entry.first_request_at = identity.as_ref().and_then(|i| i.first_request_at);
+        entry.first_request_at = identity.as_ref().map(|i| i.first_request_at);
         entry.forked_from = identity.and_then(|i| i.forked_from);
         entry.placements = placements.get(key).copied().unwrap_or(0);
     }

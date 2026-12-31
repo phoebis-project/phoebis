@@ -4704,13 +4704,10 @@ fn session_activity_statement(fill_ended: bool) -> String {
 /// absent from the answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SessionIdentity {
-    pub key_id: String,
-    pub key_generation: i64,
-    pub session_id: String,
     pub forked_from: Option<String>,
     pub fork_depth: Option<u32>,
     /// The receipt of the session's first request that is no probe, refused ones included, oldest by receipt and id.
-    pub first_request_at: Option<i64>,
+    pub first_request_at: i64,
 }
 
 /// At three bound parameters per named session, four in `session_placements`, 900 sessions bind at most 3,600
@@ -4724,10 +4721,31 @@ pub(crate) const SESSION_IDENTITY_CHUNK: usize = 900;
 pub fn session_identities(
     conn: &Connection,
     sessions: &[SessionSpendKey],
-) -> Result<Vec<SessionIdentity>, LedgerError> {
-    let mut out = Vec::with_capacity(sessions.len());
+) -> Result<BTreeMap<SessionSpendKey, SessionIdentity>, LedgerError> {
+    let mut out = BTreeMap::new();
     for chunk in sessions.chunks(SESSION_IDENTITY_CHUNK) {
-        out.extend(session_identities_chunk(conn, chunk)?);
+        let (sql, binds) = session_identities_statement(chunk);
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(binds), |r| {
+            // The statement answers every named session, and `requests.received_at` is never null, so a session reads
+            // no first request exactly where it holds no request that is no probe, and the ledger holds no identity
+            // for it.
+            let Some(first_request_at) = r.get(5)? else {
+                return Ok(None);
+            };
+            Ok(Some((
+                SessionSpendKey::read(r, 0)?,
+                SessionIdentity {
+                    forked_from: r.get(3)?,
+                    fork_depth: r.get::<_, Option<i64>>(4)?.map(|n| n as u32),
+                    first_request_at,
+                },
+            )))
+        })?;
+        out.extend(
+            rows.filter_map(Result::transpose)
+                .collect::<rusqlite::Result<Vec<_>>>()?,
+        );
     }
     Ok(out)
 }
@@ -4765,11 +4783,11 @@ fn named_sessions_with(
     )
 }
 
-/// `session_identities_chunk`'s statement and its binds, spelled once so the plan test explains the statement the
-/// read runs. Each named session costs two seeks of the session index, the marking request's lookup and the first
-/// request's, each stopping early, and the two fork facts are read off the marking row by primary key. The
-/// index is named: the lookup binds a key and a session, two indexes lead with one of them each, and the planner weighs
-/// them by statistics the file may lack or that a key holding most rows can mislead.
+/// `session_identities`' statement and its binds, spelled once so the plan test explains the statement the read runs.
+/// Each named session costs two seeks of the session index, the marking request's lookup and the first request's, each
+/// stopping early, and the two fork facts are read off the marking row by primary key. The index is named: the lookup
+/// binds a key and a session, two indexes lead with one of them each, and the planner weighs them by statistics the
+/// file may lack or that a key holding most rows can mislead.
 fn session_identities_statement(
     sessions: &[SessionSpendKey],
 ) -> (String, Vec<rusqlite::types::Value>) {
@@ -4796,40 +4814,6 @@ fn session_identities_statement(
     (sql, binds)
 }
 
-fn session_identities_chunk(
-    conn: &Connection,
-    sessions: &[SessionSpendKey],
-) -> Result<Vec<SessionIdentity>, LedgerError> {
-    if sessions.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (sql, binds) = session_identities_statement(sessions);
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(binds), |r| {
-        Ok(SessionIdentity {
-            key_id: r.get(0)?,
-            key_generation: r.get(1)?,
-            session_id: r.get(2)?,
-            forked_from: r.get(3)?,
-            fork_depth: r.get::<_, Option<i64>>(4)?.map(|n| n as u32),
-            first_request_at: r.get(5)?,
-        })
-    })?;
-    // The statement answers every named session, and `requests.received_at` is never null, so a session reads no first
-    // request exactly where it holds no request that is no probe, and the ledger holds no identity for it.
-    Ok(rows
-        .filter(|row| {
-            !matches!(
-                row,
-                Ok(SessionIdentity {
-                    first_request_at: None,
-                    ..
-                })
-            )
-        })
-        .collect::<rusqlite::Result<Vec<_>>>()?)
-}
-
 /// Main's placements under each named session's key, keyed by the session: the count of its `pin_created` and
 /// `pin_migrated` events that no helper call's placement marked, at or after the session's key generation and, where a
 /// live key holds the id under another generation, before that live generation, so a historical row counts its own
@@ -4843,44 +4827,33 @@ pub fn session_placements(
 ) -> Result<BTreeMap<SessionSpendKey, u64>, LedgerError> {
     let mut out = BTreeMap::new();
     for chunk in sessions.chunks(SESSION_IDENTITY_CHUNK) {
-        out.extend(session_placements_chunk(conn, chunk, live)?);
+        let (named, binds) = named_sessions_with(chunk, &["live_generation"], |key| {
+            let until = live
+                .0
+                .get(&key.key_id)
+                .filter(|&&generation| generation != key.key_generation);
+            vec![until.map_or(rusqlite::types::Value::Null, |&generation| {
+                rusqlite::types::Value::Integer(generation)
+            })]
+        });
+        let kinds = sql_list(&[PIN_CREATED, PIN_MIGRATED]);
+        let sql = format!(
+            "WITH {named} \
+             SELECT n.key_id, n.key_generation, n.session_id, \
+                    (SELECT COUNT(*) FROM events e INDEXED BY events_session \
+                      WHERE e.session_id = n.session_id AND e.at >= n.key_generation \
+                        AND (n.live_generation IS NULL OR e.at < n.live_generation) \
+                        AND e.key_id = n.key_id AND e.agent_id = '{MAIN_AGENT}' AND e.kind IN ({kinds}) \
+                        AND COALESCE(json_extract(e.detail, '$.auxiliary_only'), 0) = 0) \
+               FROM named n"
+        );
+        let mut stmt = conn.prepare(&sql)?;
+        let rows = stmt.query_map(params_from_iter(binds), |r| {
+            Ok((SessionSpendKey::read(r, 0)?, clamped_count(r, 3)?))
+        })?;
+        out.extend(rows.collect::<rusqlite::Result<Vec<_>>>()?);
     }
     Ok(out)
-}
-
-fn session_placements_chunk(
-    conn: &Connection,
-    sessions: &[SessionSpendKey],
-    live: &LiveKeys,
-) -> Result<Vec<(SessionSpendKey, u64)>, LedgerError> {
-    if sessions.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (named, binds) = named_sessions_with(sessions, &["live_generation"], |key| {
-        let until = live
-            .0
-            .get(&key.key_id)
-            .filter(|&&generation| generation != key.key_generation);
-        vec![until.map_or(rusqlite::types::Value::Null, |&generation| {
-            rusqlite::types::Value::Integer(generation)
-        })]
-    });
-    let kinds = sql_list(&[PIN_CREATED, PIN_MIGRATED]);
-    let sql = format!(
-        "WITH {named} \
-         SELECT n.key_id, n.key_generation, n.session_id, \
-                (SELECT COUNT(*) FROM events e INDEXED BY events_session \
-                  WHERE e.session_id = n.session_id AND e.at >= n.key_generation \
-                    AND (n.live_generation IS NULL OR e.at < n.live_generation) \
-                    AND e.key_id = n.key_id AND e.agent_id = '{MAIN_AGENT}' AND e.kind IN ({kinds}) \
-                    AND COALESCE(json_extract(e.detail, '$.auxiliary_only'), 0) = 0) \
-           FROM named n"
-    );
-    let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(params_from_iter(binds), |r| {
-        Ok((SessionSpendKey::read(r, 0)?, clamped_count(r, 3)?))
-    })?;
-    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// The UTC bounds of the budget period containing `now`, in milliseconds: a day is its own midnight to the

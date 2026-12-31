@@ -8854,21 +8854,20 @@ fn a_forked_sessions_identity_names_its_base_from_its_first_request() {
         Some(3),
     );
     plant_identity(&db, "r2", "k1", 0, "s2", "inference", 2_000, None, None);
+    let session = SessionSpendKey {
+        key_id: "k1".into(),
+        key_generation: 0,
+        session_id: "s2".into(),
+    };
     let rows = db
-        .read_blocking(|c| {
-            session_identities(
-                c,
-                &[SessionSpendKey {
-                    key_id: "k1".into(),
-                    key_generation: 0,
-                    session_id: "s2".into(),
-                }],
-            )
-        })
+        .read_blocking(|c| session_identities(c, std::slice::from_ref(&session)))
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        (rows[0].forked_from.as_deref(), rows[0].fork_depth),
+        (
+            rows[&session].forked_from.as_deref(),
+            rows[&session].fork_depth
+        ),
         (Some("s1"), Some(3)),
         "the fork facts come from the session's first request, kept even though the later one carries none"
     );
@@ -8907,21 +8906,20 @@ fn a_forked_sessions_identity_skips_an_auxiliary_request_ahead_of_its_first_main
     plant("r0", "s2", 500, "auxiliary", None, None);
     plant("r1", "s2", 1_000, "main", Some("s1"), Some(3));
     plant("r2", "s2", 2_000, "main", None, None);
+    let session = SessionSpendKey {
+        key_id: "k1".into(),
+        key_generation: 0,
+        session_id: "s2".into(),
+    };
     let rows = db
-        .read_blocking(|c| {
-            session_identities(
-                c,
-                &[SessionSpendKey {
-                    key_id: "k1".into(),
-                    key_generation: 0,
-                    session_id: "s2".into(),
-                }],
-            )
-        })
+        .read_blocking(|c| session_identities(c, std::slice::from_ref(&session)))
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        (rows[0].forked_from.as_deref(), rows[0].fork_depth),
+        (
+            rows[&session].forked_from.as_deref(),
+            rows[&session].fork_depth
+        ),
         (Some("s1"), Some(3)),
         "the fork facts come from the first request that is not auxiliary, the probe ahead of it skipped"
     );
@@ -8929,21 +8927,20 @@ fn a_forked_sessions_identity_skips_an_auxiliary_request_ahead_of_its_first_main
     // A marker an auxiliary row recorded before the rule stays in that row and never names the session a fork.
     plant("r3", "s3", 500, "auxiliary", Some("s1"), Some(1));
     plant("r4", "s3", 1_000, "main", None, None);
+    let session = SessionSpendKey {
+        key_id: "k1".into(),
+        key_generation: 0,
+        session_id: "s3".into(),
+    };
     let rows = db
-        .read_blocking(|c| {
-            session_identities(
-                c,
-                &[SessionSpendKey {
-                    key_id: "k1".into(),
-                    key_generation: 0,
-                    session_id: "s3".into(),
-                }],
-            )
-        })
+        .read_blocking(|c| session_identities(c, std::slice::from_ref(&session)))
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        (rows[0].forked_from.as_deref(), rows[0].fork_depth),
+        (
+            rows[&session].forked_from.as_deref(),
+            rows[&session].fork_depth
+        ),
         (None, None),
         "an auxiliary row's marker is not the session's"
     );
@@ -8977,21 +8974,20 @@ fn a_forked_sessions_identity_skips_a_probe_and_another_keys_session_of_the_same
         Some("s1"),
         Some(3),
     );
+    let session = SessionSpendKey {
+        key_id: "k1".into(),
+        key_generation: 0,
+        session_id: "s2".into(),
+    };
     let rows = db
-        .read_blocking(|c| {
-            session_identities(
-                c,
-                &[SessionSpendKey {
-                    key_id: "k1".into(),
-                    key_generation: 0,
-                    session_id: "s2".into(),
-                }],
-            )
-        })
+        .read_blocking(|c| session_identities(c, std::slice::from_ref(&session)))
         .unwrap();
     assert_eq!(rows.len(), 1);
     assert_eq!(
-        (rows[0].forked_from.as_deref(), rows[0].fork_depth),
+        (
+            rows[&session].forked_from.as_deref(),
+            rows[&session].fork_depth
+        ),
         (Some("s1"), Some(3)),
         "the fork facts come from the session's own first client request under its key"
     );
