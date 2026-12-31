@@ -191,12 +191,7 @@ pub fn render(
         (Some(Err(reason)), _) => format!("proxy down: {reason}"),
         (_, Err(_)) => "readiness unknown".to_owned(),
         (_, Ok(system)) => {
-            let dead: Vec<&str> = system["dead"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .collect();
+            let dead: Vec<&str> = items(&system["dead"]).filter_map(Value::as_str).collect();
             if !dead.is_empty() {
                 format!("not ready: {}", dead.join(", "))
             } else if system["ready"] == true {
@@ -255,10 +250,7 @@ pub fn render(
     }
     match &reads.attention {
         Ok(attention) => {
-            let items: Vec<String> = attention["items"]
-                .as_array()
-                .into_iter()
-                .flatten()
+            let items: Vec<String> = items(&attention["items"])
                 .map(|item| {
                     let subject = &item["subject"];
                     format!(
@@ -289,10 +281,7 @@ pub fn render(
 
     match &reads.accounts {
         Ok(answer) => {
-            let mut unpooled: Vec<(String, String)> = answer["accounts"]
-                .as_array()
-                .into_iter()
-                .flatten()
+            let mut unpooled: Vec<(String, String)> = items(&answer["accounts"])
                 .filter(|account| account["pool"].is_null())
                 .map(|account| (accounts.label(text(&account["id"])), state_word(account)))
                 .collect();
@@ -376,7 +365,7 @@ fn ledger_lines(system: &Value) -> Option<Vec<String>> {
 /// `pools`, then one block per pool by id: its status and counts, then one line per member by priority then account
 /// id with the account's state, the member's `eligible` word, the windows, and the nearest reset or the cooldown.
 fn pools_block(screen: &mut Screen, answer: &Value, accounts: &Accounts, clock: &Clock) {
-    let mut pools: Vec<&Value> = answer["pools"].as_array().into_iter().flatten().collect();
+    let mut pools: Vec<&Value> = items(&answer["pools"]).collect();
     if pools.is_empty() {
         screen.push("pools: none");
         return;
@@ -405,7 +394,7 @@ fn pools_block(screen: &mut Screen, answer: &Value, accounts: &Accounts, clock: 
     fit_column(&mut headers, 0, 3, 2, 0);
     for (pool, header) in pools.iter().zip(table("  ", headers)) {
         screen.push(header);
-        let mut members: Vec<&Value> = pool["members"].as_array().into_iter().flatten().collect();
+        let mut members: Vec<&Value> = items(&pool["members"]).collect();
         members.sort_by(|a, b| {
             a["priority"]
                 .as_i64()
@@ -499,10 +488,7 @@ fn windows_cells(account: &Value, clock: &Clock, fable_column: bool) -> Vec<Stri
     let now = clock.now.as_millisecond();
     // The account scope holds every request; a model or fast-lane scope holds part of them, so the account's own
     // cooldown names the line, and otherwise the one that lifts last.
-    let cooldown = account["cooldowns"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let cooldown = items(&account["cooldowns"])
         .filter(|c| c["until"].as_i64().is_some_and(|until| until > now))
         .max_by_key(|c| (c["scope"] == "account", c["until"].as_i64()));
     if let Some(cooldown) = cooldown {
@@ -565,10 +551,7 @@ fn utc_date(at: &Value, format: &str) -> String {
 
 /// The account's windows under the three ids the screen prints, each of which the accounts route answers once.
 fn windows_of(account: &Value) -> BTreeMap<&'static str, &Value> {
-    account["windows"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    items(&account["windows"])
         .filter_map(|window| {
             let id = text(&window["id"]);
             let id = [FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_FABLE]
@@ -581,10 +564,7 @@ fn windows_of(account: &Value) -> BTreeMap<&'static str, &Value> {
 
 /// `pins` as the sessions route answers them: one row per session, the main agent's pin when the session has one.
 fn pins_block(screen: &mut Screen, answer: &Value, accounts: &Accounts, clock: &Clock, all: bool) {
-    let mut pins: Vec<&Value> = answer["sessions"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let mut pins: Vec<&Value> = items(&answer["sessions"])
         .filter(|row| row["pinned"] == true)
         .collect();
     if pins.is_empty() {
@@ -806,11 +786,8 @@ struct Accounts<'a> {
 impl<'a> Accounts<'a> {
     fn of(read: &'a Result<Value, String>) -> Accounts<'a> {
         let by_id = read
-            .as_ref()
-            .ok()
-            .and_then(|answer| answer["accounts"].as_array())
-            .into_iter()
-            .flatten()
+            .iter()
+            .flat_map(|answer| items(&answer["accounts"]))
             .map(|account| (text(&account["id"]), account))
             .collect();
         Accounts { by_id }
@@ -906,6 +883,11 @@ fn plural(n: u64, word: &str) -> String {
 /// A string member, or the empty string.
 fn text(value: &Value) -> &str {
     value.as_str().unwrap_or_default()
+}
+
+/// The members of a JSON list, none where `value` is no list.
+fn items(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
 }
 
 /// A non-empty string member, else the fallback's, else `-`.
