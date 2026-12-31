@@ -53,8 +53,6 @@ import { WINDOW_KEYS, windowLabelOf, windowWord } from '@/lib/windows';
 type GroupBy = Exclude<AnalyticsGroupBy, 'all'>;
 /** The four dimensions both the analytics query and the request log filter on. */
 type QueryDim = 'accountId' | 'keyId' | 'model' | 'poolId';
-/** The two pattern lists, which the analytics query reads whole and the request log as one client pattern at most. */
-type PatternDim = 'clients' | 'userAgents';
 
 const GROUP_LABEL: Record<GroupBy, string> = { account: 'Account', classifier: 'Classifier', client: 'Client', key: 'Key', effort: 'Effort', kind: 'Kind', model: 'Model', pool: 'Pool', request_class: 'Request class', speed: 'Speed', user_agent: 'User agent' };
 /** The two speeds the rollups file an answer under, standard at the foot of each stacked bar. */
@@ -67,8 +65,6 @@ const SESSION_OPTION = 'Session (Burn only)';
 const SESSION_OPTION_HINT = 'The Burn section groups by session, and every other section groups by key, since no rollup carries a session';
 /** The page's one group-by control: the breakdown's eleven groupings, then the Burn section's own session grouping. */
 const GROUP_OPTIONS: readonly { label: string; title?: string; value: BurnGroup }[] = [...(Object.keys(GROUP_LABEL) as GroupBy[]).map((value) => ({ label: GROUP_LABEL[value], value })), { label: SESSION_OPTION, title: SESSION_OPTION_HINT, value: 'session' }];
-/** Filter choices come from a breakdown on that dimension, so every value the range holds is offered. */
-const DIM_GROUP: Record<QueryDim | PatternDim, GroupBy> = { accountId: 'account', clients: 'client', keyId: 'key', model: 'model', poolId: 'pool', userAgents: 'user_agent' };
 /** A session view pages through the session's rows, and both bounds together are the note's figure. */
 const SESSION_PAGE_SIZE = 500;
 const SESSION_PAGE_LIMIT = 20;
@@ -252,7 +248,8 @@ function useOwnOrPage<Q, T>(reads: boolean, q: Q, sources: readonly Source<Q, T>
  * filter is set, or either one reading a new range), the last answer that was current stands in, so a list never
  * blanks and only ever offers this dimension's own keys.
  */
-function useDimensionKeys(from: string, to: string, groupBy: GroupBy, generation: number, shared?: Loaded<AnalyticsGroup[] | null>): Loaded<AnalyticsGroup[] | null> {
+function useDimensionKeys(from: string, to: string, groupBy: GroupBy, generation: number, page: { answer: Loaded<AnalyticsGroup[] | null>; by: GroupBy } | null): Loaded<AnalyticsGroup[] | null> {
+  const shared = page?.by === groupBy ? page.answer : undefined;
   const own = useAsync(() => (shared ? Promise.resolve(null) : api.getAnalyticsBreakdown({ from, groupBy, to })), [from, groupBy, to, generation, shared !== undefined]);
   const source = shared ?? own;
   const current = source.current;
@@ -543,25 +540,25 @@ export function AnalyticsPage() {
   const inForce = new Set((Object.keys(controls) as AnalyticsControl[]).filter((c) => controls[c]));
   // With no filter and no session the page's breakdown is the range's whole key list on its grouping.
   const plain = inForce.size === 0 && agentGroups === undefined;
-  const accountKeys = useDimensionKeys(fromIso, toIso, DIM_GROUP.accountId, generation, plain && groupBy === DIM_GROUP.accountId ? breakdown : undefined);
-  const keyKeys = useDimensionKeys(fromIso, toIso, DIM_GROUP.keyId, generation, plain && groupBy === DIM_GROUP.keyId ? breakdown : undefined);
-  const modelKeys = useDimensionKeys(fromIso, toIso, DIM_GROUP.model, generation, plain && groupBy === DIM_GROUP.model ? breakdown : undefined);
-  const poolKeys = useDimensionKeys(fromIso, toIso, DIM_GROUP.poolId, generation, plain && groupBy === DIM_GROUP.poolId ? breakdown : undefined);
-  const clientKeys = useDimensionKeys(fromIso, toIso, DIM_GROUP.clients, generation, plain && groupBy === DIM_GROUP.clients ? breakdown : undefined);
-  const userAgentKeys = useDimensionKeys(fromIso, toIso, DIM_GROUP.userAgents, generation, plain && groupBy === DIM_GROUP.userAgents ? breakdown : undefined);
-  const options = useMemo<Record<QueryDim | PatternDim, Option[]>>(
+  const page = plain ? { answer: breakdown, by: groupBy } : null;
+  const accountKeys = useDimensionKeys(fromIso, toIso, 'account', generation, page);
+  const keyKeys = useDimensionKeys(fromIso, toIso, 'key', generation, page);
+  const modelKeys = useDimensionKeys(fromIso, toIso, 'model', generation, page);
+  const poolKeys = useDimensionKeys(fromIso, toIso, 'pool', generation, page);
+  const clientKeys = useDimensionKeys(fromIso, toIso, 'client', generation, page);
+  const userAgentKeys = useDimensionKeys(fromIso, toIso, 'user_agent', generation, page);
+  const options = useMemo(
     // The group without a model has no model id to filter on, and a blank option would read as an error.
     () => ({
-      accountId: optionsOf(accountKeys.data),
+      accounts: optionsOf(accountKeys.data),
       clients: patternOptionsOf(clientKeys.data),
-      keyId: optionsOf(keyKeys.data),
-      model: optionsOf(modelKeys.data?.filter((g) => g.key !== '') ?? null),
-      poolId: optionsOf(poolKeys.data),
+      keys: optionsOf(keyKeys.data),
+      models: optionsOf(modelKeys.data?.filter((g) => g.key !== '') ?? null),
+      pools: optionsOf(poolKeys.data),
       userAgents: patternOptionsOf(userAgentKeys.data),
     }),
     [accountKeys.data, clientKeys.data, keyKeys.data, modelKeys.data, poolKeys.data, userAgentKeys.data],
   );
-  const barOptions = useMemo(() => ({ accounts: options.accountId, clients: options.clients, keys: options.keyId, models: options.model, pools: options.poolId, userAgents: options.userAgents }), [options]);
   // The session chip keeps its id form, and its title names the key lifetime the session arrived with, which draws no
   // chip of its own.
   const dimensions = useMemo(
@@ -708,7 +705,7 @@ export function AnalyticsPage() {
   const groupSlot = useMemo(() => {
     // Slots follow the range's whole key list so a filter never repaints the survivors, and an account's slot is the
     // registry's. A dimension with no option list of its own falls back to the keys the breakdown answered.
-    const listed = groupBy === 'account' ? options.accountId : groupBy === 'key' ? options.keyId : groupBy === 'model' ? options.model : groupBy === 'pool' ? options.poolId : [];
+    const listed = groupBy === 'account' ? options.accounts : groupBy === 'key' ? options.keys : groupBy === 'model' ? options.models : groupBy === 'pool' ? options.pools : [];
     const keys = listed.length ? listed.map((o) => o.value) : groups.map((g) => g.key);
     return (key: string) => (groupBy === 'account' ? accountColor(ink, slotOf(key)) : ink.series[slotIndex(keys, key)]);
   }, [options, groups, groupBy, ink, slotOf]);
@@ -805,7 +802,7 @@ export function AnalyticsPage() {
           dimensions={dimensions}
           disabled={disabled}
           filters={a}
-          options={barOptions}
+          options={options}
           range={{ now: clock.now, sentence: rangeSentenceOf(tab, sessionId !== null, coveredWindow('rollup', span, now, null), burnAnswer, burnFirstAt), window: { from: span.fromMs, to: span.toMs } }}
           ref={filtersRef}
           refresh={{
