@@ -13,7 +13,7 @@ use phoebis_admin::{
     router, AdminState, Claims, EngineFacts, FeaturesSettings, OldTotals, PairingVault, Readiness,
     Sessions, SettingsView, TlsReload,
 };
-use phoebis_attention::{Attention, AttentionHandles, AttentionParts, TlsPairs};
+use phoebis_attention::{Attention, AttentionParts, TlsPairs};
 use phoebis_bus::Bus;
 use phoebis_ledger::{
     spawn as spawn_ledger, AttemptRecord, Ledger, LedgerConfig, LedgerDb, Metrics, PlanTables,
@@ -87,7 +87,6 @@ const DISCOVERY_TIMEOUT: Duration = Duration::from_secs(10);
 struct Parts {
     app: Router,
     attention: Arc<Attention>,
-    attention_handles: AttentionHandles,
     bus: Bus,
     claims: Arc<Claims>,
     clock_cell: Arc<AtomicI64>,
@@ -114,8 +113,6 @@ pub struct Full {
     /// The reader `GET /admin/attention` answers from, spawned on the harness bus, where a test publishes the
     /// completions that it reads.
     pub attention: Arc<Attention>,
-    /// Held so the reader's bus arm lives as long as the test does.
-    pub attention_handles: AttentionHandles,
     pub bus: Bus,
     pub clock_cell: Arc<AtomicI64>,
     pub db: Arc<LedgerDb>,
@@ -546,7 +543,6 @@ fn full_from(parts: Parts) -> Full {
     Full {
         app: parts.app,
         attention: parts.attention,
-        attention_handles: parts.attention_handles,
         bus: parts.bus,
         clock_cell: parts.clock_cell,
         db: parts.db,
@@ -1540,20 +1536,22 @@ async fn build_app_bounded(
             ..KeepaliveTiming::default()
         },
     });
-    let (attention, attention_handles) = phoebis_attention::spawn(AttentionParts {
-        bus: bus.clone(),
-        clock: clock.clone(),
-        engine: Arc::new(EngineFacts {
-            engine: keepalive.clone(),
-        }),
-        feature_ca: None,
-        ledger: Some(ledger.clone()),
-        limit_reset_warning_days: 5,
-        router: router_handle.clone(),
-        store: store.clone(),
-        tls: pairs,
-        usage: Some(usage.clone()),
-    });
+    let (attention, _) = phoebis_attention::spawn(
+        &bus,
+        AttentionParts {
+            clock: clock.clone(),
+            engine: Arc::new(EngineFacts {
+                engine: keepalive.clone(),
+            }),
+            feature_ca: None,
+            ledger: Some(ledger.clone()),
+            limit_reset_warning_days: 5,
+            router: router_handle.clone(),
+            store: store.clone(),
+            tls: pairs,
+            usage: Some(usage.clone()),
+        },
+    );
     let settings = Arc::new(SettingsView {
         api_prices_path: None,
         features: features.then(|| FeaturesSettings {
@@ -1625,7 +1623,6 @@ async fn build_app_bounded(
     Parts {
         app: router(state),
         attention,
-        attention_handles,
         bus,
         claims,
         clock_cell,

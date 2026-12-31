@@ -9,8 +9,7 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use fake_upstream::FakeUpstream;
 use phoebis_attention::{
-    Attention, AttentionHandles, AttentionParts, EngineCap, EngineFacts, EngineStanding, PairFacts,
-    TlsPairs,
+    Attention, AttentionParts, EngineCap, EngineFacts, EngineStanding, PairFacts, TlsPairs,
 };
 use phoebis_bus::{
     Bus, Event, Kind as RequestKind, Origin, Outcome, RequestComplete, RequestObserved,
@@ -29,6 +28,7 @@ use phoebis_store::{
 };
 use phoebis_transport::control::{resolving_to, ControlClient};
 use phoebis_transport::{connector_builder, trust_extra_ca, Plane};
+use tokio::task::JoinHandle;
 
 pub const NOW: i64 = 1_700_000_000_000;
 
@@ -68,10 +68,7 @@ impl Rig {
     }
 
     /// The reader over the rig's store, router, ledger and clock, its arm on the rig's bus.
-    pub fn attention(
-        &self,
-        usage: Option<Arc<UsageService>>,
-    ) -> (Arc<Attention>, AttentionHandles) {
+    pub fn attention(&self, usage: Option<Arc<UsageService>>) -> (Arc<Attention>, JoinHandle<()>) {
         self.attention_with_pairs(usage, None)
     }
 
@@ -80,7 +77,7 @@ impl Rig {
         &self,
         usage: Option<Arc<UsageService>>,
         tls: Option<Arc<dyn TlsPairs>>,
-    ) -> (Arc<Attention>, AttentionHandles) {
+    ) -> (Arc<Attention>, JoinHandle<()>) {
         self.attention_over(usage, tls, None)
     }
 
@@ -88,7 +85,7 @@ impl Rig {
     pub fn attention_with_keepalive(
         &self,
         keepalive: Arc<dyn EngineFacts>,
-    ) -> (Arc<Attention>, AttentionHandles) {
+    ) -> (Arc<Attention>, JoinHandle<()>) {
         self.attention_over(None, None, Some(keepalive))
     }
 
@@ -97,19 +94,21 @@ impl Rig {
         usage: Option<Arc<UsageService>>,
         tls: Option<Arc<dyn TlsPairs>>,
         keepalive: Option<Arc<dyn EngineFacts>>,
-    ) -> (Arc<Attention>, AttentionHandles) {
-        phoebis_attention::spawn(AttentionParts {
-            bus: self.bus.clone(),
-            clock: self.clock(),
-            engine: keepalive.unwrap_or_else(|| Arc::new(Standing::idle())),
-            feature_ca: None,
-            ledger: Some(self.ledger.clone()),
-            limit_reset_warning_days: 5,
-            router: self.router.clone(),
-            store: self.store.clone(),
-            tls,
-            usage,
-        })
+    ) -> (Arc<Attention>, JoinHandle<()>) {
+        phoebis_attention::spawn(
+            &self.bus,
+            AttentionParts {
+                clock: self.clock(),
+                engine: keepalive.unwrap_or_else(|| Arc::new(Standing::idle())),
+                feature_ca: None,
+                ledger: Some(self.ledger.clone()),
+                limit_reset_warning_days: 5,
+                router: self.router.clone(),
+                store: self.store.clone(),
+                tls,
+                usage,
+            },
+        )
     }
 
     pub fn at(&self, ms: i64) {

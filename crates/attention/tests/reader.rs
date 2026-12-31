@@ -1251,7 +1251,7 @@ async fn a_pairing_that_supersedes_a_pending_retry_leaves_no_refresh_run() {
 #[tokio::test]
 async fn a_refresh_run_is_read_back_by_a_second_reader_over_the_same_store() {
     let rig = rig().await;
-    let (first, mut arm) = rig.attention(None);
+    let (first, arm) = rig.attention(None);
     rig.store
         .commit_credentials(
             "business",

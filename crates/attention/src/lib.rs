@@ -18,7 +18,6 @@ use phoebis_oauth::{Clock, UsageService};
 use phoebis_routing::RouterHandle;
 use phoebis_store::{Store, StoreError};
 use tokio::task::JoinHandle;
-use tokio_util::sync::CancellationToken;
 
 use crate::reader::ReaderState;
 
@@ -85,7 +84,6 @@ pub trait EngineFacts: Send + Sync {
 }
 
 pub struct AttentionParts {
-    pub bus: Bus,
     pub clock: Clock,
     pub engine: Arc<dyn EngineFacts>,
     /// The feature CA, read once at the start since nothing replaces it under a running router. `None` on a router
@@ -126,16 +124,8 @@ pub enum AttentionError {
 
 /// The one reader both the metrics listener and the admin route ask, with the request-fed state the bus arm writes.
 pub struct Attention {
-    clock: Clock,
-    feature_ca: Option<FeatureCaFacts>,
-    keepalive: Arc<dyn EngineFacts>,
-    ledger: Option<Ledger>,
-    limit_reset_warning_days: u32,
-    router: RouterHandle,
+    parts: AttentionParts,
     state: Mutex<ReaderState>,
-    store: Arc<Store>,
-    tls: Option<Arc<dyn TlsPairs>>,
-    usage: Option<Arc<UsageService>>,
 }
 
 impl Attention {
@@ -152,7 +142,7 @@ impl Attention {
         // lands the rows. The fold's table is one lookup, since the ledger folds the routing log into it hourly and at
         // start rather than on this read. A read that fails fails the whole answer, as the refresh read's does: a
         // scrape never reports clear what it could not read.
-        let ledger = match &self.ledger {
+        let ledger = match &self.parts.ledger {
             Some(ledger) => Some(ledger.db().read(move |c| ledger_facts(c, now)).await?),
             None => None,
         };
@@ -162,7 +152,7 @@ impl Attention {
         let mut serving = Vec::new();
         for (pool, since) in held {
             // A router that does not answer clears nothing, so the item stands until a read can ask.
-            let members = self.router.projections(&pool).await;
+            let members = self.parts.router.projections(&pool).await;
             if members.is_ok_and(|members| members.iter().any(|member| member.obstacle.is_none())) {
                 serving.push((pool, since));
             }
@@ -184,25 +174,27 @@ impl Attention {
     ) -> Result<Vec<Condition>, AttentionError> {
         // The registry's reads come before the lock for the same reason: a stalled registry file holds the store's
         // connection mutex, and `observe` waits on this lock.
-        let accounts = self.store.accounts_with_extras()?;
-        let refresh_facts = reader::refresh_facts(&self.store, &accounts)?;
+        let accounts = self.parts.store.accounts_with_extras()?;
+        let refresh_facts = reader::refresh_facts(&self.parts.store, &accounts)?;
         // The pairs before the lock too: their lock is the router's, which a reload holds across a whole load from
         // disk.
-        let pairs = self.tls.as_ref().map(|tls| tls.pairs());
+        let pairs = self.parts.tls.as_ref().map(|tls| tls.pairs());
         // The engine's standing before the lock too, since it waits on the engine's own lock.
-        let keepalive = self.keepalive.standing();
+        let keepalive = self.parts.engine.standing();
         let unpriced = self
+            .parts
             .ledger
             .as_ref()
             .map(|ledger| ledger.unpriced_served(now))
             .unwrap_or_default();
         // The router's snapshot and writer flag before the lock too, since both are the router's reads, and the usage
         // service's poll status and windows at their limit, which wait on the service's own lock.
-        let snapshot = self.router.snapshot();
-        let routing_degraded = self.router.writer_status().degraded;
+        let snapshot = self.parts.router.snapshot();
+        let routing_degraded = self.parts.router.writer_status().degraded;
         let blocks = reader::blocks(&accounts);
         let rows = ledger.as_ref().map_or(&[][..], |l| l.routing.as_slice());
         let (polls, wall_resets) = self
+            .parts
             .usage
             .as_deref()
             .map(|usage| reader::usage_reads(usage, &accounts, &blocks, rows, now))
@@ -213,11 +205,11 @@ impl Attention {
             &reader::Reads {
                 accounts: &accounts,
                 blocks: &blocks,
-                feature_ca: self.feature_ca.as_ref(),
+                feature_ca: self.parts.feature_ca.as_ref(),
                 keepalive: &keepalive,
                 ledger: ledger.as_ref(),
-                ledger_degraded: self.ledger.as_ref().is_some_and(Ledger::degraded),
-                limit_reset_warning_days: self.limit_reset_warning_days,
+                ledger_degraded: self.parts.ledger.as_ref().is_some_and(Ledger::degraded),
+                limit_reset_warning_days: self.parts.limit_reset_warning_days,
                 pairs: pairs.as_deref(),
                 polls: &polls,
                 refresh_facts: &refresh_facts,
@@ -243,7 +235,7 @@ impl Attention {
         Arc::new(move || {
             let attention = attention.clone();
             Box::pin(async move {
-                let mut conditions = attention.conditions((attention.clock)()).await?;
+                let mut conditions = attention.conditions((attention.parts.clock)()).await?;
                 conditions.sort_by(|a, b| (a.kind, &a.subject.id).cmp(&(b.kind, &b.subject.id)));
                 Ok(AttentionGauges {
                     conditions: conditions
@@ -275,62 +267,25 @@ fn ledger_facts(c: &Connection, now: i64) -> Result<LedgerFacts, LedgerError> {
     })
 }
 
-/// The bus arm's task, so the binary's teardown can end it.
-pub struct AttentionHandles {
-    arm: JoinHandle<()>,
-    cancel: CancellationToken,
-}
-
-impl AttentionHandles {
-    /// Ends the arm once the event in hand is read.
-    pub fn stop(&mut self) {
-        self.cancel.cancel();
-    }
-
-    /// Ends the arm wherever it is, for a teardown out of time.
-    pub fn abort(&mut self) {
-        self.cancel.cancel();
-        self.arm.abort();
-    }
-}
-
-/// The reader and its bus arm, which hands every completion to `observe`. Nothing else runs: every other condition is
-/// read when a scrape or the admin route asks.
-pub fn spawn(parts: AttentionParts) -> (Arc<Attention>, AttentionHandles) {
+/// The reader and the task of its bus arm, which hands every completion to `observe`. Nothing else runs: every other
+/// condition is read when a scrape or the admin route asks.
+pub fn spawn(bus: &Bus, parts: AttentionParts) -> (Arc<Attention>, JoinHandle<()>) {
     // Best-effort: every condition is level-triggered from the newest event, so the next one decides. It takes
     // completions alone, the one kind `observe` reads, so the slot's queue and its drop count hold nothing else.
-    let subscriber = parts
-        .bus
-        .subscribe_filtered("attention", Delivery::BestEffort, |event| {
-            matches!(event, Event::RequestComplete(_))
-        });
-    let attention = Arc::new(Attention {
-        clock: parts.clock,
-        feature_ca: parts.feature_ca,
-        keepalive: parts.engine,
-        ledger: parts.ledger,
-        limit_reset_warning_days: parts.limit_reset_warning_days,
-        router: parts.router,
-        state: Mutex::new(ReaderState::default()),
-        store: parts.store,
-        tls: parts.tls,
-        usage: parts.usage,
+    let subscriber = bus.subscribe_filtered("attention", Delivery::BestEffort, |event| {
+        matches!(event, Event::RequestComplete(_))
     });
-    let cancel = CancellationToken::new();
+    let attention = Arc::new(Attention {
+        parts,
+        state: Mutex::new(ReaderState::default()),
+    });
     let arm = spawn_subscriber(subscriber, {
         let attention = attention.clone();
-        let cancel = cancel.clone();
         move |mut subscriber| async move {
-            loop {
-                tokio::select! {
-                    _ = cancel.cancelled() => break,
-                    event = subscriber.events.recv() => match event {
-                        Some(event) => attention.observe(&event),
-                        None => break,
-                    },
-                }
+            while let Some(event) = subscriber.events.recv().await {
+                attention.observe(&event);
             }
         }
     });
-    (attention, AttentionHandles { arm, cancel })
+    (attention, arm)
 }

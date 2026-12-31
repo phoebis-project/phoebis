@@ -396,9 +396,9 @@ pub async fn run_until(
     // Empty here because the attention reader and the admin state take it before the pairs load below. The load fills
     // it before any listener binds, so nothing reads it empty.
     let tls_live = tls::LiveSet::new();
-    let (attention, mut attention_handles) =
-        phoebis_attention::spawn(phoebis_attention::AttentionParts {
-            bus: bus.clone(),
+    let (attention, attention_arm) = phoebis_attention::spawn(
+        &bus,
+        phoebis_attention::AttentionParts {
             clock: clock.clone(),
             engine: Arc::new(EngineFacts {
                 engine: keepalive.clone(),
@@ -413,7 +413,8 @@ pub async fn run_until(
             store: store.clone(),
             tls: Some(tls_live.clone()),
             usage: Some(usage.clone()),
-        });
+        },
+    );
     let observer = spawn_observer(keepalive.clone());
     let actions = spawn_actions(keepalive.clone(), router_task.subscribe_actions());
     // Captured here so the metrics listener reads the engine's agent counts on every scrape without depending
@@ -724,9 +725,8 @@ pub async fn run_until(
     tracing::info!("shutting down");
     let budget = deadline.start(budget_total);
     let _ = stop.send(true);
-    // The attention arm's state dies with the process, so nothing the drain completes is worth reading into it. The
-    // stop is synchronous and sits outside the timed block, so it has run whatever the block does.
-    attention_handles.stop();
+    // The attention arm's state dies with the process, so nothing the drain completes is worth reading into it.
+    attention_arm.abort();
     let listeners = async {
         // The scheduler stops and its probes end before the listeners drain: a probe runs through the relay,
         // which the drain is about to drop. The engine quiesces first, so no update lands after the state it saves,
@@ -763,8 +763,6 @@ pub async fn run_until(
         Some(error) => Err(error),
         None => served,
     };
-    // The stop lets the arm finish the event in hand; whatever is left of it ends before the bus closes.
-    attention_handles.abort();
     // The bus closes further down, so the observer is still subscribed on both paths and this ends it.
     observer.abort();
     // The engine's own router handle holds the broadcast of the actions open, so only this ends the task, which holds
