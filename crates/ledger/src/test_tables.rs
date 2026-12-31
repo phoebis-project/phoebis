@@ -48,11 +48,6 @@ pub fn first_entry_costs_text() -> String {
     first.to_string()
 }
 
-/// `first_entry_costs_text` loaded.
-pub fn first_entry_costs() -> CostRevisions {
-    CostRevisions::from_yaml(&first_entry_costs_text()).expect("the first cost entry parses alone")
-}
-
 /// The steps of `EXPLAIN QUERY PLAN` for `sql` under `binds` on `db`.
 #[cfg(test)]
 fn explain(db: &crate::LedgerDb, sql: &str, binds: Vec<rusqlite::types::Value>) -> Vec<String> {
