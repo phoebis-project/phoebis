@@ -587,34 +587,32 @@ pub(crate) struct RoutingLogQuery {
 pub(crate) async fn list(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RoutingLogQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let now = (state.clock)();
     let (from, to) = match (time(q.from.as_deref(), "from"), time(q.to.as_deref(), "to")) {
         (Ok(from), Ok(to)) => (from.unwrap_or(now - HOUR_MS), to.unwrap_or(now)),
-        (Err(error), _) | (_, Err(error)) => return failure(StatusCode::BAD_REQUEST, &error),
+        (Err(error), _) | (_, Err(error)) => return Err(failure(StatusCode::BAD_REQUEST, &error)),
     };
     // An emptied list reads as an absent one, every kind, as the emptied fields below read as absent.
-    let kinds = match Some(list_param(q.kinds.as_deref()))
+    let kinds = Some(list_param(q.kinds.as_deref()))
         .filter(|kinds| !kinds.is_empty())
         .map(|names| LogKinds::parse(&names))
         .transpose()
-    {
-        Ok(kinds) => kinds,
-        Err(unknown) => {
-            return failure(StatusCode::BAD_REQUEST, &format!("unknown kind {unknown}"))
-        }
-    };
+        .map_err(|unknown| failure(StatusCode::BAD_REQUEST, &format!("unknown kind {unknown}")))?;
     let limit = match q.limit.map(|n| n as usize) {
         None => DEFAULT_LIMIT,
         Some(n) if (1..=MAX_LIMIT).contains(&n) => n,
-        Some(_) => return failure(StatusCode::BAD_REQUEST, "limit is 1 to 200"),
+        Some(_) => return Err(failure(StatusCode::BAD_REQUEST, "limit is 1 to 200")),
     };
     let dir = q.dir.unwrap_or_default();
-    let cursor = match q.cursor.as_deref().map(RoutingLogCursor::parse) {
-        None => None,
-        Some(Some(cursor)) => Some(cursor),
-        Some(None) => return failure(StatusCode::BAD_REQUEST, "cursor is <at>:<rank>:<id>"),
-    };
+    let cursor = q
+        .cursor
+        .as_deref()
+        .map(|c| {
+            RoutingLogCursor::parse(c)
+                .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "cursor is <at>:<rank>:<id>"))
+        })
+        .transpose()?;
     let filter = RoutingLogFilter {
         from,
         to,
@@ -631,19 +629,16 @@ pub(crate) async fn list(
         .ledger
         .db()
         .read(move |c| list_routing_log(c, &filter, dir, cursor.as_ref(), limit))
-        .await;
-    let page = match page {
-        Ok(page) => page,
-        Err(e) => return ledger_failure(e),
-    };
-    Json(RoutingLog {
+        .await
+        .map_err(ledger_failure)?;
+    Ok(Json(RoutingLog {
         rows: page.rows.into_iter().map(row_json).collect(),
         next_cursor: page.next_cursor,
         counts: page
             .counts
             .map(|(decisions, events)| Counts { decisions, events }),
     })
-    .into_response()
+    .into_response())
 }
 
 fn row_json(row: RoutingLogRow) -> PageRow {
@@ -722,7 +717,7 @@ fn event_json(e: EventListRow) -> EventRow {
 pub(crate) async fn record(
     State(state): State<Arc<AdminState>>,
     Path((id, seq)): Path<(String, String)>,
-) -> Response {
+) -> Result<Response, Response> {
     let missing = || {
         failure(
             StatusCode::NOT_FOUND,
@@ -730,24 +725,22 @@ pub(crate) async fn record(
         )
     };
     if seq.is_empty() || !seq.bytes().all(|b| b.is_ascii_digit()) {
-        return failure(
+        return Err(failure(
             StatusCode::BAD_REQUEST,
             "seq is the decision's sequence number",
-        );
+        ));
     }
     // Past `u32` it is still a sequence number, one no request reaches.
     let Ok(n) = seq.parse::<u32>() else {
-        return missing();
+        return Err(missing());
     };
     let request_id = id.clone();
-    match state
+    let record = state
         .ledger
         .db()
         .read(move |c| decision_record(c, &request_id, n))
         .await
-    {
-        Ok(Some(record)) => Json(record).into_response(),
-        Ok(None) => missing(),
-        Err(e) => ledger_failure(e),
-    }
+        .map_err(ledger_failure)?
+        .ok_or_else(missing)?;
+    Ok(Json(record).into_response())
 }

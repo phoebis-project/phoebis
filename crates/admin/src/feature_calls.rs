@@ -87,17 +87,16 @@ pub(crate) struct FeatureCallsQuery {
 pub(crate) async fn list(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<FeatureCallsQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let limit = page_size(q.limit);
-    let cursor = match q
+    let cursor = q
         .cursor
         .as_deref()
-        .map(|c| RequestCursor::parse(c, RequestOrder::ReceivedAt))
-    {
-        None => None,
-        Some(Some(cursor)) => Some(cursor),
-        Some(None) => return failure(StatusCode::BAD_REQUEST, "cursor is <received_at>:<id>"),
-    };
+        .map(|c| {
+            RequestCursor::parse(c, RequestOrder::ReceivedAt)
+                .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "cursor is <received_at>:<id>"))
+        })
+        .transpose()?;
     let filter = FeatureCallFilter {
         accounts: list_param(q.accounts.as_deref()),
         features: list_param(q.features.as_deref()),
@@ -106,19 +105,17 @@ pub(crate) async fn list(
         outcomes: list_param(q.outcomes.as_deref()),
         to: q.to,
     };
-    match state
+    let (rows, next_cursor) = state
         .ledger
         .db()
         .read(move |c| list_feature_calls(c, &filter, cursor.as_ref(), limit))
         .await
-    {
-        Ok((rows, next_cursor)) => Json(FeatureCallList {
-            feature_calls: rows.into_iter().map(entry).collect(),
-            next_cursor,
-        })
-        .into_response(),
-        Err(e) => ledger_failure(e),
-    }
+        .map_err(ledger_failure)?;
+    Ok(Json(FeatureCallList {
+        feature_calls: rows.into_iter().map(entry).collect(),
+        next_cursor,
+    })
+    .into_response())
 }
 
 fn entry(row: FeatureCallRow) -> FeatureCallEntry {

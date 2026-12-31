@@ -193,23 +193,20 @@ struct PoolDay {
 pub(crate) async fn overview(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<OverviewQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let days = match q.range.as_deref().unwrap_or("7d") {
         "7d" => 7,
         "30d" => 30,
-        _ => return failure(StatusCode::BAD_REQUEST, "range is 7d or 30d"),
+        _ => return Err(failure(StatusCode::BAD_REQUEST, "range is 7d or 30d")),
     };
     let now = (state.clock)();
     let (day, to) = trailing_day_hours(now);
-    let (expired, rows) = match state
+    let (expired, rows) = state
         .ledger
         .db()
         .read(move |c| read_overview_rollups(c, day, to))
         .await
-    {
-        Ok(read) => read,
-        Err(e) => return ledger_failure(e),
-    };
+        .map_err(ledger_failure)?;
     let mut probes = phoebis_ledger::ProbeCounts::default();
     let mut pools: BTreeMap<String, PoolDay> = BTreeMap::new();
     for row in &rows {
@@ -276,7 +273,7 @@ pub(crate) async fn overview(
         count: c.count,
         max: c.max,
     });
-    Json(KeepaliveOverview {
+    Ok(Json(KeepaliveOverview {
         agents: state.engine.agent_counts(),
         bus_gaps: stats.warming.bus_gaps,
         expired_between_turns_24h: expired,
@@ -290,5 +287,5 @@ pub(crate) async fn overview(
         pools,
         probes_24h: probes,
     })
-    .into_response()
+    .into_response())
 }

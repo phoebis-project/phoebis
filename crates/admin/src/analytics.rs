@@ -332,11 +332,8 @@ pub(crate) struct Series {
 pub(crate) async fn series(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RollupQuery>,
-) -> Response {
-    let ((from, to), group_by, filter, live, now) = match selection(&state, &q) {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
+) -> Result<Response, Response> {
+    let ((from, to), group_by, filter, live, now) = selection(&state, &q)?;
     let bucket = bucket_seconds(from, to);
     let prices = state.pricing.revisions();
     // The ask clones every account's sample on the routing task's command channel, and only a group that holds one
@@ -363,18 +360,12 @@ pub(crate) async fn series(
     };
     let whole_from = transformations_reported_from(state.ledger.db());
     let (reported, read, whole_from) = tokio::join!(samples, read, whole_from);
-    let mut points = match read {
-        Ok(p) => p,
-        Err(e) => return ledger_failure(e),
-    };
-    let input_transformations_reported_from = match whole_from {
-        Ok(at) => at,
-        Err(e) => return ledger_failure(e),
-    };
+    let mut points = read.map_err(ledger_failure)?;
+    let input_transformations_reported_from = whole_from.map_err(ledger_failure)?;
     for point in &mut points {
         bound_shares(&mut point.groups, group_by, &filter.accounts, &reported);
     }
-    Json(Series {
+    Ok(Json(Series {
         from,
         to,
         bucket_seconds: bucket,
@@ -382,7 +373,7 @@ pub(crate) async fn series(
         points,
         input_transformations_reported_from,
     })
-    .into_response()
+    .into_response())
 }
 
 /// The breakdown per group.
@@ -414,11 +405,8 @@ pub(crate) struct Breakdown {
 pub(crate) async fn breakdown(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RollupQuery>,
-) -> Response {
-    let ((from, to), group_by, filter, live, now) = match selection(&state, &q) {
-        Ok(x) => x,
-        Err(r) => return r,
-    };
+) -> Result<Response, Response> {
+    let ((from, to), group_by, filter, live, now) = selection(&state, &q)?;
     let prices = state.pricing.revisions();
     // The ask clones every account's sample on the routing task's command channel, and only a group that holds one
     // account's rows reads it.
@@ -442,18 +430,15 @@ pub(crate) async fn breakdown(
         }
     };
     let (reported, read) = tokio::join!(samples, read);
-    let mut rows = match read {
-        Ok(rows) => rows,
-        Err(e) => return ledger_failure(e),
-    };
+    let mut rows = read.map_err(ledger_failure)?;
     bound_shares(&mut rows, group_by, &filter.accounts, &reported);
-    Json(Breakdown {
+    Ok(Json(Breakdown {
         from,
         to,
         group_by: group_by.as_str().into(),
         rows,
     })
-    .into_response()
+    .into_response())
 }
 
 /// Takes out of each row's `cost_shares` the shared windows its one account's set lacks: the account the group key
@@ -592,25 +577,16 @@ pub(crate) struct PlacementRow {
 pub(crate) async fn placements(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RequestRowsQuery>,
-) -> Response {
-    let (from, to) = match range_of(q.range.as_deref(), (state.clock)()) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
-    let filter = match filter_of(filter_params!(q)) {
-        Ok(filter) => filter,
-        Err(refusal) => return refusal,
-    };
+) -> Result<Response, Response> {
+    let (from, to) = range_of(q.range.as_deref(), (state.clock)())?;
+    let filter = filter_of(filter_params!(q))?;
     let live = LiveKeys::from_snapshot(&state.router.snapshot());
-    let rows = match state
+    let rows = state
         .ledger
         .db()
         .read(move |c| phoebis_ledger::placements(c, &filter, &live, from, to))
         .await
-    {
-        Ok(rows) => rows,
-        Err(e) => return ledger_failure(e),
-    };
+        .map_err(ledger_failure)?;
     let rows = rows
         .into_iter()
         .map(|r| PlacementRow {
@@ -622,7 +598,7 @@ pub(crate) async fn placements(
             promised_tokens: r.promised_tokens,
         })
         .collect();
-    Json(Placements { from, to, rows }).into_response()
+    Ok(Json(Placements { from, to, rows }).into_response())
 }
 
 /// The router's own list of plan windows, each null until an hour's sample fills it, so the console reads the keys
@@ -785,16 +761,13 @@ pub(crate) struct WindowSample {
 pub(crate) async fn accounts(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RangeQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let now = (state.clock)();
-    let (from, to) = match range_of(q.range.as_deref(), now) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
+    let (from, to) = range_of(q.range.as_deref(), now)?;
     // The same hour bounds in seconds as the rollups read, so a sample never falls outside the hours answered. They
     // end with the current hour, since a cooldown books the hours ahead of the clock when it is set.
     let (from_hour, to_hour) = (hour_of(from), hour_ceil(to).min(hour_end(hour_of(now))));
-    let (rows, samples) = match state
+    let (rows, samples) = state
         .ledger
         .db()
         .read_snapshot(move |c| {
@@ -804,10 +777,7 @@ pub(crate) async fn accounts(
             ))
         })
         .await
-    {
-        Ok(read) => read,
-        Err(e) => return ledger_failure(e),
-    };
+        .map_err(ledger_failure)?;
     type Hour = (AccountRollupRow, IndexMap<String, Option<WindowSample>>);
     let snapshot = state.router.snapshot();
     let mut by_account: BTreeMap<String, (AccountRollupRow, BTreeMap<i64, Hour>)> = BTreeMap::new();
@@ -884,7 +854,7 @@ pub(crate) async fn accounts(
                 .collect(),
         })
         .collect();
-    Json(AnalyticsAccounts { from, to, accounts }).into_response()
+    Ok(Json(AnalyticsAccounts { from, to, accounts }).into_response())
 }
 
 /// The burn series per group: an API key account's tokens in dollars, and a subscription account's as the share of
@@ -992,20 +962,14 @@ pub(crate) struct BurnPoint {
 pub(crate) async fn burn(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<BurnQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let now = (state.clock)();
-    let (from, to) = match range_of(q.range.as_deref(), now) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
+    let (from, to) = range_of(q.range.as_deref(), now)?;
     let group_by = q.group_by.unwrap_or(BurnGroupBy::Account);
     // `session` beside the page's group-by dimensions: only the burn answers it, from the attempts, since the hourly
     // rollups carry no session. `None` names it.
     let by = group_by.rollup();
-    let agent_groups = match agent_list(q.user_agent_groups.as_deref()) {
-        Ok(groups) => groups,
-        Err(refusal) => return refusal,
-    };
+    let agent_groups = agent_list(q.user_agent_groups.as_deref())?;
     // One snapshot names the live keys the read groups by and each group's account kind. The account write routes
     // reload the registry before they answer, so the kind agrees with the store's.
     let snapshot = state.router.snapshot();
@@ -1060,10 +1024,7 @@ pub(crate) async fn burn(
         }
     };
     let (reported, read) = tokio::join!(samples, read);
-    let series = match read {
-        Ok(s) => s,
-        Err(e) => return ledger_failure(e),
-    };
+    let series = read.map_err(ledger_failure)?;
     let points = series
         .into_iter()
         .flat_map(|(group, recorded, points)| {
@@ -1109,14 +1070,14 @@ pub(crate) async fn burn(
             })
         })
         .collect();
-    Json(Burn {
+    Ok(Json(Burn {
         from,
         to,
         bucket_seconds: bucket,
         group_by: group_by.as_str().into(),
         points,
     })
-    .into_response()
+    .into_response())
 }
 
 /// The reconciled windows of the trailing 30 days, newest first.
@@ -1173,19 +1134,16 @@ pub(crate) struct Reconciliation {
 pub(crate) async fn reconciliations(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<ReconciliationsQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let now = (state.clock)();
     let accounts = list(q.accounts.as_deref());
-    let read = state
+    let rows = state
         .ledger
         .db()
         .read(move |c| read_reconciliations(c, &accounts, now))
-        .await;
-    let rows = match read {
-        Ok(rows) => rows,
-        Err(e) => return ledger_failure(e),
-    };
-    Json(Reconciliations {
+        .await
+        .map_err(ledger_failure)?;
+    Ok(Json(Reconciliations {
         reconciliations: rows
             .into_iter()
             .map(|r| Reconciliation {
@@ -1203,7 +1161,7 @@ pub(crate) async fn reconciliations(
             .collect(),
         request_retention_days: state.ledger.retention_days(),
     })
-    .into_response()
+    .into_response())
 }
 
 /// The requests in range whose serving attempt the upstream answered with the stop reason `refusal`, counted per
@@ -1255,27 +1213,18 @@ pub(crate) struct RefusalCategoryRow {
 pub(crate) async fn refusal_categories(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RequestRowsQuery>,
-) -> Response {
-    let (from, to) = match range_of(q.range.as_deref(), (state.clock)()) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
+) -> Result<Response, Response> {
+    let (from, to) = range_of(q.range.as_deref(), (state.clock)())?;
     // The groups partition the series' rows, a row no pattern matches falling under `other`, so they narrow no count:
     // the route holds them to the bound and reads nothing more of them, as `placements` does.
-    let filter = match filter_of(filter_params!(q)) {
-        Ok(filter) => filter,
-        Err(refusal) => return refusal,
-    };
+    let filter = filter_of(filter_params!(q))?;
     let live = LiveKeys::from_snapshot(&state.router.snapshot());
-    let refusals = match state
+    let refusals = state
         .ledger
         .db()
         .read(move |c| phoebis_ledger::refusal_categories(c, &filter, &live, from, to))
         .await
-    {
-        Ok(refusals) => refusals,
-        Err(e) => return ledger_failure(e),
-    };
+        .map_err(ledger_failure)?;
     let rows = refusals
         .rows
         .into_iter()
@@ -1285,13 +1234,13 @@ pub(crate) async fn refusal_categories(
             requests: row.requests,
         })
         .collect();
-    Json(RefusalCategories {
+    Ok(Json(RefusalCategories {
         from,
         to,
         rows,
         fallbacks: refusals.fallbacks,
     })
-    .into_response()
+    .into_response())
 }
 
 /// The weekly allowance each subscription account left unused at its resets in range, read off the stored
@@ -1387,12 +1336,9 @@ pub(crate) struct UnusedAllowanceReset {
 pub(crate) async fn unused_allowance(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<UnusedAllowanceQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let now = (state.clock)();
-    let (from, to) = match range_of(Some(q.range.as_deref().unwrap_or("30d")), now) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
+    let (from, to) = range_of(Some(q.range.as_deref().unwrap_or("30d")), now)?;
     let listed = list(q.accounts.as_deref());
     let snapshot = state.router.snapshot();
     let mut oauth: Vec<String> = snapshot
@@ -1427,15 +1373,12 @@ pub(crate) async fn unused_allowance(
             (id.clone(), term_end)
         })
         .collect();
-    let rows = match state
+    let rows = state
         .ledger
         .db()
         .read(move |c| phoebis_ledger::unused_allowance(c, &oauth, from, to, &term_ends))
         .await
-    {
-        Ok(rows) => rows,
-        Err(e) => return ledger_failure(e),
-    };
+        .map_err(ledger_failure)?;
     let mut by_account: BTreeMap<String, BTreeMap<String, Vec<UnusedAllowanceReset>>> =
         BTreeMap::new();
     for row in rows {
@@ -1470,7 +1413,7 @@ pub(crate) async fn unused_allowance(
                 .collect(),
         })
         .collect();
-    Json(UnusedAllowance { from, to, accounts }).into_response()
+    Ok(Json(UnusedAllowance { from, to, accounts }).into_response())
 }
 
 /// The rewrite tokens per bucket, the moves over the range and the slow-down's held time per bucket.
@@ -1529,11 +1472,8 @@ pub(crate) struct RewritePoint {
 pub(crate) async fn rewrites(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RewritesQuery>,
-) -> Response {
-    let (from, to) = match range_of(q.range.as_deref(), (state.clock)()) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
+) -> Result<Response, Response> {
+    let (from, to) = range_of(q.range.as_deref(), (state.clock)())?;
     let bucket = bucket_seconds(from, to);
     let filter = SeriesFilter {
         from,
@@ -1544,7 +1484,7 @@ pub(crate) async fn rewrites(
         ..Default::default()
     };
     // The three series read one state of the ledger.
-    let read = state
+    let (series, moves_by_reason_and_fit, held) = state
         .ledger
         .db()
         .read_snapshot(move |c| {
@@ -1554,17 +1494,14 @@ pub(crate) async fn rewrites(
                 held_series(c, &filter)?,
             ))
         })
-        .await;
-    let (series, moves_by_reason_and_fit, held) = match read {
-        Ok(x) => x,
-        Err(e) => return ledger_failure(e),
-    };
+        .await
+        .map_err(ledger_failure)?;
     // Each reason's sum comes from the map `moves_by_reason_and_fit` answers, so both members read the rollups once.
     let moves = moves_by_reason_and_fit
         .iter()
         .map(|(reason, fits)| (reason.clone(), fits.values().sum()))
         .collect();
-    Json(Rewrites {
+    Ok(Json(Rewrites {
         from,
         to,
         bucket_seconds: bucket,
@@ -1583,7 +1520,7 @@ pub(crate) async fn rewrites(
             })
             .collect(),
     })
-    .into_response()
+    .into_response())
 }
 
 /// The guardrail matches of the range.
@@ -1630,23 +1567,17 @@ pub(crate) struct GuardrailCount {
 pub(crate) async fn guardrails(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RangeQuery>,
-) -> Response {
-    let (from, to) = match range_of(q.range.as_deref(), (state.clock)()) {
-        Ok(r) => r,
-        Err(refusal) => return refusal,
-    };
-    let rows = match state
+) -> Result<Response, Response> {
+    let (from, to) = range_of(q.range.as_deref(), (state.clock)())?;
+    let rows = state
         .ledger
         .db()
         .read(move |c| guardrail_counts(c, from, to))
         .await
-    {
-        Ok(rows) => rows,
-        Err(e) => return ledger_failure(e),
-    };
+        .map_err(ledger_failure)?;
     let snapshot = state.router.snapshot();
     let names = snapshot.guardrails();
-    Json(GuardrailCounts {
+    Ok(Json(GuardrailCounts {
         from,
         to,
         guardrails: rows
@@ -1660,5 +1591,5 @@ pub(crate) async fn guardrails(
             })
             .collect(),
     })
-    .into_response()
+    .into_response())
 }

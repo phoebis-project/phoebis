@@ -68,7 +68,7 @@ pub(crate) struct DashboardSessions {
         (status = 500, response = LedgerFailure),
     ),
 )]
-pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Response {
+pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Result<Response, Response> {
     let now = (state.clock)();
     let prices = state.pricing.revisions();
     let tables = state.tables.clone();
@@ -79,14 +79,11 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Response {
             .read(move |c| dashboard_on(c, now, &prices, &tables)),
         state.router.pins_by_pool(),
     );
-    let board = match board {
-        Ok(board) => board,
-        Err(e) => return ledger_failure(e),
-    };
+    let board = board.map_err(ledger_failure)?;
     let pins = pins
         .map(|by_pool| by_pool.iter().map(|(_, n)| *n as usize).sum())
         .unwrap_or(0);
-    Json(Dashboard {
+    Ok(Json(Dashboard {
         requests_24h: board.requests_24h,
         tokens_24h: board.tokens_24h,
         tokens_cached_24h: board.tokens_cached_24h,
@@ -113,5 +110,5 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>) -> Response {
             .collect(),
         sessions: DashboardSessions { active_pins: pins },
     })
-    .into_response()
+    .into_response())
 }

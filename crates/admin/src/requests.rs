@@ -1062,20 +1062,23 @@ pub(crate) struct RequestsQuery {
 pub(crate) async fn list(
     State(state): State<Arc<AdminState>>,
     AdminQuery(q): AdminQuery<RequestsQuery>,
-) -> Response {
+) -> Result<Response, Response> {
     let statuses: Result<Vec<u16>, _> = list_param(q.statuses.as_deref())
         .iter()
         .map(|s| s.parse::<u16>())
         .collect();
     let Ok(statuses) = statuses else {
-        return failure(StatusCode::BAD_REQUEST, "statuses are numbers");
+        return Err(failure(StatusCode::BAD_REQUEST, "statuses are numbers"));
     };
     let single = |value: Option<String>| Patterns::new(value.into_iter().collect());
     let (Ok(user_agent), Ok(client)) = (
         single(text_param(q.user_agent.as_deref())),
         single(text_param(q.client.as_deref())),
     ) else {
-        return failure(StatusCode::BAD_REQUEST, phoebis_ledger::PATTERNS_TOO_LONG);
+        return Err(failure(
+            StatusCode::BAD_REQUEST,
+            phoebis_ledger::PATTERNS_TOO_LONG,
+        ));
     };
     let filter = RequestFilter {
         text: text_param(q.text.as_deref()),
@@ -1113,11 +1116,14 @@ pub(crate) async fn list(
     let limit = page_size(q.limit);
     let order = q.order.unwrap_or_default();
     let dir = q.dir.unwrap_or_default();
-    let cursor = match q.cursor.as_deref().map(|c| RequestCursor::parse(c, order)) {
-        None => None,
-        Some(Some(cursor)) => Some(cursor),
-        Some(None) => return failure(StatusCode::BAD_REQUEST, "cursor is <value>:<id>"),
-    };
+    let cursor = q
+        .cursor
+        .as_deref()
+        .map(|c| {
+            RequestCursor::parse(c, order)
+                .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "cursor is <value>:<id>"))
+        })
+        .transpose()?;
     let shares = ShareContext::read(&state);
     let live = LiveKeys::from_snapshot(&state.router.snapshot());
     let read = state
@@ -1125,19 +1131,17 @@ pub(crate) async fn list(
         .db()
         .read(move |c| list_request_page(c, &filter, &live, order, dir, cursor.as_ref(), limit));
     let (reported, read) = tokio::join!(reported_samples(&state), read);
-    match read {
-        Ok(page) => Json(RequestList {
-            requests: page
-                .rows
-                .iter()
-                .map(|(r, a)| bounded(request_summary(r, a, &shares), &reported))
-                .collect(),
-            next_cursor: page.next,
-            landed_through: page.landed_through,
-        })
-        .into_response(),
-        Err(e) => ledger_failure(e),
-    }
+    let page = read.map_err(ledger_failure)?;
+    Ok(Json(RequestList {
+        requests: page
+            .rows
+            .iter()
+            .map(|(r, a)| bounded(request_summary(r, a, &shares), &reported))
+            .collect(),
+        next_cursor: page.next,
+        landed_through: page.landed_through,
+    })
+    .into_response())
 }
 
 /// Read a request with its events.
@@ -1153,7 +1157,10 @@ pub(crate) async fn list(
         (status = 500, response = LedgerFailure),
     ),
 )]
-pub(crate) async fn show(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
+pub(crate) async fn show(
+    State(state): State<Arc<AdminState>>,
+    Path(id): Path<String>,
+) -> Result<Response, Response> {
     let shares = ShareContext::read(&state);
     let now = (state.clock)();
     // One snapshot, so the row, its attempts and its events are one landing's.
@@ -1165,16 +1172,15 @@ pub(crate) async fn show(State(state): State<Arc<AdminState>>, Path(id): Path<St
         Ok(Some((r, a, events)))
     });
     let (reported, found) = tokio::join!(reported_samples(&state), found);
-    match found {
-        Ok(Some((r, a, events))) => Json(RequestDetail {
-            request: bounded(request_summary(&r, &a, &shares), &reported),
-            events: events.iter().map(event_json).collect(),
-            stream_cut: stream_cut(&r.id, &events),
-        })
-        .into_response(),
-        Ok(None) => failure(StatusCode::NOT_FOUND, "no such request"),
-        Err(e) => ledger_failure(e),
-    }
+    let (r, a, events) = found
+        .map_err(ledger_failure)?
+        .ok_or_else(|| failure(StatusCode::NOT_FOUND, "no such request"))?;
+    Ok(Json(RequestDetail {
+        request: bounded(request_summary(&r, &a, &shares), &reported),
+        events: events.iter().map(event_json).collect(),
+        stream_cut: stream_cut(&r.id, &events),
+    })
+    .into_response())
 }
 
 /// The newest `stream_interrupted` row the request wrote itself, last among `events` since the read orders them by
@@ -1228,26 +1234,27 @@ pub(crate) fn event_json(e: &phoebis_ledger::EventRecord) -> Event {
 pub(crate) async fn bodies(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
-) -> Response {
+) -> Result<Response, Response> {
     let as_json_or_text = |bytes: &[u8]| {
         serde_json::from_slice::<Value>(bytes)
             .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(bytes).into_owned()))
     };
     let db = state.ledger.db();
-    let b = match db.bodies(&id, (state.clock)()).await {
-        Ok(Some(b)) => b,
-        Ok(None) => return failure(StatusCode::NOT_FOUND, "no captured bodies for this request"),
-        Err(e) => return ledger_failure(e),
-    };
+    let b = db
+        .bodies(&id, (state.clock)())
+        .await
+        .map_err(ledger_failure)?
+        .ok_or_else(|| failure(StatusCode::NOT_FOUND, "no captured bodies for this request"))?;
     // The request row's flag knows what the stored lengths cannot: a chunk the bus dropped is missing from both
     // the capture and its seen count, so only the assembler, which saw the chunk count fall short, can tell.
-    let response_cut = match db.request(&id).await {
-        Ok(row) => row.is_some_and(|(r, _)| r.response_truncated),
-        Err(e) => return ledger_failure(e),
-    };
+    let response_cut = db
+        .request(&id)
+        .await
+        .map_err(ledger_failure)?
+        .is_some_and(|(r, _)| r.response_truncated);
     // The byte counts are read off the raw vectors before rendering: a re-encoded JSON string adds quotes and
     // escapes, and a JavaScript `.length` on it counts UTF-16 units, so neither measures what was cut.
-    Json(Bodies {
+    Ok(Json(Bodies {
         request_id: b.request_id,
         request: as_json_or_text(&b.request_body),
         response: b.response_body.as_deref().map(as_json_or_text),
@@ -1261,7 +1268,7 @@ pub(crate) async fn bodies(
                 .is_some_and(|body| (body.len() as u64) < b.response_len_seen),
         expires_at: b.expires_at,
     })
-    .into_response()
+    .into_response())
 }
 
 #[cfg(test)]
