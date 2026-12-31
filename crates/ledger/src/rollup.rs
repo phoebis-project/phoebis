@@ -667,23 +667,6 @@ phoebis_store::text_enum! {
         /// A short read past its entry's lifetime counts as an expiry between turns under each miss reason that does
         /// not end in `_changed`. A fold without the rule counts it under no reason and the relay's own words alone.
         ExpiryReason => "expiry_reason",
-        /// An expiry between turns needs a cache marker on the body and an entry past its lifetime, and the expiries of
-        /// the agents that the keepalive still held count under `EXPIRED_BETWEEN_TURNS_UNRELEASED` too.
-        ExpiryRelease => "expiry_release",
-        /// A request whose serving attempt read `HIT_SHARE_PERCENT` percent or more of its prompt from the cache counts
-        /// under its miss reason's `<reason>/hit` key too.
-        HitSplit => "hit_split",
-        /// The three millisecond samples leave out the request's slow-down wait.
-        SlowDownHold => "slow_down_hold",
-        /// A tokens-per-second sample needs a span of at least `THROUGHPUT_FLOOR_MS`.
-        ThroughputFloor => "throughput_floor",
-        /// A tokens-per-second sample needs an output above zero.
-        ThroughputOutput => "throughput_output",
-        /// A request whose serving attempt's answer carried the dropped-blocks member counts under
-        /// `TRANSFORMATIONS_REPORTED`.
-        TransformationsReported => "transformations_reported",
-        /// A sample past 100,000 files in its own bucket of the 84 rather than in bucket 63.
-        WideEdges => "wide_edges",
     }
 }
 
@@ -716,7 +699,7 @@ impl FoldRules {
 /// standard answer prices at the fast cells and a standard one at the standard cells. Each advisor turn of an attempt
 /// adds its five counts, and no request, attempt or outcome, to the delta of its own model and cells: the turn's model,
 /// the band of the turn's own prompt, the speed of the attempt that carries it and the serving attempt's funding. The
-/// samples follow every fold rule, as the landing folds them.
+/// miss reasons follow every fold rule, as the landing folds them.
 pub fn deltas_of(
     request: &RequestRecord,
     attempts: &[AttemptRecord],
@@ -725,7 +708,7 @@ pub fn deltas_of(
     deltas_under(request, attempts, prices, FoldRules::ALL)
 }
 
-/// The deltas `deltas_of` answers with the samples under `rules`, for the rules pass, which folds a stored request
+/// The deltas `deltas_of` answers with the miss reasons under `rules`, for the rules pass, which folds a stored request
 /// again under the rules it was folded under.
 pub(crate) fn deltas_under(
     request: &RequestRecord,
@@ -850,24 +833,19 @@ pub(crate) fn deltas_under(
         .unwrap_or(0);
     if let Some((a, reason)) = last.and_then(|a| Some((a, a.cache_miss_reason.as_ref()?))) {
         count_one(&mut d.cache_miss_reasons, reason);
-        if rules.has(FoldRule::HitSplit) && read_most_of_its_prompt(a) {
+        if read_most_of_its_prompt(a) {
             count_one(&mut d.cache_miss_reasons, format!("{reason}{HIT_SUFFIX}"));
         }
     }
     if let Some(a) = last.filter(|a| counted && expired_between_turns(request, a, rules)) {
         count_one(&mut d.cache_miss_reasons, EXPIRED_BETWEEN_TURNS);
-        if rules.has(FoldRule::ExpiryRelease)
-            && a.agent_released != Some(true)
-            && a.keepalive_stopped != Some(true)
-        {
+        if a.agent_released != Some(true) && a.keepalive_stopped != Some(true) {
             count_one(&mut d.cache_miss_reasons, EXPIRED_BETWEEN_TURNS_UNRELEASED);
         }
     }
     // A request counts once under each key whatever the key's `blocks`, since the readers count requests.
     if let Some((a, dropped)) = last.and_then(|a| Some((a, a.input_transformations.as_ref()?))) {
-        if rules.has(FoldRule::TransformationsReported) {
-            count_one(&mut d.input_transformations, TRANSFORMATIONS_REPORTED);
-        }
+        count_one(&mut d.input_transformations, TRANSFORMATIONS_REPORTED);
         for key in dropped.keys() {
             count_one(&mut d.input_transformations, key);
         }
@@ -897,46 +875,29 @@ pub(crate) fn deltas_under(
                 d.uncacheable = 1;
             }
         }
-        let record = |hist: &mut Histogram, value: f64| {
-            if rules.has(FoldRule::WideEdges) {
-                hist.record(value)
-            } else {
-                hist.record_narrow(value)
-            }
-        };
         // The slow-down's waits leave the samples, since the held chart shows them, and a `cap`, `reset` or
         // `rewrite` wait stays in, which no chart shows.
-        let hold = slowed_ms
-            .filter(|_| rules.has(FoldRule::SlowDownHold))
-            .unwrap_or(0);
+        let hold = slowed_ms.unwrap_or(0);
         let less_hold = |ms: i64| u64::try_from(ms).unwrap_or(0).saturating_sub(hold) as f64;
         if let Some(t) = request.ttfb_ms {
-            record(&mut d.ttfb_hist, less_hold(t));
+            d.ttfb_hist.record(less_hold(t));
         }
         if let Some(t) = request.ttfc_ms {
-            record(&mut d.ttfc_hist, less_hold(t));
+            d.ttfc_hist.record(less_hold(t));
         }
         if let Some(t) = request.duration_ms {
-            record(&mut d.duration_hist, less_hold(t));
+            d.duration_hist.record(less_hold(t));
         }
         // Both stored samples carry the same wait, so the span between them stands without the hold.
         if let (Some(out), Some(duration), Some(ttfc)) = (
-            last.and_then(|a| a.output_tokens)
-                .filter(|out| *out > 0 || !rules.has(FoldRule::ThroughputOutput)),
+            last.and_then(|a| a.output_tokens).filter(|out| *out > 0),
             request.duration_ms,
             request.ttfc_ms,
         ) {
-            let floor = if rules.has(FoldRule::ThroughputFloor) {
-                THROUGHPUT_FLOOR_MS
-            } else {
-                1
-            };
             let span_ms = u64::try_from(duration - ttfc).ok();
-            if let Some(span_ms) = span_ms.filter(|span_ms| *span_ms >= floor) {
-                record(
-                    &mut d.output_tps_hist,
-                    out as f64 / (span_ms as f64 / 1_000.0),
-                );
+            if let Some(span_ms) = span_ms.filter(|span_ms| *span_ms >= THROUGHPUT_FLOOR_MS) {
+                d.output_tps_hist
+                    .record(out as f64 / (span_ms as f64 / 1_000.0));
             }
         }
         if let Some(code) = request.error_code.as_ref().filter(|_| !client_left) {
@@ -977,13 +938,12 @@ fn read_most_of_its_prompt(a: &AttemptRecord) -> bool {
 const EXPIRY_REASONS: [&str; 4] = phoebis_relay::RELAY_MISS_REASONS;
 
 /// Whether the cache of `request`'s session expired between its previous request and this one: a request that is
-/// neither a probe nor a token count, whose serving attempt carries a usage report and the size the selection handed
-/// on, read back under half that size, and named no reason or one that does not end in `_changed`. A fold without
-/// `expiry_reason` takes a named reason only where `EXPIRY_REASONS` holds it. Under `expiry_release` the body also
-/// carried a cache marker and the attempt found its entry past its lifetime, so a short read inside a long entry and an
-/// unmarked helper call never count, and neither does an attempt stored before the selection handed the lifetime on.
-/// The selection hands on no size for a landing on another account and for a compacted, lane-changed or restarted turn,
-/// so none of them counts.
+/// neither a probe nor a token count, whose body carried a cache marker, and whose serving attempt carries a usage
+/// report and the size the selection handed on, found its entry past its lifetime, read back under half that size, and
+/// named no reason or one that does not end in `_changed`. A fold without `expiry_reason` takes a named reason only
+/// where `EXPIRY_REASONS` holds it. A short read inside a long entry and an unmarked helper call never count, and
+/// neither does an attempt stored before the selection handed the lifetime on. The selection hands on no size for a
+/// landing on another account and for a compacted, lane-changed or restarted turn, so none of them counts.
 fn expired_between_turns(
     request: &RequestRecord,
     serving: &AttemptRecord,
@@ -1002,8 +962,8 @@ fn expired_between_turns(
             Some(reason) if rules.has(FoldRule::ExpiryReason) => !reason.ends_with("_changed"),
             Some(reason) => EXPIRY_REASONS.contains(&reason),
         }
-        && (!rules.has(FoldRule::ExpiryRelease)
-            || (request.cache_marker == Some(true) && serving.entry_expired == Some(true)))
+        && request.cache_marker == Some(true)
+        && serving.entry_expired == Some(true)
 }
 
 /// The delta of `deltas` of `model` at `band`, `speed` and `funding`, pushed as `base` under that model and those cells

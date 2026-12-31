@@ -16,15 +16,11 @@
 //! keep the band they settled or were recorded in, which leaves the waste of a probe whose prompt falls between the old
 //! and the new threshold, inside the retained window, priced at the band it settled in.
 //!
-//! A fold rule (the expiry between turns counted under each miss reason that names no change, the expiry between turns
-//! read against the body's cache marker, the entry's lifetime and the agent's release, the hits split off under each
-//! miss reason, the slow-down's hold left out of the millisecond samples, the tokens-per-second floor, the output above
-//! zero that a tokens-per-second sample needs, the count of the requests whose answer reported its dropped blocks, the
-//! wide edge set) changes what a request adds to its hour, so the first start of a build that holds a rule folds again
+//! A fold rule changes what a request adds to its hour, so the first start of a build that holds a rule folds again
 //! each retained request that landed before the rule's mark: its deltas under the rules it was folded under come out
-//! and its deltas under every rule go in, at the thresholds its rows stand under. That pass runs before the band
-//! re-fold and resumes from a cursor of its own, and a pass that folds in the reported count derives behind its last
-//! page the instant from which that count is whole where none stands, as ledger step 8 does.
+//! and its deltas under every rule go in, at the thresholds its rows stand under. The one rule counts the expiry
+//! between turns under each miss reason that names no change. That pass runs before the band re-fold and resumes from a
+//! cursor of its own.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::LazyLock;
@@ -42,7 +38,7 @@ use crate::pricing::{LongContext, ModelPrice, ModelRow, PriceRevisions, PriceTab
 use crate::record::RequestRecord;
 use crate::rollup::{
     deltas_of, deltas_under, fold_delta, read_rollup, refold_delta, unfold, FoldRule, FoldRules,
-    RollupRow, TRANSFORMATIONS_REPORTED_FROM,
+    RollupRow,
 };
 use crate::LedgerError;
 
@@ -57,19 +53,33 @@ pub const FOLD_RULE_KEY_PREFIX: &str = "fold_rule_";
 pub const FOLD_RULES_REFOLD_KEY: &str = "fold_rules_refold";
 
 /// A fold rule's `meta` row. Until the pass is `done`, a request whose `landed_at` is under `mark`, or null, holds
-/// the samples of a fold without the rule.
+/// the counts of a fold without the rule.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 struct RuleMark {
     mark: i64,
     done: bool,
 }
 
+/// The fold rules that release 0.1.0 already applied, so each ledger of a release holds its requests folded under them
+/// and this build reads no mark of theirs. A release up to 0.5.6 reads these marks. Where one is missing, it folds each
+/// retained request again as one folded without the rule, which adds the rule's counts a second time.
+const RETIRED_FOLD_RULES: [&str; 7] = [
+    "expiry_release",
+    "hit_split",
+    "slow_down_hold",
+    "throughput_floor",
+    "throughput_output",
+    "transformations_reported",
+    "wide_edges",
+];
+
 fn rule_key(name: &str) -> String {
     format!("{FOLD_RULE_KEY_PREFIX}{name}")
 }
 
 /// Writes the mark of every rule that has none, before the ledger folds its first request of this start. The mark
-/// is the landing watermark, the newest `landed_at` plus one, since a stored stamp can lie ahead of the clock.
+/// is the landing watermark, the newest `landed_at` plus one, since a stored stamp can lie ahead of the clock. Each of
+/// `RETIRED_FOLD_RULES` that has no mark gets one that is done.
 pub fn mark_fold_rules(db: &LedgerDb) -> Result<(), LedgerError> {
     db.write(|c| {
         let tx = begin_write(c)?;
@@ -80,17 +90,22 @@ pub fn mark_fold_rules(db: &LedgerDb) -> Result<(), LedgerError> {
                 write_meta(&tx, &key, &RuleMark { mark, done: false })?;
             }
         }
+        for name in RETIRED_FOLD_RULES {
+            let key = rule_key(name);
+            if read_meta::<RuleMark>(&tx, &key)?.is_none() {
+                write_meta(&tx, &key, &RuleMark { mark, done: true })?;
+            }
+        }
         tx.commit()?;
         Ok(())
     })
 }
 
-/// Re-folds the retained requests that were folded without a rule whose pass is not done, and the pass that folds in
-/// the reported count derives behind its last page the instant from which that count is whole where none stands.
-/// Answers how many moved. A start that finds the cursor of a pass that stopped finishes that pass for the cursor's
-/// rules first, so a rule marked since then gets a pass of its own over every request. Each request folds at the
-/// thresholds its rows stand under (`Bands::of`), and the band re-fold moves the rows after this pass. The walk is
-/// `refold_bands`'s, bounded by the same retentions.
+/// Re-folds the retained requests that were folded without a rule whose pass is not done. Answers how many moved. A
+/// start that finds the cursor of a pass that stopped finishes that pass for the cursor's rules first, so a rule marked
+/// since then gets a pass of its own over every request. Each request folds at the thresholds its rows stand under
+/// (`Bands::of`), and the band re-fold moves the rows after this pass. The walk is `refold_bands`'s, bounded by the
+/// same retentions.
 pub fn refold_rules(
     db: &LedgerDb,
     retention_days: u32,
@@ -116,18 +131,6 @@ pub fn refold_rules(
     moved += rules_pass(db, &walk, None)?;
     Ok(moved)
 }
-
-/// Ledger step 8's derivation of `TRANSFORMATIONS_REPORTED_FROM` as its own text, since a landed step stays as it
-/// landed: the start of the hour after the first hour whose rows hold a reported count, where none stands yet.
-const TRANSFORMATIONS_REPORTED_FROM_DERIVED: &str = "\
-    INSERT OR IGNORE INTO meta (key, value) \
-    SELECT ?1, CAST((first + 3600) * 1000 AS TEXT) \
-    FROM (SELECT MIN(hour) AS first FROM rollups_hourly \
-          WHERE CASE WHEN json_valid(input_transformations_json) \
-                THEN json_type(input_transformations_json, '$.reported') = 'integer' \
-                     AND json_extract(input_transformations_json, '$.reported') > 0 \
-                ELSE 0 END) \
-    WHERE first IS NOT NULL";
 
 /// What a rules pass reads besides the rules: the walk's floor, the guard of `walk_bounds` and the thresholds.
 struct RulesWalk {
@@ -228,19 +231,6 @@ fn rules_pass(
                             done: true,
                             ..rule.mark
                         },
-                    )?;
-                }
-                // Step 8 and each landing write the key themselves, so only this rule's pass can leave a reported hour
-                // without one, and the instant commits with the rule's done mark. The read stands ahead of the
-                // statement that derives the instant, because that statement scans the rollup rows, which a stored key
-                // spares, and the read goes through `meta_value` because the pass takes the key's presence alone.
-                if rules.contains(&FoldRule::TransformationsReported)
-                    && phoebis_store::migrations::meta_value(tx, TRANSFORMATIONS_REPORTED_FROM)?
-                        .is_none()
-                {
-                    tx.execute(
-                        TRANSFORMATIONS_REPORTED_FROM_DERIVED,
-                        params![TRANSFORMATIONS_REPORTED_FROM],
                     )?;
                 }
                 Ok(())
@@ -839,13 +829,11 @@ pub(crate) fn delete_meta(tx: &Transaction<'_>, key: &str) -> Result<(), LedgerE
 mod tests {
     use super::*;
     use crate::db::insert_request_in;
-    use crate::histogram::Histogram;
     use crate::pricing::{Band, PriceTable, Speed};
     use crate::query::{member_spends, BudgetedMember};
-    use crate::record::{AttemptRecord, InputTransformation, RequestRecord};
+    use crate::record::{AttemptRecord, RequestRecord};
     use crate::rollup::{
         read_rollups, RollupRow, RollupSelect, EXPIRED_BETWEEN_TURNS, LONG_BAND, STANDARD_BAND,
-        TRANSFORMATIONS_REPORTED,
     };
     use phoebis_store::AccountKind;
     use rusqlite::StatementStatus;
@@ -1653,93 +1641,48 @@ mod tests {
         .unwrap();
     }
 
-    /// `haiku`'s request with its first byte at `ttfb_ms`, its first content at `ttfc_ms` and its end at
-    /// `duration_ms`.
-    fn timed(
-        id: &str,
-        received_at: i64,
-        prompt: u64,
-        (ttfb_ms, ttfc_ms, duration_ms): (i64, i64, i64),
-    ) -> (RequestRecord, Vec<AttemptRecord>) {
-        let (mut request, attempts) = haiku(id, received_at, prompt);
-        request.ttfb_ms = Some(ttfb_ms);
-        request.ttfc_ms = Some(ttfc_ms);
-        request.duration_ms = Some(duration_ms);
+    /// `haiku`'s request with a cache marker, past its entry's lifetime, whose attempt read nothing back of the
+    /// previous request's 1,000 tokens under `previous_message_not_found`, a reason that names no change. Only a fold
+    /// under `expiry_reason` counts its expiry between turns.
+    fn expiring(id: &str, received_at: i64, prompt: u64) -> (RequestRecord, Vec<AttemptRecord>) {
+        let (mut request, mut attempts) = haiku(id, received_at, prompt);
+        request.cache_marker = Some(true);
+        attempts[0].cache_read_tokens = Some(0);
+        attempts[0].previous_input_tokens = Some(1_000);
+        attempts[0].entry_expired = Some(true);
+        attempts[0].cache_miss_reason = Some("previous_message_not_found".into());
         (request, attempts)
     }
 
-    /// `request` held `held_ms` by the slow-down.
-    fn slowed(
-        mut request: (RequestRecord, Vec<AttemptRecord>),
-        held_ms: u64,
-    ) -> (RequestRecord, Vec<AttemptRecord>) {
-        request.0.held = Some(format!(
-            r#"{{"waits":[{{"reason":"slow_down","held_ms":{held_ms}}}]}}"#
-        ));
-        request
+    /// The expiries between turns that a row counts.
+    fn expiries_of(row: &RollupRow) -> Option<u64> {
+        row.cache_miss_reasons.get(EXPIRED_BETWEEN_TURNS).copied()
     }
 
-    /// The row of the hour holding `received_at` in `band`.
-    fn row(db: &LedgerDb, received_at: i64, band: &str) -> RollupRow {
+    /// The expiries between turns in the row of the hour holding `received_at` in `band`.
+    fn expiries(db: &LedgerDb, received_at: i64, band: &str) -> Option<u64> {
         let hour = crate::rollup::hour_of(received_at);
-        rows(db)
-            .into_iter()
-            .find(|r| r.hour == hour && r.band == band)
-            .expect("the hour's row in the band")
+        let rows = rows(db);
+        let row = rows.iter().find(|r| r.hour == hour && r.band == band);
+        expiries_of(row.expect("the hour's row in the band"))
     }
 
-    /// A histogram holding `values`.
-    fn sampled(values: &[f64]) -> Histogram {
-        let mut h = Histogram::new();
-        for value in values {
-            h.record(*value);
-        }
-        h
-    }
-
-    /// The late request's 40 ms span reads 250 tokens a second under no rule, the rate the other request of its
-    /// hour records, which no rule moves.
+    /// The landing counted the late request's expiry, so a pass that folds the request again counts it twice. The other
+    /// request, which no rule moves, keeps the row from emptying, since an emptied row takes the new deltas whole and
+    /// shows one count.
     #[test]
     fn the_rules_pass_leaves_a_request_that_landed_after_the_marks_as_folded() {
         let (db, _dir) = crate::db::open_temp();
         let at = NEW_YEAR + DAY;
-        let mut other = timed("a", at, 100, (100, 500, 1_500));
-        other.1[0].output_tokens = Some(250);
-        store(&db, &other, &list(Some(1_000)), no_rules(), 0);
+        let prices = list(Some(1_000));
+        store(&db, &haiku("other", at, 100), &prices, no_rules(), 0);
         mark_fold_rules(&db).unwrap();
-        let late = timed("b", at + 1_000, 100, (200, 1_000, 1_040));
-        store(&db, &late, &list(Some(1_000)), FoldRules::ALL, 0);
-        let histograms =
-            |r: RollupRow| (r.ttfb_hist, r.ttfc_hist, r.duration_hist, r.output_tps_hist);
-        let folded = histograms(row(&db, at, STANDARD_BAND));
+        let late = expiring("late", at + 1_000, 100);
+        store(&db, &late, &prices, FoldRules::ALL, 0);
         refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
-        assert_eq!(histograms(row(&db, at, STANDARD_BAND)), folded);
+        assert_eq!(expiries(&db, at, STANDARD_BAND), Some(1));
     }
 
-    /// A marked request whose attempt read nothing back of the previous request's 1,000 tokens and holds neither fact
-    /// the selection hands on beside the size, as an attempt stored before the two columns does.
-    #[test]
-    fn the_rules_pass_takes_back_an_expiry_that_was_counted_without_the_two_facts() {
-        let (db, _dir) = crate::db::open_temp();
-        let at = NEW_YEAR + DAY;
-        let (mut request, mut attempts) = haiku("r", at, 100);
-        request.cache_marker = Some(true);
-        attempts[0].previous_input_tokens = Some(1_000);
-        store(&db, &(request, attempts), &list(Some(1_000)), no_rules(), 0);
-        let expired = |db: &LedgerDb| {
-            row(db, at, STANDARD_BAND)
-                .cache_miss_reasons
-                .get(EXPIRED_BETWEEN_TURNS)
-                .copied()
-        };
-        assert_eq!(expired(&db), Some(1), "a fold without the rule counts it");
-        mark_fold_rules(&db).unwrap();
-        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
-        assert_eq!(expired(&db), None);
-    }
-
-    /// A marked request past its entry's lifetime whose attempt read nothing back of the previous request's 1,000
-    /// tokens, under `previous_message_not_found`, a reason that names no change.
     #[test]
     fn the_rules_pass_counts_a_retained_expiry_whose_reason_names_no_change_once() {
         let (db, _dir) = crate::db::open_temp();
@@ -1754,47 +1697,15 @@ mod tests {
             without_reason,
             0,
         );
-        let (mut request, mut attempts) = haiku("r", at, 100);
-        request.cache_marker = Some(true);
-        attempts[0].cache_read_tokens = Some(0);
-        attempts[0].previous_input_tokens = Some(1_000);
-        attempts[0].entry_expired = Some(true);
-        attempts[0].cache_miss_reason = Some("previous_message_not_found".into());
         store(
             &db,
-            &(request, attempts),
+            &expiring("r", at, 100),
             &list(Some(1_000)),
             without_reason,
             0,
         );
-        let expired = |db: &LedgerDb| {
-            row(db, at, STANDARD_BAND)
-                .cache_miss_reasons
-                .get(EXPIRED_BETWEEN_TURNS)
-                .copied()
-        };
+        let expired = |db: &LedgerDb| expiries(db, at, STANDARD_BAND);
         assert_eq!(expired(&db), None, "a fold without the rule leaves it out");
-        // A ledger that a build without the rule filed holds the other rules' marks done, so the pass folds the old
-        // deltas under each rule but this one, as the first start of an upgrade does.
-        db.write(|c| {
-            let tx = begin_write(c)?;
-            for rule in FoldRule::ALL
-                .into_iter()
-                .filter(|rule| *rule != FoldRule::ExpiryReason)
-            {
-                write_meta(
-                    &tx,
-                    &rule_key(rule.as_str()),
-                    &RuleMark {
-                        mark: 1,
-                        done: true,
-                    },
-                )?;
-            }
-            tx.commit()?;
-            Ok(())
-        })
-        .unwrap();
         mark_fold_rules(&db).unwrap();
         refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
         assert_eq!(expired(&db), Some(1), "the first start");
@@ -1803,7 +1714,7 @@ mod tests {
         assert_eq!(expired(&db), Some(1), "a second start");
     }
 
-    /// One start with a moved threshold and an open rule: the held request's 1,500 prompt tokens fell in the long
+    /// One start with a moved threshold and an open rule: the expired request's 1,500 prompt tokens fell in the long
     /// band at 1,000 and fall in the standard one at 2,000, while the long row's other request of 2,500 and the
     /// standard row's of 500 stay where they are.
     #[test]
@@ -1812,21 +1723,22 @@ mod tests {
         let now = NEW_YEAR + 3 * DAY;
         refold_bands(&db, &list(Some(1_000)), 0, 0, NEW_YEAR + DAY).unwrap();
         let at = NEW_YEAR + 2 * DAY;
-        let held = slowed(timed("r", at, 1_500, (21_000, 21_500, 30_000)), 20_000);
-        let long = timed("l", at + 1_000, 2_500, (5_000, 5_500, 9_000));
-        let short = timed("s", at + 2_000, 500, (6_000, 6_500, 9_000));
-        for request in [&held, &long, &short] {
-            store(&db, request, &list(Some(1_000)), no_rules(), 0);
+        for request in [
+            expiring("r", at, 1_500),
+            haiku("l", at + 1_000, 2_500),
+            haiku("s", at + 2_000, 500),
+        ] {
+            store(&db, &request, &list(Some(1_000)), no_rules(), 0);
         }
         mark_fold_rules(&db).unwrap();
         refold_rules(&db, 0, 0, now).unwrap();
         refold_bands(&db, &list(Some(2_000)), 0, 0, now).unwrap();
         assert_eq!(
             (
-                row(&db, at, STANDARD_BAND).ttfb_hist,
-                row(&db, at, LONG_BAND).ttfb_hist
+                expiries(&db, at, STANDARD_BAND),
+                expiries(&db, at, LONG_BAND)
             ),
-            (sampled(&[1_000.0, 6_000.0]), sampled(&[5_000.0]))
+            (Some(1), None)
         );
     }
 
@@ -1838,16 +1750,16 @@ mod tests {
     fn the_rules_pass_folds_again_a_request_whose_stamp_lies_ahead_of_the_clock() {
         let (db, _dir) = crate::db::open_temp();
         let at = NEW_YEAR + DAY;
-        let request = timed("r", at, 100, (200, 1_000, 1_040));
+        let request = expiring("r", at, 100);
         store(&db, &request, &list(Some(1_000)), no_rules(), AHEAD);
         mark_fold_rules(&db).unwrap();
         refold_rules(&db, 7, 0, NEW_YEAR + 2 * DAY).unwrap();
-        assert_eq!(row(&db, at, STANDARD_BAND).output_tps_hist.count(), 0);
+        assert_eq!(expiries(&db, at, STANDARD_BAND), Some(1));
     }
 
-    /// The state a band re-fold that stopped after its first page leaves, from 1,000 to 2,000: the first held request
-    /// of 1,500 prompt tokens in the standard band, as the pass moved it, the second a day later in the long band,
-    /// each folded under no rule, and a request that stays in each row. The start then loads 1,200, which bands
+    /// The state a band re-fold that stopped after its first page leaves, from 1,000 to 2,000: the first expired
+    /// request of 1,500 prompt tokens in the standard band, as the pass moved it, the second a day later in the long
+    /// band, each folded under no rule, and a request that stays in each row. The start then loads 1,200, which bands
     /// 1,500 long.
     #[test]
     fn the_rules_pass_bands_each_request_by_the_side_of_a_stopped_band_refolds_cursor_it_stands_on()
@@ -1855,15 +1767,13 @@ mod tests {
         let (db, _dir) = crate::db::open_temp();
         let (day1, day2) = (NEW_YEAR + DAY, NEW_YEAR + 2 * DAY);
         let (source, target) = (list(Some(1_000)), list(Some(2_000)));
-        let first = slowed(timed("r1", day1, 1_500, (21_000, 21_500, 30_000)), 20_000);
-        let second = slowed(timed("r2", day2, 1_500, (22_000, 22_500, 30_000)), 20_000);
-        store(&db, &first, &target, no_rules(), 0);
-        store(&db, &second, &source, no_rules(), 0);
+        store(&db, &expiring("r1", day1, 1_500), &target, no_rules(), 0);
+        store(&db, &expiring("r2", day2, 1_500), &source, no_rules(), 0);
         for request in [
-            timed("s1", day1 + 1_000, 500, (6_000, 6_500, 9_000)),
-            timed("l1", day1 + 2_000, 2_500, (5_000, 5_500, 9_000)),
-            timed("s2", day2 + 1_000, 500, (6_000, 6_500, 9_000)),
-            timed("l2", day2 + 2_000, 2_500, (5_000, 5_500, 9_000)),
+            haiku("s1", day1 + 1_000, 500),
+            haiku("l1", day1 + 2_000, 2_500),
+            haiku("s2", day2 + 1_000, 500),
+            haiku("l2", day2 + 2_000, 2_500),
         ] {
             store(&db, &request, &source, no_rules(), 0);
         }
@@ -1897,42 +1807,33 @@ mod tests {
         mark_fold_rules(&db).unwrap();
         refold_rules(&db, 0, 0, now).unwrap();
         refold_bands(&db, &list(Some(1_200)), 0, 0, now).unwrap();
-        let ttfb = |at: i64| {
+        let long_and_standard = |at: i64| {
             (
-                row(&db, at, LONG_BAND).ttfb_hist,
-                row(&db, at, STANDARD_BAND).ttfb_hist,
+                expiries(&db, at, LONG_BAND),
+                expiries(&db, at, STANDARD_BAND),
             )
         };
         assert_eq!(
-            (ttfb(day1), ttfb(day2)),
-            (
-                (sampled(&[1_000.0, 5_000.0]), sampled(&[6_000.0])),
-                (sampled(&[2_000.0, 5_000.0]), sampled(&[6_000.0]))
-            )
+            (long_and_standard(day1), long_and_standard(day2)),
+            ((Some(1), None), (Some(1), None))
         );
     }
 
-    /// The state a pass that stopped before the other rules were marked leaves: its cursor names the slow-down
-    /// hold alone and stands at the first held request, which it folded under the hold alone, and the second held
-    /// request stands as the old fold filed it, beside a request that no rule moves. Each held request's duration lies
-    /// past 100,000 once the hold of 20,000 comes out.
+    /// The state that a pass which stopped behind its first page leaves: the first request folded with the rule, the
+    /// cursor on it, and the second request as the old fold filed it.
     #[test]
-    fn a_resumed_pass_folds_for_its_cursors_rules_and_a_second_pass_for_the_other_open_rules() {
+    fn a_resumed_rules_pass_folds_behind_its_cursor_alone() {
         let (db, _dir) = crate::db::open_temp();
         let at = NEW_YEAR + DAY;
-        let first = slowed(timed("r1", at, 100, (21_000, 21_500, 150_000)), 20_000);
-        let second = slowed(
-            timed("r2", at + 1_000, 100, (22_000, 22_500, 160_000)),
-            20_000,
+        let prices = list(Some(1_000));
+        store(&db, &expiring("r1", at, 100), &prices, FoldRules::ALL, 0);
+        store(
+            &db,
+            &expiring("r2", at + 1_000, 100),
+            &prices,
+            no_rules(),
+            0,
         );
-        let other = timed("r3", at + 2_000, 100, (5_000, 5_500, 9_000));
-        let hold_alone = FoldRule::ALL
-            .into_iter()
-            .filter(|rule| *rule != FoldRule::SlowDownHold)
-            .fold(FoldRules::ALL, FoldRules::without);
-        store(&db, &first, &list(Some(1_000)), hold_alone, 0);
-        store(&db, &second, &list(Some(1_000)), no_rules(), 0);
-        store(&db, &other, &list(Some(1_000)), no_rules(), 0);
         mark_fold_rules(&db).unwrap();
         db.write(|c| {
             let tx = begin_write(c)?;
@@ -1940,7 +1841,7 @@ mod tests {
                 &tx,
                 FOLD_RULES_REFOLD_KEY,
                 &RulesCursor {
-                    rules: vec!["slow_down_hold".into()],
+                    rules: vec!["expiry_reason".into()],
                     after: After {
                         received_at: at,
                         id: "r1".into(),
@@ -1952,171 +1853,20 @@ mod tests {
         })
         .unwrap();
         refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
-        let hour = row(&db, at, STANDARD_BAND);
         assert_eq!(
-            (hour.duration_hist, hour.ttfb_hist),
-            (
-                sampled(&[130_000.0, 140_000.0, 9_000.0]),
-                sampled(&[1_000.0, 2_000.0, 5_000.0])
-            ),
-            "each held request once, less the hold, with the rules the cursor does not name applied to both"
-        );
-    }
-
-    /// `haiku`'s request whose attempt read `read` of its 100 prompt tokens back under the reason `messages_changed`.
-    fn under_reason(id: &str, received_at: i64, read: u64) -> (RequestRecord, Vec<AttemptRecord>) {
-        let (request, mut attempts) = haiku(id, received_at, 100 - read);
-        attempts[0].cache_read_tokens = Some(read);
-        attempts[0].cache_miss_reason = Some("messages_changed".into());
-        (request, attempts)
-    }
-
-    /// Both requests stand in one row under one reason, the second reading nothing back, so the rule moves the first
-    /// alone.
-    #[test]
-    fn the_rules_pass_splits_a_retained_requests_hit_off_under_its_reason() {
-        let (db, _dir) = crate::db::open_temp();
-        let at = NEW_YEAR + DAY;
-        let without_split = FoldRules::ALL.without(FoldRule::HitSplit);
-        store(
-            &db,
-            &under_reason("hit", at, 95),
-            &list(Some(1_000)),
-            without_split,
-            0,
-        );
-        store(
-            &db,
-            &under_reason("miss", at + 1_000, 0),
-            &list(Some(1_000)),
-            without_split,
-            0,
-        );
-        mark_fold_rules(&db).unwrap();
-        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
-        assert_eq!(
-            row(&db, at, STANDARD_BAND).cache_miss_reasons,
-            BTreeMap::from([
-                ("messages_changed".to_string(), 2),
-                ("messages_changed/hit".to_string(), 1)
-            ])
-        );
-    }
-
-    /// `haiku`'s request carries no miss reason, hold or cache marker, and its span of 800 ms clears the floor, so no
-    /// other open rule moves it.
-    #[test]
-    fn the_rules_pass_takes_a_retained_answers_zero_sample_out_of_its_hour() {
-        let (db, _dir) = crate::db::open_temp();
-        let at = NEW_YEAR + DAY;
-        let mut request = timed("r", at, 100, (100, 300, 1_100));
-        request.1[0].output_tokens = Some(0);
-        store(
-            &db,
-            &request,
-            &list(Some(1_000)),
-            FoldRules::ALL.without(FoldRule::ThroughputOutput),
-            0,
-        );
-        let throughput = |db: &LedgerDb| row(db, at, STANDARD_BAND).output_tps_hist;
-        assert_eq!(
-            throughput(&db),
-            sampled(&[0.0]),
-            "a fold without the rule files the zero sample"
-        );
-        mark_fold_rules(&db).unwrap();
-        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
-        assert_eq!(throughput(&db).count(), 0);
-    }
-
-    /// `haiku`'s request carries no timing, miss reason, hold or cache marker, so no other open rule moves it.
-    #[test]
-    fn the_rules_pass_gives_a_retained_request_its_reported_count() {
-        let (db, _dir) = crate::db::open_temp();
-        let at = NEW_YEAR + DAY;
-        let (request, mut attempts) = haiku("r1", at, 100);
-        attempts[0].input_transformations = Some(BTreeMap::from([(
-            "thinking.prefix_binding_mismatch".to_string(),
-            InputTransformation {
-                blocks: 1,
-                first_message: 0,
-            },
-        )]));
-        store(
-            &db,
-            &(request, attempts),
-            &list(Some(1_000)),
-            FoldRules::ALL.without(FoldRule::TransformationsReported),
-            0,
-        );
-        mark_fold_rules(&db).unwrap();
-        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
-        assert_eq!(
-            row(&db, at, STANDARD_BAND).input_transformations,
-            BTreeMap::from([
-                (TRANSFORMATIONS_REPORTED.to_string(), 1),
-                ("thinking.prefix_binding_mismatch".to_string(), 1)
-            ])
-        );
-    }
-
-    /// Ahead of the pass the hour 0 holds a map that is no JSON and one whose `reported` is a text, so neither names an
-    /// instant. `haiku`'s request carries no timing, miss reason, hold or cache marker, so no other open rule moves it.
-    #[tokio::test]
-    async fn a_rules_pass_that_folds_the_first_reported_count_names_the_next_hour() {
-        let (db, _dir) = crate::db::open_temp();
-        let db = std::sync::Arc::new(db);
-        db.write(|c| {
-            c.execute_batch(
-                r#"
-                INSERT INTO rollups_hourly (hour, key_id, pool_id, account_id, canonical_model, kind, user_agent,
-                  requests, succeeded, rate_limited, failed, exhausted, rejected, attempts, failovers, cache_hits,
-                  cache_misses, uncached_requests, input_tokens, cache_read_tokens, cache_write_5m_tokens,
-                  cache_write_1h_tokens, output_tokens, kept_warm_requests, kept_warm_5m_tokens, wasted_probes,
-                  wasted_probe_reasons_json, ttfb_hist, ttfc_hist, duration_hist, output_tps_hist, errors_json,
-                  cache_miss_reasons_json, input_transformations_json) VALUES
-                  (0, 'k1', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
-                    '{}', x'', x'', x'', x'', '{}', '{}', 'not json'),
-                  (0, 'k2', 'p', 'a', 'm', 'inference', '-', 1, 1, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0,
-                    '{}', x'', x'', x'', x'', '{}', '{}', '{"reported":"1"}');
-                "#,
-            )?;
-            Ok(())
-        })
-        .unwrap();
-        let (request, mut attempts) = haiku("r1", NEW_YEAR + DAY, 100);
-        attempts[0].input_transformations = Some(BTreeMap::from([(
-            "thinking.prefix_binding_mismatch".to_string(),
-            InputTransformation {
-                blocks: 1,
-                first_message: 0,
-            },
-        )]));
-        store(
-            &db,
-            &(request, attempts),
-            &list(Some(1_000)),
-            FoldRules::ALL.without(FoldRule::TransformationsReported),
-            0,
-        );
-        mark_fold_rules(&db).unwrap();
-        refold_rules(&db, 0, 0, NEW_YEAR + 2 * DAY).unwrap();
-        assert_eq!(
-            crate::query::transformations_reported_from(&db)
-                .await
-                .unwrap(),
-            Some(1_767_315_600_000),
-            "the hour after the request's hour 1,767,312,000"
+            expiries(&db, at, STANDARD_BAND),
+            Some(2),
+            "each request counts once"
         );
     }
 
     /// A request retention of 0 keeps both requests while a rollup retention of seven days drops the hour the purge's
-    /// cutoff splits. Each request sends ten tokens over 40 ms.
+    /// cutoff splits.
     #[test]
     fn the_rules_pass_writes_no_row_back_into_an_hour_the_rollup_purge_removed() {
         let (db, _dir) = crate::db::open_temp();
-        let dropped = timed("dropped", IN_THE_SPLIT_HOUR, 100, (200, 1_000, 1_040));
-        let kept = timed("kept", IN_THE_NEXT_HOUR, 100, (200, 1_000, 1_040));
+        let dropped = expiring("dropped", IN_THE_SPLIT_HOUR, 100);
+        let kept = expiring("kept", IN_THE_NEXT_HOUR, 100);
         store(&db, &dropped, &list(Some(1_000)), no_rules(), 0);
         store(&db, &kept, &list(Some(1_000)), no_rules(), 0);
         purge(&db, 0, 7, SPLIT_NOW, &[], &list(Some(1_000)));
@@ -2125,27 +1875,24 @@ mod tests {
         assert_eq!(
             rows(&db)
                 .iter()
-                .map(|r| (r.hour, r.output_tps_hist.count()))
+                .map(|r| (r.hour, expiries_of(r)))
                 .collect::<Vec<_>>(),
-            [(crate::rollup::hour_of(IN_THE_NEXT_HOUR), 0)],
-            "the hour the purge removed gets no row back, and the kept hour loses its sample"
+            [(crate::rollup::hour_of(IN_THE_NEXT_HOUR), Some(1))],
+            "the hour the purge removed gets no row back, and the kept hour counts its expiry"
         );
     }
 
-    /// A band mark whose `since` lies after both held requests of 1,500 prompt tokens: the first landed before `since`
-    /// under the migration's standard band, the second after it in the long band at 1,000. Each row holds a request
-    /// that stays, of 500 and of 2,500 prompt tokens.
+    /// A band mark whose `since` lies after both expired requests of 1,500 prompt tokens: the first landed before
+    /// `since` under the migration's standard band, the second after it in the long band at 1,000. Each row holds a
+    /// request that stays, of 500 and of 2,500 prompt tokens.
     #[test]
     fn the_rules_pass_bands_a_request_received_before_the_band_mark_by_when_it_landed() {
         let (db, _dir) = crate::db::open_temp();
         let (at, since) = (NEW_YEAR + DAY, NEW_YEAR + 2 * DAY);
-        let early = slowed(timed("r1", at, 1_500, (21_000, 21_500, 30_000)), 20_000);
-        let late = slowed(
-            timed("r2", at + 1_000, 1_500, (32_000, 32_500, 40_000)),
-            20_000,
-        );
-        let short = timed("s", at + 2_000, 500, (6_000, 6_500, 9_000));
-        let long = timed("l", at + 3_000, 2_500, (5_000, 5_500, 9_000));
+        let early = expiring("r1", at, 1_500);
+        let late = expiring("r2", at + 1_000, 1_500);
+        let short = haiku("s", at + 2_000, 500);
+        let long = haiku("l", at + 3_000, 2_500);
         store(&db, &early, &list(None), no_rules(), 0);
         store(&db, &short, &list(None), no_rules(), 0);
         refold_bands(&db, &list(Some(1_000)), 0, 0, since).unwrap();
@@ -2155,10 +1902,10 @@ mod tests {
         refold_rules(&db, 0, 0, NEW_YEAR + 3 * DAY).unwrap();
         assert_eq!(
             (
-                row(&db, at, STANDARD_BAND).ttfb_hist,
-                row(&db, at, LONG_BAND).ttfb_hist
+                expiries(&db, at, STANDARD_BAND),
+                expiries(&db, at, LONG_BAND)
             ),
-            (sampled(&[1_000.0, 6_000.0]), sampled(&[32_000.0, 5_000.0])),
+            (Some(1), None),
             "the request that landed before the mark moves in the standard band, the one that landed after stays as \
              folded"
         );

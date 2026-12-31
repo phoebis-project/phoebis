@@ -553,9 +553,8 @@ const STEP_7: &str = "\
 
 /// Step 8 names the instant from which an hour's reported count of input transformations is whole: the start of the
 /// hour after the first hour whose rows hold one. A ledger with no such hour takes no value here: the fold writes it at
-/// its first reported count, and the rules pass at a start writes it where it gave a stored hour its first reported
-/// count. A row whose map is no JSON, or whose count is no whole number, holds no reported count here, as the row's
-/// reader takes it.
+/// its first reported count. A row whose map is no JSON, or whose count is no whole number, holds no reported count
+/// here, as the row's reader takes it.
 const STEP_8: &str = "\
     INSERT INTO meta (key, value) \
     SELECT 'transformations_reported_from', CAST((first + 3600) * 1000 AS TEXT) \

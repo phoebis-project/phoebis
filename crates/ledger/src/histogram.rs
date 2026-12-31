@@ -63,13 +63,6 @@ impl Histogram {
         self.0[i] = self.0[i].saturating_add(1);
     }
 
-    /// Files a sample as `record` does, capped at the last bucket of the 64-bucket set: the re-fold's old side takes
-    /// back through it a sample that set filed.
-    pub(crate) fn record_narrow(&mut self, value: f64) {
-        let i = bucket_index(value).min(RATIO_STEPS - 1);
-        self.0[i] = self.0[i].saturating_add(1);
-    }
-
     pub fn merge(&mut self, other: &Histogram) {
         for (mine, theirs) in self.0.iter_mut().zip(other.0.iter()) {
             *mine = mine.saturating_add(*theirs);
@@ -161,19 +154,6 @@ mod tests {
         wide.merge(&stored);
         expected[66] = 1;
         assert_eq!(wide.buckets(), expected);
-    }
-
-    /// The narrow record files a sample as the 64-bucket set did: 150,000 ms, which `record` files in bucket 66, lands
-    /// in that set's last bucket, 63, and 1.5 ms keeps its own bucket, 2.
-    #[test]
-    fn a_narrow_record_files_a_sample_past_100_seconds_in_bucket_63_and_a_shorter_one_in_its_own() {
-        let mut narrow = Histogram::new();
-        narrow.record_narrow(150_000.0);
-        narrow.record_narrow(1.5);
-        let mut expected = [0u64; 84];
-        expected[2] = 1;
-        expected[63] = 1;
-        assert_eq!(narrow.buckets(), expected);
     }
 
     #[test]
