@@ -19,8 +19,8 @@ pub use sessions::facts::{AgentFacts, SessionFacts, StoredSessionFacts};
 pub use sessions::state::{AgentState, ParkKind, MAIN_AGENT};
 pub use sessions::view::{CompanionState, SessionCounts};
 pub use warming::breakeven::{
-    break_even_ms, factors_for, pool_fundings, resolve, BreakEvenFactors, CeilingInputs, Ceilings,
-    Funding, Range, ResolvedCeilings,
+    break_even_ms, pool_fundings, resolve, BreakEvenFactors, CeilingInputs, Ceilings, Funding,
+    Range, ResolvedCeilings,
 };
 pub use warming::causes::{Reason, Wasted};
 pub use warming::config::{

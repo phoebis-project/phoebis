@@ -1,0 +1,21 @@
+unit: {tier: default_claude_max_20x, window: seven_day}
+revisions:
+  - effective: 2026-01-01
+    capacity:
+      default_claude_max_20x: {five_hour: 100, seven_day: 1000}
+    peak:
+      zone: America/Los_Angeles
+      weekdays: true
+      from_hour: 5
+      to_hour: 11
+      capacity_factor: {five_hour: 0.5, seven_day: 1}
+    type_multiplier: {cache_read: 0.025, cache_write_1h: 1.25, cache_write_5m: 1.25, input: 1, output: 5}
+    model_weight:
+      claude-opus-5-5: 2
+      claude-sonnet-5-5: null
+    model_windows: {}
+    overrides: {}
+    tier_order: [fable, opus, sonnet, haiku]
+    model_tier:
+      claude-opus-5-5: opus
+      claude-sonnet-5-5: sonnet

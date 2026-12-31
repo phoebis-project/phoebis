@@ -898,7 +898,7 @@ impl RateTable {
     }
 
     /// The rates `rates_for` reads off `rows`, `None` for a model `rows` has no key for.
-    fn listed_rates(&self, canonical_model: &str, prompt_tokens: u64) -> Option<Rates> {
+    pub fn listed_rates(&self, canonical_model: &str, prompt_tokens: u64) -> Option<Rates> {
         // One key wins for both maps, the exact id before the undated one as the ledger's `entry` resolves it, so
         // a dated row without the block never prices at the undated row's long-context rates.
         let (key, rates) = row_for(canonical_model, |k| self.rows.get_key_value(k))?;

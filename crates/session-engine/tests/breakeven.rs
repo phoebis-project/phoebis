@@ -3,11 +3,11 @@
 mod common;
 
 use common::relay_common::test_account_row;
-use phoebis_ledger::{CostRevisions, PlanTables, PriceRevisions, PriceTable};
+use phoebis_ledger::{CostRevisions, PlanTables, PriceRevisions};
 use phoebis_relay::CacheTtlPolicy;
 use phoebis_session_engine::{
-    break_even_ms, factors_for, pool_fundings, resolve, BreakEvenFactors, Funding, KeepalivePolicy,
-    KeepaliveTiming, Range, ResolvedCeilings, FIVE_MINUTES_MS, ONE_HOUR_MS,
+    break_even_ms, pool_fundings, resolve, BreakEvenFactors, KeepalivePolicy, KeepaliveTiming,
+    Range, ResolvedCeilings, FIVE_MINUTES_MS, ONE_HOUR_MS,
 };
 use phoebis_store::{AccountRow, ModelRule, PoolRow};
 
@@ -191,212 +191,11 @@ fn the_idle_share_is_the_windows_probes_over_one_rewrite() {
     );
 }
 
-/// One weighted model and one model the plan leaves unweighted, written here so the figures follow from the text.
-const COSTS: &str = r#"
-unit: {tier: default_claude_max_20x, window: seven_day}
-revisions:
-  - effective: 2026-01-01
-    capacity:
-      default_claude_max_20x: {five_hour: 100, seven_day: 1000}
-    peak:
-      zone: America/Los_Angeles
-      weekdays: true
-      from_hour: 5
-      to_hour: 11
-      capacity_factor: {five_hour: 0.5, seven_day: 1}
-    type_multiplier: {cache_read: 0.025, cache_write_1h: 1.25, cache_write_5m: 1.25, input: 1, output: 5}
-    model_weight:
-      claude-opus-5-5: 2
-      claude-sonnet-5-5: null
-    model_windows: {}
-    overrides: {}
-    tier_order: [fable, opus, sonnet, haiku]
-    model_tier:
-      claude-opus-5-5: opus
-      claude-sonnet-5-5: sonnet
-"#;
+/// One weighted model and one model the plan leaves unweighted, in a file that the cases of the factors read too.
+const COSTS: &str = include_str!("fixtures/break_even_costs.yaml");
 
 /// The tightest row is Sonnet's at both TTLs: its read is the largest share of its writes.
-const PRICES: &str = r#"
-revisions:
-  - effective: 2026-01-01
-    models:
-      claude-fable-5-1: {input: 10, cache_write_5m: 12.5, cache_write_1h: 20, cache_read: 0.25, output: 50}
-      claude-opus-5-5: {input: 4, cache_write_5m: 5, cache_write_1h: 8, cache_read: 0.2, output: 20}
-      claude-sonnet-5-5: {input: 2, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.2, output: 10}
-"#;
-
-#[test]
-fn a_plan_recipe_reads_the_plans_multipliers_on_every_model_and_a_dollar_recipe_its_row_or_the_tightest_row(
-) {
-    let pricing = PriceRevisions::from_yaml(PRICES, "test")
-        .unwrap()
-        .latest()
-        .clone();
-    let tables = PlanTables {
-        revisions: CostRevisions::from_yaml(COSTS).unwrap(),
-        path: None,
-        source: "test".to_string(),
-    };
-    let timing = KeepaliveTiming::default();
-    let both = |funding: Funding, model: &str| {
-        let factors = factors_for(&pricing, &tables, funding, model, false, 0, common::NOW);
-        (
-            break_even_ms(factors, FIVE_MINUTES_MS, &timing),
-            break_even_ms(factors, ONE_HOUR_MS, &timing),
-        )
-    };
-    assert_eq!(
-        both(Funding::Plan, "claude-opus-5-5"),
-        (Some(11_760_000), Some(158_760_000)),
-        "the plan's read of 0.025 against both writes of 1.25"
-    );
-    assert_eq!(
-        both(Funding::Plan, "claude-opus-5-5-20261001"),
-        both(Funding::Plan, "claude-opus-5-5"),
-        "a dated id reads its undated row"
-    );
-    assert_eq!(
-        factors_for(
-            &pricing,
-            &tables,
-            Funding::ApiKey,
-            "claude-opus-5-5",
-            false,
-            0,
-            common::NOW
-        ),
-        BreakEvenFactors {
-            read: 0.2 / 1_000_000.0,
-            write_5m: 5.0 / 1_000_000.0,
-            write_1h: 8.0 / 1_000_000.0,
-        },
-        "an api key reads the dollar row"
-    );
-    for funding in [Funding::ApiKey, Funding::Overage] {
-        assert_eq!(
-            both(funding, "claude-opus-5-5"),
-            (Some(5_760_000), Some(126_360_000)),
-            "{funding:?} reads the dollar row"
-        );
-    }
-    assert_eq!(
-        both(Funding::Plan, "claude-sonnet-5-5"),
-        both(Funding::Plan, "claude-opus-5-5"),
-        "a model the plan leaves unweighted breaks even on the plan's multipliers, since the weight cancels"
-    );
-    assert_eq!(
-        both(Funding::Plan, "claude-unlisted-9"),
-        both(Funding::Plan, "claude-opus-5-5"),
-        "a plan recipe on a model neither table prices breaks even on the plan's multipliers too"
-    );
-    assert_eq!(
-        both(Funding::ApiKey, "claude-unlisted-9"),
-        (Some(2_760_000), Some(61_560_000)),
-        "a dollar recipe on a model neither table prices takes the smallest break-even of the priced rows, Sonnet's"
-    );
-}
-
-/// On the shipped tables `claude-opus-5` has a dollar row and a plan weight other than Opus 5.5's. A token costs the
-/// model's weight times the type's multiplier, so the weight cancels from read over write and a plan recipe on it
-/// breaks even where every plan recipe does.
-#[test]
-fn a_plan_recipe_breaks_even_on_the_plans_multipliers_whatever_the_models_weight() {
-    let timing = KeepaliveTiming::default();
-    let both = |pricing: &PriceTable, tables: &PlanTables, model: &str| {
-        let factors = factors_for(pricing, tables, Funding::Plan, model, false, 0, common::NOW);
-        (
-            break_even_ms(factors, FIVE_MINUTES_MS, &timing),
-            break_even_ms(factors, ONE_HOUR_MS, &timing),
-        )
-    };
-    let (revisions, plan) = (PriceRevisions::shipped(), PlanTables::shipped());
-    let prices = revisions.in_force(common::NOW).clone();
-    assert_eq!(
-        both(&prices, &plan, "claude-opus-5"),
-        (Some(11_760_000), Some(158_760_000)),
-        "44.1 h on the hour, not the 17.1 h of its dollar row"
-    );
-    assert_eq!(
-        both(&prices, &plan, "claude-opus-5"),
-        both(&prices, &plan, "claude-opus-5-5"),
-        "the same figure as Opus 5.5 at another weight"
-    );
-    let costs = COSTS.replace(
-        "overrides: {}",
-        "overrides:\n      claude-sonnet-5-5: {type_multiplier: {cache_read: 0.05}}",
-    );
-    let overridden = PlanTables {
-        revisions: CostRevisions::from_yaml(&costs).unwrap(),
-        path: None,
-        source: "test".to_string(),
-    };
-    assert_eq!(
-        both(
-            PriceRevisions::from_yaml(PRICES, "test").unwrap().latest(),
-            &overridden,
-            "claude-sonnet-5-5"
-        ),
-        (Some(5_760_000), Some(77_760_000)),
-        "an unweighted model's own multipliers stand in for the shared ones: a read of 0.05 against 1.25"
-    );
-}
-
-/// The tightest row differs by TTL: `claude-early-1` gains the least over its read on a five-minute write and
-/// `claude-late-1` on a one-hour write, so a model priced nowhere takes each TTL's smallest excess rather than one
-/// whole row.
-const SPLIT_PRICES: &str = r#"
-revisions:
-  - effective: 2026-01-01
-    models:
-      claude-early-1: {input: 1, cache_write_5m: 2, cache_write_1h: 10, cache_read: 1, output: 1}
-      claude-late-1: {input: 1, cache_write_5m: 5, cache_write_1h: 3, cache_read: 1, output: 1}
-"#;
-
-#[test]
-fn a_model_priced_nowhere_takes_the_tightest_row_of_each_ttl() {
-    let pricing = PriceRevisions::from_yaml(SPLIT_PRICES, "test")
-        .unwrap()
-        .latest()
-        .clone();
-    let tables = PlanTables {
-        revisions: CostRevisions::from_yaml(COSTS).unwrap(),
-        path: None,
-        source: "test".to_string(),
-    };
-    let timing = KeepaliveTiming::default();
-    let at = |model: &str, ttl_ms: i64| {
-        break_even_ms(
-            factors_for(
-                &pricing,
-                &tables,
-                Funding::ApiKey,
-                model,
-                false,
-                0,
-                common::NOW,
-            ),
-            ttl_ms,
-            &timing,
-        )
-    };
-    assert_eq!(
-        (
-            at("claude-early-1", FIVE_MINUTES_MS),
-            at("claude-late-1", ONE_HOUR_MS)
-        ),
-        (Some(240_000), Some(6_480_000)),
-        "each row's own figure at the TTL it is tightest on"
-    );
-    assert_eq!(
-        (
-            at("claude-unlisted-9", FIVE_MINUTES_MS),
-            at("claude-unlisted-9", ONE_HOUR_MS)
-        ),
-        (Some(240_000), Some(6_480_000)),
-        "the early row on five minutes and the late row on an hour"
-    );
-}
+const PRICES: &str = include_str!("fixtures/break_even_prices.yaml");
 
 /// The rows `PRICES` and `COSTS` give at the production timing: every plan recipe reads 0.025 against 1.25 on either
 /// TTL whatever its model's weight, and Sonnet's dollar row is the tightest. The policy keeps the default hour of idle
@@ -639,68 +438,6 @@ async fn a_usage_based_seat_brings_the_dollar_rows_to_the_pools_ceilings_as_an_a
     );
 }
 
-/// Fast cells that are no multiple of the standard ones, and a second model with no fast cells of its own.
-const FAST_PRICES: &str = r#"
-revisions:
-  - effective: 2026-01-01
-    models:
-      claude-opus-5-5:
-        input: 4
-        cache_write_5m: 1.25
-        cache_write_1h: 2.0
-        cache_read: 0.1
-        output: 20
-        fast: {input: 8, cache_write_5m: 2.5, cache_write_1h: 4.0, cache_read: 0.4, output: 40}
-      claude-sonnet-5-5: {input: 2, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.2, output: 10}
-"#;
-
-#[test]
-fn a_fast_recipe_reads_the_fast_cells_and_a_model_without_them_its_standard_ones() {
-    let pricing = PriceRevisions::from_yaml(FAST_PRICES, "test")
-        .unwrap()
-        .latest()
-        .clone();
-    let tables = PlanTables {
-        revisions: CostRevisions::from_yaml(COSTS).unwrap(),
-        path: None,
-        source: "test".to_string(),
-    };
-    let timing = KeepaliveTiming::default();
-    let at = |model: &str, fast: bool| {
-        break_even_ms(
-            factors_for(
-                &pricing,
-                &tables,
-                Funding::ApiKey,
-                model,
-                fast,
-                0,
-                common::NOW,
-            ),
-            FIVE_MINUTES_MS,
-            &timing,
-        )
-    };
-    assert_eq!(
-        (at("claude-opus-5-5", false), at("claude-opus-5-5", true)),
-        (Some(2_760_000), Some(1_260_000)),
-        "46 minutes at the standard cells, 21 at the fast ones"
-    );
-    assert_eq!(
-        at("claude-sonnet-5-5", true),
-        at("claude-sonnet-5-5", false),
-        "a model with no fast cells prices a fast recipe at its standard ones, as the price table lists it"
-    );
-    assert_eq!(
-        (
-            at("claude-unlisted-9", false),
-            at("claude-unlisted-9", true)
-        ),
-        (Some(2_760_000), Some(1_260_000)),
-        "a model priced nowhere takes the tightest row of the table its speed reads"
-    );
-}
-
 /// Sonnet 4.5's row, keyed undated, is the tightest at five minutes, so whether it stays in a pool's range shows in the
 /// range's low end: 960 s against Sonnet 5.5's 2,760 s and Fable's 11,760 s.
 const UNDATED_PRICES: &str = r#"
@@ -764,68 +501,5 @@ async fn a_deny_naming_the_dated_id_drops_the_undated_row_the_router_maps_to_it(
             max: 11_760.0
         },
         "the deny on the dated id drops the row the router maps to it"
-    );
-}
-
-/// One row priced by prompt length whose set over the threshold reads dearer against its writes: a read of 0.1
-/// against a 1.25 write up to 1,000 prompt tokens, and 0.5 against 2.5 over them.
-const LONG_CONTEXT_PRICES: &str = r#"
-revisions:
-  - effective: 2026-01-01
-    models:
-      claude-haiku-5-5:
-        input: 1
-        cache_write_5m: 1.25
-        cache_write_1h: 2
-        cache_read: 0.1
-        output: 5
-        long_context: {over: 1000, input: 2, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.5, output: 10}
-"#;
-
-#[test]
-fn a_prompt_over_the_threshold_breaks_even_at_the_long_context_cells() {
-    let pricing = PriceRevisions::from_yaml(LONG_CONTEXT_PRICES, "test")
-        .unwrap()
-        .latest()
-        .clone();
-    let tables = PlanTables {
-        revisions: CostRevisions::from_yaml(COSTS).unwrap(),
-        path: None,
-        source: "test".to_string(),
-    };
-    let timing = KeepaliveTiming::default();
-    let at = |model: &str, fast: bool, prompt_tokens: u64| {
-        break_even_ms(
-            factors_for(
-                &pricing,
-                &tables,
-                Funding::ApiKey,
-                model,
-                fast,
-                prompt_tokens,
-                common::NOW,
-            ),
-            FIVE_MINUTES_MS,
-            &timing,
-        )
-    };
-    assert_eq!(
-        (
-            at("claude-haiku-5-5", false, 0),
-            at("claude-haiku-5-5", false, 1_000),
-            at("claude-haiku-5-5", false, 1_001)
-        ),
-        (Some(2_760_000), Some(2_760_000), Some(960_000)),
-        "46 minutes up to the threshold, 16 past it"
-    );
-    assert_eq!(
-        at("claude-haiku-5-5-20261001", false, 1_001),
-        Some(960_000),
-        "a dated id reads its undated row's set"
-    );
-    assert_eq!(
-        at("claude-haiku-5-5", true, 1_001),
-        Some(960_000),
-        "a model without fast cells prices a fast recipe at the set its prompt selects, as the price table does"
     );
 }

@@ -9,7 +9,7 @@ use phoebis_ledger::{
 };
 use phoebis_relay::{CacheTtlPolicy, TtlBranch};
 use phoebis_routing::rules::{allows, process, RulesMode};
-use phoebis_routing::{listing::row_for, seconds_ms, LongContextRates, Rates};
+use phoebis_routing::{seconds_ms, RateTable, Rates};
 use phoebis_store::{canonical_id, AccountKind, ModelRule};
 
 use crate::warming::causes::Reason;
@@ -89,26 +89,6 @@ pub fn break_even_ms(
     Some((exact + 1e-6).floor().max(0.0) as i64)
 }
 
-/// The factors for `canonical_model` under `funding`, at the fast cells when `fast`, on the cost model in force at
-/// `at`. Plan funding reads the model's type multipliers, its own override over the shared ones type by type: a token
-/// costs the model's weight times the type's multiplier over the window's capacity, so the weight and a regime's
-/// capacity cancel from read over write, and a model without a weight breaks even where a weighted one does.
-/// Dollars read `pricing.rate_table().rows`, or `pricing.fast_rate_table().rows` for a fast recipe, whose probes draw
-/// usage credits at the fast cells, at a row's long-context rates when `prompt_tokens` is above their threshold, the
-/// set a probe's cost reads on the same prompt, and a model the price table prices nowhere takes the tightest row of
-/// that table (the smallest break-even among the priced rows). Probe costs do not read these factors.
-pub fn factors_for(
-    pricing: &PriceTable,
-    tables: &PlanTables,
-    funding: Funding,
-    canonical_model: &str,
-    fast: bool,
-    prompt_tokens: u64,
-    at: i64,
-) -> BreakEvenFactors {
-    FactorRows::of(pricing, tables, at).factors(funding, canonical_model, fast, prompt_tokens)
-}
-
 /// What every pool's ceilings read beside the pool's own policies, rules and fundings: the price rows in force at one
 /// instant, the dated id the router's catalog names for each undated dollar row and the engine's timing. A pool list
 /// builds them once, so every pool of one answer is priced at one instant on one `canonicals` answer.
@@ -118,56 +98,63 @@ pub struct CeilingInputs {
     pub(crate) timing: KeepaliveTiming,
 }
 
-/// The rows `factors_for` reads, built once so a tick that resolves every retained recipe builds each table's rows
+/// The dollar rows of one speed, as the price table lists them.
+struct SpeedRows {
+    table: RateTable,
+    tightest: BreakEvenFactors,
+    /// The shipped revision's tightest rows at the rows' instant, built on the first recipe that falls back.
+    shipped: OnceLock<BreakEvenFactors>,
+}
+
+impl SpeedRows {
+    fn of(table: RateTable) -> SpeedRows {
+        SpeedRows {
+            tightest: tightest(table.rows.values().filter_map(BreakEvenFactors::of)),
+            table,
+            shipped: OnceLock::new(),
+        }
+    }
+}
+
+/// The rows that `factors` reads, built once so a tick that resolves every retained recipe builds each table's rows
 /// and the tightest rows once rather than per recipe.
 pub(crate) struct FactorRows {
-    dollars: HashMap<String, Rates>,
-    /// The dollar rows at the fast cells, a model without fast cells at its standard ones, as the price table lists
-    /// them.
-    fast: HashMap<String, Rates>,
-    /// Each set's long-context rates by the key of the row they belong to, which a prompt above their threshold reads
-    /// in place of the row's own. A row with fast cells has none in the fast set.
-    dollars_long: HashMap<String, LongContextRates>,
-    fast_long: HashMap<String, LongContextRates>,
+    standard: SpeedRows,
+    fast: SpeedRows,
     /// The cost model in force, whose type multipliers the plan's factors read. Held whole rather than borrowed, since
     /// a pool list's inputs outlive the read of the tables.
     costs: SubscriptionCosts,
-    tightest: BreakEvenFactors,
-    tightest_fast: BreakEvenFactors,
     /// The instant the rows were built at, whose shipped revision the fallback reads.
     at: i64,
-    /// The shipped revision's tightest rows at `at`, built on the first recipe that falls back, so a tick builds them
-    /// once whatever number of recipes fall back and not at all while the tables give a break-even.
-    shipped_standard: OnceLock<BreakEvenFactors>,
-    shipped_fast: OnceLock<BreakEvenFactors>,
 }
 
 impl FactorRows {
     pub(crate) fn of(pricing: &PriceTable, tables: &PlanTables, at: i64) -> FactorRows {
-        let dollar_table = pricing.rate_table();
-        let fast_table = pricing.fast_rate_table();
-        let (dollars, dollars_long) = (dollar_table.rows, dollar_table.long_context);
-        let (fast, fast_long) = (fast_table.rows, fast_table.long_context);
-        let tightest_fast = tightest(fast.values().filter_map(BreakEvenFactors::of));
-        let tightest = tightest(dollars.values().filter_map(BreakEvenFactors::of));
         FactorRows {
-            dollars,
-            fast,
-            dollars_long,
-            fast_long,
+            standard: SpeedRows::of(pricing.rate_table()),
+            fast: SpeedRows::of(pricing.fast_rate_table()),
             costs: tables.revisions.in_force(at).clone(),
-            tightest,
-            tightest_fast,
             at,
-            shipped_standard: OnceLock::new(),
-            shipped_fast: OnceLock::new(),
         }
     }
 
-    /// The factors of `canonical_model` under `funding`, from the fast rows when `fast`: a fast recipe's probes draw
-    /// usage credits at the fast cells, whatever funds the account. A dollar row's long-context rates stand in for its
-    /// own when `prompt_tokens` is above their threshold, as `RateTable::rates_for` selects them. The plan reads the
-    /// three factors off the cost model's multipliers for the model, whatever the prompt's size.
+    fn at_speed(&self, fast: bool) -> &SpeedRows {
+        if fast {
+            &self.fast
+        } else {
+            &self.standard
+        }
+    }
+
+    /// The factors for `canonical_model` under `funding`, at the fast cells when `fast`, on the cost model in force at
+    /// the rows' instant. Plan funding reads the model's type multipliers, its own override over the shared ones type
+    /// by type: a token costs the model's weight times the type's multiplier over the window's capacity, so the weight
+    /// and a regime's capacity cancel from read over write, and a model without a weight breaks even where a weighted
+    /// one does. Dollars read the standard rows, or the fast ones for a fast recipe, whose probes draw usage credits at
+    /// the fast cells whatever funds the account, at a row's long-context rates when `prompt_tokens` is above their
+    /// threshold, the set a probe's cost reads on the same prompt, and a model the price table prices nowhere takes the
+    /// tightest row of that table (the smallest break-even among the priced rows). Probe costs do not read these
+    /// factors.
     pub(crate) fn factors(
         &self,
         funding: Funding,
@@ -178,48 +165,34 @@ impl FactorRows {
         if !fast && funding == Funding::Plan {
             return BreakEvenFactors::of_multipliers(&self.costs.multipliers(canonical_model));
         }
-        let (dollars, long) = if fast {
-            (&self.fast, &self.fast_long)
-        } else {
-            (&self.dollars, &self.dollars_long)
-        };
-        // One key for both maps, so a dated row without the set never reads its undated row's.
-        row_for(canonical_model, |k| {
-            dollars.get_key_value(k).map(|(key, _)| key)
-        })
-        .and_then(|key| match long.get(key) {
-            Some(long) if prompt_tokens > long.over => Some(&long.rates),
-            _ => dollars.get(key),
-        })
-        .and_then(BreakEvenFactors::of)
-        .unwrap_or_else(|| self.priced_nowhere(funding, fast))
+        self.at_speed(fast)
+            .table
+            .listed_rates(canonical_model, prompt_tokens)
+            .and_then(|rates| BreakEvenFactors::of(&rates))
+            .unwrap_or_else(|| self.priced_nowhere(funding, fast))
     }
 
     /// The models the dollar table prices, by their row keys.
     pub(crate) fn dollar_models(&self) -> impl Iterator<Item = &str> {
-        self.dollars.keys().map(String::as_str)
+        self.standard.table.rows.keys().map(String::as_str)
     }
 
     /// A model no row and no override names: the tightest fast row for a fast recipe whatever funds it, and otherwise
     /// the plan's shared multipliers or the tightest dollar row.
     pub(crate) fn priced_nowhere(&self, funding: Funding, fast: bool) -> BreakEvenFactors {
-        if fast {
-            self.tightest_fast
-        } else if funding == Funding::Plan {
+        if !fast && funding == Funding::Plan {
             BreakEvenFactors::of_multipliers(&self.costs.type_multiplier)
         } else {
-            self.tightest
+            self.at_speed(fast).tightest
         }
     }
 
     /// The shipped tightest row at the recipe's speed, in force at the rows' instant.
     fn shipped(&self, fast: bool) -> BreakEvenFactors {
-        let cell = if fast {
-            &self.shipped_fast
-        } else {
-            &self.shipped_standard
-        };
-        *cell.get_or_init(|| shipped_tightest(fast, self.at))
+        *self
+            .at_speed(fast)
+            .shipped
+            .get_or_init(|| shipped_tightest(fast, self.at))
     }
 }
 
@@ -410,9 +383,8 @@ impl CeilingInputs {
             .map(canonical_id);
         let mut models: Vec<String> = self
             .rows
-            .dollars
-            .keys()
-            .cloned()
+            .dollar_models()
+            .map(str::to_string)
             .chain(named)
             .filter(|model| allows(&processed, self.dated.get(model).unwrap_or(model)))
             .collect();
@@ -478,9 +450,26 @@ impl CeilingInputs {
 
 #[cfg(test)]
 mod tests {
-    use phoebis_ledger::effective_instant;
+    use phoebis_ledger::{effective_instant, test_tables, CostRevisions};
 
     use super::*;
+
+    /// Ahead of the first revision of each table, which is then the one in force.
+    const NOW: i64 = 1_000_000;
+
+    /// One weighted model and one model the plan leaves unweighted.
+    const COSTS: &str = include_str!("../../tests/fixtures/break_even_costs.yaml");
+
+    /// The tightest row is Sonnet's at both TTLs: its read is the largest share of its writes.
+    const PRICES: &str = include_str!("../../tests/fixtures/break_even_prices.yaml");
+
+    fn rows_of(prices: &str, costs: &str) -> FactorRows {
+        FactorRows::of(
+            PriceRevisions::from_yaml(prices, "test").unwrap().latest(),
+            &test_tables::tables(CostRevisions::from_yaml(costs).unwrap()),
+            NOW,
+        )
+    }
 
     /// The boundary is the shipped file's second date, read through the loader so the test pins no shipped date. The
     /// earlier instant is read first, as a tick before the date would, so a figure held from the first call reads one
@@ -546,6 +535,233 @@ mod tests {
                 funding_of(Some(AccountKind::Oauth), false, Some(true), Speed::Standard)
             ),
             (Funding::Plan, Funding::Overage)
+        );
+    }
+
+    #[test]
+    fn a_plan_recipe_reads_the_plans_multipliers_on_every_model_and_a_dollar_recipe_its_row_or_the_tightest_row(
+    ) {
+        let rows = rows_of(PRICES, COSTS);
+        let timing = KeepaliveTiming::default();
+        let both = |funding: Funding, model: &str| {
+            let factors = rows.factors(funding, model, false, 0);
+            (
+                break_even_ms(factors, FIVE_MINUTES_MS, &timing),
+                break_even_ms(factors, ONE_HOUR_MS, &timing),
+            )
+        };
+        assert_eq!(
+            both(Funding::Plan, "claude-opus-5-5"),
+            (Some(11_760_000), Some(158_760_000)),
+            "the plan's read of 0.025 against both writes of 1.25"
+        );
+        assert_eq!(
+            both(Funding::Plan, "claude-opus-5-5-20261001"),
+            both(Funding::Plan, "claude-opus-5-5"),
+            "a dated id reads its undated row"
+        );
+        assert_eq!(
+            rows.factors(Funding::ApiKey, "claude-opus-5-5", false, 0),
+            BreakEvenFactors {
+                read: 0.2 / 1_000_000.0,
+                write_5m: 5.0 / 1_000_000.0,
+                write_1h: 8.0 / 1_000_000.0,
+            },
+            "an api key reads the dollar row"
+        );
+        for funding in [Funding::ApiKey, Funding::Overage] {
+            assert_eq!(
+                both(funding, "claude-opus-5-5"),
+                (Some(5_760_000), Some(126_360_000)),
+                "{funding:?} reads the dollar row"
+            );
+        }
+        assert_eq!(
+            both(Funding::Plan, "claude-sonnet-5-5"),
+            both(Funding::Plan, "claude-opus-5-5"),
+            "a model the plan leaves unweighted breaks even on the plan's multipliers, since the weight cancels"
+        );
+        assert_eq!(
+            both(Funding::Plan, "claude-unlisted-9"),
+            both(Funding::Plan, "claude-opus-5-5"),
+            "a plan recipe on a model neither table prices breaks even on the plan's multipliers too"
+        );
+        assert_eq!(
+            both(Funding::ApiKey, "claude-unlisted-9"),
+            (Some(2_760_000), Some(61_560_000)),
+            "a dollar recipe on a model neither table prices takes the smallest break-even of the priced rows, Sonnet's"
+        );
+    }
+
+    /// On the shipped tables `claude-opus-5` has a dollar row and a plan weight other than Opus 5.5's. A token costs
+    /// the model's weight times the type's multiplier, so the weight cancels from read over write and a plan recipe on
+    /// it breaks even where every plan recipe does.
+    #[test]
+    fn a_plan_recipe_breaks_even_on_the_plans_multipliers_whatever_the_models_weight() {
+        let timing = KeepaliveTiming::default();
+        let both = |rows: &FactorRows, model: &str| {
+            let factors = rows.factors(Funding::Plan, model, false, 0);
+            (
+                break_even_ms(factors, FIVE_MINUTES_MS, &timing),
+                break_even_ms(factors, ONE_HOUR_MS, &timing),
+            )
+        };
+        let shipped = FactorRows::of(
+            PriceRevisions::shipped().in_force(NOW),
+            &PlanTables::shipped(),
+            NOW,
+        );
+        assert_eq!(
+            both(&shipped, "claude-opus-5"),
+            (Some(11_760_000), Some(158_760_000)),
+            "44.1 h on the hour, not the 17.1 h of its dollar row"
+        );
+        assert_eq!(
+            both(&shipped, "claude-opus-5"),
+            both(&shipped, "claude-opus-5-5"),
+            "the same figure as Opus 5.5 at another weight"
+        );
+        let costs = COSTS.replace(
+            "overrides: {}",
+            "overrides:\n      claude-sonnet-5-5: {type_multiplier: {cache_read: 0.05}}",
+        );
+        assert_eq!(
+            both(&rows_of(PRICES, &costs), "claude-sonnet-5-5"),
+            (Some(5_760_000), Some(77_760_000)),
+            "an unweighted model's own multipliers stand in for the shared ones: a read of 0.05 against 1.25"
+        );
+    }
+
+    /// The tightest row differs by TTL: `claude-early-1` gains the least over its read on a five-minute write and
+    /// `claude-late-1` on a one-hour write, so a model priced nowhere takes each TTL's smallest excess rather than one
+    /// whole row.
+    const SPLIT_PRICES: &str = r#"
+revisions:
+  - effective: 2026-01-01
+    models:
+      claude-early-1: {input: 1, cache_write_5m: 2, cache_write_1h: 10, cache_read: 1, output: 1}
+      claude-late-1: {input: 1, cache_write_5m: 5, cache_write_1h: 3, cache_read: 1, output: 1}
+"#;
+
+    #[test]
+    fn a_model_priced_nowhere_takes_the_tightest_row_of_each_ttl() {
+        let rows = rows_of(SPLIT_PRICES, COSTS);
+        let timing = KeepaliveTiming::default();
+        let at = |model: &str, ttl_ms: i64| {
+            break_even_ms(
+                rows.factors(Funding::ApiKey, model, false, 0),
+                ttl_ms,
+                &timing,
+            )
+        };
+        assert_eq!(
+            (
+                at("claude-early-1", FIVE_MINUTES_MS),
+                at("claude-late-1", ONE_HOUR_MS)
+            ),
+            (Some(240_000), Some(6_480_000)),
+            "each row's own figure at the TTL it is tightest on"
+        );
+        assert_eq!(
+            (
+                at("claude-unlisted-9", FIVE_MINUTES_MS),
+                at("claude-unlisted-9", ONE_HOUR_MS)
+            ),
+            (Some(240_000), Some(6_480_000)),
+            "the early row on five minutes and the late row on an hour"
+        );
+    }
+
+    /// Fast cells that are no multiple of the standard ones, and a second model with no fast cells of its own.
+    const FAST_PRICES: &str = r#"
+revisions:
+  - effective: 2026-01-01
+    models:
+      claude-opus-5-5:
+        input: 4
+        cache_write_5m: 1.25
+        cache_write_1h: 2.0
+        cache_read: 0.1
+        output: 20
+        fast: {input: 8, cache_write_5m: 2.5, cache_write_1h: 4.0, cache_read: 0.4, output: 40}
+      claude-sonnet-5-5: {input: 2, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.2, output: 10}
+"#;
+
+    #[test]
+    fn a_fast_recipe_reads_the_fast_cells_and_a_model_without_them_its_standard_ones() {
+        let rows = rows_of(FAST_PRICES, COSTS);
+        let timing = KeepaliveTiming::default();
+        let at = |model: &str, fast: bool| {
+            break_even_ms(
+                rows.factors(Funding::ApiKey, model, fast, 0),
+                FIVE_MINUTES_MS,
+                &timing,
+            )
+        };
+        assert_eq!(
+            (at("claude-opus-5-5", false), at("claude-opus-5-5", true)),
+            (Some(2_760_000), Some(1_260_000)),
+            "46 minutes at the standard cells, 21 at the fast ones"
+        );
+        assert_eq!(
+            at("claude-sonnet-5-5", true),
+            at("claude-sonnet-5-5", false),
+            "a model with no fast cells prices a fast recipe at its standard ones, as the price table lists it"
+        );
+        assert_eq!(
+            (
+                at("claude-unlisted-9", false),
+                at("claude-unlisted-9", true)
+            ),
+            (Some(2_760_000), Some(1_260_000)),
+            "a model priced nowhere takes the tightest row of the table its speed reads"
+        );
+    }
+
+    /// One row priced by prompt length whose set over the threshold reads dearer against its writes: a read of 0.1
+    /// against a 1.25 write up to 1,000 prompt tokens, and 0.5 against 2.5 over them.
+    const LONG_CONTEXT_PRICES: &str = r#"
+revisions:
+  - effective: 2026-01-01
+    models:
+      claude-haiku-5-5:
+        input: 1
+        cache_write_5m: 1.25
+        cache_write_1h: 2
+        cache_read: 0.1
+        output: 5
+        long_context: {over: 1000, input: 2, cache_write_5m: 2.5, cache_write_1h: 4, cache_read: 0.5, output: 10}
+"#;
+
+    #[test]
+    fn a_prompt_over_the_threshold_breaks_even_at_the_long_context_cells() {
+        let rows = rows_of(LONG_CONTEXT_PRICES, COSTS);
+        let timing = KeepaliveTiming::default();
+        let at = |model: &str, fast: bool, prompt_tokens: u64| {
+            break_even_ms(
+                rows.factors(Funding::ApiKey, model, fast, prompt_tokens),
+                FIVE_MINUTES_MS,
+                &timing,
+            )
+        };
+        assert_eq!(
+            (
+                at("claude-haiku-5-5", false, 0),
+                at("claude-haiku-5-5", false, 1_000),
+                at("claude-haiku-5-5", false, 1_001)
+            ),
+            (Some(2_760_000), Some(2_760_000), Some(960_000)),
+            "46 minutes up to the threshold, 16 past it"
+        );
+        assert_eq!(
+            at("claude-haiku-5-5-20261001", false, 1_001),
+            Some(960_000),
+            "a dated id reads its undated row's set"
+        );
+        assert_eq!(
+            at("claude-haiku-5-5", true, 1_001),
+            Some(960_000),
+            "a model without fast cells prices a fast recipe at the set its prompt selects, as the price table does"
         );
     }
 }
