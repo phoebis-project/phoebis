@@ -22735,6 +22735,47 @@ async fn a_hold_class_request_behind_two_refused_accounts_returns_to_the_one_tha
 }
 
 #[tokio::test]
+async fn a_hold_class_request_behind_a_deleted_account_that_served_last_is_placed_afresh() {
+    // b first in the pool's order, then c, so the failover lands on b and a fresh placement without b lands on c.
+    let store = shedding_store(&["b", "c", "a"]);
+    store
+        .upsert_pin(&stored_pin(&store, "s1", "a", 1, 4.0))
+        .unwrap();
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(store.clone(), clock(&now), RouterConfig::default()).unwrap();
+    let back = AT + 120_000;
+    refused_on(&handle, "a", back).await;
+    let landing = selected_pin(
+        handle
+            .select(request(&handle, Some("s1"), AT))
+            .await
+            .unwrap(),
+    );
+    handle.report(answered(landing, 1_000, None, None)).await;
+    let pins = handle.pins().await.unwrap();
+    assert_eq!(
+        pins.iter()
+            .map(|pin| pin.account_id.as_str())
+            .collect::<Vec<_>>(),
+        ["b"],
+        "b serves the failover's retry"
+    );
+    store.delete_account("b", "test").unwrap();
+    handle.reload().await.unwrap();
+    now.store(back, Ordering::SeqCst);
+    let referencing = SelectRequest {
+        request_id: "r-2".into(),
+        portability: Portability::Hold,
+        ..request(&handle, Some("s1"), back)
+    };
+    assert_eq!(
+        landed_on(handle.select(referencing).await.unwrap()).0,
+        "c",
+        "b served the session after a, so a's record binds no request once b is gone"
+    );
+}
+
+#[tokio::test]
 async fn a_session_returns_with_the_sums_of_its_last_pin_and_not_of_an_earlier_failovers_record() {
     use phoebis_routing::MigrateReason;
     let store = shedding_store(&["a", "b", "c"]);
