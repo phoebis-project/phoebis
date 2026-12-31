@@ -110,6 +110,10 @@ async fn a_request_that_never_leaves_reports_an_unreachable_upstream() {
         .map(|_| ())
         .expect_err("a host with no address cannot be reached");
     assert!(matches!(error, TransportError::Unreachable(_)), "{error:?}");
+    assert!(
+        error.to_string().contains("platform.claude.com"),
+        "the failed lookup names the host: {error}"
+    );
 
     // Bound only to learn a free port, then dropped, so the connect is refused rather than accepted.
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
