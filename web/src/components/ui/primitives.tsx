@@ -142,7 +142,10 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
 
 type InputProps = InputHTMLAttributes<HTMLInputElement>;
 
-/** Drops the press of an Enter held down, on a control or, through the bubble, on each control of a form. */
+/**
+ * A held Enter repeats its keydown, and each repeat would press the button or submit the form again. On a form it
+ * covers each control, whose keydown bubbles there.
+ */
 export const dropRepeatedEnter = (e: KeyboardEvent<HTMLElement>) => {
   if (e.repeat && e.key === 'Enter') e.preventDefault();
 };
