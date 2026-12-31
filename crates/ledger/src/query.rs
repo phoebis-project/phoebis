@@ -1061,16 +1061,37 @@ pub struct SampleRow {
     pub context_compacted: Option<String>,
 }
 
-/// The pool's sample page before its cursor clause and its order, walked on `requests_received`, kept as a constant
-/// so this module's plan tests pin each statement's plan.
-const GUARDRAIL_SAMPLE_POOL_SQL: &str = "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, r.user_agent, r.compaction, r.context_compacted FROM requests r WHERE r.pool_id = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2";
-/// The key's, seeking `requests_key`.
-const GUARDRAIL_SAMPLE_KEY_SQL: &str = "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, r.user_agent, r.compaction, r.context_compacted FROM requests r WHERE r.key_id = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2";
-/// The clause a page past the first appends, its two binds after the subject's and the window's.
-const GUARDRAIL_SAMPLE_CURSOR_SQL: &str =
-    " AND (r.received_at < ?3 OR (r.received_at = ?3 AND r.id < ?4))";
-/// The order and the limit every page appends last, the limit's bind index written by the caller.
-const GUARDRAIL_SAMPLE_ORDER_SQL: &str = " ORDER BY r.received_at DESC, r.id DESC LIMIT ?";
+/// The dry run's sample page statement and its binds, spelled once so the plan tests explain the statement the read
+/// runs. The pool's walk takes `requests_received` and the key's `requests_key`, both bounded below by the capture
+/// window, so a pool or a key whose capture is off scans no months of rows before it answers an empty page.
+fn guardrail_sample_statement(
+    subject: &AttachmentSubject,
+    since: i64,
+    cursor: Option<&RequestCursor>,
+    limit: usize,
+) -> (String, Vec<rusqlite::types::Value>) {
+    let column = match subject {
+        AttachmentSubject::Key(_) => "key_id",
+        AttachmentSubject::Pool(_) => "pool_id",
+    };
+    let mut args: Vec<rusqlite::types::Value> = vec![subject.id().to_string().into(), since.into()];
+    let mut after = "";
+    if let Some(cursor) = cursor {
+        args.push(cursor.value.into());
+        args.push(cursor.id.clone().into());
+        after = " AND (r.received_at < ?3 OR (r.received_at = ?3 AND r.id < ?4))";
+    }
+    // One row past the page says whether a next page exists, as `list_requests` reads it.
+    args.push(((limit + 1) as i64).into());
+    let sql = format!(
+        "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, \
+         r.user_agent, r.compaction, r.context_compacted FROM requests r \
+         WHERE r.{column} = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2{after} \
+         ORDER BY r.received_at DESC, r.id DESC LIMIT ?{}",
+        args.len()
+    );
+    (sql, args)
+}
 
 /// The newest captured, non-probe rows of the subject since `since`, newest first, at most `limit`, with the next
 /// cursor in `list_requests`'s spelling under `RequestOrder::ReceivedAt` where more exist, its value read as the
@@ -1082,22 +1103,7 @@ pub fn guardrail_sample_page(
     cursor: Option<&RequestCursor>,
     limit: usize,
 ) -> Result<(Vec<SampleRow>, Option<RequestCursor>), LedgerError> {
-    // The pool's walk takes `requests_received` and the key's `requests_key`, both bounded below by the capture
-    // window, so a pool or a key whose capture is off scans no months of rows before it answers an empty page.
-    let base = match subject {
-        AttachmentSubject::Key(_) => GUARDRAIL_SAMPLE_KEY_SQL,
-        AttachmentSubject::Pool(_) => GUARDRAIL_SAMPLE_POOL_SQL,
-    };
-    let mut args: Vec<rusqlite::types::Value> = vec![subject.id().to_string().into(), since.into()];
-    let mut after = "";
-    if let Some(cursor) = cursor {
-        args.push(cursor.value.into());
-        args.push(cursor.id.clone().into());
-        after = GUARDRAIL_SAMPLE_CURSOR_SQL;
-    }
-    // One row past the page says whether a next page exists, as `list_requests` reads it.
-    args.push(((limit + 1) as i64).into());
-    let sql = format!("{base}{after}{GUARDRAIL_SAMPLE_ORDER_SQL}{}", args.len());
+    let (sql, args) = guardrail_sample_statement(subject, since, cursor, limit);
     let mut rows = conn
         .prepare(&sql)?
         .query_map(params_from_iter(args), |r| {
@@ -7086,27 +7092,12 @@ mod tests {
     }
 
     /// The plans of a dry run's sample page for `subject`, on the first page and on a page past its cursor.
-    fn sample_page_plans(base: &str, subject: &str) -> [Vec<String>; 2] {
-        use rusqlite::types::Value;
-        let first = plan_of(
-            &format!("{base}{GUARDRAIL_SAMPLE_ORDER_SQL}3"),
-            vec![
-                Value::from(subject.to_string()),
-                Value::from(0_i64),
-                Value::from(50_i64),
-            ],
-        );
-        let later = plan_of(
-            &format!("{base}{GUARDRAIL_SAMPLE_CURSOR_SQL}{GUARDRAIL_SAMPLE_ORDER_SQL}5"),
-            vec![
-                Value::from(subject.to_string()),
-                Value::from(0_i64),
-                Value::from(3_600_000_i64),
-                Value::from("r1".to_string()),
-                Value::from(50_i64),
-            ],
-        );
-        [first, later]
+    fn sample_page_plans(subject: &AttachmentSubject) -> [Vec<String>; 2] {
+        let cursor = RequestCursor::of("r1", Some(3_600_000));
+        [None, Some(&cursor)].map(|cursor| {
+            let (sql, binds) = guardrail_sample_statement(subject, 0, cursor, 50);
+            plan_of(&sql, binds)
+        })
     }
 
     /// Whether the plan's first seek goes through `index` and no step walks a whole table.
@@ -7121,14 +7112,14 @@ mod tests {
     /// checks the pool row by row, and a rewritten predicate that lost the range would walk every request.
     #[test]
     fn the_pool_sample_page_walks_requests_received() {
-        for plan in sample_page_plans(GUARDRAIL_SAMPLE_POOL_SQL, "main") {
+        for plan in sample_page_plans(&AttachmentSubject::Pool("main".into())) {
             assert!(seeks_through(&plan, "requests_received"), "{plan:?}");
         }
     }
 
     #[test]
     fn the_key_sample_page_seeks_requests_key() {
-        for plan in sample_page_plans(GUARDRAIL_SAMPLE_KEY_SQL, "k1") {
+        for plan in sample_page_plans(&AttachmentSubject::Key("k1".into())) {
             assert!(seeks_through(&plan, "requests_key"), "{plan:?}");
         }
     }
@@ -7804,27 +7795,19 @@ mod tests {
         }
     }
 
-    /// A dry run's sample page for `subject` under `base`, on the first page and on a page past its cursor, composed as
-    /// `guardrail_sample_page` composes them.
-    fn sample_pages(db: &LedgerDb, base: &str, subject: &str) -> [Vec<String>; 2] {
-        [
-            plan(
-                db,
-                &format!("{base}{GUARDRAIL_SAMPLE_ORDER_SQL}3"),
-                params![subject, FROM, 51],
-            ),
-            plan(
-                db,
-                &format!("{base}{GUARDRAIL_SAMPLE_CURSOR_SQL}{GUARDRAIL_SAMPLE_ORDER_SQL}5"),
-                params![subject, FROM, TO, "r1000", 51],
-            ),
-        ]
+    /// The plans of a dry run's sample page for `subject`, on the first page and on a page past its cursor.
+    fn sample_pages(db: &LedgerDb, subject: &AttachmentSubject) -> [Vec<String>; 2] {
+        let cursor = RequestCursor::of("r1000", Some(TO));
+        [None, Some(&cursor)].map(|cursor| {
+            let (sql, binds) = guardrail_sample_statement(subject, FROM, cursor, 50);
+            plan(db, &sql, params_from_iter(binds))
+        })
     }
 
     #[test]
     fn the_pool_sample_page_keeps_its_plan_under_statistics() {
         let (_dir, db) = seeded();
-        for steps in sample_pages(&db, GUARDRAIL_SAMPLE_POOL_SQL, "p1") {
+        for steps in sample_pages(&db, &AttachmentSubject::Pool("p1".into())) {
             assert!(
                 seeks(&steps, "requests_received", &["received_at>?"])
                     && !walks(&steps, &["requests", "r"]),
@@ -7836,7 +7819,7 @@ mod tests {
     #[test]
     fn the_key_sample_page_keeps_its_plan_under_statistics() {
         let (_dir, db) = seeded();
-        for steps in sample_pages(&db, GUARDRAIL_SAMPLE_KEY_SQL, "main") {
+        for steps in sample_pages(&db, &AttachmentSubject::Key("main".into())) {
             assert!(
                 seeks(&steps, "requests_key", &["key_id=?"]) && !walks(&steps, &["requests", "r"]),
                 "{steps:?}"
