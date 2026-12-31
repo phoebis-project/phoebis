@@ -16,6 +16,7 @@ use phoebis_store::{
 };
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::oneshot;
 
 use crate::assemble::Record;
 use crate::db::newest_row_at;
@@ -1026,6 +1027,127 @@ impl MirrorBaseline {
     }
 }
 
+/// The mirror's state from one read of the registry to the next. The routing loop's events move the account states of
+/// `watch` between two reads.
+struct Mirror {
+    clock: Clock,
+    credential_read_failing: bool,
+    failed_reads: u64,
+    last_change: u64,
+    last_resolved: (i64, u64),
+    ledger: Ledger,
+    store: Arc<Store>,
+    watch: AccountWatch,
+}
+
+impl Mirror {
+    /// Records what the registry gained since the last read. Answers whether the mirror goes on: false where the
+    /// runtime refuses the blocking hop.
+    async fn read_registry(&mut self) -> bool {
+        let reading = self.store.clone();
+        let (last_change, last_resolved) = (self.last_change, self.last_resolved);
+        let credential_read_failing = self.credential_read_failing;
+        // Awaited inside the loop's arm, so the loop takes no event between a read and its records: an event taken
+        // before the sweep could hold an account that the read predates, which the sweep would write as deleted.
+        let reads = match tokio::task::spawn_blocking(move || {
+            read_tick(
+                &reading,
+                last_change,
+                last_resolved,
+                credential_read_failing,
+            )
+        })
+        .await
+        {
+            Ok(reads) => reads,
+            Err(error) => match error.try_into_panic() {
+                Ok(panic) => std::panic::resume_unwind(panic),
+                // The runtime refuses a hop only while it stops.
+                Err(_) => return false,
+            },
+        };
+        self.credential_read_failing = reads.credential_read_failing;
+        match reads.changes {
+            Ok(changes) => {
+                for change in changes {
+                    self.last_change = change.id;
+                    self.ledger.record(Record::Event(EventRecord {
+                        at: change.at,
+                        kind: REGISTRY_CHANGED.into(),
+                        actor: Some(change.actor.clone()),
+                        // Every account, key and pool change names its own subject as its target.
+                        account_id: change
+                            .kind
+                            .starts_with("account_")
+                            .then(|| change.target.clone()),
+                        key_id: change
+                            .kind
+                            .starts_with("key_")
+                            .then(|| change.target.clone()),
+                        pool_id: change
+                            .kind
+                            .starts_with("pool_")
+                            .then(|| change.target.clone()),
+                        detail: Some(
+                            json!({
+                                "kind": change.kind,
+                                "target": change.target,
+                                "diff": serde_json::from_str::<serde_json::Value>(&change.diff_json)
+                                    .unwrap_or_default(),
+                            })
+                            .to_string(),
+                        ),
+                        ..Default::default()
+                    }));
+                }
+            }
+            Err(error) => read_failed(&mut self.failed_reads, "registry_changes", &error),
+        }
+        match reads.attempts {
+            Ok(attempts) => {
+                for (attempt, detail) in attempts {
+                    self.last_resolved = (attempt.resolved_at, attempt.id);
+                    let kind = match attempt.settled() {
+                        Settled::Committed | Settled::Paired => REFRESH_SUCCEEDED,
+                        Settled::Uncertain => REFRESH_UNCERTAIN,
+                        Settled::Failed | Settled::Superseded => REFRESH_FAILED,
+                    };
+                    self.ledger.record(Record::Event(EventRecord {
+                        at: attempt.resolved_at,
+                        kind: kind.into(),
+                        account_id: Some(attempt.account_id),
+                        detail: Some(detail),
+                        ..Default::default()
+                    }));
+                }
+            }
+            Err(error) => read_failed(&mut self.failed_reads, "refresh_attempts", &error),
+        }
+        match reads.accounts {
+            Ok(accounts) => {
+                let now = (self.clock)();
+                let carried: HashSet<String> =
+                    accounts.iter().map(|account| account.id.clone()).collect();
+                for account in accounts {
+                    let observed = Observed::from(&account);
+                    self.watch.observe(
+                        &self.ledger,
+                        account.id,
+                        observed,
+                        account.state_cause,
+                        account.state_detail.as_deref(),
+                        now,
+                    );
+                }
+                self.watch.sweep(&self.ledger, &carried, now);
+            }
+            Err(error) => read_failed(&mut self.failed_reads, "accounts", &error),
+        }
+        true
+    }
+}
+
+/// Runs the mirror until `stop` resolves. The mirror then reads the registry once more and ends.
 pub fn spawn_event_mirror(
     ledger: Ledger,
     store: Arc<Store>,
@@ -1033,19 +1155,16 @@ pub fn spawn_event_mirror(
     clock: Clock,
     poll: Duration,
     baseline: Option<MirrorBaseline>,
+    mut stop: oneshot::Receiver<()>,
 ) -> tokio::task::JoinHandle<()> {
     // Subscribed and read here rather than inside the task: a spawned task does not run until the caller
     // yields, and everything the router broadcast or the store recorded in between would be lost or replayed.
     let mut events = router.subscribe_events();
     let MirrorBaseline {
-        mut last_change,
-        mut last_resolved,
+        last_change,
+        last_resolved,
         states,
     } = baseline.unwrap_or_else(|| MirrorBaseline::read(&store));
-    let mut watch = AccountWatch {
-        states,
-        gone: HashMap::new(),
-    };
     // Read before this run's writer lands anything, so it names the previous run's newest row.
     let down_since = match ledger.db().read_blocking(|conn| Ok(newest_row_at(conn)?)) {
         Ok(down_since) => down_since,
@@ -1058,9 +1177,20 @@ pub fn spawn_event_mirror(
             None
         }
     };
+    let mut mirror = Mirror {
+        clock,
+        credential_read_failing: false,
+        failed_reads: 0,
+        last_change,
+        last_resolved,
+        ledger,
+        store,
+        watch: AccountWatch {
+            states,
+            gone: HashMap::new(),
+        },
+    };
     tokio::spawn(async move {
-        let mut credential_read_failing = false;
-        let mut failed_reads = 0;
         let mut tick = tokio::time::interval(poll);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -1070,107 +1200,47 @@ pub fn spawn_event_mirror(
                     // takes the decision without a copy.
                     Ok(RouterEvent::Decision { summary, record, at }) => {
                         let row = DecisionRow::of(Arc::unwrap_or_clone(summary), Arc::unwrap_or_clone(record), at);
-                        ledger.record(Record::Decision(Box::new(row)));
+                        mirror.ledger.record(Record::Decision(Box::new(row)));
                     }
                     Ok(RouterEvent::CacheMapWritten { request_id, seq, attempt, entries, at }) => {
-                        ledger.record(Record::CacheMap(CacheMapWrite { request_id, seq, attempt, entries, at }));
+                        mirror.ledger.record(Record::CacheMap(CacheMapWrite { request_id, seq, attempt, entries, at }));
                     }
                     Ok(RouterEvent::AccountStateChanged { account_id, to, incarnation, revision, cause, detail, at }) => {
                         let observed = Observed { state: to, incarnation, revision };
-                        watch.observe_event(&ledger, account_id, observed, cause, detail.as_deref(), at);
+                        mirror.watch.observe_event(
+                            &mirror.ledger,
+                            account_id,
+                            observed,
+                            cause,
+                            detail.as_deref(),
+                            at,
+                        );
                     }
                     Ok(event) => {
                         if announced_before(&event, down_since) {
                             continue;
                         }
                         if let Some(row) = event_of(&event) {
-                            ledger.record(Record::Event(row));
+                            mirror.ledger.record(Record::Event(row));
                         }
                     }
                     // Counted apart from `dropped`, so that figure keeps meaning the ledger's own records.
                     Err(RecvError::Lagged(n)) => {
-                        ledger.stats().mirror_lagged.fetch_add(n, Ordering::Relaxed);
+                        mirror.ledger.stats().mirror_lagged.fetch_add(n, Ordering::Relaxed);
                         tracing::warn!(lost = n, "the ledger fell behind the router's events");
                     }
                     Err(RecvError::Closed) => break,
                 },
                 _ = tick.tick() => {
-                    let reading = store.clone();
-                    // Awaited inside the arm, so the loop takes no event between a read and its records: an event
-                    // taken before the sweep could hold an account that the read predates, which the sweep would
-                    // write as deleted.
-                    let reads = match tokio::task::spawn_blocking(move || {
-                        read_tick(&reading, last_change, last_resolved, credential_read_failing)
-                    })
-                    .await
-                    {
-                        Ok(reads) => reads,
-                        Err(error) => match error.try_into_panic() {
-                            Ok(panic) => std::panic::resume_unwind(panic),
-                            // The runtime refuses a hop only while it stops.
-                            Err(_) => break,
-                        },
-                    };
-                    credential_read_failing = reads.credential_read_failing;
-                    match reads.changes {
-                        Ok(changes) => for change in changes {
-                            last_change = change.id;
-                            ledger.record(Record::Event(EventRecord {
-                                at: change.at,
-                                kind: REGISTRY_CHANGED.into(),
-                                actor: Some(change.actor.clone()),
-                                // Every account, key and pool change names its own subject as its target.
-                                account_id: change.kind.starts_with("account_").then(|| change.target.clone()),
-                                key_id: change.kind.starts_with("key_").then(|| change.target.clone()),
-                                pool_id: change.kind.starts_with("pool_").then(|| change.target.clone()),
-                                detail: Some(json!({
-                                    "kind": change.kind,
-                                    "target": change.target,
-                                    "diff": serde_json::from_str::<serde_json::Value>(&change.diff_json)
-                                        .unwrap_or_default(),
-                                }).to_string()),
-                                ..Default::default()
-                            }));
-                        }
-                        Err(error) => read_failed(&mut failed_reads, "registry_changes", &error),
+                    if !mirror.read_registry().await {
+                        break;
                     }
-                    match reads.attempts {
-                        Ok(attempts) => for (attempt, detail) in attempts {
-                            last_resolved = (attempt.resolved_at, attempt.id);
-                            let kind = match attempt.settled() {
-                                Settled::Committed | Settled::Paired => REFRESH_SUCCEEDED,
-                                Settled::Uncertain => REFRESH_UNCERTAIN,
-                                Settled::Failed | Settled::Superseded => REFRESH_FAILED,
-                            };
-                            ledger.record(Record::Event(EventRecord {
-                                at: attempt.resolved_at,
-                                kind: kind.into(),
-                                account_id: Some(attempt.account_id),
-                                detail: Some(detail),
-                                ..Default::default()
-                            }));
-                        }
-                        Err(error) => read_failed(&mut failed_reads, "refresh_attempts", &error),
-                    }
-                    match reads.accounts {
-                        Ok(accounts) => {
-                            let now = clock();
-                            let carried: HashSet<String> = accounts.iter().map(|account| account.id.clone()).collect();
-                            for account in accounts {
-                                let observed = Observed::from(&account);
-                                watch.observe(
-                                    &ledger,
-                                    account.id,
-                                    observed,
-                                    account.state_cause,
-                                    account.state_detail.as_deref(),
-                                    now,
-                                );
-                            }
-                            watch.sweep(&ledger, &carried, now);
-                        }
-                        Err(error) => read_failed(&mut failed_reads, "accounts", &error),
-                    }
+                }
+                // What still waits in the broadcast stays unread. The registry holds an account's state among it,
+                // which this read takes.
+                _ = &mut stop => {
+                    mirror.read_registry().await;
+                    break;
                 }
             }
         }

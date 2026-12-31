@@ -5061,6 +5061,65 @@ async fn a_quarantine_the_start_lands_after_the_mirrors_baseline_is_mirrored() {
 }
 
 #[tokio::test]
+async fn a_change_written_ahead_of_the_shutdown_lands_its_row() {
+    let store = Arc::new(Store::open_in_memory(&StorageKey::generate(), wall()).unwrap());
+    for id in ["a", "b"] {
+        store
+            .insert_account(&phoebis_store::AccountRow::for_tests(
+                id,
+                phoebis_store::AccountKind::Oauth,
+            ))
+            .unwrap();
+    }
+    let baseline = phoebis_ledger::MirrorBaseline::read(&store);
+    store.set_enabled("a", false, "test").unwrap();
+    let (db, _dir) = common::temp_ledger();
+    let db = Arc::new(db);
+    let clock: phoebis_oauth::Clock = Arc::new(|| NOW);
+    let router = phoebis_routing::spawn(store.clone(), clock.clone(), Default::default()).unwrap();
+    let ledger = phoebis_ledger::spawn(
+        db.clone(),
+        Arc::new(phoebis_ledger::Pricing::new(
+            phoebis_ledger::PriceRevisions::shipped(),
+        )),
+        Arc::new(phoebis_ledger::PlanTables::shipped()),
+        store.clone(),
+        &phoebis_bus::Bus::new(),
+        router,
+        clock,
+        Arc::new(phoebis_ledger::Metrics::new()),
+        LedgerConfig {
+            event_poll: Duration::from_secs(3_600),
+            mirror_baseline: Some(baseline),
+            ..LedgerConfig::default()
+        },
+    );
+    let changes_of = |id: &'static str| {
+        let db = db.clone();
+        async move {
+            db.events(0, i64::MAX, 100)
+                .await
+                .unwrap()
+                .into_iter()
+                .filter(|e| e.kind == "registry_changed" && e.account_id.as_deref() == Some(id))
+                .count()
+        }
+    };
+    // The interval's first tick reads the change on `a`, so once its row lands the next tick is an hour away.
+    wait_for_async(Duration::from_secs(5), || async {
+        (changes_of("a").await == 1).then_some(())
+    })
+    .await;
+    store.set_enabled("b", false, "test").unwrap();
+    ledger.shutdown().await.unwrap();
+    assert_eq!(
+        changes_of("b").await,
+        1,
+        "the change that no tick read lands with the stop"
+    );
+}
+
+#[tokio::test]
 async fn the_mirror_counts_the_router_events_a_full_broadcast_dropped_before_it_read_them() {
     use std::sync::atomic::Ordering;
     use tokio::sync::broadcast::error::RecvError;

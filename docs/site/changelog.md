@@ -14,6 +14,9 @@ the first release, 0.1.0.
   once by the signal's default action. A stop inside a long walk of the ledger
   ([Upgrades and renewals](operations.md#upgrades)) waits for the walk too, and the service manager's kill bounds that
   wait, 40 seconds behind the stop under the documented service unit and the example `compose.yaml`.
+- The routing log ([Routing log](console.md#routing-log)) holds the registry's changes and the settled credential
+  refreshes of the last seconds ahead of a clean stop, such as the pause of an account right before a restart. The
+  releases up to 0.5.6 read the registry for the log every five seconds and lose what it gained behind the last read.
 
 ## 0.5.6
 

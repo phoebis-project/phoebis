@@ -70,7 +70,8 @@ const EXPIRE_INTERVAL: Duration = Duration::from_secs(60);
 
 const TASKS_POISONED: &str = "ledger background-task list poisoned by a prior panic";
 
-const ENDS_POISONED: &str = "ledger writer-done and purge-task slot poisoned by a prior panic";
+const ENDS_POISONED: &str =
+    "ledger mirror, writer-done and purge-task slot poisoned by a prior panic";
 
 const UNPRICED_POISONED: &str = "ledger unpriced-model map poisoned by a prior panic";
 
@@ -192,7 +193,14 @@ struct ReplayParked {
     reply: oneshot::Sender<Result<Replayed, LedgerError>>,
 }
 
-type Ends = (oneshot::Receiver<()>, tokio::task::JoinHandle<()>);
+/// What `shutdown` waits for, in the order it does: the event mirror behind its stop, the writer's signal that the
+/// channel is drained, and the purge task.
+struct Ends {
+    done: oneshot::Receiver<()>,
+    mirror: tokio::task::JoinHandle<()>,
+    mirror_stop: oneshot::Sender<()>,
+    purge: tokio::task::JoinHandle<()>,
+}
 
 #[derive(Clone)]
 pub struct Ledger {
@@ -210,12 +218,12 @@ pub struct Ledger {
     /// Flipped by `shutdown`; the writer closes its receiver on it, so no clone of the handle can keep the
     /// channel open past the drain.
     stop: Arc<watch::Sender<bool>>,
-    /// The signal the writer resolves once the channel is drained, and the purge task, kept apart from `tasks` because
-    /// `shutdown` joins it behind the writer rather than aborting it: an abort leaves a retention pass running on its
-    /// blocking worker past the shutdown. `spawn` fills the pair, and the first `shutdown` takes it.
+    /// Kept apart from `tasks` because `shutdown` waits for these rather than aborting them: an abort of the mirror
+    /// loses what the registry gained since its last read, and an abort of the purge task leaves a retention pass
+    /// running on its blocking worker past the shutdown. `spawn` fills the slot, and the first `shutdown` takes it.
     ends: Arc<std::sync::Mutex<Option<Ends>>>,
-    /// Background tasks the ledger owns beyond the writer, such as the quota poll. Aborted by `shutdown`
-    /// before the stop signal goes out, so none of them can enqueue into a channel that is closing.
+    /// Background tasks the ledger owns beyond the writer and those of `ends`, such as the quota poll. Aborted by
+    /// `shutdown` before the stop signal goes out, so none of them can enqueue into a channel that is closing.
     tasks: Arc<std::sync::Mutex<Vec<tokio::task::JoinHandle<()>>>>,
     /// The writer's control channel: a replay asks for the writer's own turn through it.
     control: mpsc::Sender<ReplayParked>,
@@ -346,9 +354,9 @@ impl Ledger {
         self.tasks.lock().expect(TASKS_POISONED).push(handle);
     }
 
-    /// How many handles `shutdown` would abort now: every handle ever tracked, finished or not, the event
-    /// mirror, the quota poll's scheduler and the startup step's fetches among them. A scheduled attempt is the
-    /// scheduler's own, reaped when it completes, and never counts here.
+    /// How many handles `shutdown` would abort now: every handle ever tracked, finished or not, the quota poll's
+    /// scheduler and the startup step's fetches among them. The event mirror, which `shutdown` stops and awaits, never
+    /// counts here, and neither does a scheduled attempt, which is the scheduler's own, reaped when it completes.
     pub fn tracked(&self) -> usize {
         self.tasks.lock().expect(TASKS_POISONED).len()
     }
@@ -416,20 +424,30 @@ impl Ledger {
         answer.await.map_err(|_| LedgerGone)?
     }
 
-    /// Asks the assembler to drain what the bus already delivered, then the writer to close the channel and land what
-    /// it holds. A record offered after the close counts as a drop, which is what the spec's "at most the channel's
-    /// contents" allows for. The retention pass ends at its next slice boundary, the purge task behind its unit in
-    /// flight, and the shutdown waits for both.
+    /// Has the event mirror read the registry once more and waits for its end, so the writer lands what that read
+    /// recorded. Then asks the assembler to drain what the bus already delivered, and the writer to close the channel
+    /// and land what it holds. A record offered after the close counts as a drop, which is what the spec's "at most the
+    /// channel's contents" allows for. The retention pass ends at its next slice boundary, the purge task behind its
+    /// unit in flight, and the shutdown waits for both.
     pub async fn shutdown(self) -> Result<(), LedgerGone> {
         for task in self.tasks.lock().expect(TASKS_POISONED).drain(..) {
             task.abort();
         }
-        let (done, purge) = self
+        let Ends {
+            done,
+            mirror,
+            mirror_stop,
+            purge,
+        } = self
             .ends
             .lock()
             .expect(ENDS_POISONED)
             .take()
             .ok_or(LedgerGone)?;
+        // Ahead of the writer's stop, which closes the channel that the mirror's last read records into. A mirror that
+        // ended already takes no signal, and the panic hook has logged a panic of it, so neither answer adds anything.
+        let _ = mirror_stop.send(());
+        let _ = mirror.await;
         self.db.stop_retention();
         let _ = self.stop.send(true);
         let drained = done.await.map_err(|_| LedgerGone);
@@ -488,6 +506,7 @@ pub fn spawn(
         });
         start_landed
     });
+    let (mirror_stop, mirror_stopped) = oneshot::channel();
     let mirror = spawn_event_mirror(
         ledger.clone(),
         store,
@@ -495,8 +514,8 @@ pub fn spawn(
         clock.clone(),
         config.event_poll,
         config.mirror_baseline.take(),
+        mirror_stopped,
     );
-    ledger.track(mirror);
     let assembling = ledger.clone();
     let assembler_stop = stopped.clone();
     let expire_interval = config.expire_interval;
@@ -567,7 +586,12 @@ pub fn spawn(
             }
         }
     });
-    *ledger.ends.lock().expect(ENDS_POISONED) = Some((done_rx, purge));
+    *ledger.ends.lock().expect(ENDS_POISONED) = Some(Ends {
+        done: done_rx,
+        mirror,
+        mirror_stop,
+        purge,
+    });
     tokio::spawn(writer(
         handles,
         rx,

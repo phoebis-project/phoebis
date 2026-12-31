@@ -1197,7 +1197,7 @@ async fn the_scheduler_reaps_its_attempts_and_the_ledger_tracks_none_of_them() {
         LedgerConfig::default(),
     )
     .await;
-    let mirror = h.ledger.tracked();
+    let tracked = h.ledger.tracked();
     let sampled = QuotaPoll {
         ledger: h.ledger.clone(),
         router: h.router.clone(),
@@ -1210,12 +1210,12 @@ async fn the_scheduler_reaps_its_attempts_and_the_ledger_tracks_none_of_them() {
     assert_eq!(sampled.reported, 2);
     assert_eq!(
         h.ledger.tracked(),
-        mirror + 2,
+        tracked + 2,
         "the startup step's two fetches"
     );
     let paused = start_polling(&h, &up).await;
     let before = h.ledger.tracked();
-    assert_eq!(before, mirror + 3, "and the scheduler");
+    assert_eq!(before, tracked + 3, "and the scheduler");
     let profiles = || {
         up.requests()
             .iter()
