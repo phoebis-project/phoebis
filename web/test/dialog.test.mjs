@@ -18,7 +18,7 @@ window.HTMLDialogElement.prototype.close = function () {
   this.dispatchEvent(new window.Event('close'));
 };
 after(() => window.close());
-const { act, createElement: h, createRoot, Dialog, Toast, Warning } = await import('./dist/ui.js');
+const { act, createElement: h, createRoot, Dialog, Field, Input, Toast, Warning } = await import('./dist/ui.js');
 
 const roots = [];
 afterEach(() => {
@@ -310,4 +310,14 @@ test("the toast's region stands before its first toast and holds its text behind
   render([{ id: 2, kind: 'confirmation', message: 'Pool saved', path: null }], false);
   assert.ok(inShell() === region, "the shell's region stood through the dialog");
   assert.equal(region.textContent, 'Pool saved');
+});
+
+test("a field's control is described by its hint", () => {
+  const container = document.body.appendChild(document.createElement('div'));
+  const root = createRoot(container);
+  roots.push(root);
+  act(() => root.render(h('div', null, h(Field, { hint: 'Short name used in pools and logs.', label: 'Label' }, h(Input)), h(Field, { label: 'Notes' }, h(Input)))));
+  const [hinted, plain] = container.querySelectorAll('input');
+  assert.equal(document.getElementById(hinted.getAttribute('aria-describedby') ?? '')?.textContent, 'Short name used in pools and logs.');
+  assert.equal(plain.hasAttribute('aria-describedby'), false, 'a field with no hint names none');
 });

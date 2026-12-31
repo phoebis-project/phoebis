@@ -1,8 +1,8 @@
-import { useEffect, useId, useState } from 'react';
+import { useContext, useEffect, useId, useState } from 'react';
 import { api } from '@/api';
 import type { ModelRule } from '@/api/types';
 import { IconInfo, IconPlus } from '@/components/ui/icons';
-import { Button, Input, RowActions, Segmented } from '@/components/ui/primitives';
+import { Button, FieldHint, Input, RowActions, Segmented } from '@/components/ui/primitives';
 import { plural } from '@/lib/format';
 import { useKeyedRows } from '@/lib/hooks';
 import { UNDATED_MODEL_NOTE, checkPattern } from '@/lib/patterns';
@@ -62,6 +62,7 @@ export function PatternEditor({ inherited = [], label, onChange, suggestions, va
   const listId = useId();
   const summaryId = useId();
   const refusalId = useId();
+  const hint = useContext(FieldHint);
   // A row added by the button takes the focus on its pattern, so the operator types it straight away.
   const { add, idOf, keys, move, remove, update } = useKeyedRows(value, onChange, (): ModelRule => ({ not: false, pattern: '' }));
 
@@ -71,7 +72,7 @@ export function PatternEditor({ inherited = [], label, onChange, suggestions, va
   const summary = first < 0 ? count : `${count}. Rule ${first + 1}: ${refusals[first]}`;
 
   return (
-    <div className="pattern-editor" role="group" aria-label={label} aria-describedby={summaryId}>
+    <div className="pattern-editor" role="group" aria-label={label} aria-describedby={hint ? `${hint} ${summaryId}` : summaryId}>
       <span id={summaryId} className="sr-only">
         {summary}
       </span>
@@ -80,48 +81,50 @@ export function PatternEditor({ inherited = [], label, onChange, suggestions, va
         {UNDATED_MODEL_NOTE}
       </div>
       {(value.length > 0 || inherited.length > 0) && (
-        <ol className="plain-list pattern-editor__rows">
-          {value.map((rule, i) => {
-            const key = keys[i];
-            const refusal = refusals[i];
-            const n = i + 1;
-            return (
-              <li key={key} className={`pattern-editor__row ${refusal ? 'is-refused' : ''}`}>
-                <div className="pattern-editor__line">
-                  <Segmented<Effect> ariaLabel={`Rule ${n} allows or denies`} value={rule.not ? 'deny' : 'allow'} options={EFFECTS} onChange={(v) => update(i, { ...rule, not: v === 'deny' })} />
-                  <Input
-                    id={idOf(key)}
-                    className="mono"
-                    value={rule.pattern}
-                    list={listId}
-                    placeholder="claude-sonnet-*"
-                    spellCheck={false}
-                    autoComplete="off"
-                    aria-label={`Rule ${n} pattern`}
-                    aria-invalid={refusal ? true : undefined}
-                    aria-describedby={refusal ? `${refusalId}-${n}` : undefined}
-                    onChange={(e) => update(i, { ...rule, pattern: e.target.value })}
-                  />
-                  <span className="pattern-editor__actions">
-                    <RowActions count={value.length} index={i} noun="rule" onMove={move} onRemove={remove} />
-                  </span>
-                </div>
-                {refusal && (
-                  <p id={`${refusalId}-${n}`} className="pattern-editor__refusal">
-                    {refusal}
-                  </p>
-                )}
+        <FieldHint.Provider value={undefined}>
+          <ol className="plain-list pattern-editor__rows">
+            {value.map((rule, i) => {
+              const key = keys[i];
+              const refusal = refusals[i];
+              const n = i + 1;
+              return (
+                <li key={key} className={`pattern-editor__row ${refusal ? 'is-refused' : ''}`}>
+                  <div className="pattern-editor__line">
+                    <Segmented<Effect> ariaLabel={`Rule ${n} allows or denies`} value={rule.not ? 'deny' : 'allow'} options={EFFECTS} onChange={(v) => update(i, { ...rule, not: v === 'deny' })} />
+                    <Input
+                      id={idOf(key)}
+                      className="mono"
+                      value={rule.pattern}
+                      list={listId}
+                      placeholder="claude-sonnet-*"
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-label={`Rule ${n} pattern`}
+                      aria-invalid={refusal ? true : undefined}
+                      aria-describedby={refusal ? `${refusalId}-${n}` : undefined}
+                      onChange={(e) => update(i, { ...rule, pattern: e.target.value })}
+                    />
+                    <span className="pattern-editor__actions">
+                      <RowActions count={value.length} index={i} noun="rule" onMove={move} onRemove={remove} />
+                    </span>
+                  </div>
+                  {refusal && (
+                    <p id={`${refusalId}-${n}`} className="pattern-editor__refusal">
+                      {refusal}
+                    </p>
+                  )}
+                </li>
+              );
+            })}
+            {inherited.map((rule, i) => (
+              <li key={`inherited-${i}`} className="pattern-editor__row pattern-editor__row--inherited">
+                <span className="pattern-editor__effect">{rule.not ? 'Deny' : 'Allow'}</span>
+                <span className="pattern-editor__pattern mono">{rule.pattern}</span>
+                <span className="pattern-editor__source">from pool</span>
               </li>
-            );
-          })}
-          {inherited.map((rule, i) => (
-            <li key={`inherited-${i}`} className="pattern-editor__row pattern-editor__row--inherited">
-              <span className="pattern-editor__effect">{rule.not ? 'Deny' : 'Allow'}</span>
-              <span className="pattern-editor__pattern mono">{rule.pattern}</span>
-              <span className="pattern-editor__source">from pool</span>
-            </li>
-          ))}
-        </ol>
+            ))}
+          </ol>
+        </FieldHint.Provider>
       )}
       <div>
         <Button size="sm" icon={<IconPlus size={13} />} onClick={add}>
