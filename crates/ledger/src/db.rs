@@ -873,23 +873,7 @@ pub(crate) fn newest_landing_stamp(conn: &Connection) -> Result<i64, LedgerError
         .query_row([], |r| r.get(0))?)
 }
 
-/// The serving facts' columns of the request row, in the order `serving_values` binds them.
-const SERVING_COLUMNS: [&str; 12] = [
-    "serving_account_id",
-    "reached_upstream",
-    "outcome_class",
-    "speed",
-    "cache_miss_reason",
-    "stop_reason",
-    "refusal_category",
-    "input_tokens",
-    "output_tokens",
-    "cache_read_tokens",
-    "cache_write_tokens",
-    "input_transformations",
-];
-
-/// `facts` as the binds of `SERVING_COLUMNS`, in its order.
+/// `facts` as the binds of the request row's twelve serving columns, in the order of `request_columns!`.
 fn serving_values(facts: &ServingFacts) -> [Value; 12] {
     let tokens = |n: Option<u64>| Value::from(n.map(|n| n as i64));
     [
@@ -912,12 +896,11 @@ fn serving_values(facts: &ServingFacts) -> [Value; 12] {
     ]
 }
 
-/// The landing's insert, the serving facts' columns last at `?63` to `?74`.
+/// The landing's insert, a mark for each column of `request_columns!` and the last one for `landed_at`.
 static INSERT_REQUEST: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "INSERT INTO requests (id, received_at, finished_at, key_id, key_generation, pool_id, session_id, agent_id, parent_agent_id, model, canonical_model, stream, kind, origin, status, outcome, attempts, request_bytes, response_bytes, ttfb_ms, ttfc_ms, duration_ms, error_code, client_drift, kept_warm, bodies_captured, user_agent, effort, thinking_type, thinking_budget, max_tokens, tool_count, system_blocks, message_count, context_edits, temperature, requested_speed, requested_service_tier, presented_retired, rotation_at, response_truncated, client, agent_type, compaction, context_compacted, prev_tool_ms, turn_origin, request_class, forked_from, fork_depth, auto_mode, held, stream_end_at, diagnostics_source, guardrail_id, classifier, client_contract, landed_at, refused, fallback_digest, cache_marker, thinking_diagnostics_source, {}) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61, ?62, ?63, ?64, ?65, ?66, ?67, ?68, ?69, ?70, ?71, ?72, ?73, ?74)",
-        SERVING_COLUMNS.join(", ")
+        "INSERT INTO requests ({REQUEST_COLUMNS}, landed_at) VALUES ({})",
+        crate::rollup::numbered_marks(REQUEST_COLUMNS.split(", ").count() + 1)
     )
 });
 
@@ -968,7 +951,7 @@ pub(crate) fn insert_request_in(
         .is_some();
     let kept_warm = request.kept_warm || marked;
     let landed_at = landing_stamp(tx, now, request.received_at)?;
-    let serving = ServingFacts::of(request, attempts);
+    let serving = serving_values(&ServingFacts::of(request, attempts));
     tx.prepare_cached(&INSERT_REQUEST)?
         .execute(params_from_iter(
             params![
@@ -1029,15 +1012,21 @@ pub(crate) fn insert_request_in(
                 request.guardrail_id,
                 request.classifier,
                 request.client_contract,
-                landed_at,
                 request.refused,
                 request.fallback_digest,
-                request.cache_marker,
-                request.thinking_diagnostics_source,
             ]
             .iter()
             .copied()
-            .chain(serving_values(&serving).iter().map(|v| v as &dyn ToSql)),
+            .chain(serving.iter().map(|v| v as &dyn ToSql))
+            .chain(
+                params![
+                    request.cache_marker,
+                    request.thinking_diagnostics_source,
+                    landed_at,
+                ]
+                .iter()
+                .copied(),
+            ),
         ))?;
     for a in attempts {
         tx.prepare_cached(&INSERT_ATTEMPT)?.execute(params![
@@ -1196,7 +1185,8 @@ pub(crate) fn update_cache_map_in(
         .execute(params![write.request_id, write.seq, entries])?)
 }
 
-/// The `requests` columns in the order `row_to_request` reads them, a literal so a constant statement can `concat!` it.
+/// The `requests` columns in the order `row_to_request` reads them and the landing's insert binds them, a literal so a
+/// constant statement can `concat!` it.
 macro_rules! request_columns {
     () => {
         "id, received_at, finished_at, key_id, key_generation, pool_id, session_id, agent_id, parent_agent_id, model, canonical_model, stream, kind, origin, status, outcome, attempts, request_bytes, response_bytes, ttfb_ms, ttfc_ms, duration_ms, error_code, client_drift, kept_warm, bodies_captured, user_agent, effort, thinking_type, thinking_budget, max_tokens, tool_count, system_blocks, message_count, context_edits, temperature, requested_speed, requested_service_tier, presented_retired, rotation_at, response_truncated, client, agent_type, compaction, context_compacted, prev_tool_ms, turn_origin, request_class, forked_from, fork_depth, auto_mode, held, stream_end_at, diagnostics_source, guardrail_id, classifier, client_contract, refused, fallback_digest, serving_account_id, reached_upstream, outcome_class, speed, cache_miss_reason, stop_reason, refusal_category, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, input_transformations, cache_marker, thinking_diagnostics_source"
@@ -1869,6 +1859,139 @@ mod tests {
             .permissions();
         use std::os::unix::fs::PermissionsExt;
         assert_eq!(mode.mode() & 0o777, 0o600);
+    }
+
+    /// A request and the attempt its serving facts are derived from. Each text is its column's name, and the numbers
+    /// count up from 2 in the columns' order, clear of the 0 and the 1 that a boolean is stored as. `booleans` stand in
+    /// the order of `request_columns!`.
+    fn whole_request(id: &str, booleans: [bool; 8]) -> (RequestRecord, AttemptRecord) {
+        let [stream, kept_warm, bodies_captured, presented_retired, ..] = booleans;
+        let [.., response_truncated, refused, reached_upstream, cache_marker] = booleans;
+        let dropped = BTreeMap::from([(
+            "input_transformations".to_string(),
+            InputTransformation {
+                blocks: 26,
+                first_message: 27,
+            },
+        )]);
+        let request = RequestRecord {
+            id: id.into(),
+            received_at: 2,
+            finished_at: Some(3),
+            key_id: Some("key_id".into()),
+            key_generation: 4,
+            pool_id: Some("pool_id".into()),
+            session_id: Some("session_id".into()),
+            agent_id: Some("agent_id".into()),
+            parent_agent_id: Some("parent_agent_id".into()),
+            model: "model".into(),
+            canonical_model: "canonical_model".into(),
+            stream,
+            kind: "kind".into(),
+            origin: "origin".into(),
+            status: Some(5),
+            outcome: "outcome".into(),
+            attempts: 6,
+            request_bytes: Some(7),
+            response_bytes: Some(8),
+            ttfb_ms: Some(9),
+            ttfc_ms: Some(10),
+            duration_ms: Some(11),
+            error_code: Some("error_code".into()),
+            client_drift: Some("client_drift".into()),
+            client_contract: Some("client_contract".into()),
+            kept_warm,
+            bodies_captured,
+            response_truncated,
+            user_agent: Some("user_agent".into()),
+            effort: Some("effort".into()),
+            thinking_type: Some("thinking_type".into()),
+            thinking_budget: Some(12),
+            max_tokens: Some(13),
+            tool_count: 14,
+            system_blocks: 15,
+            message_count: 16,
+            context_edits: "context_edits".into(),
+            temperature: Some(17.0),
+            requested_speed: Some("requested_speed".into()),
+            requested_service_tier: Some("requested_service_tier".into()),
+            presented_retired,
+            rotation_at: Some(18),
+            client: Some("client".into()),
+            agent_type: Some("agent_type".into()),
+            compaction: Some("compaction".into()),
+            context_compacted: Some("context_compacted".into()),
+            prev_tool_ms: Some(19),
+            turn_origin: Some("turn_origin".into()),
+            request_class: Some("request_class".into()),
+            forked_from: Some("forked_from".into()),
+            fork_depth: Some(20),
+            auto_mode: Some("auto_mode".into()),
+            classifier: Some("classifier".into()),
+            held: Some("held".into()),
+            stream_end_at: Some(21),
+            diagnostics_source: Some("diagnostics_source".into()),
+            thinking_diagnostics_source: Some("thinking_diagnostics_source".into()),
+            guardrail_id: Some("guardrail_id".into()),
+            guardrails: vec![GuardrailMatchRecord {
+                guardrail_id: "guardrails".into(),
+                position: 28,
+                blocked: true,
+            }],
+            refused,
+            fallback_digest: Some("fallback_digest".into()),
+            serving: ServingFacts {
+                account_id: Some("serving_account_id".into()),
+                reached_upstream: Some(reached_upstream),
+                outcome_class: Some("outcome_class".into()),
+                speed: Some("speed".into()),
+                cache_miss_reason: Some("cache_miss_reason".into()),
+                stop_reason: Some("stop_reason".into()),
+                refusal_category: Some("refusal_category".into()),
+                input_tokens: Some(22),
+                output_tokens: Some(23),
+                cache_read_tokens: Some(24),
+                cache_write_tokens: Some(25),
+                input_transformations: Some(dropped.clone()),
+            },
+            cache_marker: Some(cache_marker),
+        };
+        let attempt = AttemptRecord {
+            request_id: id.into(),
+            attempt: 1,
+            account_id: "serving_account_id".into(),
+            upstream_status: reached_upstream.then_some(200),
+            outcome: "outcome_class".into(),
+            speed: Some("speed".into()),
+            cache_miss_reason: Some("cache_miss_reason".into()),
+            stop_reason: Some("stop_reason".into()),
+            refusal_category: Some("refusal_category".into()),
+            input_tokens: Some(22),
+            output_tokens: Some(23),
+            cache_read_tokens: Some(24),
+            cache_write_5m_tokens: Some(10),
+            cache_write_1h_tokens: Some(15),
+            input_transformations: Some(dropped),
+            ..Default::default()
+        };
+        (request, attempt)
+    }
+
+    #[tokio::test]
+    async fn each_field_of_a_request_row_reads_back_as_it_was_written() {
+        let (db, _dir) = crate::db::open_temp();
+        let db = Arc::new(db);
+        // No two booleans read alike over all three rows, so a swap of any two shows in one of them.
+        let landed = [
+            whole_request("r1", [false, true, false, true, false, true, false, true]),
+            whole_request("r2", [false, false, true, true, false, false, true, true]),
+            whole_request("r3", [false, false, false, false, true, true, true, true]),
+        ];
+        for (request, attempt) in landed {
+            db.insert_request(&request, &[attempt], None).unwrap();
+            let (row, _) = db.request(&request.id).await.unwrap().unwrap();
+            assert_eq!(row, request);
+        }
     }
 
     /// An answer's dropped blocks read back from both columns, and a stored text that does not parse fails the read of
