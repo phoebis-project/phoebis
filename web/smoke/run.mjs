@@ -27268,7 +27268,7 @@ await forView('/sessions', async () => {
     // Its pin used 21 seconds back and its last turn, its Haiku 4.5 subagent's, 3 minutes 30 seconds back: the clock
     // caps the window's end at now.
     'c64358b5-b04f-4047-baf2-5e86716ea490': (s) => ({ from: at(s.lastInferenceAt, -HOUR), to: isoAt(CLOCK_ORIGIN) }),
-    // Its last turn 2 minutes 32 seconds back and its pin used 36 minutes back: the clock caps the window's end at now.
+    // Its last turn 2 minutes 32 seconds back and its pin used 2 minutes back: the clock caps the window's end at now.
     'd7167642-751d-475e-b0bf-2f24fe70245e': (s) => ({ from: at(s.lastInferenceAt, -HOUR), to: isoAt(CLOCK_ORIGIN) }),
     // The registered row holds neither, so the log opens on its default last hour, which the address leaves out.
     '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43': () => ({}),
@@ -30376,7 +30376,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   {
     // The router's row shows main's newest conversation pin and answers its `pinned_at` as that pin's. The written
     // session's main is handed an Opus pin, written at 09:00 and last used at 10:00, beside the Fable pin the row
-    // shows. Under Last activity main's two lines swap with the direction around its recipe's last request at 11:53
+    // shows. Under Last activity main's two lines swap with the direction around its recipe's last request at 13:59
     // (`sessionSpec[9]` in mock/operations.ts), and Pinned since reads the Fable pin's instant under both.
     const opusOf = (s) => s.agentContexts.filter((c) => c.agentId === 'main').map((c) => ({ ...c, lastUsedAt: '2026-09-16T10:00:00.000Z', model: 'claude-opus-5-5', pinnedAt: '2026-09-16T09:00:00.000Z' }));
     const { listSessions } = api;
