@@ -7052,7 +7052,7 @@ fn placement_of<'a>(
             *admitted_at[i].get_or_init(|| {
                 // `allowances` reads the wall alone, so the lines are read beside it. The list is empty where no
                 // account of `allowed` can stand at the wall for the request: for one sent fast, which draws no plan
-                // window, and for a shedding round's read, whose siblings `move_fits` passed for allowance.
+                // window, and for `rung_destination`, whose siblings `move_fits` passed for allowance.
                 read_of(allowances, account_id) != Some(false) && open(account_id)
             })
         })
