@@ -40,16 +40,12 @@ struct RecordV1 {
     prompt_id: Option<String>,
 }
 
-/// The first three members are the `MemoryHolder`. A record of a release up to 0.5.6 has none of them, so its ids are
-/// read for no holder.
+/// The holder's members stand beside the others. A record of a release up to 0.5.6 has none of them, so its ids are read
+/// for no holder.
 #[derive(Debug, Default, serde::Deserialize)]
 struct AccountRecordV1 {
-    #[serde(default)]
-    incarnation: Option<u64>,
-    #[serde(default)]
-    key_generation: Option<u64>,
-    #[serde(default)]
-    lifecycle_generation: Option<u64>,
+    #[serde(default, flatten)]
+    holder: Option<MemoryHolder>,
     #[serde(default)]
     message_ids: HashMap<String, String>,
     #[serde(default)]
@@ -66,9 +62,8 @@ struct RecordV1Ref<'a> {
 
 #[derive(serde::Serialize)]
 struct AccountRecordV1Ref<'a> {
-    incarnation: Option<u64>,
-    key_generation: Option<u64>,
-    lifecycle_generation: Option<u64>,
+    #[serde(flatten)]
+    holder: Option<MemoryHolder>,
     message_ids: &'a HashMap<String, String>,
     request_id: Option<&'a str>,
 }
@@ -113,8 +108,8 @@ pub struct Previous {
 }
 
 /// Who holds an account id. Behind a change of the holder the account id can stand for another upstream account, which
-/// finds no message and no request that the earlier one answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// finds no message and no request that the earlier one answered. A saved record spells the members by these names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
 pub struct MemoryHolder {
     incarnation: u64,
     key_generation: Option<u64>,
@@ -160,9 +155,7 @@ impl Entry {
                     (
                         id.as_str(),
                         AccountRecordV1Ref {
-                            incarnation: a.holder.map(|h| h.incarnation),
-                            key_generation: a.holder.and_then(|h| h.key_generation),
-                            lifecycle_generation: a.holder.and_then(|h| h.lifecycle_generation),
+                            holder: a.holder,
                             message_ids: &a.message_ids,
                             request_id: a.request_id.as_deref(),
                         },
@@ -194,11 +187,7 @@ impl Entry {
                     (
                         id,
                         AccountMemory {
-                            holder: a.incarnation.map(|incarnation| MemoryHolder {
-                                incarnation,
-                                key_generation: a.key_generation,
-                                lifecycle_generation: a.lifecycle_generation,
-                            }),
+                            holder: a.holder,
                             request_id: a.request_id,
                             message_ids: a.message_ids,
                         },
@@ -1069,9 +1058,7 @@ mod tests {
             accounts: HashMap::from([(
                 "acct",
                 AccountRecordV1Ref {
-                    incarnation: Some(HOLDER.incarnation),
-                    key_generation: HOLDER.key_generation,
-                    lifecycle_generation: HOLDER.lifecycle_generation,
+                    holder: Some(HOLDER),
                     message_ids: &message_ids,
                     request_id: Some(request_id),
                 },
