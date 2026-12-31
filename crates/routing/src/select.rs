@@ -4629,15 +4629,11 @@ fn move_of<'a>(
             facts.push(Fact::number("target", round.facts.target).unit("percent_per_hour"));
             facts.push(Fact::list(
                 "marks",
-                round
-                    .marks
-                    .iter()
-                    .map(|mark| pin_key_text(&mark.key))
-                    .collect(),
+                round.marks.iter().map(pin_key_text).collect(),
             ));
             facts.push(Fact::list("skipped", round.skipped));
-            for mark in &round.marks {
-                state.mark_pin(&mark.key, now, FIVE_HOUR, trigger.source.mark_source());
+            for marked in &round.marks {
+                state.mark_pin(marked, now, FIVE_HOUR, trigger.source.mark_source());
             }
             rec.shed_round = Some(ShedRoundRecord {
                 account_id: source.to_string(),
@@ -5179,11 +5175,6 @@ impl TriggerSource {
     }
 }
 
-/// A mark the round made: the key of the pin it marked.
-pub(crate) struct Mark {
-    pub key: PinKey,
-}
-
 /// What a round made of one pin: its skip word, or the figures it read on the destination it planned.
 #[derive(Clone, Default)]
 struct PinRead {
@@ -5195,10 +5186,10 @@ struct PinRead {
     runway_ms: Option<i64>,
 }
 
-/// A round's answer: its facts, the marks it made and the skips as `key: reason` texts for the shed line.
+/// A round's answer: its facts, the keys of the pins it marked and the skips as `key: reason` texts for the shed line.
 struct Round {
     facts: ShedRoundFacts,
-    marks: Vec<Mark>,
+    marks: Vec<PinKey>,
     skipped: Vec<String>,
 }
 
@@ -6285,7 +6276,7 @@ fn shed_round(
     let unpriced_stays = ordered
         .iter()
         .any(|p| p.share.is_none() && !mark_holds(&p.row));
-    let leaves_too_little = |candidate: usize, marks: &[Mark]| {
+    let leaves_too_little = |candidate: usize, marks: &[PinKey]| {
         if unpriced_stays {
             return false;
         }
@@ -6295,7 +6286,7 @@ fn shed_round(
             .filter(|(i, p)| {
                 *i != candidate
                     && !mark_holds(&p.row)
-                    && !marks.iter().any(|m| is_pin(&p.row, &m.key))
+                    && !marks.iter().any(|key| is_pin(&p.row, key))
             })
             .filter_map(|(_, p)| p.share)
             .sum::<f64>();
@@ -6307,7 +6298,7 @@ fn shed_round(
         .filter(|p| mark_holds(&p.row))
         .filter_map(|p| p.share)
         .sum();
-    let mut marks: Vec<Mark> = Vec::new();
+    let mut marks: Vec<PinKey> = Vec::new();
     let mut planned: Vec<Reservation> = Vec::new();
     // By position in `ordered`: each pin's read and the destination its mark planned.
     let mut reads = vec![PinRead::default(); ordered.len()];
@@ -6433,7 +6424,7 @@ fn shed_round(
             }
             read = std::mem::take(&mut reads[index]);
             if let Some((_, position, q, covers, booking)) = pick {
-                marks.push(Mark { key: q.key() });
+                marks.push(q.key());
                 destinations[position] = Some(booking.account_id.clone());
                 removed += covers;
                 planned.push(booking);
@@ -6452,7 +6443,7 @@ fn shed_round(
                 let (own, booking) = plan_of(walked, &planned);
                 read = own;
                 if let Some(booking) = booking {
-                    marks.push(Mark { key: p.key() });
+                    marks.push(p.key());
                     destinations[index] = Some(booking.account_id.clone());
                     removed += burn;
                     planned.push(booking);
@@ -6570,7 +6561,7 @@ fn shed_round(
         removed: per_hour(removed),
         warm_sessions: pool.shedding.warm_sessions.as_str(),
         pins,
-        marks: marks.iter().map(|mark| pin_key_facts(&mark.key)).collect(),
+        marks: marks.iter().map(pin_key_facts).collect(),
         outcome,
         reason,
         dwell_seconds: whole_seconds(dwell_ms),
