@@ -26,7 +26,7 @@ use crate::dispatch::{self, until_canceled, AttemptFailure};
 use crate::errors::{relay_failure, ACCOUNT_CANCELED, UPSTREAM_UNREACHABLE};
 use crate::exhaustion::pool_moved_failure;
 use crate::headers::{outbound_headers, CredentialKind};
-use crate::memory::{uuid_v4, Injected, Previous};
+use crate::memory::{uuid_v4, Injected, MemoryHolder, Previous};
 use crate::stream::Checkin;
 use crate::{edit_body, CacheTtl, NativeEdit, RelayError, TtlBranch, UpstreamGzip};
 
@@ -87,6 +87,7 @@ struct LegBuild<'a> {
     account: &'a AccountRow,
     admitted: &'a Admitted<'a>,
     cut_credit_token: bool,
+    holder: MemoryHolder,
     relay: &'a Relay,
     selection: &'a Selection,
     usage_based: bool,
@@ -100,6 +101,7 @@ impl LegBuild<'_> {
             account,
             admitted,
             cut_credit_token,
+            holder,
             relay,
             selection,
             usage_based,
@@ -147,7 +149,11 @@ impl LegBuild<'_> {
         // Isolated per account, so a failover never carries one account's previous request id, or the
         // previous message id a diagnostics member names, into another account's memory.
         let previous = memory_key
-            .map(|key| relay.memory.previous(key, &account.id, folded_model))
+            .map(|key| {
+                relay
+                    .memory
+                    .previous(key, &account.id, holder, folded_model)
+            })
             .unwrap_or_default();
         // The answer the request continues, on the selected account alone: the deepest boundary of its own
         // conversation that holds an answer, else, while a fork has no answer of its own, of the conversation
@@ -506,6 +512,9 @@ impl Relay {
             account,
             admitted,
             cut_credit_token,
+            // Stable across a same-account replay: only an OAuth credential is refreshed, and the holder of an OAuth
+            // account leaves the generation out.
+            holder: MemoryHolder::of(account, credential.generation),
             relay: self,
             selection,
             usage_based,

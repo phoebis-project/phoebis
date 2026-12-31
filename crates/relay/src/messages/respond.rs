@@ -35,7 +35,7 @@ use crate::errors::{FailureClass, ACCOUNT_CANCELED};
 use crate::exhaustion::exhaustion_failure;
 use crate::hold::{hold, Commit, Held, Inspect};
 use crate::identity::PrevReqWrite;
-use crate::memory::Injected;
+use crate::memory::{Injected, MemoryHolder};
 use crate::ratelimit::{retry_after, HeadReading};
 use crate::stream::{
     drain_bounded, AffinityFacts, Checkin, Drained, OnError, OnMessageId, OnWhole, Renewal,
@@ -678,6 +678,7 @@ impl Relay {
                 let memory = self.memory.clone();
                 let key = key.clone();
                 let account_id = ctx.account.id.clone();
+                let holder = MemoryHolder::of(ctx.account, ctx.credential_generation);
                 // The same wire-spelling key that `LegBuild::build` reads `previous` under, not the resolved identity.
                 let model = ctx.admitted.identity.folded_model.clone();
                 let clock = self.clock.clone();
@@ -689,7 +690,7 @@ impl Relay {
                     Box::pin(async move {
                         let now = (clock)();
                         memory
-                            .record_message_id(&key, &account_id, &model, &id, now)
+                            .record_message_id(&key, &account_id, holder, &model, &id, now)
                             .await;
                     }) as BoxFuture<'static, ()>
                 }) as OnMessageId
@@ -707,14 +708,23 @@ impl Relay {
         };
         let memory = self.memory.clone();
         let account_id = ctx.account.id.clone();
+        let holder = MemoryHolder::of(ctx.account, ctx.credential_generation);
         let clock = self.clock.clone();
         Some(Box::new(move || {
             Box::pin(async move {
                 // Stamped at fire time, as the message id's hook is.
                 let now = (clock)();
                 match request_id {
-                    Some(id) => memory.record_request_id(&key, &account_id, &id, now).await,
-                    None => memory.clear_request_id(&key, &account_id, now).await,
+                    Some(id) => {
+                        memory
+                            .record_request_id(&key, &account_id, holder, &id, now)
+                            .await
+                    }
+                    None => {
+                        memory
+                            .clear_request_id(&key, &account_id, holder, now)
+                            .await
+                    }
                 }
             })
         }))

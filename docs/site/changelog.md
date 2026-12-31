@@ -83,6 +83,11 @@ the first release, 0.1.0.
   ([The companion routes](relay.md#the-companion-routes)) stays at the last real refresh plus the cache TTL, so a
   shedding round ([Moves](routing.md#moves)) reads the pin as cold from the expiry of its cache entry on. In the
   releases up to 0.5.6 such a probe extends `warm_until`, and the round reads the pin as warm past that expiry.
+- The session memory ([The restoration](relay.md#the-restoration)) gives no `cc_prev_req` and no earlier message id to a
+  session's first turn on an account that was deleted and created again under its id, or on an API-key account that took
+  another key, by an edit or behind a disconnect. The releases up to 0.5.6 give that turn the ids that the earlier
+  account or the earlier key left. Behind the upgrade the memory gives neither to the first turn of each running session
+  on each account, once, since a record that those releases saved does not say which account or key wrote it.
 
 ## 0.5.6
 
