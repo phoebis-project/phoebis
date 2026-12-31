@@ -149,8 +149,8 @@ fn entity_of(
         Some("pools") => "pool",
         Some("oauth") => "pairing",
         Some("session") => "admin_session",
-        // A write that a read route refuses, such as one on `/admin/requests/{id}`, touches no entity, so its line names
-        // no id.
+        // A write that a read route refuses, such as one on `/admin/requests/{id}`, touches no entity, so its line
+        // names no id.
         _ => return ("none", None),
     };
     let id = route
