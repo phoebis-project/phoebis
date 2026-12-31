@@ -1081,7 +1081,8 @@ impl RecoveryStore {
         {
             return Ok(KeyMatch::Matches);
         }
-        Ok(match (canary, readable_sealed_rows(&self.conn, key)?) {
+        let (_, readable_rows) = scan_sealed(&self.conn, key, -1)?;
+        Ok(match (canary, readable_rows) {
             (_, 0) => KeyMatch::Differs,
             (Some(_), readable_rows) => KeyMatch::CorruptCanary { readable_rows },
             (None, readable_rows) => KeyMatch::OpensWithoutCanary { readable_rows },
@@ -1214,10 +1215,12 @@ fn prove_key(conn: &Connection, key: &StorageKey, path: &Path) -> Result<CanaryR
             Err(mismatch())
         };
     }
-    match sealed_rows_open_under(conn, key)? {
-        None => Ok(CanaryRead::Absent),
-        Some(true) => Ok(CanaryRead::SealedRowMatches),
-        Some(false) => Err(mismatch()),
+    // A row that does not open is no proof of a wrong key, since the runtime survives a corrupt row too, and a wrong
+    // key opens none of them.
+    match scan_sealed(conn, key, PROOF_ROWS_PER_KIND)? {
+        (0, _) => Ok(CanaryRead::Absent),
+        (_, 0) => Err(mismatch()),
+        _ => Ok(CanaryRead::SealedRowMatches),
     }
 }
 
@@ -1272,27 +1275,30 @@ impl SealedRow {
 /// nothing, the way out.
 const PROOF_ROWS_PER_KIND: i64 = 32;
 
-/// Whether the key opens any of the first `PROOF_ROWS_PER_KIND` sealed rows of each kind in row order (credential
-/// bundles, API-key secrets, recipe bodies and sets of reported facts), or `None` when the registry holds nothing
-/// sealed. A row that does not open is no proof of a wrong key, since the runtime survives a corrupt row too, and a
-/// wrong key opens none of them. `read_canary` meets the file as it is, without `prepare`, so a table the registry
-/// does not have yet holds nothing sealed rather than failing the read.
-fn sealed_rows_open_under(conn: &Connection, key: &StorageKey) -> Result<Option<bool>, StoreError> {
-    let mut seen = false;
-    let mut opened = false;
+/// How many sealed rows `key` was tried on and how many opened, over the first `per_kind` rows of each kind in row
+/// order. SQLite reads a negative limit as none, so a negative `per_kind` tries every row. `read_canary` and a recovery
+/// meet the file as it is, without `prepare`, so a table the registry does not have yet holds nothing sealed rather
+/// than failing the read.
+fn scan_sealed(
+    conn: &Connection,
+    key: &StorageKey,
+    per_kind: i64,
+) -> Result<(u64, u64), StoreError> {
+    let (mut seen, mut opened) = (0, 0);
     for kind in &SEALED_KINDS {
         if !has_table(conn, kind.table)? {
             continue;
         }
         let mut statement = conn.prepare(&format!("{} ORDER BY rowid LIMIT ?1", kind.sql))?;
-        let mut rows = statement.query(params![PROOF_ROWS_PER_KIND])?;
+        let mut rows = statement.query(params![per_kind])?;
         while let Some(row) = rows.next()? {
-            let sealed = (kind.row_of)(row)?;
-            seen = true;
-            opened = opened || sealed.opens_under(key);
+            seen += 1;
+            if (kind.row_of)(row)?.opens_under(key) {
+                opened += 1;
+            }
         }
     }
-    Ok(seen.then_some(opened))
+    Ok((seen, opened))
 }
 
 type RowOf = fn(&rusqlite::Row<'_>) -> rusqlite::Result<SealedRow>;
@@ -1378,26 +1384,6 @@ fn facts_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SealedRow> {
         nonce: row.get(5)?,
         sealed: row.get(6)?,
     })
-}
-
-/// How many sealed rows open under `key`, over every row of each kind: credential bundles, API-key secrets, recipe
-/// bodies and sets of reported facts. A recovery discards what this finds unreadable, so it reads the whole registry
-/// once rather than the start's sample. A table the registry does not have yet holds nothing sealed.
-fn readable_sealed_rows(conn: &Connection, key: &StorageKey) -> Result<u64, StoreError> {
-    let mut readable = 0;
-    for kind in &SEALED_KINDS {
-        if !has_table(conn, kind.table)? {
-            continue;
-        }
-        let mut statement = conn.prepare(kind.sql)?;
-        let mut rows = statement.query([])?;
-        while let Some(row) = rows.next()? {
-            if (kind.row_of)(row)?.opens_under(key) {
-                readable += 1;
-            }
-        }
-    }
-    Ok(readable)
 }
 
 /// The row that `select` reads under `id`.
