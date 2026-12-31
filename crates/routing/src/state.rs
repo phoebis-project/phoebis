@@ -983,6 +983,16 @@ pub fn burn_decayed(burn: f64, burn_at: Option<i64>, now: i64, window_ms: i64) -
     }
 }
 
+/// `reset` while it lies after `now`, else the first of its weekly successors that does. The weekly windows reset at
+/// the same weekday time every week, so a reading's reset names every later one.
+fn next_weekly_reset(reset: i64, now: i64) -> i64 {
+    if reset > now {
+        reset
+    } else {
+        reset + ((now - reset) / WEEK_MS + 1) * WEEK_MS
+    }
+}
+
 /// The realized speed a write folds in, read as 1 (no slowing known) when it is not finite or not positive, since the
 /// demand divides by it.
 fn full_speed_unless_positive(realized: f64) -> f64 {
@@ -3190,29 +3200,18 @@ impl RoutingState {
         // A booking counts whatever the reading's age: no reading carries a charge that has not happened.
         let reserved = self.reserved(account_id, window);
         match reading.reset {
-            Some(reset) if reset <= now => match window {
-                // The weekly windows reset at the same weekday time every week, so the reading's reset names every
-                // later one; the 5-hour window opens with the next request and names its reset in the next reading.
-                w if w.starts_with(SEVEN_DAY) => {
-                    let next = reset + ((now - reset) / WEEK_MS + 1) * WEEK_MS;
-                    Some(WindowReading {
-                        utilization: since(next - WEEK_MS) + reserved,
-                        reset: Some(next),
-                        observed_at: reading.observed_at,
-                        source: WindowSource::Predicted,
-                        plan: reading.plan,
-                        tier: reading.tier,
-                    })
-                }
-                _ => Some(WindowReading {
-                    utilization: since(reset) + reserved,
-                    reset: None,
-                    observed_at: reading.observed_at,
+            Some(reset) if reset <= now => {
+                // The 5-hour window opens with the next request and names its reset in the next reading.
+                let next = window
+                    .starts_with(SEVEN_DAY)
+                    .then(|| next_weekly_reset(reset, now));
+                Some(WindowReading {
+                    utilization: since(next.map_or(reset, |next| next - WEEK_MS)) + reserved,
+                    reset: next,
                     source: WindowSource::Predicted,
-                    plan: reading.plan,
-                    tier: reading.tier,
-                }),
-            },
+                    ..reading
+                })
+            }
             _ => {
                 let charged = since(reading.observed_at) + reserved;
                 Some(WindowReading {
@@ -3238,13 +3237,7 @@ impl RoutingState {
     pub fn window_started(&self, account_id: &str, window: &str, now: i64) -> Option<i64> {
         let reset = self.samples.get(account_id)?.windows.get(window)?.reset?;
         Some(if window.starts_with(SEVEN_DAY) {
-            // A weekly reset names every later one, so a passed reset rolls forward as `predicted` rolls it.
-            let next = if reset > now {
-                reset
-            } else {
-                reset + ((now - reset) / WEEK_MS + 1) * WEEK_MS
-            };
-            next - WEEK_MS
+            next_weekly_reset(reset, now) - WEEK_MS
         } else if reset > now {
             reset - crate::select::FIVE_HOUR_MS
         } else {
