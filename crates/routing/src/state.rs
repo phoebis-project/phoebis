@@ -993,16 +993,6 @@ fn next_weekly_reset(reset: i64, now: i64) -> i64 {
     }
 }
 
-/// The realized speed a write folds in, read as 1 (no slowing known) when it is not finite or not positive, since the
-/// demand divides by it.
-fn full_speed_unless_positive(realized: f64) -> f64 {
-    if realized.is_finite() && realized > 0.0 {
-        realized
-    } else {
-        1.0
-    }
-}
-
 /// Where a dropped or replaced entry's open span ends: the factor's return where it returned before `reset`, the
 /// passed reset of the window it slowed for where that reset is what dropped it, else the entry's last read.
 fn span_end(entry: &SlowDownState, reset: Option<i64>) -> i64 {
@@ -3498,11 +3488,11 @@ impl RoutingState {
         now: i64,
         average_ms: i64,
     ) -> &SlowDownState {
+        // The demand divides by the folded speed.
         debug_assert!(
             realized.is_finite() && realized > 0.0,
             "a realized speed is positive and finite: {realized}"
         );
-        let realized = full_speed_unless_positive(realized);
         let over = read.stretch_ms > read.threshold_ms;
         let slowed = read.factor < 1.0;
         let key = (pool_id.to_string(), account_id.to_string());
@@ -7543,14 +7533,6 @@ mod tests {
             "a Fable pin burns its own week beside the shared windows"
         );
         assert_eq!(windows_of("claude-sonnet-5"), [FIVE_HOUR, SEVEN_DAY]);
-    }
-
-    #[test]
-    fn a_realized_speed_that_is_not_finite_or_not_positive_reads_as_full_speed() {
-        for realized in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -0.25] {
-            assert_eq!(full_speed_unless_positive(realized), 1.0, "{realized}");
-        }
-        assert_eq!(full_speed_unless_positive(0.25), 0.25);
     }
 
     #[test]
