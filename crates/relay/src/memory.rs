@@ -741,10 +741,10 @@ impl SessionMemory {
                 memory.inner.lock().unwrap().store_failing = false;
                 return Ok(());
             }
-            let records: Vec<(MemoryKey, MemoryRecord)> = batch
-                .iter()
-                .map(|(key, record, _)| (key.clone(), record.clone()))
-                .collect();
+            let (saved, records): (Vec<_>, Vec<_>) = batch
+                .into_iter()
+                .map(|(key, record, sequence)| ((key.clone(), sequence), (key, record)))
+                .unzip();
             // The overlay reads this to decide whether it may shed a record, so it is set from the save
             // itself rather than from the outcome below, which an empty batch also reaches.
             if let Err(e) = store.save(&records) {
@@ -752,10 +752,6 @@ impl SessionMemory {
                 return Err(e);
             }
             memory.inner.lock().unwrap().store_failing = false;
-            let saved: Vec<(MemoryKey, u64)> = batch
-                .into_iter()
-                .map(|(key, _, sequence)| (key, sequence))
-                .collect();
             memory.acknowledge(&saved);
             // Reported once, on the recovery that follows a streak: an outage that neither drops nor
             // expires anything stays silent here, and one that does says so exactly once rather than on
