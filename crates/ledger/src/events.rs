@@ -47,6 +47,22 @@ fn pin_row(pin: &PinKey, pool_id: Option<&str>) -> EventRecord {
     }
 }
 
+/// An account event's row: its instant, its kind, the account and the detail.
+pub(crate) fn account_row(
+    at: i64,
+    kind: &str,
+    account_id: &str,
+    detail: serde_json::Value,
+) -> EventRecord {
+    EventRecord {
+        at,
+        kind: kind.into(),
+        account_id: Some(account_id.to_string()),
+        detail: Some(detail.to_string()),
+        ..Default::default()
+    }
+}
+
 /// `None` for the three variants that land as no row of their own here: a `Decision` and a `CacheMapWritten`, which
 /// the mirror maps to the ledger's own records, and an `AccountStateChanged`, a transition the mirror's account watch
 /// reads from the registry.
@@ -59,12 +75,13 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             cause,
             at,
         } => EventRecord {
-            at: *at,
-            kind: COOLDOWN_CLEARED.into(),
-            account_id: Some(account_id.clone()),
             model: model_of(scope),
-            detail: Some(json!({ "cause": cause, "scope": scope.to_string() }).to_string()),
-            ..Default::default()
+            ..account_row(
+                *at,
+                COOLDOWN_CLEARED,
+                account_id,
+                json!({ "cause": cause, "scope": scope.to_string() }),
+            )
         },
         RouterEvent::CooldownSet {
             account_id,
@@ -75,28 +92,26 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             source_request_id,
             at,
         } => EventRecord {
-            at: *at,
-            kind: COOLDOWN_SET.into(),
-            account_id: Some(account_id.clone()),
             model: model_of(scope),
-            detail: Some(
-                json!({ "scope": scope.to_string(), "until": until, "reason": reason, "window": window, "source_request_id": source_request_id })
-                    .to_string(),
-            ),
             request_id: source_request_id.clone(),
-            ..Default::default()
+            ..account_row(
+                *at,
+                COOLDOWN_SET,
+                account_id,
+                json!({
+                    "scope": scope.to_string(),
+                    "until": until,
+                    "reason": reason,
+                    "window": window,
+                    "source_request_id": source_request_id,
+                }),
+            )
         },
         RouterEvent::OverageEnded {
             account_id,
             since,
             at,
-        } => EventRecord {
-            at: *at,
-            kind: OVERAGE_ENDED.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(json!({ "since": since }).to_string()),
-            ..Default::default()
-        },
+        } => account_row(*at, OVERAGE_ENDED, account_id, json!({ "since": since })),
         RouterEvent::OverageStarted { account_id, at } => EventRecord {
             at: *at,
             kind: OVERAGE_STARTED.into(),
@@ -214,14 +229,18 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             age_ms,
             at,
         } => EventRecord {
-            at: *at,
-            kind: RESERVATION_EXPIRED.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
-                json!({ "attempt": attempt, "cause": cause, "shares": shares, "age_ms": age_ms }).to_string(),
-            ),
             request_id: Some(request_id.clone()),
-            ..Default::default()
+            ..account_row(
+                *at,
+                RESERVATION_EXPIRED,
+                account_id,
+                json!({
+                    "attempt": attempt,
+                    "cause": cause,
+                    "shares": shares,
+                    "age_ms": age_ms,
+                }),
+            )
         },
         RouterEvent::SheddingRound {
             account_id,
@@ -254,21 +273,19 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             reset,
             at,
         } => EventRecord {
-            at: *at,
-            kind: SLOW_DOWN_STARTED.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
+            pool_id: Some(pool_id.clone()),
+            ..account_row(
+                *at,
+                SLOW_DOWN_STARTED,
+                account_id,
                 json!({
                     "factor": factor,
                     "stretch_ms": stretch_ms,
                     "threshold_ms": threshold_ms,
                     "demand": demand,
                     "reset": reset,
-                })
-                .to_string(),
-            ),
-            pool_id: Some(pool_id.clone()),
-            ..Default::default()
+                }),
+            )
         },
         RouterEvent::SlowDownEnded {
             account_id,
@@ -280,21 +297,19 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             holds,
             at,
         } => EventRecord {
-            at: *at,
-            kind: SLOW_DOWN_ENDED.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
+            pool_id: Some(pool_id.clone()),
+            ..account_row(
+                *at,
+                SLOW_DOWN_ENDED,
+                account_id,
                 json!({
                     "since": since,
                     "duration_ms": duration_ms,
                     "factor_min": factor_min,
                     "held_ms": held_ms,
                     "holds": holds,
-                })
-                .to_string(),
-            ),
-            pool_id: Some(pool_id.clone()),
-            ..Default::default()
+                }),
+            )
         },
         RouterEvent::FastCreditsChanged {
             account_id,
@@ -311,22 +326,18 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
                     "utilization": state.utilization,
                 })
             };
-            EventRecord {
-                at: *at,
-                kind: FAST_CREDITS_CHANGED.into(),
-                account_id: Some(account_id.clone()),
-                detail: Some(
-                    json!({
-                        "before": before.as_ref().map(credits),
-                        "after": credits(after),
-                        "blocked_before": blocked_before,
-                        "blocked_after": blocked_after,
-                        "observed_at": after.observed_at,
-                    })
-                    .to_string(),
-                ),
-                ..Default::default()
-            }
+            account_row(
+                *at,
+                FAST_CREDITS_CHANGED,
+                account_id,
+                json!({
+                    "before": before.as_ref().map(credits),
+                    "after": credits(after),
+                    "blocked_before": blocked_before,
+                    "blocked_after": blocked_after,
+                    "observed_at": after.observed_at,
+                }),
+            )
         }
         RouterEvent::WindowSpent {
             account_id,
@@ -337,21 +348,19 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             source_request_id,
             at,
         } => EventRecord {
-            at: *at,
-            kind: WINDOW_SPENT.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
+            request_id: source_request_id.clone(),
+            ..account_row(
+                *at,
+                WINDOW_SPENT,
+                account_id,
                 json!({
                     "window": window,
                     "utilization": utilization,
                     "reset": reset,
                     "source": source.as_str(),
                     "source_request_id": source_request_id,
-                })
-                .to_string(),
-            ),
-            request_id: source_request_id.clone(),
-            ..Default::default()
+                }),
+            )
         },
         RouterEvent::WindowCleared {
             account_id,
@@ -363,10 +372,11 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             source_request_id,
             at,
         } => EventRecord {
-            at: *at,
-            kind: WINDOW_CLEARED.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
+            request_id: source_request_id.clone(),
+            ..account_row(
+                *at,
+                WINDOW_CLEARED,
+                account_id,
                 json!({
                     "window": window,
                     "utilization_before": utilization_before,
@@ -374,11 +384,8 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
                     "reset": reset,
                     "source": source.as_str(),
                     "source_request_id": source_request_id,
-                })
-                .to_string(),
-            ),
-            request_id: source_request_id.clone(),
-            ..Default::default()
+                }),
+            )
         },
         RouterEvent::WindowDropped {
             account_id,
@@ -391,25 +398,21 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             pair_changed,
             fell_at,
             at,
-        } => EventRecord {
-            at: *at,
-            kind: WINDOW_DROPPED.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
-                json!({
-                    "window": window,
-                    "utilization_before": utilization_before,
-                    "utilization": utilization,
-                    "reset": reset,
-                    "plan": plan,
-                    "tier": tier,
-                    "pair_changed": pair_changed,
-                    "fell_at": fell_at,
-                })
-                .to_string(),
-            ),
-            ..Default::default()
-        },
+        } => account_row(
+            *at,
+            WINDOW_DROPPED,
+            account_id,
+            json!({
+                "window": window,
+                "utilization_before": utilization_before,
+                "utilization": utilization,
+                "reset": reset,
+                "plan": plan,
+                "tier": tier,
+                "pair_changed": pair_changed,
+                "fell_at": fell_at,
+            }),
+        ),
         RouterEvent::WindowReset {
             account_id,
             window,
@@ -421,24 +424,20 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             at,
             plan,
             tier,
-        } => EventRecord {
-            at: *at,
-            kind: WINDOW_RESET.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
-                json!({
-                    "window": window,
-                    "utilization_before": utilization_before,
-                    "plan": plan,
-                    "tier": tier,
-                    "reset_at": reset_at,
-                    "next_reset": next_reset,
-                    "observed": observed,
-                })
-                .to_string(),
-            ),
-            ..Default::default()
-        },
+        } => account_row(
+            *at,
+            WINDOW_RESET,
+            account_id,
+            json!({
+                "window": window,
+                "utilization_before": utilization_before,
+                "plan": plan,
+                "tier": tier,
+                "reset_at": reset_at,
+                "next_reset": next_reset,
+                "observed": observed,
+            }),
+        ),
         RouterEvent::WarmPrefixExpired {
             account_id,
             key_id,
@@ -480,19 +479,17 @@ pub fn event_of(event: &RouterEvent) -> Option<EventRecord> {
             restored: _,
             at,
         } => EventRecord {
-            at: *at,
-            kind: WIND_DOWN_STARTED.into(),
-            account_id: Some(account_id.clone()),
-            detail: Some(
+            pool_id: Some(pool_id.clone()),
+            ..account_row(
+                *at,
+                WIND_DOWN_STARTED,
+                account_id,
                 json!({
                     "ends_at": ends_at,
                     "wind_down_minutes": wind_down_minutes,
                     "end_source": end_source,
-                })
-                .to_string(),
-            ),
-            pool_id: Some(pool_id.clone()),
-            ..Default::default()
+                }),
+            )
         },
         RouterEvent::Decision { .. }
         | RouterEvent::CacheMapWritten { .. }
@@ -543,32 +540,22 @@ pub fn poll_backoff(edge: &BackoffEdge) -> Record {
             }),
         ),
     };
-    Record::Event(EventRecord {
-        at,
-        kind: kind.into(),
-        account_id: Some(account_id.clone()),
-        detail: Some(detail.to_string()),
-        ..Default::default()
-    })
+    Record::Event(account_row(at, kind, account_id, detail))
 }
 
 /// `poll_failed` on the polled account, detail {endpoint, status, error, transport}.
 pub fn poll_failed(account_id: &str, at: i64, fault: &PollFault) -> Record {
-    Record::Event(EventRecord {
+    Record::Event(account_row(
         at,
-        kind: POLL_FAILED.into(),
-        account_id: Some(account_id.to_string()),
-        detail: Some(
-            json!({
-                "endpoint": fault.endpoint,
-                "status": fault.status,
-                "error": fault.text,
-                "transport": fault.transport(),
-            })
-            .to_string(),
-        ),
-        ..Default::default()
-    })
+        POLL_FAILED,
+        account_id,
+        json!({
+            "endpoint": fault.endpoint,
+            "status": fault.status,
+            "error": fault.text,
+            "transport": fault.transport(),
+        }),
+    ))
 }
 
 /// `plan_ended` on the account whose profile reports no plan, detail {source, organization_type, rate_limit_tier,
@@ -597,21 +584,17 @@ fn plan_event(
     profile: &serde_json::Value,
 ) -> Record {
     let organization = &profile["organization"];
-    Record::Event(EventRecord {
+    Record::Event(account_row(
         at,
-        kind: kind.into(),
-        account_id: Some(account_id.to_string()),
-        detail: Some(
-            json!({
-                "source": source,
-                "organization_type": organization["organization_type"],
-                "rate_limit_tier": organization["rate_limit_tier"],
-                "subscription_status": organization["subscription_status"],
-            })
-            .to_string(),
-        ),
-        ..Default::default()
-    })
+        kind,
+        account_id,
+        json!({
+            "source": source,
+            "organization_type": organization["organization_type"],
+            "rate_limit_tier": organization["rate_limit_tier"],
+            "subscription_status": organization["subscription_status"],
+        }),
+    ))
 }
 
 /// `limit_reset_claimed` on the account whose limit reset an operator's use sent to the upstream, at the instant the
@@ -629,11 +612,11 @@ pub fn limit_reset_claimed(
 ) -> Record {
     let answer = claim.answer();
     Record::Event(EventRecord {
-        at: claim.at,
-        kind: LIMIT_RESET_CLAIMED.into(),
-        account_id: Some(account_id.to_string()),
         actor: Some(actor.to_string()),
-        detail: Some(
+        ..account_row(
+            claim.at,
+            LIMIT_RESET_CLAIMED,
+            account_id,
             json!({
                 "cleared": answer.map_or(&[][..], |answer| answer.cleared.as_slice()),
                 "cooldown_until": answer.and_then(|answer| answer.cooldown_until),
@@ -648,10 +631,8 @@ pub fn limit_reset_claimed(
                 "result": answer.map(|answer| answer.result.as_str()),
                 "status": claim.status(),
                 "weekly_resets_at": answer.and_then(|answer| answer.weekly_resets_at),
-            })
-            .to_string(),
-        ),
-        ..Default::default()
+            }),
+        )
     })
 }
 
@@ -686,20 +667,16 @@ pub fn agent_registered(
 /// `catalog_changed` on the account whose listing moved. The ids travel in the detail, since one row names many
 /// models.
 pub(crate) fn catalog_changed(change: &CatalogChange) -> Record {
-    Record::Event(EventRecord {
-        at: change.at,
-        kind: CATALOG_CHANGED.into(),
-        account_id: Some(change.account_id.clone()),
-        detail: Some(
-            json!({
-                "added": change.added,
-                "removed": change.removed,
-                "count": change.count,
-            })
-            .to_string(),
-        ),
-        ..Default::default()
-    })
+    Record::Event(account_row(
+        change.at,
+        CATALOG_CHANGED,
+        &change.account_id,
+        json!({
+            "added": change.added,
+            "removed": change.removed,
+            "count": change.count,
+        }),
+    ))
 }
 
 /// An account's state as the mirror last observed it, through the registry or the routing loop's event, with the
@@ -857,16 +834,12 @@ fn state_row(
     detail: Option<&str>,
     at: i64,
 ) {
-    ledger.record(Record::Event(EventRecord {
+    ledger.record(Record::Event(account_row(
         at,
-        kind: ACCOUNT_STATE_CHANGED.into(),
-        account_id: Some(account_id.to_string()),
-        detail: Some(
-            json!({ "from": from.as_str(), "to": to, "cause": cause, "detail": detail })
-                .to_string(),
-        ),
-        ..Default::default()
-    }));
+        ACCOUNT_STATE_CHANGED,
+        account_id,
+        json!({ "from": from.as_str(), "to": to, "cause": cause, "detail": detail }),
+    )));
 }
 
 /// A refresh row's detail as fields: the committed token's expiry, or the failure's class beside its text as the

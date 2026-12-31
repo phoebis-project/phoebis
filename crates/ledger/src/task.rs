@@ -26,7 +26,7 @@ use crate::db::{
     insert_samples_in, land_request_in, newest_row_at, stamp_stop_in, take_stop_in,
     update_cache_map_in,
 };
-use crate::events::{catalog_changed, spawn_event_mirror, MirrorBaseline};
+use crate::events::{account_row, catalog_changed, spawn_event_mirror, MirrorBaseline};
 use crate::metrics::Metrics;
 use crate::plan::{funding_of, Funding, PlanTables, SubscriptionCosts};
 use crate::price::is_free_classifier;
@@ -1373,40 +1373,36 @@ fn budget_reached(
     at: i64,
 ) -> EventRecord {
     EventRecord {
-        at,
-        kind: BUDGET_REACHED.into(),
-        account_id: Some(spend.account_id.clone()),
-        detail: Some(
+        pool_id: Some(spend.pool_id.clone()),
+        request_id: source_request_id.clone(),
+        ..account_row(
+            at,
+            BUDGET_REACHED,
+            &spend.account_id,
             json!({
                 "period": spend.period.as_str(),
                 "budget_usd": budget,
                 "spent_usd": spend.spent_usd,
                 "period_end": spend.period_end,
                 "source_request_id": source_request_id,
-            })
-            .to_string(),
-        ),
-        pool_id: Some(spend.pool_id.clone()),
-        request_id: source_request_id,
-        ..Default::default()
+            }),
+        )
     }
 }
 
 fn budget_period_ended(previous: &MemberSpend, spend: &MemberSpend, at: i64) -> EventRecord {
     EventRecord {
-        at,
-        kind: BUDGET_PERIOD_ENDED.into(),
-        account_id: Some(spend.account_id.clone()),
-        detail: Some(
+        pool_id: Some(spend.pool_id.clone()),
+        ..account_row(
+            at,
+            BUDGET_PERIOD_ENDED,
+            &spend.account_id,
             json!({
                 "period": spend.period.as_str(),
                 "previous_spent_usd": previous.spent_usd,
                 "period_start": spend.period_start,
-            })
-            .to_string(),
-        ),
-        pool_id: Some(spend.pool_id.clone()),
-        ..Default::default()
+            }),
+        )
     }
 }
 
