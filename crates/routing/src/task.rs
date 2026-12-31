@@ -6464,6 +6464,8 @@ impl Task {
         source_request_id: Option<&str>,
         now: i64,
     ) {
+        let key = (account_id.to_string(), window.to_string());
+        let reset = reset_under(stored, reading);
         let passed = stored.and_then(|stored| {
             let reset_at = stored.reset?;
             let next_reset = match reading.reset {
@@ -6498,7 +6500,6 @@ impl Task {
             // announcement moves to the reset's passing, so its clamp runs from here and it is announced no second
             // time. A reading below the wall leaves the old cycle's announcement standing, and a reading at the wall
             // that names the next reset is that cycle's own wall, announced below.
-            let key = (account_id.to_string(), window.to_string());
             let goes_on =
                 utilization_before >= 1.0 && reading.utilization >= 1.0 && next_reset.is_none();
             if goes_on
@@ -6509,44 +6510,28 @@ impl Task {
                         announced.is_some_and(|announced| same_reset(announced, reset_at))
                     })
             {
-                self.spent_announced.insert(key, (reading.reset, now));
+                self.spent_announced
+                    .insert(key.clone(), (reading.reset, now));
             }
         }
-        // The clear leaves the reset to the next sample or the clock walk, and the wall's announcement, the
-        // prediction's or a sample's, leaves with it, so a reading back at the limit under the same reset is spent
-        // again.
-        if let Some(stored) = stored.filter(|stored| stored.utilization >= 1.0) {
-            if reading.utilization < 1.0 && passed.is_none() {
-                self.spent_announced
-                    .remove(&(account_id.to_string(), window.to_string()));
-                self.emit(RouterEvent::WindowCleared {
-                    account_id: account_id.to_string(),
-                    window: window.to_string(),
-                    utilization_before: stored.utilization,
-                    utilization: reading.utilization,
-                    // A reading that names no reset before the stored one passed stands under the stored reset.
-                    reset: reading.reset.or(stored.reset),
-                    source: reading.source,
-                    source_request_id: source_request_id.map(String::from),
-                    at: now,
-                });
-            }
-        } else if reading.utilization < 1.0 {
-            // A wall the prediction announced over a stored reading under it clears as a stored reading's fall does,
-            // from the prediction's figure, once a reading of the announced cycle reads the window under its limit. The
-            // announcement a reading below the wall left standing past its reset is another cycle's and clears nothing.
-            let key = (account_id.to_string(), window.to_string());
-            let reset = reset_under(stored, reading);
-            let announced = self
-                .spent_announced
-                .get(&key)
-                .is_some_and(|announced| same_cycle(*announced, reset, now, window));
-            if let Some(before) = predicted.filter(|_| announced) {
+        if reading.utilization < 1.0 {
+            let utilization_before = match stored.filter(|stored| stored.utilization >= 1.0) {
+                Some(stored) => passed.is_none().then_some(stored.utilization),
+                // A wall the prediction announced over a stored reading under it clears as a stored reading's fall
+                // does, from the prediction's figure, once a reading of the announced cycle reads the window under its
+                // limit. The announcement a reading below the wall left standing past its reset is another cycle's and
+                // clears nothing.
+                None => predicted.filter(|_| self.wall_announced(&key, reset, now)),
+            };
+            if let Some(utilization_before) = utilization_before {
+                // The clear leaves the reset to the next sample or the clock walk, and the wall's announcement, the
+                // prediction's or a sample's, leaves with it, so a reading back at the limit under the same reset is
+                // spent again.
                 self.spent_announced.remove(&key);
                 self.emit(RouterEvent::WindowCleared {
                     account_id: account_id.to_string(),
                     window: window.to_string(),
-                    utilization_before: before,
+                    utilization_before,
                     utilization: reading.utilization,
                     reset,
                     source: reading.source,
@@ -6555,26 +6540,17 @@ impl Task {
                 });
             }
         }
-        // A wall the prediction or an earlier sample announced is not announced again by a reading of its cycle, and
-        // a reading that names no reset before the stored reset passed stands under that one.
-        let reset = reset_under(stored, reading);
-        let announced = self
-            .spent_announced
-            .get(&(account_id.to_string(), window.to_string()))
-            .is_some_and(|announced| same_cycle(*announced, reset, now, window));
         // A reading at the wall that names the reset after a passed one is a new wall, over a stored reading at the
-        // wall too.
+        // wall too. A wall the prediction or an earlier sample announced is not announced again by a reading of its
+        // cycle.
         let next_cycle = matches!(passed, Some((_, _, Some(_))));
         if (next_cycle || stored.is_none_or(|stored| stored.utilization < 1.0))
             && reading.utilization >= 1.0
-            && !announced
+            && !self.wall_announced(&key, reset, now)
         {
             // Recorded as the prediction records its own, so a repeat of this cycle announces nothing whichever
             // source announced first.
-            self.spent_announced.insert(
-                (account_id.to_string(), window.to_string()),
-                (reading.reset, now),
-            );
+            self.spent_announced.insert(key, (reading.reset, now));
             self.emit(RouterEvent::WindowSpent {
                 account_id: account_id.to_string(),
                 window: window.to_string(),
@@ -6758,11 +6734,7 @@ impl Task {
             return;
         }
         let key = (account_id.to_string(), window.to_string());
-        if self
-            .spent_announced
-            .get(&key)
-            .is_some_and(|announced| same_cycle(*announced, reading.reset, at, window))
-        {
+        if self.wall_announced(&key, reading.reset, at) {
             return;
         }
         self.spent_announced.insert(key, (reading.reset, at));
@@ -6775,6 +6747,13 @@ impl Task {
             source_request_id: Some(request_id.to_string()),
             at,
         });
+    }
+
+    /// Whether a wall on `key`'s window stands announced in the cycle of `reset`, for a reading at `now`.
+    fn wall_announced(&self, key: &(String, String), reset: Option<i64>, now: i64) -> bool {
+        self.spent_announced
+            .get(key)
+            .is_some_and(|announced| same_cycle(*announced, reset, now, &key.1))
     }
 
     /// Whether `reset_at` is a reset not yet announced for the account and window, recording it when it is: the
