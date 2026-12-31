@@ -1865,19 +1865,9 @@ impl Store {
 }
 
 impl Store {
-    pub fn guardrails(&self) -> Result<Vec<GuardrailRow>, StoreError> {
-        let conn = self.conn.lock().expect(LOCK_POISONED);
-        all_guardrails(&conn)
-    }
-
     pub fn guardrail(&self, id: &str) -> Result<Option<GuardrailRow>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
         row_by_id(&conn, GUARDRAIL_SELECT, id, row_to_guardrail)
-    }
-
-    pub fn guardrail_attachments(&self) -> Result<Vec<GuardrailAttachment>, StoreError> {
-        let conn = self.conn.lock().expect(LOCK_POISONED);
-        all_guardrail_attachments(&conn)
     }
 
     /// The row with its attachments under one `BEGIN IMMEDIATE`, answering the committed row with its incarnation. Each

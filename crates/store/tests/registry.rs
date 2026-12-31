@@ -4023,10 +4023,7 @@ fn every_write_that_changes_a_dispatch_input_moves_the_account_revision() {
         .insert_account(&account("a", AccountKind::ApiKey))
         .unwrap();
     let revision = || store.account("a").unwrap().unwrap().revision;
-    assert_eq!(
-        (revision(), store.account_revision("a").unwrap()),
-        (1, Some(1))
-    );
+    assert_eq!(revision(), 1);
     rename(&store, "a", 1, "Renamed", "admin").unwrap();
     assert_eq!(revision(), 2, "a label update");
     store.set_enabled("a", false, "test").unwrap();
@@ -4037,7 +4034,7 @@ fn every_write_that_changes_a_dispatch_input_moves_the_account_revision() {
         .set_state("a", AccountState::FundingRequired, StateCause::Operator)
         .unwrap();
     assert_eq!(revision(), 5, "a state change");
-    assert_eq!(store.account_revision("nobody").unwrap(), None);
+    assert_eq!(store.account("nobody").unwrap(), None);
 }
 
 #[test]
@@ -4763,7 +4760,7 @@ fn an_account_update_is_fenced_on_the_revision_it_was_built_from() {
     store
         .create_account(&row, Some(&Secret::new("k1")), 1, "admin")
         .unwrap();
-    let built_from = store.account_revision("vendor").unwrap().unwrap();
+    let built_from = store.account("vendor").unwrap().unwrap().revision;
     rename(&store, "vendor", built_from, "Renamed", "admin").unwrap();
     assert_eq!(
         store.account("vendor").unwrap().unwrap().label.as_str(),
@@ -5070,8 +5067,9 @@ fn ids(list: &[&str]) -> Vec<String> {
 /// One subject's guardrails with their positions, in the order the subject runs them.
 fn attached(store: &Store, subject: &AttachmentSubject) -> Vec<(String, u32)> {
     store
-        .guardrail_attachments()
+        .guardrail_index()
         .unwrap()
+        .guardrail_attachments
         .into_iter()
         .filter(|attachment| &attachment.subject == subject)
         .map(|attachment| (attachment.guardrail_id, attachment.position))
@@ -5154,7 +5152,7 @@ fn a_guardrail_round_trips_with_its_conditions_mode_and_preset_stamp() {
         "the committed row carries what was written with the store's own stamps"
     );
     assert_eq!(store.guardrail("g1").unwrap(), Some(written.clone()));
-    assert_eq!(store.guardrails().unwrap(), vec![written]);
+    assert_eq!(store.guardrail_index().unwrap().guardrails, vec![written]);
     assert_eq!(store.guardrail("ghost").unwrap(), None);
 }
 
@@ -5275,11 +5273,10 @@ fn deleting_a_guardrail_removes_its_attachments_and_deleting_a_pool_or_a_key_rem
             )
             .unwrap();
     }
-    assert_eq!(store.guardrail_attachments().unwrap().len(), 8);
+    let attachments = || store.guardrail_index().unwrap().guardrail_attachments;
+    assert_eq!(attachments().len(), 8);
     store.delete_guardrail("g1", "test").unwrap();
-    let left: Vec<String> = store
-        .guardrail_attachments()
-        .unwrap()
+    let left: Vec<String> = attachments()
         .into_iter()
         .map(|attachment| attachment.guardrail_id)
         .collect();
@@ -5299,7 +5296,7 @@ fn deleting_a_guardrail_removes_its_attachments_and_deleting_a_pool_or_a_key_rem
         .unwrap();
     store.delete_pool("main", "test").unwrap();
     assert_eq!(
-        store.guardrail_attachments().unwrap(),
+        attachments(),
         vec![
             GuardrailAttachment {
                 guardrail_id: "g2".into(),
@@ -5686,10 +5683,11 @@ fn the_bound_is_checked_inside_the_write_on_a_key_a_pool_and_a_pool_move() {
         .chain(["g65".to_string()])
         .collect();
     let state = |store: &Store| {
+        let index = store.guardrail_index().unwrap();
         (
-            store.guardrail_attachments().unwrap(),
+            index.guardrail_attachments,
             store.api_key("k2").unwrap().unwrap().pool_id,
-            store.guardrails().unwrap(),
+            index.guardrails,
         )
     };
 
@@ -5780,10 +5778,8 @@ fn a_pool_side_write_that_takes_a_keys_own_list_past_the_bound_is_refused_for_th
         .update_api_key_with_guardrails(&k1, k1.updated_at, Some(&sixty_five[..63]), "test")
         .unwrap();
     let state = |store: &Store| {
-        (
-            store.guardrail_attachments().unwrap(),
-            store.guardrails().unwrap(),
-        )
+        let index = store.guardrail_index().unwrap();
+        (index.guardrail_attachments, index.guardrails)
     };
     let before = state(&store);
 
@@ -5846,7 +5842,7 @@ fn the_load_answers_the_guardrails_by_id_and_the_attachments_in_position_order()
             .collect::<Vec<_>>(),
         ["g1", "g2"]
     );
-    assert_eq!(load.guardrails, store.guardrails().unwrap());
+    assert_eq!(load.guardrails, store.guardrail_index().unwrap().guardrails);
     let attachment =
         |guardrail_id: &str, subject: AttachmentSubject, position: u32| GuardrailAttachment {
             guardrail_id: guardrail_id.into(),

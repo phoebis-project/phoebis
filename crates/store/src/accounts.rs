@@ -531,22 +531,6 @@ impl Store {
         Ok(())
     }
 
-    /// The account's current revision, for a holder that wants to know whether the row moved without
-    /// paying for the whole row and its identity.
-    pub fn account_revision(&self, id: &str) -> Result<Option<u64>, StoreError> {
-        #[cfg(any(test, feature = "debug-hooks"))]
-        self.count_credential_read();
-        let conn = self.conn.lock().expect(LOCK_POISONED);
-        conn.query_row(
-            "SELECT revision FROM accounts WHERE id = ?1",
-            params![id],
-            |row| row.get::<_, i64>(0),
-        )
-        .optional()
-        .map(|revision| revision.map(|r| r as u64))
-        .map_err(StoreError::from)
-    }
-
     /// The raw document and what it says about the subscription, in one write; bumps no `revision`, since it
     /// changes nothing a selection or a credential fence reads.
     pub fn set_profile(
@@ -1027,18 +1011,5 @@ pub(crate) fn set_organization_on(
          WHERE id = ?1 AND incarnation = ?2 AND identity_json IS NOT NULL",
     )?
     .execute(params![id, incarnation as i64, organization, now])?;
-    Ok(())
-}
-
-/// The revision bump for a write that changes a dispatch input without touching the account row itself.
-pub(crate) fn bump_revision(
-    conn: &rusqlite::Connection,
-    now: i64,
-    id: &str,
-) -> Result<(), StoreError> {
-    conn.execute(
-        "UPDATE accounts SET revision = revision + 1, updated_at = ?2 WHERE id = ?1",
-        params![id, now],
-    )?;
     Ok(())
 }

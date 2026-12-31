@@ -977,11 +977,15 @@ impl Store {
 
     /// The rotation moves the account's revision too: the secret is one half of what a dispatch pairs with
     /// an endpoint, so a holder that captured the row before the rotation has to see that it moved.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn set_api_key_secret(&self, account_id: &str, secret: &Secret) -> Result<(), StoreError> {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         store_api_key_secret(&tx, &self.key, account_id, secret)?;
-        crate::accounts::bump_revision(&tx, self.now_ms(), account_id)?;
+        tx.execute(
+            "UPDATE accounts SET revision = revision + 1, updated_at = ?2 WHERE id = ?1",
+            params![account_id, self.now_ms()],
+        )?;
         tx.commit()?;
         Ok(())
     }

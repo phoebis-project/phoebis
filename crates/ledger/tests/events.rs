@@ -197,7 +197,7 @@ async fn registry_changes_and_resolved_refreshes_are_mirrored_and_a_reauth_mark_
     rename(
         &h,
         "a",
-        h.store.account_revision("a").unwrap().unwrap(),
+        h.store.account("a").unwrap().unwrap().revision,
         "renamed",
         "admin:abc",
     )

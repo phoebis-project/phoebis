@@ -1067,7 +1067,7 @@ async fn a_pool_delete_and_a_key_delete_remove_their_attachments() {
     let g1 = show(app, &cookie, "/admin/guardrails/g1").await;
     assert_eq!(placed(&g1["pools"]), at(&[("main", 0)]));
     assert_eq!(placed(&g1["keys"]), at(&[("desktop", 0)]));
-    let held = parts.store.guardrail_attachments().unwrap();
+    let held = parts.store.guardrail_index().unwrap().guardrail_attachments;
     assert!(
         held.iter()
             .all(|a| !matches!(a.subject.id(), "laptop" | "spare")),
