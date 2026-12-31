@@ -3,20 +3,22 @@
 # state directories, and one runcli serve every capture and a change to any of them cannot land in one script and not
 # the others.
 # scripts/capture-through-router.sh shares the state root with the client's working directory, the model of its client
-# runs, the four compared runs, the namespace and the refusal of an output below that root alone: it keeps its own other
-# checks and state.
+# runs, the four compared runs, the dummy credentials with the refusal of a real one, the namespace, the refusal of an
+# output below that root, and the start and the stop of its receiver alone: it keeps its own other checks and state.
 #
 # Sourced, never run on its own: it reads the sourcing script's own arguments and re-executes that script
 # inside the namespace. A script that sets PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 for the source gets CAPTURE_MODEL,
-# CAPTURE_PROMPT, CLIENT_CWD, STATE, compared_runs, enter_capture_namespace and refuse_output_under_state_root alone,
-# the file returning before its checks and the rest of its state.
+# CAPTURE_PROMPT, CLIENT_CWD, DUMMY_API_KEY, DUMMY_OAUTH_TOKEN, RECEIVER_PID, STATE, compared_runs,
+# enter_capture_namespace, refuse_output_under_state_root, refuse_real_credentials, start_receiver and stop_receiver
+# alone, the file returning before its checks and the rest of its state. Such a script sets CAPTURE_DIR and SCRIPT_NAME
+# itself, which start_receiver and stop_receiver read.
 #
 # What a sourcing script may read from here, since a shell file declares no interface of its own: BINARY,
 # CAPTURE_DIR, CAPTURE_MODEL, CLEAN_DURATION, CLIENT_CWD, CLIENT_ENV, CONNECT_PORT, CONTROL_RECEIVER_PID,
 # CONTROL_RECEIVER_PORT, DUMMY_API_KEY, DUMMY_OAUTH_TOKEN, HTTP_PORT, OUT, RECEIVER_PID, ROOT, RUN_COUNT, RUN_FAILURES,
 # SCRIPT_NAME, SELF, SHORT_DURATION, STATE, and the functions client_env, compared_runs, enter_capture_namespace,
-# refuse_output_under_state_root, runcli, start_control_receiver, start_receiver, stop_control_receiver, and
-# stop_receiver.
+# refuse_output_under_state_root, refuse_real_credentials, runcli, start_control_receiver, start_receiver,
+# stop_control_receiver, and stop_receiver.
 
 # shellcheck shell=bash
 # The sourcing scripts read the values defined here, as the header lists, so a lint of this file alone flags them.
@@ -26,6 +28,9 @@
 # the paths of those directories and the committed fixtures were captured under /tmp/cc-capture.
 STATE=/tmp/cc-capture
 CLIENT_CWD="$STATE/cwd"
+
+DUMMY_API_KEY="sk-ant-api03-capture-dummy"
+DUMMY_OAUTH_TOKEN="sk-ant-oat01-DUMMYOAUTH"
 
 # CAPTURE_MODEL is the model of each client run that runcli here or in capture-through-router.sh starts, and
 # CAPTURE_PROMPT the prompt of the four compared runs of capture-baseline.sh and capture-through-router.sh, so the two
@@ -137,6 +142,53 @@ refuse_output_under_state_root() { # $1 the script's name for its messages, $2 t
   fi
 }
 
+# A stray real credential in the environment would otherwise be sent, in full, to a receiver that writes every
+# header it is handed to disk: reject the run instead of trusting a caller to have unset it.
+refuse_real_credentials() { # $1=the script's name, for the message
+  if [[ -n "${ANTHROPIC_API_KEY:-}" && "${ANTHROPIC_API_KEY}" != "$DUMMY_API_KEY" ]]; then
+    echo "$1: refusing to run with a real ANTHROPIC_API_KEY set" >&2
+    exit 1
+  fi
+  if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" && "${CLAUDE_CODE_OAUTH_TOKEN}" != "$DUMMY_OAUTH_TOKEN" ]]; then
+    echo "$1: refusing to run with a real CLAUDE_CODE_OAUTH_TOKEN set" >&2
+    exit 1
+  fi
+}
+
+RECEIVER_PID=
+
+start_receiver() { # $1=script $2=port $3=output $4=seconds, then any further arguments the receiver takes
+  local status=0
+  # -I also leaves the script's own directory off sys.path, so a receiver that imports hello_lib puts it there itself.
+  python3 -I "$CAPTURE_DIR/$1" "${@:2}" &
+  RECEIVER_PID=$!
+  sleep 1
+  # The inference receiver serves the whole variant or run, so one gone after the one-second wait failed to start, as
+  # on a port another loopback socket holds. The posts of the client or of the router would then find no listener, and
+  # the capture would go on with no inference recording.
+  if ! kill -0 "$RECEIVER_PID" 2>/dev/null; then
+    wait "$RECEIVER_PID" || status=$?
+    RECEIVER_PID=
+    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
+    exit 1
+  fi
+}
+
+stop_receiver() {
+  [[ -n "$RECEIVER_PID" ]] || return 0
+  local status=0
+  # SIGTERM flushes the receiver's JSON, so a run stopped early keeps whatever it already captured.
+  kill "$RECEIVER_PID" 2>/dev/null || true
+  # The receiver exits 0 on SIGTERM, so any other status is a receiver that failed: one that bound nothing behind the
+  # start's read, or one that died in the run.
+  wait "$RECEIVER_PID" 2>/dev/null || status=$?
+  RECEIVER_PID=
+  if [[ "$status" -ne 0 ]]; then
+    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
+  fi
+  return "$status"
+}
+
 [[ "${PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY:-}" != "1" ]] || return 0
 
 set -euo pipefail
@@ -146,19 +198,7 @@ set -euo pipefail
 SELF=$(realpath "${BASH_SOURCE[1]}")
 SCRIPT_NAME=$(basename "$SELF")
 
-DUMMY_API_KEY="sk-ant-api03-capture-dummy"
-DUMMY_OAUTH_TOKEN="sk-ant-oat01-DUMMYOAUTH"
-
-# A stray real credential in the environment would otherwise be sent, in full, to a receiver that writes every
-# header it is handed to disk: reject the run instead of trusting a caller to have unset it.
-if [[ -n "${ANTHROPIC_API_KEY:-}" && "${ANTHROPIC_API_KEY}" != "$DUMMY_API_KEY" ]]; then
-  echo "$SCRIPT_NAME: refusing to run with a real ANTHROPIC_API_KEY set" >&2
-  exit 1
-fi
-if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" && "${CLAUDE_CODE_OAUTH_TOKEN}" != "$DUMMY_OAUTH_TOKEN" ]]; then
-  echo "$SCRIPT_NAME: refusing to run with a real CLAUDE_CODE_OAUTH_TOKEN set" >&2
-  exit 1
-fi
+refuse_real_credentials "$SCRIPT_NAME"
 
 if [[ $# -ne 2 ]]; then
   echo "usage: $0 <path-to-claude-binary> <output-dir>" >&2
@@ -189,40 +229,7 @@ CLEAN_DURATION=400
 SHORT_DURATION=120
 mkdir -p "$OUT" "$CLIENT_CWD"
 
-RECEIVER_PID=
 CONTROL_RECEIVER_PID=
-
-start_receiver() { # $1=script $2=port $3=output $4=seconds, then any further arguments the receiver takes
-  local status=0
-  # -I also leaves the script's own directory off sys.path, so a receiver that imports hello_lib puts it there itself.
-  python3 -I "$CAPTURE_DIR/$1" "${@:2}" &
-  RECEIVER_PID=$!
-  sleep 1
-  # The inference receiver serves the whole variant or run, so one gone after the one-second wait failed to start, as
-  # on a port another loopback socket holds. The client's posts would then find no listener, and the capture would go
-  # on with no inference recording.
-  if ! kill -0 "$RECEIVER_PID" 2>/dev/null; then
-    wait "$RECEIVER_PID" || status=$?
-    RECEIVER_PID=
-    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
-    exit 1
-  fi
-}
-
-stop_receiver() {
-  [[ -n "$RECEIVER_PID" ]] || return 0
-  local status=0
-  # SIGTERM flushes the receiver's JSON, so a run stopped early keeps whatever it already captured.
-  kill "$RECEIVER_PID" 2>/dev/null || true
-  # The receiver exits 0 on SIGTERM, so any other status is a receiver that failed: one that bound nothing behind the
-  # start's read, or one that died in the run.
-  wait "$RECEIVER_PID" 2>/dev/null || status=$?
-  RECEIVER_PID=
-  if [[ "$status" -ne 0 ]]; then
-    echo "$SCRIPT_NAME: inference receiver exited $status" >&2
-  fi
-  return "$status"
-}
 
 # The control capture starts this receiver per phase, and the feature capture once per client run, while the inference
 # receiver of start_receiver serves the whole variant or run, so each keeps a pid of its own. The receiver writes its

@@ -68,20 +68,15 @@ set -euo pipefail
 # output. The mask stands ahead of the re-exec and of the receiver's start, since both inherit it.
 umask 077
 
-DUMMY_API_KEY="sk-ant-api03-capture-dummy"
-DUMMY_OAUTH_TOKEN="sk-ant-oat01-DUMMYOAUTH"
+SELF=$(realpath "${BASH_SOURCE[0]}")
+SCRIPT_NAME=$(basename "$SELF")
+CAPTURE_DIR="$(cd "$(dirname "$SELF")/capture" && pwd)"
 
-# A stray real Anthropic credential in the environment would otherwise be sent, in full, to a receiver that
-# writes every header it is handed to disk (tls_raw.py's redaction covers the router's own forwarded requests,
-# not this ambient check): reject the run instead of trusting a caller to have unset it.
-if [[ -n "${ANTHROPIC_API_KEY:-}" && "${ANTHROPIC_API_KEY}" != "$DUMMY_API_KEY" ]]; then
-  echo "capture-through-router.sh: refusing to run with a real ANTHROPIC_API_KEY set" >&2
-  exit 1
-fi
-if [[ -n "${CLAUDE_CODE_OAUTH_TOKEN:-}" && "${CLAUDE_CODE_OAUTH_TOKEN}" != "$DUMMY_OAUTH_TOKEN" ]]; then
-  echo "capture-through-router.sh: refusing to run with a real CLAUDE_CODE_OAUTH_TOKEN set" >&2
-  exit 1
-fi
+# The state root with the client's working directory, the model of the client runs, the four compared runs, the dummy
+# credentials with the refusal of a real one, the namespace, the output's refusal, and the start and the stop of the
+# receiver alone: the rest of lib.sh serves the native captures, and this script keeps its own.
+PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 source "$CAPTURE_DIR/lib.sh"
+refuse_real_credentials "$SCRIPT_NAME"
 
 if [[ -z "${PHOEBIS_CAPTURE_OAUTH_KEY:-}" || -z "${PHOEBIS_CAPTURE_API_KEY:-}" ]]; then
   echo "capture-through-router.sh: PHOEBIS_CAPTURE_OAUTH_KEY and PHOEBIS_CAPTURE_API_KEY must both be set" >&2
@@ -97,8 +92,6 @@ if [[ $# -ne 3 ]]; then
   exit 1
 fi
 
-SELF=$(realpath "${BASH_SOURCE[0]}")
-CAPTURE_DIR="$(cd "$(dirname "$SELF")/capture" && pwd)"
 ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 BINARY=$(realpath "$1")
 OUT=$(realpath -m "$2")
@@ -120,10 +113,6 @@ if [[ ! -x "$PHOEBIS_BIN" ]]; then
   exit 1
 fi
 
-# The state root with the client's working directory, the model of the client runs, the four compared runs, the
-# namespace and the output's refusal alone: the rest of lib.sh serves the native captures, and this script keeps its
-# own.
-PHOEBIS_CAPTURE_LIB_FUNCTIONS_ONLY=1 source "$CAPTURE_DIR/lib.sh"
 refuse_output_under_state_root capture-through-router.sh "$OUT"
 enter_capture_namespace capture-through-router.sh "$SELF" "$@"
 
@@ -131,39 +120,7 @@ TLS_PORT=48444
 ROUTER_BASE="http://127.0.0.1:48317"
 CLEAN_DURATION=400
 
-RECEIVER_PID=
 ROUTER_PID=
-
-start_receiver() {
-  local status=0
-  python3 -I "$CAPTURE_DIR/tls_raw.py" "$TLS_PORT" "$OUT" "$CLEAN_DURATION" "$OUT/ca/leaf.pem" "$OUT/ca/leaf.key" &
-  RECEIVER_PID=$!
-  sleep 1
-  # The receiver serves the client runs that follow its start, so one gone after the one-second wait failed to start,
-  # as on a port another loopback socket holds. The router's requests would then find no listener, and the capture
-  # would go on with no recording.
-  if ! kill -0 "$RECEIVER_PID" 2>/dev/null; then
-    wait "$RECEIVER_PID" || status=$?
-    RECEIVER_PID=
-    echo "capture-through-router.sh: inference receiver exited $status" >&2
-    exit 1
-  fi
-}
-
-stop_receiver() {
-  [[ -n "$RECEIVER_PID" ]] || return 0
-  local status=0
-  # SIGTERM flushes the receiver's JSON, so a run stopped early keeps whatever it already captured.
-  kill "$RECEIVER_PID" 2>/dev/null || true
-  # The receiver exits 0 on SIGTERM, so any other status is a receiver that failed: one that bound nothing behind the
-  # start's read, or one that died in the run.
-  wait "$RECEIVER_PID" 2>/dev/null || status=$?
-  RECEIVER_PID=
-  if [[ "$status" -ne 0 ]]; then
-    echo "capture-through-router.sh: inference receiver exited $status" >&2
-  fi
-  return "$status"
-}
 
 stop_router() {
   [[ -n "$ROUTER_PID" ]] || return 0
@@ -270,7 +227,7 @@ runcli() { # $1=label $2=config dir name $3=prompt; remaining args are VAR=value
   return 0
 }
 
-start_receiver
+start_receiver tls_raw.py "$TLS_PORT" "$OUT" "$CLEAN_DURATION" "$OUT/ca/leaf.pem" "$OUT/ca/leaf.key"
 compared_runs "$ROUTER_BASE" "$PHOEBIS_CAPTURE_OAUTH_KEY" "$PHOEBIS_CAPTURE_API_KEY"
 stop_receiver
 
