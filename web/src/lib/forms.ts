@@ -39,10 +39,13 @@ export function modelRulesRefusal(rules: ModelRule[]): string | null {
 
 export type WholeEngineKey = { [K in keyof PoolEngineFields]-?: PoolEngineFields[K] extends number ? K : never }[keyof PoolEngineFields];
 
+/** The largest value of a field that the pool routes read as a `u32`. */
+const U32_MAX = 4_294_967_295;
+
 /** The pool routes' inclusive bound on each whole-number engine field. The cap and the two ceilings are fractions. */
 export const ENGINE_BOUNDS: Record<Exclude<WholeEngineKey, 'fiveHourCeiling' | 'shedCap' | 'weeklyCeiling'>, { max: number; min: number }> = {
   burnAverageSeconds: { max: 7_200, min: 600 },
-  inFlightCap: { max: 4_294_967_295, min: 1 },
+  inFlightCap: { max: U32_MAX, min: 1 },
   overageMoveGraceMinutes: { max: 300, min: 0 },
   retryInPlaceSeconds: { max: 300, min: 0 },
   returnToPlanDwellSeconds: { max: 86_400, min: 0 },
@@ -198,7 +201,7 @@ export function poolRefusals(input: PoolInput, accountIds: ReadonlySet<string> |
     const id = m.accountId;
     const refuseMember = (column: MemberColumn, text: string | null) => refuse('members', memberField(column, id), text, { accountId: id, column });
     if (accountIds !== null) refuseMember('member', accountIds.has(id) ? null : `${id} is not an account the console lists.`);
-    refuseMember('priority', whole(m.priority, 0, Number.MAX_SAFE_INTEGER) ? null : 'Priority is a whole number of 0 or more.');
+    refuseMember('priority', whole(m.priority, 0, U32_MAX) ? null : boundText('Priority', { max: U32_MAX, min: 0 }));
     refuseMember('budget_daily', budgetRefusal(m.budgetDailyUsd));
     refuseMember('budget_monthly', budgetRefusal(m.budgetMonthlyUsd));
   }

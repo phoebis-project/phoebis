@@ -440,7 +440,7 @@ test('an emptied Priority holds the save under its sentence', async () => {
   const container = await mountPage();
   await openDialog(container, pool);
   type(container.querySelector('dialog[open] .members-table input[aria-label^="Priority for "]:not([disabled])'), '');
-  assert.equal(statusOf(container), 'Save is held: Priority is a whole number of 0 or more.');
+  assert.equal(statusOf(container), 'Save is held: Priority is a whole number from 0 to 4,294,967,295.');
 });
 
 test('text the browser cannot parse in Max idle holds the save under its sentence, where a number it parses saves', async () => {

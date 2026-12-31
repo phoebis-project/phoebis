@@ -326,7 +326,7 @@ test('a pool refusal names the group its control sits in', () => {
   const cases = [
     [{ name: '' }, refused('Name', 'identity', 'the pool needs a name.')],
     [{ members: [...input.members, { accountId: 'ghost', budgetDailyUsd: null, budgetMonthlyUsd: null, priority: 0 }] }, [{ field: 'member:ghost', group: 'members', member: { accountId: 'ghost', column: 'member' }, text: 'ghost is not an account the console lists.' }]],
-    [{ members: [{ accountId: first.accountId, budgetDailyUsd: null, budgetMonthlyUsd: null, priority: 1.5 }] }, [{ field: 'priority:business', group: 'members', member: { accountId: 'business', column: 'priority' }, text: 'Priority is a whole number of 0 or more.' }]],
+    [{ members: [{ accountId: first.accountId, budgetDailyUsd: null, budgetMonthlyUsd: null, priority: 1.5 }] }, [{ field: 'priority:business', group: 'members', member: { accountId: 'business', column: 'priority' }, text: 'Priority is a whole number from 0 to 4,294,967,295.' }]],
     [{ members: [{ ...first, budgetDailyUsd: 0 }] }, [{ field: 'budget_daily:business', group: 'members', member: { accountId: 'business', column: 'budget_daily' }, text: 'A budget is a dollar amount above 0. Leave it empty for no budget.' }]],
     [{ members: [{ ...first, budgetMonthlyUsd: -1 }] }, [{ field: 'budget_monthly:business', group: 'members', member: { accountId: 'business', column: 'budget_monthly' }, text: 'A budget is a dollar amount above 0. Leave it empty for no budget.' }]],
     [{ modelRules: rules('a***') }, refused('Model rules', 'models', 'model_rules[0]: pattern holds three stars in a row')],
