@@ -246,15 +246,10 @@ impl FeatureLeaves {
     pub(crate) fn renew_due(&mut self) -> Result<(), FeatureCaError> {
         let now = (self.clock)();
         let ahead = saturating_ms(LEAF_RENEW_AHEAD);
-        let due: Vec<usize> = self
-            .current
-            .iter()
-            .enumerate()
-            .filter(|(_, leaf)| leaf.not_after - ahead <= now)
-            .map(|(at, _)| at)
-            .collect();
-        for &at in &due {
-            self.current[at] = self.ca.issue(FEATURE_HOSTS[at], now)?;
+        for (host, leaf) in FEATURE_HOSTS.iter().zip(&mut self.current) {
+            if leaf.not_after - ahead <= now {
+                *leaf = self.ca.issue(host, now)?;
+            }
         }
         Ok(())
     }
