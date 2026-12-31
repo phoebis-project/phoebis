@@ -2280,7 +2280,8 @@ export interface BurnFigures {
   /** The pin's typed burn per hour in `burnUnit`, priced when read, on plan quota the share of the account's own window
    *  `burnWindow` names. It reads 0 for a pin never renewed with usage, and null on a row with no pin at all, for a pin
    *  whose account left the registry, on a subscription account whose tier is unknown, or on a model it has no weight
-   *  for, or a tier it has no capacity for on that window. */
+   *  for, or a tier it has no capacity for on that window. A billed pin reads null where the price list in force lacks
+   *  its model or the model of the client's own classifier calls on it. */
   burn: number | null;
   /** The Pro-week burn per hour, the share of the Pro 7-day window a Pro account would spend on it, null where
    *  `burnUnit` is not `window_share` or the model has no weight. */
