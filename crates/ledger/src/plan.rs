@@ -700,7 +700,7 @@ impl SubscriptionCosts {
         at: i64,
     ) -> Option<f64> {
         self.share_on(
-            &self.row_facts(entrypoint, tier, canonical_model, usage, at),
+            &self.row_facts(entrypoint, tier, canonical_model, counts_of(usage), at),
             window,
         )
     }
@@ -714,7 +714,7 @@ impl SubscriptionCosts {
         usage: PinUsage,
         band_at: i64,
     ) -> WindowShares {
-        let facts = self.row_facts(entrypoint, tier, canonical_model, usage, band_at);
+        let facts = self.row_facts(entrypoint, tier, canonical_model, counts_of(usage), band_at);
         plan_windows(canonical_model)
             .map(|window| (window, self.share_on(&facts, window)))
             .collect()
@@ -765,7 +765,7 @@ impl SubscriptionCosts {
         entrypoint: Option<&str>,
         tier: &str,
         canonical_model: &'a str,
-        usage: PinUsage,
+        counts: [f64; 5],
         band_at: i64,
     ) -> RowFacts<'a> {
         RowFacts {
@@ -775,12 +775,13 @@ impl SubscriptionCosts {
                 .then(|| self.band_factors(entrypoint)),
             canonical_model,
             capacity: self.capacity_of(entrypoint, tier),
-            counts: counts_of(usage),
+            counts,
             multipliers: self.multipliers(canonical_model),
         }
     }
 
-    /// The one share step `share_at` and `shares` both take, so a row's map and a single window divide in one order.
+    /// The one share step that `share_at`, `share_rate_at` and `shares` take, so a row's map, a single window and a
+    /// pin's rate divide in one order.
     fn share_on(&self, facts: &RowFacts<'_>, window: &str) -> Option<f64> {
         let (priced, divisor) = self.priced_window(window)?;
         let weight = self.weight(facts.canonical_model, window)?;
@@ -802,20 +803,17 @@ impl SubscriptionCosts {
         burn: &PinBurn,
         at: i64,
     ) -> Option<f64> {
-        let (priced, divisor) = self.priced_window(window)?;
-        let weight = self.weight(canonical_model, window)?;
-        let capacity = self.capacity_of(entrypoint, tier)?.on(priced)?;
-        let units = self.multipliers(canonical_model).units(
-            weight,
-            [
-                burn.input,
-                burn.cache_read,
-                burn.write_5m,
-                burn.write_1h,
-                burn.output,
-            ],
-        );
-        Some(units / capacity / self.factor_at(priced, entrypoint, at) / divisor)
+        let rates = [
+            burn.input,
+            burn.cache_read,
+            burn.write_5m,
+            burn.write_1h,
+            burn.output,
+        ];
+        self.share_on(
+            &self.row_facts(entrypoint, tier, canonical_model, rates, at),
+            window,
+        )
     }
 
     /// The weight the band puts on a charge landing on `window` at `at`: the reciprocal of the priced window's
