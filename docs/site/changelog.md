@@ -78,6 +78,11 @@ the first release, 0.1.0.
   answer of a compaction clears the id that its account holds, so the next turn's line on that account carries no
   `cc_prev_req`. The releases up to 0.5.6 name the last answer that the client got the head of, whatever its class and
   its status.
+- A keepalive probe that the upstream answers with a `5xx`, or with a `200` that names no cache read and no cache write,
+  refreshes no pin. `warm_until` of `GET /admin/sessions` and of the companion's reads
+  ([The companion routes](relay.md#the-companion-routes)) stays at the last real refresh plus the cache TTL, so a
+  shedding round ([Moves](routing.md#moves)) reads the pin as cold from the expiry of its cache entry on. In the
+  releases up to 0.5.6 such a probe extends `warm_until`, and the round reads the pin as warm past that expiry.
 
 ## 0.5.6
 

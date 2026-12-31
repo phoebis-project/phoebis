@@ -283,6 +283,11 @@ impl Renewal {
             return;
         }
         let keepalive = self.kind == Kind::Probe;
+        // A probe's renewal counts as a refresh of the lane the probe was sent on, and an answer that names no cache
+        // read and no cache write refreshed nothing.
+        if keepalive && prefix_tokens(usage) == 0 {
+            return;
+        }
         // A probe replays another request's class and its answer the turn's stop reason, so it ends no turn and no
         // agent, and its replay of a compaction call marks nothing.
         let turn_end = match self.class {
@@ -369,10 +374,7 @@ impl AffinityFacts {
             );
             usage_sent = true;
         }
-        let cached = |field: fn(&Usage) -> Option<u64>| usage.and_then(field).unwrap_or(0);
-        let prefix_tokens = cached(|u| u.cache_read_tokens)
-            + cached(|u| u.cache_write_5m_tokens)
-            + cached(|u| u.cache_write_1h_tokens);
+        let prefix_tokens = prefix_tokens(usage);
         self.report.cache_touched = prefix_tokens > 0;
         self.report.prefix_tokens = prefix_tokens;
         self.report.now = now;
@@ -407,6 +409,14 @@ impl AffinityFacts {
         }
         usage_sent
     }
+}
+
+/// The tokens that the answer read from the cache or wrote to it, 0 where it touched none.
+fn prefix_tokens(usage: Option<&Usage>) -> u64 {
+    let cached = |field: fn(&Usage) -> Option<u64>| usage.and_then(field).unwrap_or(0);
+    cached(|u| u.cache_read_tokens)
+        + cached(|u| u.cache_write_5m_tokens)
+        + cached(|u| u.cache_write_1h_tokens)
 }
 
 fn pin_usage(usage: &Usage) -> PinUsage {

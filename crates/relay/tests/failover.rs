@@ -3561,6 +3561,68 @@ async fn the_renewal_report_carries_the_usage_the_origin_and_the_ttl_and_a_probe
 }
 
 #[tokio::test]
+async fn a_probe_that_touches_no_cache_leaves_the_pins_last_refresh() {
+    let answer = |status: u16, body: &str| Respond::Json {
+        status,
+        headers: vec![],
+        body: body.as_bytes().to_vec(),
+    };
+    for (status, body) in [
+        (
+            529,
+            r#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#,
+        ),
+        (
+            200,
+            r#"{"id":"msg_2","type":"message","content":[],"usage":{"input_tokens":150,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":1}}"#,
+        ),
+    ] {
+        let up = FakeUpstream::start(vec![]).await;
+        up.push_credential_rule(
+            KEYED_A,
+            "/v1/messages",
+            answer(
+                200,
+                r#"{"id":"msg_1","type":"message","content":[],"usage":{"input_tokens":100,"cache_read_input_tokens":50,"output_tokens":20}}"#,
+            ),
+        );
+        up.push_credential_rule(KEYED_A, "/v1/messages", answer(status, body));
+        let h = harness(&up, &[api_key("a", KEYED_A, 0)], PoolSpec::default()).await;
+        let resp = h
+            .app
+            .clone()
+            .oneshot(request_for(KEY, "claude-sonnet-4-5", "s1"))
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), 200);
+        resp.into_body().collect().await.unwrap();
+        h.clock
+            .store(NOW + 60_000, std::sync::atomic::Ordering::SeqCst);
+        let resp = h
+            .relay
+            .probe(probe_of(&h), request_for(KEY, "claude-sonnet-4-5", "s1"))
+            .await;
+        assert_eq!(resp.status(), status, "the upstream answered the probe");
+        resp.into_body().collect().await.unwrap();
+        // The read queues behind a renewal that the probe's answer sent, so a wrong one shows here without a wait.
+        let refreshes: Vec<i64> = h
+            .router
+            .pins()
+            .await
+            .unwrap()
+            .iter()
+            .map(|p| p.last_refresh_at)
+            .collect();
+        assert_eq!(
+            refreshes,
+            [NOW],
+            "a probe answered {status} that touched no cache leaves the refresh of the turn"
+        );
+        up.shutdown().await;
+    }
+}
+
+#[tokio::test]
 async fn a_move_back_prices_the_thinking_each_account_produced_from_the_answers_the_relay_read() {
     let up = FakeUpstream::start(vec![]).await;
     // Ten hours past NOW in Unix seconds, so the spent rule moves the pin rather than waiting for the reset.
