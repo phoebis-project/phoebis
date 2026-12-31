@@ -332,10 +332,18 @@ test("the mock keeps a session row's placement count once its key is deleted, wh
   assert.deepEqual([before, await placements()], [1, 1], 'the one placement before the delete and after it');
 });
 
-test('the mock counts no placement for a session a companion registered ahead of its first request, as the route does', async () => {
+test('the mock answers no placement and no figure of a pin for a session a companion registered ahead of its first request, as the route does', async () => {
   // The story seeds this laptop session with no pin, so the count has no creation to add.
   const registered = (await api.listSessions()).find((s) => s.sessionId === '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43');
   assert.equal(registered?.placements ?? null, 0, 'a registered session with no pin reads no placement');
+  // Catches a row that keeps the figures of the captured pin it spreads: `unpinned_row` in crates/admin/src/sessions.rs
+  // answers null for each of these.
+  const { agentId, burn, burnEquivalent, burnUnit, burnWindow, cacheTtlMs, lastInputTokens, lastRefreshAt, runwayBounded } = registered;
+  assert.deepEqual(
+    { agentId, burn, burnEquivalent, burnUnit, burnWindow, cacheTtlMs, lastInputTokens, lastRefreshAt, runwayBounded },
+    { agentId: null, burn: null, burnEquivalent: null, burnUnit: null, burnWindow: null, cacheTtlMs: null, lastInputTokens: null, lastRefreshAt: null, runwayBounded: null },
+  );
+  assert.deepEqual([registered.lifecycle, registered.presenceAgeSeconds], ['registered', 31], "the companion's report");
 });
 
 test('the mock answers the keepalive overview over 7 days by default and over 30 under its range, and refuses any other word, as the route does', async () => {

@@ -709,15 +709,23 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
   return row;
 });
 
-// A companion registered this session before its first request reached the router, so it holds no pin, no placement
-// and no activity of its own. Its id is written out rather than drawn, which would shift every later roll in this file.
-SESSIONS.push({
+/**
+ * A row the router lists with no pin, off the ledger's rows or a companion's registration: no recipe, no line and no
+ * runway, the activity fold's last request its own. Its last use is that request, as the decoder reads a row the route
+ * answers with no pin.
+ */
+const pinlessRow = (fields: Pick<Session, 'accountId' | 'historical' | 'keyGeneration' | 'keyId' | 'lastRequestAt' | 'model' | 'sessionId'>): Session => ({
   ...SESSION_SAMPLE,
-  accountId: null,
   agentContexts: [],
   agentFacts: [],
+  agentId: null,
+  burn: null,
+  burnEquivalent: null,
+  burnUnit: null,
   burnUsd: null,
-  companion: 'reporting',
+  burnWindow: null,
+  cacheTtlMs: null,
+  companion: 'none',
   companionSince: null,
   effort: null,
   ended: null,
@@ -725,23 +733,30 @@ SESSIONS.push({
   fast: null,
   forkDepth: null,
   forkedFrom: null,
-  historical: false,
   keepalive: noRecipe(),
-  keyGeneration: Date.parse(keyById.get('laptop')!.createdAt),
-  keyId: 'laptop',
-  lastRequestAt: null,
-  lastUsedAt: null,
-  lifecycle: 'registered',
+  lastInputTokens: null,
+  lastRefreshAt: null,
+  lastUsedAt: fields.lastRequestAt,
+  lifecycle: null,
   ...NO_MARK,
-  model: null,
   ...NO_MOVE,
   pinned: false,
   pinnedAt: null,
   placements: 0,
-  presenceAgeSeconds: 31,
-  sessionId: '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43',
+  presenceAgeSeconds: null,
+  ...NO_RUNWAY,
   ...NO_STAMP,
   warm: null,
+  ...fields,
+});
+
+// A companion registered this session before its first request reached the router, so it holds no pin, no placement
+// and no activity of its own. Its id is written out rather than drawn, which would shift every later roll in this file.
+SESSIONS.push({
+  ...pinlessRow({ accountId: null, historical: false, keyGeneration: Date.parse(keyById.get('laptop')!.createdAt), keyId: 'laptop', lastRequestAt: null, model: null, sessionId: '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43' }),
+  companion: 'reporting',
+  lifecycle: 'registered',
+  presenceAgeSeconds: 31,
 });
 
 /** How long ago a probe still in flight went out. */
@@ -1115,51 +1130,13 @@ const writtenRow = (
 };
 
 /**
- * A row the router lists off the ledger's rows alone: no pin, no recipe and no line, the activity fold's last request
- * its own. Its last use is that request, as the decoder reads a row the route answers with no pin.
- */
-const ledgerOnlyRow = (fields: Pick<Session, 'accountId' | 'historical' | 'keyGeneration' | 'keyId' | 'lastRequestAt' | 'model' | 'sessionId'>): Session => ({
-  ...SESSION_SAMPLE,
-  agentContexts: [],
-  agentFacts: [],
-  agentId: null,
-  burn: null,
-  burnEquivalent: null,
-  burnUnit: null,
-  burnUsd: null,
-  burnWindow: null,
-  cacheTtlMs: null,
-  companion: 'none',
-  companionSince: null,
-  effort: null,
-  ended: null,
-  facts: NO_FACTS,
-  fast: null,
-  forkDepth: null,
-  forkedFrom: null,
-  keepalive: noRecipe(),
-  lastInputTokens: null,
-  lastRefreshAt: null,
-  lastUsedAt: fields.lastRequestAt,
-  lifecycle: null,
-  ...NO_MARK,
-  ...NO_MOVE,
-  pinned: false,
-  pinnedAt: null,
-  placements: 0,
-  presenceAgeSeconds: null,
-  ...NO_STAMP,
-  warm: null,
-  ...fields,
-});
-/**
  * A session's ledger-only row off `rows`, its account, its model and its last request those of its newest request that
  * is no probe under its key, generation and session, and none where `rows` hold no such request.
  */
 const ledgerRowOf = (rows: readonly RequestLog[], s: Pick<Session, 'keyGeneration' | 'keyId' | 'sessionId'>, historical: boolean): Session | null => {
   // The seed runs newest first, and the written rows keep its order.
   const newest = rows.find((r) => r.kind !== 'probe' && r.keyId === s.keyId && r.keyGeneration === s.keyGeneration && r.sessionId === s.sessionId);
-  return newest === undefined ? null : ledgerOnlyRow({ accountId: newest.accountId, historical, keyGeneration: s.keyGeneration, keyId: s.keyId, lastRequestAt: newest.at, model: newest.canonicalModel, sessionId: s.sessionId });
+  return newest === undefined ? null : pinlessRow({ accountId: newest.accountId, historical, keyGeneration: s.keyGeneration, keyId: s.keyId, lastRequestAt: newest.at, model: newest.canonicalModel, sessionId: s.sessionId });
 };
 
 /**
@@ -1307,7 +1284,7 @@ const blockedGeneration = Date.parse(keyById.get('desktop')!.createdAt);
 const blockedLast = REQUESTS.find((r) => r.kind !== 'probe' && r.keyId === 'desktop' && r.keyGeneration === blockedGeneration && r.sessionId === BLOCKED_SESSION_ID);
 function refusalOnlyRows(): Session[] {
   if (!blockedLast || !insideSessionExpiry(blockedLast.at, NOW)) return [];
-  const row = ledgerOnlyRow({ accountId: null, historical: false, keyGeneration: blockedGeneration, keyId: 'desktop', lastRequestAt: blockedLast.at, model: blockedLast.canonicalModel, sessionId: BLOCKED_SESSION_ID });
+  const row = pinlessRow({ accountId: null, historical: false, keyGeneration: blockedGeneration, keyId: 'desktop', lastRequestAt: blockedLast.at, model: blockedLast.canonicalModel, sessionId: BLOCKED_SESSION_ID });
   // The fold over its rows, every one refused, answers what the listing answers for it, its newest refusal's user agent
   // among it, so the builder's row is the one listed.
   return [{ ...row, ...foldSessionSpend(REQUESTS, row, NOW) }];
