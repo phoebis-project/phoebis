@@ -27,9 +27,9 @@ use crate::openapi::{
     RegistryUnavailable, RouterUnavailable, StorageFailure,
 };
 use crate::routes::{
-    answer_write, double_option, failure, feature_account_refusal, fence_token, parse_object, pool,
-    present, reload_or_refuse, router_unavailable, stale_edit, store_failure, AdminQuery,
-    CreatedId,
+    answer_write, bad_request, double_option, failure, feature_account_refusal, fence_token,
+    parse_object, pool, present, reload_or_refuse, router_unavailable, stale_edit, store_failure,
+    AdminQuery, CreatedId,
 };
 use crate::rules::{parse_rules, RuleInput};
 use crate::sessions::{agent_line, BurnPricing, SessionMark};
@@ -78,16 +78,10 @@ fn member_writes(members: &[MemberInput]) -> Result<Vec<MemberWrite>, Response> 
         .iter()
         .map(|m| {
             if m.budget_daily_usd.is_some_and(|b| b <= 0.0) {
-                return Err(failure(
-                    StatusCode::BAD_REQUEST,
-                    "budget_daily_usd is above 0",
-                ));
+                return Err(bad_request("budget_daily_usd is above 0"));
             }
             if m.budget_monthly_usd.is_some_and(|b| b <= 0.0) {
-                return Err(failure(
-                    StatusCode::BAD_REQUEST,
-                    "budget_monthly_usd is above 0",
-                ));
+                return Err(bad_request("budget_monthly_usd is above 0"));
             }
             Ok(MemberWrite {
                 account_id: m.account_id.clone(),
@@ -363,12 +357,8 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
         row.enabled = enabled;
     }
     if let Some(strategy) = &input.strategy {
-        row.strategy = Strategy::parse(strategy).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "strategy must be pace, priority, or round_robin",
-            )
-        })?;
+        row.strategy = Strategy::parse(strategy)
+            .ok_or_else(|| bad_request("strategy must be pace, priority, or round_robin"))?;
     }
     // The flag is the operator's answer and nothing else writes it: a pool orders by kind only while this is
     // on, so a strategy the operator tries out and takes back leaves the preference where they left it.
@@ -377,20 +367,13 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
     }
     if let Some(ttl) = input.affinity_ttl_seconds {
         if ttl != 0 && ttl < 60 {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "affinity_ttl_seconds is 0 or at least 60",
-            ));
+            return Err(bad_request("affinity_ttl_seconds is 0 or at least 60"));
         }
         row.affinity_ttl_seconds = ttl;
     }
     if let Some(policy) = &input.overage_policy {
-        row.overage_policy = OveragePolicy::parse(policy).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "overage_policy must be prefer_plan, allow, or never",
-            )
-        })?;
+        row.overage_policy = OveragePolicy::parse(policy)
+            .ok_or_else(|| bad_request("overage_policy must be prefer_plan, allow, or never"))?;
     }
     if let Some(ceiling) = input.five_hour_ceiling {
         row.five_hour_ceiling = within(
@@ -403,12 +386,8 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
         row.weekly_ceiling = within(ceiling, 0.5..=1.0, "weekly_ceiling is between 0.5 and 1.0")?;
     }
     if let Some(word) = &input.protect_fable_allowance {
-        row.protect_fable_allowance = ProtectFableAllowance::parse(word).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "protect_fable_allowance must be off, refuse, or steer",
-            )
-        })?;
+        row.protect_fable_allowance = ProtectFableAllowance::parse(word)
+            .ok_or_else(|| bad_request("protect_fable_allowance must be off, refuse, or steer"))?;
     }
     if let Some(list) = &input.model_rules {
         row.model_rules = parse_rules(list)?;
@@ -416,8 +395,8 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
     if let Some(keepalive) = &input.keepalive {
         let stored = KeepalivePolicy::from_json(&row.keepalive_json);
         let merged = overlay(&stored, keepalive, &[]);
-        let policy = KeepalivePolicy::parse(&merged)
-            .map_err(|error| failure(StatusCode::BAD_REQUEST, &error.to_string()))?;
+        let policy =
+            KeepalivePolicy::parse(&merged).map_err(|error| bad_request(&error.to_string()))?;
         // The stored text stays where it reads as the same policy, so a save naming the values a pool holds writes no
         // change row whatever spelling the text was stored in.
         if policy != stored {
@@ -447,8 +426,8 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
                 }
             }
         }
-        let policy = CacheTtlPolicy::parse(&merged)
-            .map_err(|error| failure(StatusCode::BAD_REQUEST, &error.to_string()))?;
+        let policy =
+            CacheTtlPolicy::parse(&merged).map_err(|error| bad_request(&error.to_string()))?;
         row.cache_ttl_json = serde_json::to_string(&policy).expect("a policy serializes");
     }
     if let Some(value) = input.cache_diagnostics {
@@ -498,12 +477,8 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
         row.shedding.migrate_when_spent = spent;
     }
     if let Some(mode) = &input.warm_sessions {
-        row.shedding.warm_sessions = WarmSessions::parse(mode).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "warm_sessions must be always, never, or when_needed",
-            )
-        })?;
+        row.shedding.warm_sessions = WarmSessions::parse(mode)
+            .ok_or_else(|| bad_request("warm_sessions must be always, never, or when_needed"))?;
     }
     if let Some(seconds) = input.retry_in_place_seconds {
         row.failover.retry_in_place_seconds =
@@ -541,12 +516,8 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
         )?;
     }
     if let Some(mode) = &input.return_to_plan {
-        row.failover.return_to_plan = ReturnToPlan::parse(mode).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "return_to_plan must be always, when_cold, or never",
-            )
-        })?;
+        row.failover.return_to_plan = ReturnToPlan::parse(mode)
+            .ok_or_else(|| bad_request("return_to_plan must be always, when_cold, or never"))?;
     }
     if let Some(seconds) = input.return_to_plan_dwell_seconds {
         row.failover.return_to_plan_dwell_seconds = within(
@@ -556,27 +527,17 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
         )?;
     }
     if let Some(mode) = &input.affinity_mode {
-        row.affinity.mode = AffinityMode::parse(mode).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "affinity_mode must be always or when_cached",
-            )
-        })?;
+        row.affinity.mode = AffinityMode::parse(mode)
+            .ok_or_else(|| bad_request("affinity_mode must be always or when_cached"))?;
     }
     if let Some(placement) = &input.subagent_placement {
         row.affinity.subagent_placement = SubagentPlacement::parse(placement).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "subagent_placement must be by_cohort, by_strategy, or with_main",
-            )
+            bad_request("subagent_placement must be by_cohort, by_strategy, or with_main")
         })?;
     }
     if let Some(placement) = &input.session_placement {
         row.affinity.session_placement = SessionPlacement::parse(placement).ok_or_else(|| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                "session_placement must be by_strategy or by_warm_prefix",
-            )
+            bad_request("session_placement must be by_strategy or by_warm_prefix")
         })?;
     }
     if let Some(tokens) = input.min_shared_prefix_tokens {
@@ -586,14 +547,14 @@ fn apply(state: &AdminState, row: &mut PoolRow, input: &PoolInput) -> Result<(),
     // enabled policy is refused exactly as enabling under a short affinity is.
     KeepalivePolicy::from_json(&row.keepalive_json)
         .validate(row.affinity_ttl_seconds)
-        .map_err(|error| failure(StatusCode::BAD_REQUEST, &error.to_string()))?;
+        .map_err(|error| bad_request(&error.to_string()))?;
     Ok(())
 }
 
 /// The switch's state, else the 400 with `refusal`. A null names neither state of the switch, so it is refused rather
 /// than read as one of them.
 fn switch(value: Option<bool>, refusal: &str) -> Result<bool, Response> {
-    value.ok_or_else(|| failure(StatusCode::BAD_REQUEST, refusal))
+    value.ok_or_else(|| bad_request(refusal))
 }
 
 /// List the pools.
@@ -648,16 +609,10 @@ pub(crate) async fn create(
     let input: PoolInput = parse_object(&body)?;
     // A new pool starts with no guardrail, so the create's transaction writes the pool and its members alone.
     if input.guardrails.is_some() {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "guardrails applies on edit",
-        ));
+        return Err(bad_request("guardrails applies on edit"));
     }
     let (Some(id), Some(_)) = (&input.id, &input.label) else {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "id and label are required",
-        ));
+        return Err(bad_request("id and label are required"));
     };
     check_slug(id)?;
     let id = id.clone();
@@ -851,10 +806,7 @@ pub(crate) async fn set_members(
     // The list is checked on the parsed object, so `members` stays required in the published input schema.
     let object: serde_json::Map<String, Value> = parse_object(&body)?;
     if !object.get("members").is_some_and(Value::is_array) {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "body must carry a members list",
-        ));
+        return Err(bad_request("body must carry a members list"));
     }
     let input: MembersInput = parse_object(&body)?;
     let (row, reload) = on_store_answer(&state, move |state| {

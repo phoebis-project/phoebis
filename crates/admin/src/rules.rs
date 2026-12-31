@@ -2,13 +2,12 @@
 //! is checked through the routing crate's own grammar, so a rule an admin route accepts is one `resolve` can
 //! always evaluate.
 
-use axum::http::StatusCode;
 use axum::response::Response;
 use phoebis_routing::pattern;
 use phoebis_store::{ModelRule, RulesMode};
 use utoipa::ToSchema;
 
-use crate::routes::failure;
+use crate::routes::bad_request;
 
 /// One entry of `model_rules`: the pattern, checked as the routing page's model rules say, and `not` to deny the
 /// models it matches.
@@ -25,10 +24,9 @@ pub(crate) const MAX_RULES: usize = 256;
 /// Every pattern through `check`; the refusal names the entry and carries the error's own text.
 pub(crate) fn parse_rules(input: &[RuleInput]) -> Result<Vec<ModelRule>, Response> {
     if input.len() > MAX_RULES {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            &format!("model_rules holds at most {MAX_RULES} entries"),
-        ));
+        return Err(bad_request(&format!(
+            "model_rules holds at most {MAX_RULES} entries"
+        )));
     }
     input
         .iter()
@@ -39,21 +37,11 @@ pub(crate) fn parse_rules(input: &[RuleInput]) -> Result<Vec<ModelRule>, Respons
                     pattern: entry.pattern.clone(),
                     not: entry.not,
                 })
-                .map_err(|error| {
-                    failure(
-                        StatusCode::BAD_REQUEST,
-                        &format!("model_rules[{i}]: {error}"),
-                    )
-                })
+                .map_err(|error| bad_request(&format!("model_rules[{i}]: {error}")))
         })
         .collect()
 }
 
 pub(crate) fn parse_mode(value: &str) -> Result<RulesMode, Response> {
-    RulesMode::parse(value).ok_or_else(|| {
-        failure(
-            StatusCode::BAD_REQUEST,
-            "model_rules_mode is extend or replace",
-        )
-    })
+    RulesMode::parse(value).ok_or_else(|| bad_request("model_rules_mode is extend or replace"))
 }

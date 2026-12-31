@@ -220,7 +220,7 @@ async fn login(
     body: Bytes,
 ) -> Response {
     let Ok(input) = serde_json::from_slice::<LoginInput>(&body) else {
-        return failure(StatusCode::BAD_REQUEST, "body must carry a secret");
+        return bad_request("body must carry a secret");
     };
     let now = (state.clock)();
     let peer = peer.map(|Extension(peer)| peer.0);
@@ -1013,10 +1013,7 @@ async fn verify(
 ) -> Result<Response, Response> {
     let row = on_store_answer(&state, move |state| account(state, &id)).await?;
     if row.kind != AccountKind::ApiKey {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "only an API-key account is verified this way",
-        ));
+        return Err(bad_request("only an API-key account is verified this way"));
     }
     let (ok, status) = match state.catalog.discover(&row).await {
         Ok(_) => (true, 200),
@@ -1152,12 +1149,7 @@ async fn pairing_start(
     Extension(caller): Extension<Caller>,
     body: Bytes,
 ) -> Result<Response, Response> {
-    let malformed = || {
-        failure(
-            StatusCode::BAD_REQUEST,
-            "body must carry an account_id or a new account",
-        )
-    };
+    let malformed = || bad_request("body must carry an account_id or a new account");
     let Ok(input) = serde_json::from_slice::<PairingStartInput>(&body) else {
         return Err(malformed());
     };
@@ -1169,12 +1161,7 @@ async fn pairing_start(
     let kind = match input.login.as_deref() {
         None | Some("claude_ai") => LoginKind::ClaudeAi,
         Some("console") => LoginKind::Console,
-        Some(_) => {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "login must be claude_ai or console",
-            ))
-        }
+        Some(_) => return Err(bad_request("login must be claude_ai or console")),
     };
     // The lifecycle the pairing starts from, and the label a start with `new` leaves for the row the confirm writes.
     let (lifecycle_generation, new_label) = match new_label {
@@ -1184,10 +1171,7 @@ async fn pairing_start(
             // An API-key slot has no login to run: committing an OAuth bundle onto it would leave a credential
             // the relay never reaches for, since it picks the credential by the account's kind.
             if row.kind != AccountKind::Oauth {
-                return Err(failure(
-                    StatusCode::BAD_REQUEST,
-                    "only an OAuth account is paired this way",
-                ));
+                return Err(bad_request("only an OAuth account is paired this way"));
             }
             (row.lifecycle_generation, None)
         }
@@ -1196,10 +1180,7 @@ async fn pairing_start(
             accounts::within_text_bound("label", Some(&label))?;
             let label = label.trim().to_string();
             if label.is_empty() {
-                return Err(failure(
-                    StatusCode::BAD_REQUEST,
-                    "a new account needs a label",
-                ));
+                return Err(bad_request("a new account needs a label"));
             }
             // No row is written until the confirm, so a held id is refused here. A create that lands in between
             // meets the store's constraint at the confirm instead.
@@ -1342,12 +1323,7 @@ async fn pairing_callback(
     body: Bytes,
 ) -> Result<Response, Response> {
     let now = (state.clock)();
-    let malformed = || {
-        failure(
-            StatusCode::BAD_REQUEST,
-            "body must carry the callback url, or a code and a state",
-        )
-    };
+    let malformed = || bad_request("body must carry the callback url, or a code and a state");
     let Ok(input) = serde_json::from_slice::<PairingCallbackInput>(&body) else {
         return Err(malformed());
     };
@@ -2131,7 +2107,7 @@ pub(crate) fn account(state: &AdminState, id: &str) -> Result<AccountRow, Respon
 fn limit_reset_account(state: &AdminState, id: &str) -> Result<AccountRow, Response> {
     let row = account(state, id)?;
     if row.kind != AccountKind::Oauth {
-        return Err(failure(StatusCode::BAD_REQUEST, NOT_SUBSCRIPTION));
+        return Err(bad_request(NOT_SUBSCRIPTION));
     }
     let extras = state
         .store
@@ -3587,20 +3563,23 @@ pub(crate) fn account_write_failure(error: StoreError) -> Response {
 /// reads the accounts inside the write's transaction, so the route maps its two errors and reads nothing itself.
 pub(crate) fn feature_account_refusal(error: StoreError) -> Response {
     match error {
-        StoreError::FeatureAccountNotFound(id) => failure(
-            StatusCode::BAD_REQUEST,
-            &format!("feature_accounts names account {id}, which does not exist"),
-        ),
-        StoreError::FeatureAccountNotOauth(id) => failure(
-            StatusCode::BAD_REQUEST,
-            &format!("feature_accounts names account {id}, which is an API-key account"),
-        ),
+        StoreError::FeatureAccountNotFound(id) => bad_request(&format!(
+            "feature_accounts names account {id}, which does not exist"
+        )),
+        StoreError::FeatureAccountNotOauth(id) => bad_request(&format!(
+            "feature_accounts names account {id}, which is an API-key account"
+        )),
         error => store_failure(error),
     }
 }
 
 pub(crate) fn failure(status: StatusCode, message: &str) -> Response {
     (status, Json(json!({ "error": message }))).into_response()
+}
+
+/// The 400 of a request that a route cannot take.
+pub(crate) fn bad_request(message: &str) -> Response {
+    failure(StatusCode::BAD_REQUEST, message)
 }
 
 /// The query extractor of every admin route: the framework's own, with its rejection mapped to the route's error body
@@ -3623,7 +3602,7 @@ where
                 // source is the parser's message behind the value's name alone.
                 let text = std::error::Error::source(&rejection)
                     .map_or_else(|| rejection.body_text(), ToString::to_string);
-                failure(StatusCode::BAD_REQUEST, &text)
+                bad_request(&text)
             })
     }
 }
@@ -3644,12 +3623,12 @@ const WRONG_MEMBER: &str =
 /// before any member check, and the struct is read from the bytes, where the derive refuses a repeated member that a
 /// value would keep at its last occurrence.
 pub(crate) fn parse_object<T: serde::de::DeserializeOwned>(body: &Bytes) -> Result<T, Response> {
-    let value: serde_json::Value = serde_json::from_slice(body)
-        .map_err(|_| failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT))?;
+    let value: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| bad_request(NOT_AN_OBJECT))?;
     if !value.is_object() {
-        return Err(failure(StatusCode::BAD_REQUEST, NOT_AN_OBJECT));
+        return Err(bad_request(NOT_AN_OBJECT));
     }
-    serde_json::from_slice(body).map_err(|_| failure(StatusCode::BAD_REQUEST, WRONG_MEMBER))
+    serde_json::from_slice(body).map_err(|_| bad_request(WRONG_MEMBER))
 }
 
 /// The reports of one member, any period: what `phoebis_routing::budget_deadline` reads, so the routes answer the
@@ -3710,12 +3689,10 @@ pub(crate) fn fence_revision(sent: Option<&serde_json::Value>) -> Result<Option<
     let Some(value) = sent else {
         return Ok(None);
     };
-    value.as_u64().map(Some).ok_or_else(|| {
-        failure(
-            StatusCode::BAD_REQUEST,
-            "expected_revision is the revision the row was read at",
-        )
-    })
+    value
+        .as_u64()
+        .map(Some)
+        .ok_or_else(|| bad_request("expected_revision is the revision the row was read at"))
 }
 
 /// A refusal an operator console can branch on without reading the prose, in the same header slot the relay

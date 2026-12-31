@@ -3,7 +3,6 @@
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use phoebis_ledger::{
@@ -14,7 +13,7 @@ use utoipa::ToSchema;
 use crate::analytics::ledger_failure;
 use crate::openapi::{ErrorBody, LedgerFailure};
 use crate::requests::{list_param, page_size};
-use crate::routes::{failure, AdminQuery};
+use crate::routes::{bad_request, AdminQuery};
 use crate::AdminState;
 
 /// One page of the feature calls.
@@ -94,7 +93,7 @@ pub(crate) async fn list(
         .as_deref()
         .map(|c| {
             RequestCursor::parse(c, RequestOrder::ReceivedAt)
-                .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "cursor is <received_at>:<id>"))
+                .ok_or_else(|| bad_request("cursor is <received_at>:<id>"))
         })
         .transpose()?;
     let filter = FeatureCallFilter {

@@ -19,7 +19,7 @@ use utoipa::ToSchema;
 
 use crate::analytics::ledger_failure;
 use crate::openapi::{DirectionWords, ErrorBody, LedgerFailure, RequestOrderWords};
-use crate::routes::{failure, reported_samples, windows_lacked, AdminQuery};
+use crate::routes::{bad_request, failure, reported_samples, windows_lacked, AdminQuery};
 use crate::AdminState;
 
 const DEFAULT_LIMIT: usize = 50;
@@ -1068,17 +1068,14 @@ pub(crate) async fn list(
         .map(|s| s.parse::<u16>())
         .collect();
     let Ok(statuses) = statuses else {
-        return Err(failure(StatusCode::BAD_REQUEST, "statuses are numbers"));
+        return Err(bad_request("statuses are numbers"));
     };
     let single = |value: Option<String>| Patterns::new(value.into_iter().collect());
     let (Ok(user_agent), Ok(client)) = (
         single(text_param(q.user_agent.as_deref())),
         single(text_param(q.client.as_deref())),
     ) else {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            phoebis_ledger::PATTERNS_TOO_LONG,
-        ));
+        return Err(bad_request(phoebis_ledger::PATTERNS_TOO_LONG));
     };
     let filter = RequestFilter {
         text: text_param(q.text.as_deref()),
@@ -1120,8 +1117,7 @@ pub(crate) async fn list(
         .cursor
         .as_deref()
         .map(|c| {
-            RequestCursor::parse(c, order)
-                .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "cursor is <value>:<id>"))
+            RequestCursor::parse(c, order).ok_or_else(|| bad_request("cursor is <value>:<id>"))
         })
         .transpose()?;
     let shares = ShareContext::read(&state);

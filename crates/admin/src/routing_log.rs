@@ -19,7 +19,7 @@ use crate::accounts::within;
 use crate::analytics::ledger_failure;
 use crate::openapi::{DirectionWords, ErrorBody, LedgerFailure};
 use crate::requests::{list_param, text_param};
-use crate::routes::{failure, AdminQuery};
+use crate::routes::{bad_request, failure, AdminQuery};
 use crate::AdminState;
 
 const DEFAULT_LIMIT: u32 = 25;
@@ -592,14 +592,14 @@ pub(crate) async fn list(
     let now = (state.clock)();
     let (from, to) = match (time(q.from.as_deref(), "from"), time(q.to.as_deref(), "to")) {
         (Ok(from), Ok(to)) => (from.unwrap_or(now - HOUR_MS), to.unwrap_or(now)),
-        (Err(error), _) | (_, Err(error)) => return Err(failure(StatusCode::BAD_REQUEST, &error)),
+        (Err(error), _) | (_, Err(error)) => return Err(bad_request(&error)),
     };
     // An emptied list reads as an absent one, every kind, as the emptied fields below read as absent.
     let kinds = Some(list_param(q.kinds.as_deref()))
         .filter(|kinds| !kinds.is_empty())
         .map(|names| LogKinds::parse(&names))
         .transpose()
-        .map_err(|unknown| failure(StatusCode::BAD_REQUEST, &format!("unknown kind {unknown}")))?;
+        .map_err(|unknown| bad_request(&format!("unknown kind {unknown}")))?;
     let limit = within(
         q.limit.unwrap_or(DEFAULT_LIMIT),
         1..=MAX_LIMIT,
@@ -610,8 +610,7 @@ pub(crate) async fn list(
         .cursor
         .as_deref()
         .map(|c| {
-            RoutingLogCursor::parse(c)
-                .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "cursor is <at>:<rank>:<id>"))
+            RoutingLogCursor::parse(c).ok_or_else(|| bad_request("cursor is <at>:<rank>:<id>"))
         })
         .transpose()?;
     let filter = RoutingLogFilter {
@@ -726,10 +725,7 @@ pub(crate) async fn record(
         )
     };
     if seq.is_empty() || !seq.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "seq is the decision's sequence number",
-        ));
+        return Err(bad_request("seq is the decision's sequence number"));
     }
     // Past `u32` it is still a sequence number, one no request reaches.
     let Ok(n) = seq.parse::<u32>() else {

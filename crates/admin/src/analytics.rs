@@ -28,7 +28,9 @@ use crate::openapi::{
     FundingFilterWords, GroupByWords, LedgerFailure, RouterUnavailable,
 };
 use crate::requests::list_param as list;
-use crate::routes::{failure, reported_samples, router_unavailable, windows_lacked, AdminQuery};
+use crate::routes::{
+    bad_request, failure, reported_samples, router_unavailable, windows_lacked, AdminQuery,
+};
 use crate::AdminState;
 
 /// The same list, split on newlines instead of commas: a pattern of the wildcard grammar carries no newline, and the
@@ -46,7 +48,7 @@ fn agent_list(value: Option<&str>) -> Result<Patterns, Response> {
             })
             .unwrap_or_default(),
     )
-    .map_err(|m| failure(StatusCode::BAD_REQUEST, m))
+    .map_err(bad_request)
 }
 
 /// The filter members `RollupQuery` and `RequestRowsQuery` declare alike.
@@ -101,7 +103,7 @@ fn filter_of(q: FilterParams<'_>) -> Result<RollupFilter, Response> {
 
 /// The range `parse_range` reads, or the 400 its message answers.
 pub(crate) fn range_of(range: Option<&str>, now: i64) -> Result<(i64, i64), Response> {
-    parse_range(range, now).map_err(|m| failure(StatusCode::BAD_REQUEST, &m))
+    parse_range(range, now).map_err(|m| bad_request(&m))
 }
 
 /// The range in Unix milliseconds, the group-by, the filter, the live keys' generations the key dimension is read
@@ -290,7 +292,7 @@ pub(crate) struct UnusedAllowanceQuery {
 /// ledger's message, and any other error answers the 500 `ledger failure`.
 pub(crate) fn ledger_failure(error: LedgerError) -> Response {
     if let LedgerError::Range(_) = error {
-        return failure(StatusCode::BAD_REQUEST, &error.to_string());
+        return bad_request(&error.to_string());
     }
     tracing::warn!(%error, "an admin read failed in the ledger");
     failure(StatusCode::INTERNAL_SERVER_ERROR, "ledger failure")

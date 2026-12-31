@@ -4,7 +4,6 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use axum::extract::State;
-use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use phoebis_attention::{EngineCap, EngineStanding};
@@ -14,7 +13,7 @@ use utoipa::ToSchema;
 
 use crate::analytics::ledger_failure;
 use crate::openapi::{ErrorBody, LedgerFailure};
-use crate::routes::{failure, AdminQuery};
+use crate::routes::{bad_request, AdminQuery};
 use crate::AdminState;
 
 /// The overview tiles the sessions page shows: the agents, the engine's limits, one row per pool with keepalive rows in
@@ -188,7 +187,7 @@ pub(crate) async fn overview(
     let days = match q.range.as_deref().unwrap_or("7d") {
         "7d" => 7,
         "30d" => 30,
-        _ => return Err(failure(StatusCode::BAD_REQUEST, "range is 7d or 30d")),
+        _ => return Err(bad_request("range is 7d or 30d")),
     };
     let now = (state.clock)();
     let (day, to) = trailing_day_hours(now);

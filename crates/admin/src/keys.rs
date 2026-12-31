@@ -25,9 +25,9 @@ use crate::openapi::{
     KeyFeatureAccountView, KeyFeatureAccountsView, RegistryUnavailable, StorageFailure,
 };
 use crate::routes::{
-    answer_write, api_key, double_option, failure, feature_account_refusal, fence_token,
-    parse_object, pool, present, reload_or_refuse, session_cutoff, stale_edit, store_failure,
-    CreatedId,
+    answer_write, api_key, bad_request, double_option, failure, feature_account_refusal,
+    fence_token, parse_object, pool, present, reload_or_refuse, session_cutoff, stale_edit,
+    store_failure, CreatedId,
 };
 use crate::rules::{parse_mode, parse_rules, RuleInput};
 use crate::{on_store, on_store_answer, AdminState};
@@ -281,19 +281,15 @@ fn apply(state: &AdminState, row: &mut ApiKeyRow, input: &KeyInput) -> Result<()
     }
     if let Some(words) = &input.companion_permissions {
         row.companion_permissions = CompanionPermissions::from_words(words).map_err(|word| {
-            failure(
-                StatusCode::BAD_REQUEST,
-                &format!(
-                    "companion_permissions holds {}, not {word}",
-                    CompanionPermission::WORDS.join(" and ")
-                ),
-            )
+            bad_request(&format!(
+                "companion_permissions holds {}, not {word}",
+                CompanionPermission::WORDS.join(" and ")
+            ))
         })?;
     }
     if let Some(hours) = input.body_capture_hours {
         if hours.is_some_and(|h| h > state.body_capture_max_hours) {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
+            return Err(bad_request(
                 "body_capture_hours exceeds stats.body_capture_max_hours",
             ));
         }
@@ -318,25 +314,20 @@ fn apply(state: &AdminState, row: &mut ApiKeyRow, input: &KeyInput) -> Result<()
 fn feature_override(feature: Feature, value: &Value) -> Result<FeatureOverride, Response> {
     let word = feature.as_str();
     let value = KeyFeatureAccountView::deserialize(value).map_err(|_| {
-        failure(
-            StatusCode::BAD_REQUEST,
-            &format!("feature_accounts.{word} must be an object with mode and account_id"),
-        )
+        bad_request(&format!(
+            "feature_accounts.{word} must be an object with mode and account_id"
+        ))
     })?;
     match (value.mode.as_str(), value.account_id) {
         ("account", Some(id)) => Ok(FeatureOverride::Account(id)),
         ("inherit", None) => Ok(FeatureOverride::Inherit),
         ("none", None) => Ok(FeatureOverride::NoAccount),
-        ("account" | "inherit" | "none", _) => Err(failure(
-            StatusCode::BAD_REQUEST,
-            &format!(
-                "feature_accounts.{word}.account_id is an account id under the mode account and null under each other"
-            ),
-        )),
-        _ => Err(failure(
-            StatusCode::BAD_REQUEST,
-            &format!("feature_accounts.{word}.mode must be account, inherit, or none"),
-        )),
+        ("account" | "inherit" | "none", _) => Err(bad_request(&format!(
+            "feature_accounts.{word}.account_id is an account id under the mode account and null under each other"
+        ))),
+        _ => Err(bad_request(&format!(
+            "feature_accounts.{word}.mode must be account, inherit, or none"
+        ))),
     }
 }
 
@@ -512,16 +503,10 @@ pub(crate) async fn create(
     let input: KeyInput = parse_object(&body)?;
     // A new key starts with none of its own, and its pool's list never passes the bound, so a create counts nothing.
     if input.guardrails.is_some() {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "guardrails applies on edit",
-        ));
+        return Err(bad_request("guardrails applies on edit"));
     }
     let (Some(id), Some(_), Some(pool_id)) = (&input.id, &input.label, &input.pool_id) else {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "id, label, and pool_id are required",
-        ));
+        return Err(bad_request("id, label, and pool_id are required"));
     };
     check_slug(id)?;
     let (id, pool_id) = (id.clone(), pool_id.clone());

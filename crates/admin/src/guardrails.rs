@@ -29,8 +29,8 @@ use crate::openapi::{
     not_an_object_refusal, wrong_member_refusal, ErrorBody, RegistryUnavailable, StorageFailure,
 };
 use crate::routes::{
-    answer_write, failure, fence_token, found, parse_object, present, reload_or_refuse, stale_edit,
-    store_failure, CreatedId,
+    answer_write, bad_request, failure, fence_token, found, parse_object, present,
+    reload_or_refuse, stale_edit, store_failure, CreatedId,
 };
 use crate::{on_store, on_store_answer, AdminState};
 
@@ -449,32 +449,21 @@ fn preset_view(preset: &Preset) -> GuardrailPresetView {
 
 /// The preset `id` at `version`, or the `400` that a create and an edit answer for a version the build does not ship.
 fn shipped_version(id: &str, version: u32) -> Result<&'static Preset, Response> {
-    Preset::at(id, version).ok_or_else(|| {
-        failure(
-            StatusCode::BAD_REQUEST,
-            &format!("preset_version is not a shipped version of {id}"),
-        )
-    })
+    Preset::at(id, version)
+        .ok_or_else(|| bad_request(&format!("preset_version is not a shipped version of {id}")))
 }
 
 /// `Condition::from_words` over the list, the refusal `conditions[{i}]: {reason}` or `conditions holds 1 to 16
 /// entries`. The count is checked first, so a list of the wrong length names its length before any of its conditions.
 fn parse_conditions(list: &[ConditionWords]) -> Result<Vec<Condition>, Response> {
     if list.is_empty() || list.len() > MAX_CONDITIONS {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            &CompileError::Count.to_string(),
-        ));
+        return Err(bad_request(&CompileError::Count.to_string()));
     }
     list.iter()
         .enumerate()
         .map(|(i, words)| {
-            Condition::from_words(words).map_err(|reason| {
-                failure(
-                    StatusCode::BAD_REQUEST,
-                    &format!("conditions[{i}]: {reason}"),
-                )
-            })
+            Condition::from_words(words)
+                .map_err(|reason| bad_request(&format!("conditions[{i}]: {reason}")))
         })
         .collect()
 }
@@ -490,7 +479,7 @@ pub(crate) fn validate_conditions(list: &[ConditionWords]) -> Result<Vec<Conditi
         GuardrailAction::Block,
         &conditions,
     )
-    .map_err(|error| failure(StatusCode::BAD_REQUEST, &error.to_string()))?;
+    .map_err(|error| bad_request(&error.to_string()))?;
     Ok(conditions)
 }
 
@@ -498,10 +487,7 @@ pub(crate) fn validate_conditions(list: &[ConditionWords]) -> Result<Vec<Conditi
 pub(crate) fn distinct_ids(field: &str, ids: &[String]) -> Result<(), Response> {
     let mut seen = HashSet::new();
     match ids.iter().find(|id| !seen.insert(id.as_str())) {
-        Some(repeat) => Err(failure(
-            StatusCode::BAD_REQUEST,
-            &format!("{field} lists {repeat} twice"),
-        )),
+        Some(repeat) => Err(bad_request(&format!("{field} lists {repeat} twice"))),
         None => Ok(()),
     }
 }
@@ -511,13 +497,10 @@ pub(crate) fn distinct_ids(field: &str, ids: &[String]) -> Result<(), Response> 
 fn validate_name(name: &str) -> Result<(), Response> {
     within_text_bound("name", Some(name))?;
     if name.is_empty() {
-        return Err(failure(StatusCode::BAD_REQUEST, "name is required"));
+        return Err(bad_request("name is required"));
     }
     if let Some(phrase) = phoebis_guardrails::client_phrase(name) {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            &format!("name must not contain \"{phrase}\""),
-        ));
+        return Err(bad_request(&format!("name must not contain \"{phrase}\"")));
     }
     Ok(())
 }
@@ -537,12 +520,12 @@ fn apply(row: &mut GuardrailRow, input: &GuardrailInput) -> Result<(), Response>
         row.enabled = enabled;
     }
     if let Some(mode) = &input.mode {
-        row.mode = GuardrailMode::parse(mode)
-            .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "mode is observe or enforce"))?;
+        row.mode =
+            GuardrailMode::parse(mode).ok_or_else(|| bad_request("mode is observe or enforce"))?;
     }
     if let Some(action) = &input.action {
-        row.action = GuardrailAction::parse(action)
-            .ok_or_else(|| failure(StatusCode::BAD_REQUEST, "action is block"))?;
+        row.action =
+            GuardrailAction::parse(action).ok_or_else(|| bad_request("action is block"))?;
     }
     Ok(())
 }
@@ -562,17 +545,15 @@ fn distinct_subjects(input: &GuardrailInput) -> Result<(), Response> {
 /// inside the write, so the route maps its two errors rather than counting anything itself.
 pub(crate) fn attachment_refusal(error: StoreError) -> Response {
     match error {
-        StoreError::KeyGuardrailBound(id) => failure(
-            StatusCode::BAD_REQUEST,
-            &format!("key {id} would hold more than {GUARDRAIL_BOUND} guardrails"),
-        ),
+        StoreError::KeyGuardrailBound(id) => bad_request(&format!(
+            "key {id} would hold more than {GUARDRAIL_BOUND} guardrails"
+        )),
         StoreError::KeyNotFound(id) => {
             failure(StatusCode::NOT_FOUND, &format!("key {id} not found"))
         }
-        StoreError::PoolGuardrailBound(id) => failure(
-            StatusCode::BAD_REQUEST,
-            &format!("pool {id} would hold more than {GUARDRAIL_BOUND} guardrails"),
-        ),
+        StoreError::PoolGuardrailBound(id) => bad_request(&format!(
+            "pool {id} would hold more than {GUARDRAIL_BOUND} guardrails"
+        )),
         StoreError::PoolNotFound(id) => {
             failure(StatusCode::NOT_FOUND, &format!("pool {id} not found"))
         }
@@ -652,17 +633,14 @@ pub(crate) async fn create(
 ) -> Result<Response, Response> {
     let input: GuardrailInput = parse_object(&body)?;
     if input.preset_version.is_some() && input.preset.is_none() {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "preset_version needs preset",
-        ));
+        return Err(bad_request("preset_version needs preset"));
     }
     let Some(id) = &input.id else {
-        return Err(failure(StatusCode::BAD_REQUEST, "id is required"));
+        return Err(bad_request("id is required"));
     };
     check_slug(id)?;
     if RESERVED_IDS.contains(&id.as_str()) {
-        return Err(failure(StatusCode::BAD_REQUEST, "id is reserved"));
+        return Err(bad_request("id is reserved"));
     }
     let id = id.clone();
     let reload = {
@@ -676,12 +654,7 @@ pub(crate) async fn create(
                 .as_deref()
                 .map(|preset_id| {
                     let current = Preset::current(phoebis_guardrails::presets(), preset_id)
-                        .ok_or_else(|| {
-                            failure(
-                                StatusCode::BAD_REQUEST,
-                                &format!("unknown preset {preset_id}"),
-                            )
-                        })?;
+                        .ok_or_else(|| bad_request(&format!("unknown preset {preset_id}")))?;
                     match input.preset_version {
                         None => Ok(current),
                         Some(version) => shipped_version(preset_id, version),
@@ -689,7 +662,7 @@ pub(crate) async fn create(
                 })
                 .transpose()?;
             let Some(name) = input.name.as_deref().or(preset.map(|preset| preset.name)) else {
-                return Err(failure(StatusCode::BAD_REQUEST, "name is required"));
+                return Err(bad_request("name is required"));
             };
             let now = (state.clock)();
             // The preset's description explains the preset on its own route and can run past the 256 bytes a
@@ -790,36 +763,16 @@ pub(crate) async fn test(
         Unsaved(Vec<ConditionWords>),
     }
     let definition = match (input.guardrail, input.conditions) {
-        (Some(_), Some(_)) => {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "guardrail and conditions are exclusive",
-            ))
-        }
-        (None, None) => {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "guardrail or conditions is required",
-            ))
-        }
+        (Some(_), Some(_)) => return Err(bad_request("guardrail and conditions are exclusive")),
+        (None, None) => return Err(bad_request("guardrail or conditions is required")),
         (Some(id), None) => Definition::Saved(id),
         (None, Some(list)) => Definition::Unsaved(list),
     };
     let subject = match (input.pool_id, input.key_id) {
-        (Some(_), Some(_)) => {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "pool_id and key_id are exclusive",
-            ))
-        }
+        (Some(_), Some(_)) => return Err(bad_request("pool_id and key_id are exclusive")),
         (Some(id), None) => AttachmentSubject::Pool(id),
         (None, Some(id)) => AttachmentSubject::Key(id),
-        (None, None) => {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "pool_id or key_id is required",
-            ))
-        }
+        (None, None) => return Err(bad_request("pool_id or key_id is required")),
     };
     let limit = within(input.limit.unwrap_or(200), 1..=500, "limit is 1 to 500")?;
     let compiled = {
@@ -841,7 +794,7 @@ pub(crate) async fn test(
                 &conditions,
             )
             .map(Arc::new)
-            .map_err(|error| failure(StatusCode::BAD_REQUEST, &error.to_string()))?;
+            .map_err(|error| bad_request(&error.to_string()))?;
             let known = match &subject {
                 AttachmentSubject::Key(id) => state.store.api_key(id).map(|key| key.is_some()),
                 AttachmentSubject::Pool(id) => state.store.pool(id).map(|pool| pool.is_some()),
@@ -1035,15 +988,15 @@ pub(crate) async fn patch(
                 STALE_EDIT,
             )?;
             if input.id.is_some() {
-                return Err(failure(StatusCode::BAD_REQUEST, "id cannot change"));
+                return Err(bad_request("id cannot change"));
             }
             // The stamp's id never changes here: a guardrail is re-created to come from another preset.
             if input.preset.is_some() {
-                return Err(failure(StatusCode::BAD_REQUEST, "preset applies on create"));
+                return Err(bad_request("preset applies on create"));
             }
             if let Some(version) = input.preset_version {
                 let Some(stamp) = row.preset.as_mut() else {
-                    return Err(failure(StatusCode::BAD_REQUEST, "guardrail has no preset"));
+                    return Err(bad_request("guardrail has no preset"));
                 };
                 shipped_version(&stamp.id, version)?;
                 stamp.version = version;

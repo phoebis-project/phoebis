@@ -23,9 +23,9 @@ use crate::openapi::{
     StorageFailure,
 };
 use crate::routes::{
-    account, account_answer, account_write_failure, answer_write, double_option, failure,
-    fence_revision, parse_object, present, reload_or_refuse, router_unavailable, stale_edit,
-    store_failure, AdminQuery, CreatedId,
+    account, account_answer, account_write_failure, answer_write, bad_request, double_option,
+    failure, fence_revision, parse_object, present, reload_or_refuse, router_unavailable,
+    stale_edit, store_failure, AdminQuery, CreatedId,
 };
 use crate::{on_store, on_store_answer, AdminState};
 
@@ -94,10 +94,9 @@ const TEXT_MAX_BYTES: usize = 256;
 /// Refuses `value` past `TEXT_MAX_BYTES`, naming `field`, before anything is written.
 pub(crate) fn within_text_bound(field: &str, value: Option<&str>) -> Result<(), Response> {
     match value {
-        Some(value) if value.len() > TEXT_MAX_BYTES => Err(failure(
-            StatusCode::BAD_REQUEST,
-            &format!("{field} is at most {TEXT_MAX_BYTES} bytes"),
-        )),
+        Some(value) if value.len() > TEXT_MAX_BYTES => Err(bad_request(&format!(
+            "{field} is at most {TEXT_MAX_BYTES} bytes"
+        ))),
         _ => Ok(()),
     }
 }
@@ -111,7 +110,7 @@ pub(crate) fn within<T: PartialOrd>(
     if bounds.contains(&value) {
         Ok(value)
     } else {
-        Err(failure(StatusCode::BAD_REQUEST, refusal))
+        Err(bad_request(refusal))
     }
 }
 
@@ -120,10 +119,7 @@ pub(crate) fn check_slug(id: &str) -> Result<(), Response> {
     if valid_slug(id) {
         Ok(())
     } else {
-        Err(failure(
-            StatusCode::BAD_REQUEST,
-            "id must match [a-z0-9][a-z0-9-]{0,63}",
-        ))
+        Err(bad_request("id must match [a-z0-9][a-z0-9-]{0,63}"))
     }
 }
 
@@ -139,10 +135,7 @@ fn valid_slug(id: &str) -> bool {
 /// each request that presents it, so the refusal names the cause where the operator pastes the key.
 fn checked_secret(value: &str) -> Result<Secret, Response> {
     if value.bytes().any(|b| b.is_ascii_control()) {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "secret holds a control character",
-        ));
+        return Err(bad_request("secret holds a control character"));
     }
     Ok(Secret::new(value))
 }
@@ -175,31 +168,19 @@ pub(crate) async fn create(
     // keeps the create's own sentence.
     parse_object::<serde::de::IgnoredAny>(&body)?;
     let Ok(input) = serde_json::from_slice::<CreateAccountInput>(&body) else {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "body must carry id, kind, and label",
-        ));
+        return Err(bad_request("body must carry id, kind, and label"));
     };
     check_slug(&input.id)?;
     within_text_bound("label", Some(&input.label))?;
     let Some(kind) = AccountKind::parse(&input.kind) else {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
-            "kind must be oauth or api_key",
-        ));
+        return Err(bad_request("kind must be oauth or api_key"));
     };
     match (kind, &input.secret) {
         (AccountKind::Oauth, Some(_)) => {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "an oauth account is paired, not keyed",
-            ))
+            return Err(bad_request("an oauth account is paired, not keyed"))
         }
         (AccountKind::ApiKey, None) => {
-            return Err(failure(
-                StatusCode::BAD_REQUEST,
-                "an api_key account needs a secret",
-            ))
+            return Err(bad_request("an api_key account needs a secret"))
         }
         _ => {}
     }
@@ -265,10 +246,9 @@ async fn verify_staged(
 ) -> Result<(), Response> {
     match state.catalog.discover_with(staged, Some(secret)).await {
         Ok(_) => Ok(()),
-        Err(DiscoveryError::Unauthorized) => Err(failure(
-            StatusCode::BAD_REQUEST,
-            "credential rejected by the upstream",
-        )),
+        Err(DiscoveryError::Unauthorized) => {
+            Err(bad_request("credential rejected by the upstream"))
+        }
         Err(error) => Err(failure(
             StatusCode::BAD_GATEWAY,
             &format!("the key check failed: {error}"),
@@ -317,10 +297,7 @@ pub(crate) async fn patch(
             let row = account(state, &id)?;
             let sent_token = fence_revision(expected_revision.as_ref())?;
             if row.kind == AccountKind::Oauth && keyed {
-                return Err(failure(
-                    StatusCode::BAD_REQUEST,
-                    "only an api_key account has a secret",
-                ));
+                return Err(bad_request("only an api_key account has a secret"));
             }
             // Validated against the resulting row, not just the edited field: an end saved earlier and a bare
             // `canceled: false` today must not leave the end standing without the flag that gates it.
@@ -334,24 +311,15 @@ pub(crate) async fn patch(
                 let canceled = canceled.unwrap_or(stored_canceled);
                 let ends_at = subscription_ends_at.unwrap_or(stored_ends_at);
                 if canceled && row.kind == AccountKind::ApiKey {
-                    return Err(failure(
-                        StatusCode::BAD_REQUEST,
-                        "only an oauth account is canceled",
-                    ));
+                    return Err(bad_request("only an oauth account is canceled"));
                 }
                 // The stored end alone never trips this: an uncancel drops it below, so only an end this patch
                 // itself asked for can conflict with an uncancel it also asked for.
                 if !canceled && subscription_ends_at.flatten().is_some() {
-                    return Err(failure(
-                        StatusCode::BAD_REQUEST,
-                        "subscription_ends_at needs canceled",
-                    ));
+                    return Err(bad_request("subscription_ends_at needs canceled"));
                 }
                 if canceled && ends_at.is_none() {
-                    return Err(failure(
-                        StatusCode::BAD_REQUEST,
-                        "canceled needs subscription_ends_at",
-                    ));
+                    return Err(bad_request("canceled needs subscription_ends_at"));
                 }
                 Some(Cancellation::from_flag(canceled, ends_at))
             } else {
@@ -561,8 +529,7 @@ pub(crate) async fn clear_cooldown(
     let read = id.clone();
     on_store_answer(&state, move |state| account(state, &read)).await?;
     let Some(scope) = CooldownScope::parse(&scope) else {
-        return Err(failure(
-            StatusCode::BAD_REQUEST,
+        return Err(bad_request(
             "scope is account, fast, fast_credits or model:<canonical>",
         ));
     };
