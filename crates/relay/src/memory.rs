@@ -1300,11 +1300,13 @@ mod tests {
         );
         mem.record_request_id(&a, "acct", first, "req_a", 1_000)
             .await;
+        let refreshed = MemoryHolder::of(&row(1, 1), 2);
         assert_eq!(
-            mem.previous(&a, "acct", first, "claude-sonnet-4-5")
+            mem.previous(&a, "acct", refreshed, "claude-sonnet-4-5")
                 .request_id
                 .as_deref(),
-            Some("req_a")
+            Some("req_a"),
+            "a token refresh keeps the incarnation's ids"
         );
         assert_eq!(
             mem.previous(&a, "acct", next, "claude-sonnet-4-5"),
