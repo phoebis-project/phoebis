@@ -3620,13 +3620,13 @@ pub fn dashboard_on(
             .zip(refused)
             .map(|(bucket, refused)| HourPoint {
                 at: bucket.at,
-                cost: bucket.cost_usd,
+                cost: bucket.totals.cost_usd,
                 errors: bucket.failed,
                 refused,
-                requests: bucket.requests,
-                tokens: bucket.tokens,
-                billed: bucket.billed_usd,
-                equivalent: bucket.equivalent,
+                requests: bucket.totals.requests,
+                tokens: bucket.totals.tokens,
+                billed: bucket.totals.billed_usd,
+                equivalent: bucket.totals.equivalent,
             })
             .collect();
         let requests: u64 = hourly.iter().map(|h| h.requests).sum();
@@ -5193,32 +5193,12 @@ pub fn placements(
     Ok(rows.into_values().collect())
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct TrafficBucket {
     pub at: i64,
-    pub requests: u64,
     pub failed: u64,
-    pub tokens: u64,
-    pub cost_usd: f64,
-    /// The billed rows' dollars, a part of `cost_usd`.
-    pub billed_usd: f64,
-    /// The plan rows as the Pro-week figure, `None` where a plan row with tokens priced nothing.
-    pub equivalent: Option<f64>,
-}
-
-/// No row, so the figure is the sum of no plan row: zero, which the fold keeps until a row that priced nothing joins.
-impl Default for TrafficBucket {
-    fn default() -> Self {
-        TrafficBucket {
-            at: 0,
-            requests: 0,
-            failed: 0,
-            tokens: 0,
-            cost_usd: 0.0,
-            billed_usd: 0.0,
-            equivalent: Some(0.0),
-        }
-    }
+    #[serde(flatten)]
+    pub totals: Totals,
 }
 
 /// Every bucket in the range from the rollups of one pool, a billed probe's dollars in and every other figure of a
@@ -5397,12 +5377,8 @@ impl<'a> TrafficFold<'a> {
 
     fn add_sums(&self, out: &mut [TrafficBucket], hour: i64, failed: u64, totals: &Totals) {
         if let Some(bucket) = bucket_slot(out, self.first, self.bucket_seconds, hour) {
-            bucket.requests += totals.requests;
             bucket.failed += failed;
-            bucket.tokens += totals.tokens;
-            bucket.cost_usd += totals.cost_usd;
-            bucket.billed_usd += totals.billed_usd;
-            bucket.equivalent = add_figures(bucket.equivalent, totals.equivalent);
+            bucket.totals += totals;
         }
     }
 }

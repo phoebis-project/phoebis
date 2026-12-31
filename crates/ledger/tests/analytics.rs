@@ -2347,9 +2347,9 @@ async fn a_dollar_read_and_a_shares_read_of_the_same_rows_answer_one_set_of_doll
         (
             "the pool's bucket",
             (
-                traffic[0].cost_usd,
-                traffic[0].billed_usd,
-                traffic[0].equivalent,
+                traffic[0].totals.cost_usd,
+                traffic[0].totals.billed_usd,
+                traffic[0].totals.equivalent,
             ),
         ),
         (
@@ -2743,7 +2743,7 @@ async fn shared_sums(
     vec![
         ("the day", day.equivalent_24h),
         ("the hour", point),
-        ("the pool's bucket", traffic[0].equivalent),
+        ("the pool's bucket", traffic[0].totals.equivalent),
         ("the key's totals", keys["k"].equivalent),
     ]
 }
@@ -9344,8 +9344,8 @@ async fn the_dashboard_s_day_and_hour_and_the_pool_s_bucket_split_the_billed_dol
     .await
     .unwrap();
     read(
-        traffic[0].billed_usd,
-        traffic[0].equivalent,
+        traffic[0].totals.billed_usd,
+        traffic[0].totals.equivalent,
         "the pool's bucket",
     );
 }
@@ -9526,7 +9526,7 @@ async fn the_pool_traffic_and_the_key_totals_count_the_asked_requests_alone() {
     .await
     .unwrap();
     assert_eq!(
-        (traffic[0].requests, traffic[0].failed),
+        (traffic[0].totals.requests, traffic[0].failed),
         (3, 2),
         "the rejection and the 529 among the three asked requests"
     );
@@ -9593,7 +9593,7 @@ async fn pools_traffic_answers_every_asked_pool_and_adds_each_rows_figures_into_
         traffic[pool]
             .iter()
             .find(|bucket| bucket.at == at * 1_000)
-            .map(|bucket| bucket.requests)
+            .map(|bucket| bucket.totals.requests)
     };
     assert_eq!(traffic.keys().collect::<Vec<_>>(), ["p", "q"]);
     assert_eq!(
@@ -9625,7 +9625,10 @@ fn pools_traffic_reads_a_client_that_left_as_a_request_and_no_failed_request() {
             )
         })
         .unwrap();
-    assert_eq!((traffic["p"][0].requests, traffic["p"][0].failed), (1, 0));
+    assert_eq!(
+        (traffic["p"][0].totals.requests, traffic["p"][0].failed),
+        (1, 0)
+    );
 }
 
 /// A key's totals read the dollars of a usage-based seat's probe in their cost and billed dollars and count none of its
@@ -9765,11 +9768,11 @@ async fn the_pool_s_bucket_adds_a_billed_probe_s_dollars_and_no_request_or_failu
     let bucket = &traffic[0];
     assert_eq!(
         (
-            bucket.requests,
+            bucket.totals.requests,
             bucket.failed,
-            bucket.tokens,
-            bucket.cost_usd,
-            bucket.billed_usd
+            bucket.totals.tokens,
+            bucket.totals.cost_usd,
+            bucket.totals.billed_usd
         ),
         (1, 0, 1_100, 1_420.0, 320.0),
         "{bucket:?}"
@@ -11102,7 +11105,7 @@ fn a_pools_traffic_prices_each_request_of_a_split_hour_at_the_entry_in_force_whe
     assert_eq!(
         traffic[FIRST_SCOPE.1]
             .iter()
-            .map(|b| b.cost_usd)
+            .map(|b| b.totals.cost_usd)
             .collect::<Vec<_>>(),
         [5.0, 15.0]
     );
