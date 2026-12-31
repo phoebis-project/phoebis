@@ -245,6 +245,23 @@ macro_rules! chart_refusal {
 }
 pub(crate) use chart_refusal;
 
+/// The line of the first refusal of `parse_object`.
+macro_rules! not_an_object_refusal {
+    () => {
+        "- `body must be a JSON object`: a body that is no JSON or no object"
+    };
+}
+pub(crate) use not_an_object_refusal;
+
+/// The line of the second refusal of `parse_object`, for a body that can hold a list of objects, whose entry can lack a
+/// required field. An operation with another body writes a line of its own.
+macro_rules! wrong_member_refusal {
+    () => {
+        "- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body, a list entry that lacks a required field, or a value past its field's type"
+    };
+}
+pub(crate) use wrong_member_refusal;
+
 /// The bound of the three pattern lists, named by each `400` of an operation that reads all three.
 macro_rules! patterns_refusal {
     () => {

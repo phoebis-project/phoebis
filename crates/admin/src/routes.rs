@@ -45,7 +45,7 @@ pub(crate) use crate::gate::CreatedId;
 use crate::gate::{
     browser_tls, gate, kept_cookie, presented_cookie, session_cookie, Caller, LoggedEntity,
 };
-use crate::openapi::{ErrorBody, RegistryUnavailable, StorageFailure};
+use crate::openapi::{not_an_object_refusal, ErrorBody, RegistryUnavailable, StorageFailure};
 use crate::{
     accounts, analytics, attention, dashboard, guardrails, keepalive, keys, models, on_store,
     on_store_answer, openapi, pools, pricing, readiness, requests, sessions, settings, tls,
@@ -754,7 +754,7 @@ pub(crate) struct LimitResetUseInput {
     request_body(content = Option<LimitResetUseInput>, description = "Optional: a request with no body, or with an empty one, names no `expected_revision`", content_type = "application/json"),
     responses(
         (status = 200, description = "The claim's outcome, for a claim whose answer the router parsed, which names a `result`. An upstream 200 that names a `result` beside a member of another type is no parsed answer and reads 502 `limit_reset_unanswered`.", body = LimitResetUse),
-        (status = 400, description = "- `only a subscription account holds limit resets`\n- `body must be a JSON object`: a body that is no JSON or no object\n- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer", body = ErrorBody, example = json!({"error": "only a subscription account holds limit resets"})),
+        (status = 400, description = concat!("- `only a subscription account holds limit resets`\n", not_an_object_refusal!(), "\n- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer"), body = ErrorBody, example = json!({"error": "only a subscription account holds limit resets"})),
         (status = 404, description = "`account not found`", body = ErrorBody, example = json!({"error": "account not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
@@ -2937,14 +2937,12 @@ fn account_view(
     // poll nor a request reads the account until it pairs, or for a flagged one until a pairing or a profile read finds
     // a plan: what the router and the ledger still hold is its last reading, or for an `unpaired` one the ledger's
     // samples of an earlier account under its id, which the two paths below would draw as live.
-    let windows_withheld = row.kind == AccountKind::Oauth && !asked(row, extras);
+    let asked = asked(row, extras);
+    let windows_withheld = row.kind == AccountKind::Oauth && !asked;
     // The router holds a reading the moment the poll or a head reports it, while the ledger's row waits on the writer,
     // so a refresh's reading shows as soon as the refresh answers. The ledger's rows fill each plan window the router
     // holds no reading of, and every window of an api_key account.
-    let reported = ctx
-        .reported
-        .get(&row.id)
-        .filter(|_| row.kind == AccountKind::Oauth && !windows_withheld);
+    let reported = ctx.reported.get(&row.id).filter(|_| asked);
     let window = |name: &str,
                   utilization: Option<f64>,
                   resets_at: Option<i64>,

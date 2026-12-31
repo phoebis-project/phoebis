@@ -33,6 +33,15 @@ const DOMAIN_CHECK: &str = "domain_check";
 /// table.
 const NO_FEATURE: &str = "none";
 
+/// The `kind` labels of `Family::TokensTotal`, in the order of the counts that `observe_request` zips with them.
+const TOKEN_KINDS: [&str; 5] = [
+    "cache_read",
+    "cache_write_1h",
+    "cache_write_5m",
+    "input",
+    "output",
+];
+
 type Labels = Vec<(&'static str, String)>;
 
 /// One model's TTFB series: the 84 finite buckets, the observations past the last edge, and the sum in seconds.
@@ -147,25 +156,28 @@ impl Metrics {
                 ],
                 1.0,
             );
-            let own = [
-                ("cache_read", a.cache_read_tokens),
-                ("cache_write_1h", a.cache_write_1h_tokens),
-                ("cache_write_5m", a.cache_write_5m_tokens),
-                ("input", a.input_tokens),
-                ("output", a.output_tokens),
-            ]
-            .into_iter()
-            .filter_map(|(kind, tokens)| Some((model.as_str(), kind, tokens?)));
+            let own = TOKEN_KINDS
+                .into_iter()
+                .zip([
+                    a.cache_read_tokens,
+                    a.cache_write_1h_tokens,
+                    a.cache_write_5m_tokens,
+                    a.input_tokens,
+                    a.output_tokens,
+                ])
+                .filter_map(|(kind, tokens)| Some((model.as_str(), kind, tokens?)));
             let turns = a.iterations.iter().flat_map(|turn| {
                 let model = table.model_label(&turn.canonical_model);
-                [
-                    ("cache_read", turn.cache_read_tokens),
-                    ("cache_write_1h", turn.cache_write_1h_tokens),
-                    ("cache_write_5m", turn.cache_write_5m_tokens),
-                    ("input", turn.input_tokens),
-                    ("output", turn.output_tokens),
-                ]
-                .map(|(kind, tokens)| (model, kind, tokens))
+                TOKEN_KINDS
+                    .into_iter()
+                    .zip([
+                        turn.cache_read_tokens,
+                        turn.cache_write_1h_tokens,
+                        turn.cache_write_5m_tokens,
+                        turn.input_tokens,
+                        turn.output_tokens,
+                    ])
+                    .map(move |(kind, tokens)| (model, kind, tokens))
             });
             for (model, kind, tokens) in own.chain(turns) {
                 self.add(

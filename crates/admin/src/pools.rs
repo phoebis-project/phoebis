@@ -23,7 +23,8 @@ use crate::accounts::{check_slug, within, within_text_bound, ACTOR};
 use crate::analytics::RangeQuery;
 use crate::guardrails::{attachment_refusal, distinct_ids, AttachmentIndex, GuardrailRef};
 use crate::openapi::{
-    chart_refusal, range_refusal, ErrorBody, RegistryUnavailable, RouterUnavailable, StorageFailure,
+    chart_refusal, not_an_object_refusal, range_refusal, wrong_member_refusal, ErrorBody,
+    RegistryUnavailable, RouterUnavailable, StorageFailure,
 };
 use crate::routes::{
     double_option, failure, feature_account_refusal, fence_token, parse_object, pool, present,
@@ -633,7 +634,7 @@ macro_rules! pool_field_refusals {
     request_body(content = PoolInput, content_type = "application/json"),
     responses(
         (status = 201, description = "The pool, the same shape as a row of `GET /admin/pools`.", body = Pool),
-        (status = 400, description = concat!("- `body must be a JSON object`: a body that is no JSON or no object\n- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body, a list entry that lacks a required field, or a value past its field's type\n- `id and label are required`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n", pool_field_refusals!(), "\n- `guardrails applies on edit`: a new pool starts with no guardrail"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = concat!(not_an_object_refusal!(), "\n", wrong_member_refusal!(), "\n- `id and label are required`\n- `id must match [a-z0-9][a-z0-9-]{0,63}`\n", pool_field_refusals!(), "\n- `guardrails applies on edit`: a new pool starts with no guardrail"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "`account {id} not found`, with nothing written", body = ErrorBody, example = json!({"error": "account {id} not found"})),
         (status = 409, description = "- `a pool with this id exists`\n- `account {id} is a member of pool {pool}`, with nothing written\n- `members name account {id} twice`, with nothing written", body = ErrorBody, example = json!({"error": "a pool with this id exists"})),
         (status = 500, response = StorageFailure),
@@ -734,7 +735,7 @@ async fn publish(
     request_body(content = PoolInput, content_type = "application/json"),
     responses(
         (status = 200, description = "The pool, the same shape as a row of `GET /admin/pools`.", body = Pool),
-        (status = 400, description = concat!("- `body must be a JSON object`: a body that is no JSON or no object\n- `body holds a member this route does not take, or a value of another type`: an unknown or a repeated field in the body, a list entry that lacks a required field, or a value past its field's type\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n", pool_field_refusals!(), "\n- `guardrails lists {id} twice`\n- `key {id} would hold more than 64 guardrails`, with nothing written\n- `pool {id} would hold more than 64 guardrails`, with nothing written"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = concat!(not_an_object_refusal!(), "\n", wrong_member_refusal!(), "\n- `expected_revision is the revision the row was read at`: a `null`, or a value that is not a non-negative integer\n", pool_field_refusals!(), "\n- `guardrails lists {id} twice`\n- `key {id} would hold more than 64 guardrails`, with nothing written\n- `pool {id} would hold more than 64 guardrails`, with nothing written"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "- `pool not found`\n- `account {id} not found`, with nothing written\n- `guardrail {id} not found`, with nothing written", body = ErrorBody, example = json!({"error": "pool not found"})),
         // The header goes ahead of `example`: utoipa-gen 6 takes the comma after an example as its own, so an
         // attribute after it fails to parse.
@@ -835,7 +836,7 @@ pub(crate) async fn remove(
     request_body(content = MembersInput, description = "The same shape and validation as `members` on `POST /admin/pools`, replacing the whole membership list", content_type = "application/json"),
     responses(
         (status = 200, description = "The pool, the same shape as a row of `GET /admin/pools`.", body = Pool),
-        (status = 400, description = "- `body must be a JSON object`: a body that is no JSON or no object\n- `body must carry a members list`: an object whose `members` is absent or not an array\n- `body holds a member this route does not take, or a value of another type`: a repeated `members`, or an entry that lacks `account_id`, has an unknown or a repeated field, or holds a value past its field's type\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`", body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
+        (status = 400, description = concat!(not_an_object_refusal!(), "\n- `body must carry a members list`: an object whose `members` is absent or not an array\n- `body holds a member this route does not take, or a value of another type`: a repeated `members`, or an entry that lacks `account_id`, has an unknown or a repeated field, or holds a value past its field's type\n- `budget_daily_usd is above 0`\n- `budget_monthly_usd is above 0`"), body = ErrorBody, example = json!({"error": "body must be a JSON object"})),
         (status = 404, description = "- `pool not found`\n- `account {id} not found`", body = ErrorBody, example = json!({"error": "pool not found"})),
         (status = 409, description = "- `account {id} is a member of pool {pool}`, with nothing written\n- `members name account {id} twice`", body = ErrorBody, example = json!({"error": "account {id} is a member of pool {pool}"})),
         (status = 500, response = StorageFailure),
@@ -1425,7 +1426,7 @@ pub(crate) async fn pool_context(
         } else {
             let ids = pool_ids.clone();
             // One snapshot for the pair, so the traffic and the migrations are one state of the ledger.
-            let read = state
+            state
                 .ledger
                 .db()
                 .read_snapshot(move |c| {
@@ -1440,14 +1441,11 @@ pub(crate) async fn pool_context(
                         )?,
                     ))
                 })
-                .await;
-            match read {
-                Ok(read) => read,
-                Err(error) => {
+                .await
+                .unwrap_or_else(|error| {
                     tracing::warn!(%error, "the pool view could not read the ledger, so traffic and moves are empty");
                     Default::default()
-                }
-            }
+                })
         }
     };
     let projections = async {

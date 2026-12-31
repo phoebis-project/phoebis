@@ -94,6 +94,10 @@ fn is_mutation(method: &Method) -> bool {
     )
 }
 
+fn is_login(method: &Method, path: &str) -> bool {
+    *method == Method::POST && path == LOGIN_PATH
+}
+
 /// The trail of what the operator changed lives in the host's journal and nowhere else, so the line carries what
 /// an operator reading it needs and nothing a log must not hold: no body, no query string, no secret, no cookie.
 fn log_mutation(
@@ -110,8 +114,7 @@ fn log_mutation(
     let status = response.status().as_u16();
     let id = id.as_deref().unwrap_or("-");
     // The status alone does not tell a login, since a logout without a live session succeeds too.
-    let accepted_login =
-        *method == Method::POST && path == LOGIN_PATH && response.status().is_success();
+    let accepted_login = is_login(method, path) && response.status().is_success();
     match caller {
         Some(caller) => tracing::info!(
             target: MUTATION_LOG_TARGET,
@@ -168,7 +171,7 @@ fn admit(
     request: &mut Request,
 ) -> Option<Response> {
     let mutation = is_mutation(method);
-    let login = *method == Method::POST && path == LOGIN_PATH;
+    let login = is_login(method, path);
     let logout = *method == Method::DELETE && path == LOGIN_PATH;
 
     // A bearer is the operator's own hand: a browser cannot attach `Authorization` to a cross-site request without a

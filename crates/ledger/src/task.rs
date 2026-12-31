@@ -13,7 +13,7 @@ use phoebis_bus::{
 use phoebis_oauth::Clock;
 use phoebis_relay::CatalogChange;
 use phoebis_routing::{
-    saturating_ms, MemberSpend, PinUsage, RegistrySnapshot, Report, RouterHandle, SEVEN_DAY,
+    saturating_ms, MemberSpend, RegistrySnapshot, Report, RouterHandle, SEVEN_DAY,
 };
 use phoebis_store::{AccountKind, BudgetPeriod, Store, StoreError};
 use serde_json::json;
@@ -1843,7 +1843,7 @@ impl Handles {
                                 .iter()
                                 .flat_map(|a| &a.iterations)
                                 // A turn with no token costs nothing on any model.
-                                .filter(|turn| turn.usage() != PinUsage::default())
+                                .filter(|turn| turn.holds_tokens())
                                 .any(|turn| lacks_price(&turn.canonical_model));
                             // Counted at the landing, once per request however many of its advisor's turns lack a price,
                             // since every read prices the same counts again, and after the commit, since a refused batch

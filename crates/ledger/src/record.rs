@@ -290,6 +290,11 @@ pub struct IterationRecord {
 }
 
 impl IterationRecord {
+    /// Whether any of the five priced counts is above 0, where `AttemptRecord::has_usage` asks whether one is present.
+    pub fn holds_tokens(&self) -> bool {
+        self.usage() != PinUsage::default()
+    }
+
     /// The five priced counts as the usage the pricing reads take.
     pub fn usage(&self) -> PinUsage {
         PinUsage {

@@ -34,6 +34,9 @@ FROM chef AS builder
 COPY --from=planner /src/recipe.json recipe.json
 # The recipe carries dummy sources and an empty build script, so no npm runs here.
 RUN cargo chef cook --release --locked --recipe-path recipe.json --package phoebis-router
+# The notices script below reads the graph of the whole workspace offline, the test dependencies among it, and the cook
+# fetches the packages of the router alone.
+RUN cargo fetch --locked --target "$(rustc --print host-tuple)"
 COPY . .
 # The context leaves `.git` out, so the commit reaches the build only as this argument, in the environment of the
 # console's build and of the router's build below. It sits after the cook, since every RUN after an argument misses the
@@ -48,10 +51,7 @@ RUN cd web && npm ci --no-audit --no-fund && npm run build
 # and that copy sets the owner and the mode.
 RUN PHOEBIS_SKIP_UI_BUILD=1 cargo build --release --locked --package phoebis-router \
  && install -d -o 65532 -g 65532 -m 0700 /var/lib/phoebis
-# The script reads the graph of the whole workspace offline, the test dependencies among it, and the build fetches the
-# packages of the router alone.
-RUN cargo fetch --locked \
- && python3 -I scripts/third-party-licenses.py "$(rustc --print host-tuple)" \
+RUN python3 -I scripts/third-party-licenses.py "$(rustc --print host-tuple)" \
     > target/release/THIRD-PARTY-LICENSES.txt
 
 # gcr.io/distroless/cc-debian13:nonroot, resolved 2026-12-10

@@ -524,14 +524,18 @@ fn an_advisors_turn_adds_its_tokens_under_its_own_model() {
             account_id: "a".into(),
             outcome: "succeeded".into(),
             input_tokens: Some(30),
+            output_tokens: Some(31),
+            cache_read_tokens: Some(32),
+            cache_write_5m_tokens: Some(33),
+            cache_write_1h_tokens: Some(34),
             iterations: vec![IterationRecord {
                 place: 1,
                 canonical_model: "claude-opus-5".into(),
                 input_tokens: 700,
-                output_tokens: 0,
-                cache_read_tokens: 0,
-                cache_write_5m_tokens: 0,
-                cache_write_1h_tokens: 0,
+                output_tokens: 701,
+                cache_read_tokens: 702,
+                cache_write_5m_tokens: 703,
+                cache_write_1h_tokens: 704,
             }],
             ..Default::default()
         }],
@@ -539,7 +543,15 @@ fn an_advisors_turn_adds_its_tokens_under_its_own_model() {
     let text = metrics.render(&RoutingGauges::default(), &[], 0);
     for line in [
         r#"phoebis_tokens_total{account="a",kind="input",model="claude-opus-5"} 700"#,
+        r#"phoebis_tokens_total{account="a",kind="output",model="claude-opus-5"} 701"#,
+        r#"phoebis_tokens_total{account="a",kind="cache_read",model="claude-opus-5"} 702"#,
+        r#"phoebis_tokens_total{account="a",kind="cache_write_5m",model="claude-opus-5"} 703"#,
+        r#"phoebis_tokens_total{account="a",kind="cache_write_1h",model="claude-opus-5"} 704"#,
         r#"phoebis_tokens_total{account="a",kind="input",model="claude-sonnet-5"} 30"#,
+        r#"phoebis_tokens_total{account="a",kind="output",model="claude-sonnet-5"} 31"#,
+        r#"phoebis_tokens_total{account="a",kind="cache_read",model="claude-sonnet-5"} 32"#,
+        r#"phoebis_tokens_total{account="a",kind="cache_write_5m",model="claude-sonnet-5"} 33"#,
+        r#"phoebis_tokens_total{account="a",kind="cache_write_1h",model="claude-sonnet-5"} 34"#,
     ] {
         assert!(text.contains(line), "missing {line} in:\n{text}");
     }

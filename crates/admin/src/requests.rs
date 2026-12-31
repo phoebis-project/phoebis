@@ -13,9 +13,7 @@ use phoebis_ledger::{
     Direction, Funding, LiveKeys, Patterns, PlanTables, PriceRevisions, Priced, RequestCursor,
     RequestFilter, RequestOrder, RequestRecord, RowKey, WindowShares,
 };
-use phoebis_routing::{
-    PinUsage, UtilizationSample, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_OVERAGE_INCLUDED,
-};
+use phoebis_routing::{UtilizationSample, FIVE_HOUR, SEVEN_DAY, SEVEN_DAY_OVERAGE_INCLUDED};
 use serde_json::Value;
 use utoipa::ToSchema;
 
@@ -640,7 +638,7 @@ pub(crate) fn request_summary(
                 .iter()
                 // A turn with no token prices nothing, and the session's sum skips such a row, so a model with no
                 // weight nulls neither figure for it.
-                .filter(|turn| turn.usage() != PinUsage::default())
+                .filter(|turn| turn.holds_tokens())
                 .map(|turn| {
                     let usage = turn.usage();
                     let turn_key = RowKey {
