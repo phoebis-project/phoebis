@@ -1793,3 +1793,109 @@ async fn a_slow_down_hold_then_a_spent_window_waits_out_the_reset_under_its_own_
     drain(resp).await;
     up.shutdown().await;
 }
+
+/// Moves the paused clock on by `seconds` and the harness's clock behind it: a slot wait sleeps on the first, and a
+/// reset wait reads the second.
+async fn step(h: &Harness, seconds: u64) {
+    tokio::time::sleep(Duration::from_secs(seconds)).await;
+    h.clock.fetch_add(seconds as i64 * 1_000, Ordering::SeqCst);
+}
+
+#[tokio::test]
+async fn a_requests_holds_share_one_bound() {
+    for (b_is_spent, second_hold) in [(false, "cap"), (true, "reset")] {
+        let up = FakeUpstream::start(vec![]).await;
+        up.add_credential_rule(A, "/v1/messages", held_stream(100));
+        up.add_credential_rule(B, "/v1/messages", json_200());
+        up.push_credential_rule(B, "/v1/messages", held_stream(100));
+        let h = harness_with_limits(
+            &up,
+            &[oauth("a", A, 0), oauth("b", B, 1)],
+            PoolSpec {
+                failover: Failover {
+                    in_flight_cap: 1,
+                    retry_in_place_seconds: 60,
+                    ..Failover::default()
+                },
+                ..PoolSpec::default()
+            },
+            // The request's deadline lies at 120 seconds. A reset past the deadline is refused with no wait.
+            phoebis_relay::Limits {
+                head_timeout: Duration::from_secs(150),
+                ..default_limits()
+            },
+        )
+        .await;
+        let turn = |session: &'static str| {
+            let app = h.app.clone();
+            async move { app.oneshot(request_for(KEY, MODEL, session)).await.unwrap() }
+        };
+        let (on_a, on_b) = (turn("s1").await, turn("s2").await);
+        assert_eq!(
+            (outcome(&on_a).account_id, outcome(&on_b).account_id),
+            ("a".into(), "b".into()),
+            "both accounts are at their cap"
+        );
+        let mut events = h.router.subscribe_events();
+        tokio::time::pause();
+        // A freed slot wakes its waiters in the order they came, so the rival's selection runs ahead of the held
+        // request's.
+        let (rival, held) = on_held_clock(async {
+            let rival = tokio::spawn(turn("s3"));
+            next_hold(&mut events).await;
+            let request = turn("s4");
+            let held = tokio::spawn(async move {
+                let started = tokio::time::Instant::now();
+                (request.await, started.elapsed())
+            });
+            next_hold(&mut events).await;
+            (rival, held)
+        })
+        .await
+        .expect("both requests are held for a");
+        step(&h, 10).await;
+        if b_is_spent {
+            // A reset holds a request with a live pin alone, so another request of the held session pins it to b.
+            on_held_clock(async {
+                drop(on_b);
+                while h.router.in_flight().account("b") > 0 {
+                    tokio::task::yield_now().await;
+                }
+                let other = turn("s4").await;
+                assert_eq!(outcome(&other).account_id, "b");
+                drain(other).await;
+            })
+            .await
+            .expect("b answers the session's other request");
+            five_hour_at(&h, "b", 1.0, NOW + 90_000, NOW + 10_000).await;
+        }
+        step(&h, 30).await;
+        let rival = on_held_clock(async {
+            drop(on_a);
+            let rival = rival.await.unwrap();
+            next_hold(&mut events).await;
+            rival
+        })
+        .await
+        .expect("the request is held a second time");
+        assert_eq!(
+            outcome(&rival).account_id,
+            "a",
+            "the rival takes the freed slot"
+        );
+        while !held.is_finished() {
+            step(&h, 1).await;
+        }
+        tokio::time::resume();
+        let (resp, waited) = held.await.unwrap();
+        assert_eq!(reasons(&waits_of(&resp)), ["cap", second_hold]);
+        assert_eq!(
+            waited.as_secs(),
+            60,
+            "the second hold ran under the bound the first one set: {waited:?}"
+        );
+        drop(rival);
+        up.release();
+        up.shutdown().await;
+    }
+}
