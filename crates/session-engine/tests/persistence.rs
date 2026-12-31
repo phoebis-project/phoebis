@@ -1429,6 +1429,74 @@ async fn a_shutdown_while_an_earlier_save_is_held_lands_both_saves_in_order() {
     );
 }
 
+// Apart from the workers, and waiting on the flush counts, as the case above explains. The held save writes the rows of
+// the second session and of the subagent, so only a removal that its acknowledgment left marked takes them out again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_save_behind_a_held_one_writes_the_removals_and_the_counters_marked_while_it_ran() {
+    // Keepalive off, so no recipe is retained and no probe holds a record past its leave.
+    let mut r = rig(RigSpec {
+        policy: KeepalivePolicy::default(),
+        session_expiry: Duration::from_secs(3_600),
+        ..on_disk()
+    })
+    .await;
+    let session = rig_session(&r);
+    r.observe("main").await;
+    r.event(json!({"event": "session_facts", "title": "Survey the breakwater"}))
+        .await
+        .unwrap();
+    r.engine.persist_reached(3, 3).await;
+    r.event(session_start("second")).await.unwrap();
+    r.engine.persist_reached(4, 4).await;
+    r.engine.flush_persisted().await;
+    agent_start(&mut r, "sub").await.unwrap();
+    r.state("sub", "released").await;
+    r.state("main", "idle").await;
+    // One millisecond short of the subagent's leave and of the second session's expiry.
+    r.advance_attended(3_599_999).await;
+    // Built ahead of the hold, since it reads the key's generation from the store.
+    let next_request = r.observed("back", "main", &next_turn());
+    let held = registry(&r);
+    held.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let engine = r.engine.clone();
+    let first = on_own_thread(async move { engine.flush_persisted().await });
+    r.engine.persist_reached(6, 6).await;
+    r.advance(1);
+    // The second session and the subagent leave the map.
+    r.engine.expire();
+    // Main's request ends the idle window that opened an hour ago, which counts the pool's buckets.
+    r.engine.observe(next_request);
+    // The registration leaves the title's kind out, so the stored title leaves.
+    r.event(json!({"event": "session_start", "reported_facts": ["agents", "project"]}))
+        .await
+        .unwrap();
+    held.execute_batch("COMMIT").unwrap();
+    first.join().unwrap();
+    r.engine.flush_persisted().await;
+    assert_eq!(
+        saved_sessions(&r)
+            .into_iter()
+            .map(|row| row.session.session_id)
+            .collect::<Vec<_>>(),
+        ["session"],
+        "the second session's removal"
+    );
+    assert_eq!(
+        saved_agents(&r)
+            .into_iter()
+            .map(|row| row.agent_id)
+            .collect::<Vec<_>>(),
+        ["main"],
+        "the subagent's removal"
+    );
+    assert_eq!(
+        saved_days(&r),
+        BTreeSet::from([r.now() / DAY]),
+        "the pool's counters"
+    );
+    assert_eq!(stored_title(&r, &session), None, "the title's leave");
+}
+
 // Apart from the workers, and waiting on the flush counts, as the case above explains.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_flush_failure_keeps_the_rows_dirty_with_their_revisions_and_the_next_flush_writes_them()
