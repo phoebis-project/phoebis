@@ -1,5 +1,5 @@
-// mulberry32: small, fast, and deterministic for a given seed so the fixture
-// renders the same shapes on every reload.
+// mulberry32: small, fast, and deterministic for a given seed, so a fixture
+// draws the same values from one seed on every load.
 export interface Rng {
   chance(probability: number): boolean;
   float(min: number, max: number): number;

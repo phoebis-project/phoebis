@@ -21,29 +21,29 @@ const storyAt = async (at) => {
 // exhaustion that its pool's members name where the hold ran out (`exhaustion_code` and `exhaustion_class` in
 // crates/relay/src/exhaustion.rs, `exhaustion_status` in crates/routing/src/select.rs): untimed at the first minute and
 // timed at the second. The relay sets a request's hold deadline at its first hold (`hold_deadline` in
-// crates/relay/src/messages/attempts.rs), 60 s on in both pools. The first turn's hold of 3,724 ms started at its
-// arrival, 18:44:46.441, and its attempt ended at 18:44:50.872, so its last wait runs 55,569 ms to the deadline. The
+// crates/relay/src/messages/attempts.rs), 60 s on in both pools. The first turn's hold of 990 ms started at its
+// arrival, 07:27:40.502, and its attempt ended at 07:27:42.037, so its last wait runs 58,465 ms to the deadline. The
 // second turn held nothing ahead of its attempts, so its last wait runs the whole bound from its last attempt's end,
-// 15:24:40.604. Each column after the answer: the row's id, its duration, its hold, and its exhausted record's instant
+// 23:36:58.061. Each column after the answer: the row's id, its duration, its hold, and its exhausted record's instant
 // with the ms of its last hold.
 const CLOCKS = [
   [
-    '2026-09-28T21:35:00Z',
+    '2026-09-18T06:30:00Z',
     'a traced hold',
     ['accounts_unavailable', 503, 'exhausted'],
-    'req_68411970-1fc',
+    'req_74395bc6-0f5',
     60_000,
-    { cohort: null, heldMs: 59_293, waitedOn: ['secondary', 'primary'], waits: [{ heldMs: 3_724, reason: 'cap' }, { heldMs: 55_569, reason: 'cap' }] },
-    ['2026-09-28T18:45:46.441Z', 55_569],
+    { cohort: null, heldMs: 59_455, waitedOn: ['secondary', 'primary'], waits: [{ heldMs: 990, reason: 'cap' }, { heldMs: 58_465, reason: 'cap' }] },
+    ['2026-09-17T07:28:40.502Z', 58_465],
   ],
   [
-    '2026-09-29T04:39:00Z',
+    '2026-09-16T19:30:00Z',
     'a failover',
     ['accounts_exhausted', 429, 'exhausted'],
-    'req_65342290-710',
-    61_521,
-    { cohort: null, heldMs: 60_000, waitedOn: ['primary'], waits: [{ heldMs: 60_000, reason: 'cap' }] },
-    ['2026-09-28T15:25:40.604Z', 60_000],
+    'req_3912c294-7a2',
+    61_299,
+    { cohort: null, heldMs: 60_000, waitedOn: ['overflow'], waits: [{ heldMs: 60_000, reason: 'cap' }] },
+    ['2026-09-15T23:37:58.061Z', 60_000],
   ],
 ];
 
@@ -77,7 +77,7 @@ for (const [at, branch, answer, id, durationMs, held, exhausted] of CLOCKS) {
 
 // In UTC this minute's at-cap row, refused before any attempt, is a desktop Opus turn, which asked for fast.
 test('a request refused at the cap before any attempt lists under the fast speed it asked for and not under standard', async () => {
-  const api = new (await storyAt('2026-09-30T10:02:00Z')).MockApi();
+  const api = new (await storyAt('2026-09-16T11:30:00Z')).MockApi();
   const { requests } = await api.listRequests({ held: true, limit: 1_000 });
   const row = requests.find((r) => r.held !== null && r.attempts.length === 0);
   assert.equal(row?.shape.requestedSpeed, 'fast', 'the story holds an at-cap row that asked for fast');
@@ -88,8 +88,8 @@ test('a request refused at the cap before any attempt lists under the fast speed
 // In UTC this minute draws a renewal of a compacted turn. `warmth_of` (crates/routing/src/select.rs) reads the
 // compaction ahead of the class, so the pin reads cold and the renewal stamps the refresh and the hashes.
 test('a drawn renewal of a compacted turn reads its pin cold and stamps it', async () => {
-  const api = new (await storyAt('2026-10-05T18:29:00Z')).MockApi();
-  const record = await api.getDecision('req_4bcd611e-da7', 1);
+  const api = new (await storyAt('2026-09-17T00:30:00Z')).MockApi();
+  const record = await api.getDecision('req_cf036703-118', 1);
   assert.deepEqual([record?.outcome.kind, record?.request.flags.contextCompacted], ['renewed', true], 'the minute draws the compacted renewal');
   const renew = record.walk.find((w) => w.step === 'renew')?.facts ?? [];
   const stamped = (key) => renew.find((f) => f.key === key)?.value;
@@ -97,18 +97,18 @@ test('a drawn renewal of a compacted turn reads its pin cold and stamps it', asy
   assert.deepEqual(read, ['cold', 'compacted', true, true, true, true]);
 });
 
-// In UTC this minute draws two renewals of one main pin on secondary: an auxiliary call at 17:12:08.956, which leaves
+// In UTC this minute draws two renewals of one main pin on secondary: an auxiliary call at 09:03:40.052, which leaves
 // the pin untouched, and a main turn behind it at another effort than the call's. The router's `renew`
 // (crates/routing/src/select/walk.rs) moves the refresh and the lane only where it stamps the refresh, so the turn
 // reads both as the request before the call wrote them.
 test('a renewal behind an untouched one reads the refresh and the lane of the request before both', async () => {
-  const api = new (await storyAt('2026-09-16T07:30:00Z')).MockApi();
-  const [call, turn] = await Promise.all([api.getDecision('req_f4596649-27b', 1), api.getDecision('req_8e18bbfe-d1f', 1)]);
+  const api = new (await storyAt('2026-09-23T03:30:00Z')).MockApi();
+  const [call, turn] = await Promise.all([api.getDecision('req_72254170-7f5', 1), api.getDecision('req_7262496b-23c', 1)]);
   assert.deepEqual([call?.pin.warmth, call?.pin.warmthCause, call?.request.lane.effort, turn?.request.lane.effort], ['untouched', 'class_auxiliary', '-', 'high'], 'the minute draws the untouched call');
   assert.deepEqual([turn.pin.accountId, turn.pin.epoch], [call.pin.accountId, call.pin.epoch], 'both renew one pin');
   const renewLane = call.walk.find((w) => w.step === 'renew')?.facts.find((f) => f.key === 'lane')?.value;
   assert.deepEqual([renewLane, call.outcome.pinWritten?.lane], ['claude-sonnet-4-5|standard|enabled|high', 'claude-sonnet-4-5|standard|enabled|high'], "the call's renewal names the row's lane");
-  assert.deepEqual([turn.pin.lastRefreshAt, turn.pin.lane, turn.pin.warmth, turn.pin.warmthCause], ['2026-09-15T17:05:47.668Z', 'claude-sonnet-4-5|standard|enabled|high', 'refresh', 'class_refreshes']);
+  assert.deepEqual([turn.pin.lastRefreshAt, turn.pin.lane, turn.pin.warmth, turn.pin.warmthCause], ['2026-09-22T08:54:40.598Z', 'claude-sonnet-4-5|standard|enabled|high', 'refresh', 'class_refreshes']);
 });
 
 // The story's probe `req_0b7c2d94-e61` renews the pin of the subagent `e90b` on secondary at 10:59:30, and its answer
@@ -122,36 +122,37 @@ test("a turn behind an answered probe reads the refresh at the probe's answer", 
   assert.deepEqual([turn.pin.lastUsedAt, turn.pin.idleMs, turn.pin.refreshAgeMs], ['2026-09-16T10:59:30.900Z', 29_100, 29_100], "the pin's last use and its idle age read the probe's answer");
 });
 
-// Catches a record that judges its pin's window from the selection's stamp alone. The turn `req_f43653c3-1e1` selects
-// at 20:18:18.233, 601,851 ms behind the selection of `req_4e87417f-46d`, the request that last wrote its pin, and
-// 597,300 ms behind that request's renewal report at the end of its one attempt, 20:08:20.933. The router stamps the
+// Catches a record that judges its pin's window from the selection's stamp alone. The turn `req_5cc1245b-60f` selects
+// at 11:59:28.266, 611,241 ms behind the selection of `req_d8f29afb-61c`, the request that last wrote its pin, and
+// 591,306 ms behind that request's renewal report at the end of its one attempt, 11:49:36.960. The router stamps the
 // pin's last use again at that report (crates/routing/src/task.rs), so the pin stands live inside the pool's window of
 // 600,000 ms. A read of the selection's stamp falls through to the trace's own row and its idle age of 0.
 test("a turn past its pin's window from the last selection and inside it from that request's renewal report reads the row the report left", async () => {
-  const api = new (await storyAt('2026-09-16T14:30:00Z')).MockApi();
-  const turn = await api.getDecision('req_f43653c3-1e1', 1);
-  assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-15T20:08:20.933Z', 597_300]);
+  const api = new (await storyAt('2026-09-16T11:30:00Z')).MockApi();
+  const turn = await api.getDecision('req_5cc1245b-60f', 1);
+  assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-15T11:49:36.960Z', 591_306]);
 });
 
 // Catches a row that keeps the renewal report of the request that wrote it last in place of a report that ends later.
-// At this load the placement `req_23586ad8-6b9` selects secondary at 00:18:26.018 and its one attempt ends 8,011 ms on,
-// at 00:18:34.029, while the renewal `req_306c7549-316` of the same pin selects at 00:18:32.157 and ends at
-// 00:18:33.133. The router stamps the pin's last use at each report of its epoch (crates/routing/src/task.rs), so the
-// turn `req_c7c85c10-b08` at 00:25:40.021 reads the placement's end and an idle age of 425,992 ms.
+// The story's two rows that the router's own stop cut overlap on one pin: the placement `req_7a2c4e91-d03` selects
+// primary at 03:11:55.000 and its one attempt ends 2,900 ms on, at 03:11:57.900, while the renewal `req_c58d1f3a-e67`
+// selects at 03:11:57.000 and ends at 03:11:57.400. The router stamps the pin's last use at each report of its epoch
+// (crates/routing/src/task.rs), so the turn `req_fac8d239-9bf`, which this load draws at 03:21:24.161, reads the
+// placement's end and an idle age of 566,261 ms.
 test('a turn behind two overlapping requests of its pin reads the later of their renewal reports', async () => {
-  const api = new (await storyAt('2026-09-16T20:20:00Z')).MockApi();
-  const turn = await api.getDecision('req_c7c85c10-b08', 1);
-  assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-16T00:18:34.029Z', 425_992]);
+  const api = new (await storyAt('2026-09-22T11:30:00Z')).MockApi();
+  const turn = await api.getDecision('req_fac8d239-9bf', 1);
+  assert.deepEqual([turn?.pin.lastUsedAt, turn?.pin.idleMs], ['2026-09-22T03:11:57.900Z', 566_261]);
 });
 
 // Catches a walk of the session's turns that hands a token count the row under its key. In UTC this minute draws the
-// subagent turn `req_0f4d6604-3f6`, which leaves its pin on primary at 17:59:18.712 with a size of 124,004 tokens, and
-// 549,604 ms later, inside the pool's window of 600,000 ms, the count `req_f1edc173-50d` under the same key. The count
+// main turn `req_221581f6-1f6`, which leaves its pin on primary at 07:42:46.667 with a size of 91,243 tokens, and
+// 431,971 ms later, inside the pool's window of 600,000 ms, the count `req_75cbdf7a-d18` under the same key. The count
 // carries no marker and `all` pins when cached, so the router's `run` (crates/routing/src/select/walk.rs) gives it no
 // session to pin under and hands it no row, though it lands on the pin's account.
 test('a token count that reads no pin is handed no size of the row under its key', async () => {
-  const api = new (await storyAt('2026-09-16T20:30:00Z')).MockApi();
-  const [turn, count] = (await Promise.all(['req_0f4d6604-3f6', 'req_f1edc173-50d'].map((id) => api.getRequest(id)))).map((detail) => detail?.request);
+  const api = new (await storyAt('2026-09-17T20:30:00Z')).MockApi();
+  const [turn, count] = (await Promise.all(['req_221581f6-1f6', 'req_75cbdf7a-d18'].map((id) => api.getRequest(id)))).map((detail) => detail?.request);
   const keyOf = (r) => [r?.keyId, r?.sessionId, r?.agentId, r?.canonicalModel];
   assert.deepEqual([count?.kind, keyOf(count), turn?.accountId], ['count_tokens', keyOf(turn), 'primary'], "the minute draws the count under the turn's key");
   assert.deepEqual(count.attempts.map((a) => [a.accountId, a.previousInputTokens]), [['primary', null]]);

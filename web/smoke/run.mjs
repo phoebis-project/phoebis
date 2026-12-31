@@ -921,13 +921,13 @@ await forView('/', async () => {
       '/routing-log',
       ['early_ms: 4140000', 'setting: ["shed_cap","five_hour_ceiling"]', 'setting_values: {"shed_cap":0.5,"five_hour_ceiling":0.95}', 'walls: 1', 'windows: ["five_hour"]'],
     ],
-    // The least-bad move at 11:01:50 and the failover onto nightly within the hour of its second wall, which names no
-    // fit.
+    // The least-bad move at 11:01:50 and the failover at 11:05:39 within the hour of nightly's first wall, and the
+    // failover at 12:48:07 within the hour of its second. A failover names no fit.
     [
-      'nightly: 2 moves landed and the 5h window was spent within the hour, five_hour_ceiling 75 %, since 11:01',
+      'nightly: 3 moves landed and the 5h window was spent within the hour, five_hour_ceiling 75 %, since 11:01',
       'badge--warning',
       '/routing-log',
-      ['fits: {"least_bad":1,"unknown":1}', 'moves: 2', 'setting: ["five_hour_ceiling"]', 'setting_values: {"five_hour_ceiling":0.75}', 'windows: ["five_hour"]'],
+      ['fits: {"least_bad":1,"unknown":2}', 'moves: 3', 'setting: ["five_hour_ceiling"]', 'setting_values: {"five_hour_ceiling":0.75}', 'windows: ["five_hour"]'],
     ],
     // A round reads a sibling's runway over windows of both kinds, so its item names both of all's ceilings. Primary's
     // rounds of 14:12:30 and 14:29 each found none with runway.
@@ -950,17 +950,17 @@ await forView('/', async () => {
     ['Session engine cap at 94%: sessions', 'badge--warning', '/sessions', ['The session engine is near its cap and will refuse new records at it. Opens the Sessions view.', 'cap: sessions', 'count: 17', 'max: 18', 'pct: 0.9444444444444444']],
     // The cache warming's retained prompts at 92 percent of their cap, the mock overview's retained bytes.
     ['Keepalive cap at 92%: retained prompts', 'badge--warning', '/sessions', ['cap: retained', 'count: 246960620', 'max: 268435456', 'pct: 0.92']],
-    // The expiries between turns rank last: the day's six, the drawn turns the mock seats inside their pin's window
+    // The expiries between turns rank last: the day's five, the drawn turns the mock seats inside their pin's window
     // but a subagent's return behind its answer that stopped with `end_turn` (`RELEASED_AT_REQUEST` in
     // mock/requests.ts), each sit on a pool that warms caches under a key the keepalive may probe for (`ATTENTION` in
-    // mock/attention.ts over the request seed's rows). The seed's day holds seven such turns: six of main on the pool
-    // all, three in session 76ddb35b and one each in c52dbc8e, 4ef130f1 and 1c0f9727, under desktop or laptop, and the
-    // return of the subagent e90b on c64358b5, which the release mark takes out.
+    // mock/attention.ts over the request seed's rows). The seed's day holds six such turns: five of main on the pool
+    // all, two in session d7167642 and one each in 229bf72c, 4ef130f1 and 76ddb35b, under desktop or laptop, and the
+    // return of the subagent a7f3 on 229bf72c, which the release mark takes out.
     [
-      'Expired between turns: 6 in 24h',
+      'Expired between turns: 5 in 24h',
       'badge--warning',
       '/sessions',
-      ['Prompt caches expired between two turns on a pool whose keepalive policy is on, under a key that holds the keepalive permission, so a probe came too late or not at all. Opens the Sessions view.', 'expired: 6'],
+      ['Prompt caches expired between two turns on a pool whose keepalive policy is on, under a key that holds the keepalive permission, so a probe came too late or not at all. Opens the Sessions view.', 'expired: 5'],
     ],
   ];
   const ages = listed.map((b) => b.title.split('\n').find((l) => l.startsWith('started ')));
@@ -970,7 +970,7 @@ await forView('/', async () => {
       unpriced !== undefined &&
       drift !== undefined &&
       JSON.stringify(read) === JSON.stringify(want) &&
-      /^started 1[34]m ago$/.test(ages[0] ?? '') &&
+      /^started 1h (28|29)m ago$/.test(ages[0] ?? '') &&
       ages[9] === 'started 18d ago' &&
       /^started 1h( 1m)? ago$/.test(ages[12] ?? '') &&
       /^started 4[23]m ago$/.test(ages[14] ?? '') &&
@@ -1220,7 +1220,8 @@ await forView('/', async () => {
 });
 await forView('/', async () => {
   // The exhausted pool's item opens the routing log on the pool's exhausted decisions from the moment the condition
-  // began to now, read on the frozen clock so the range is the one the page computed.
+  // began to now, read on the frozen clock so the range is the one the page computed. It began with the runner's first
+  // request behind the budget's crossing of 12:41:07, which the day draws at 13:01:26.
   const exhausted = (await api.getAttention()).find((i) => i.kind === 'pool_exhausted');
   const page = await mount('/', { now: CLOCK_ORIGIN });
   const badge = [...page.container.querySelectorAll('.attention-line .badge')].find((b) => b.textContent?.trim() === 'Pool exhausted: jobs');
@@ -1234,7 +1235,7 @@ await forView('/', async () => {
     ok:
       exhausted !== undefined &&
       JSON.stringify(logTarget(href)) === JSON.stringify({ path: '/routing-log', kinds: 'exhausted', pools: 'jobs', from: isoAt(Date.parse(exhausted.since)), to: isoAt(CLOCK_ORIGIN) }) &&
-      exhausted.since.startsWith('2026-09-16T14:16:40') &&
+      exhausted.since.startsWith('2026-09-16T13:01:26') &&
       last === `Opens the Routing log: pool jobs, exhausted, since ${exhausted.since.slice(11, 16)}` &&
       `${landed.pathname}${landed.search}` === href,
     missing: [href ?? 'no badge', last ?? '', JSON.stringify(landed)],
@@ -1434,9 +1435,9 @@ results.push({ name: 'the shell carries the mark beside the name and no couplet'
       ['Retained', '235.5 MiB of 256 MiB'],
     ],
     heads: ['Engine caps', 'Cache probes, 24h'],
-    line: 'expired between turns 6 · bus gaps 3',
+    line: 'expired between turns 5 · bus gaps 3',
     parts: [
-      { text: 'expired between turns 6', title: null, warning: true },
+      { text: 'expired between turns 5', title: null, warning: true },
       { text: 'bus gaps 3', title: `The last gap was 2h ago, at ${fmtAbsolute(overview.lastBusGapAt)}.`, warning: true },
       { warning: false },
     ],
@@ -5049,8 +5050,8 @@ expect('/accounts/secondary', m.text(), [
   });
 }
 await m.navigate('/accounts/nightly');
-// Overage started with nightly's head at 12:07:17, so the label reads 2h 22m or 2h 23m while the clock runs.
-expect('/accounts/nightly', m.text(), ['in use', 'Overage since 2h 2']);
+// Overage started with nightly's head at 11:39:26, so the label reads 2h 50m or 2h 51m while the clock runs.
+expect('/accounts/nightly', m.text(), ['in use', 'Overage since 2h 5']);
 {
   // The funding flag is an API key's state, so this OAuth account in overage reads ready and offers no clear.
   const badges = [...m.container.querySelectorAll('.detail__badges .badge')].map((b) => b.textContent?.trim() ?? '');
@@ -7536,7 +7537,7 @@ expect('/pools', m.text(), ['Create pool', 'Pools', 'Accounts in pools', 'Pace, 
       exhausted !== undefined &&
       link?.textContent?.trim() === 'jobs' &&
       JSON.stringify(logTarget(link.getAttribute('href'))) === JSON.stringify({ path: '/routing-log', kinds: 'exhausted', pools: 'jobs', from: isoAt(Date.parse(exhausted.since)), to: isoAt(CLOCK_ORIGIN) }) &&
-      exhausted.since.startsWith('2026-09-16T14:16:40') &&
+      exhausted.since.startsWith('2026-09-16T13:01:26') &&
       last === `Opens the Routing log: pool jobs, exhausted, since ${exhausted.since.slice(11, 16)}` &&
       JSON.stringify(others) ===
         JSON.stringify([
@@ -15353,12 +15354,12 @@ await forView('/requests', async () => {
     recorded.restore();
   }
   const shown = (arrow, search, word, timed, untimed) => ({ arrow, search, text: 'Sort: TTFB', title: `Sorted by TTFB, ${word}`, timed, untimed });
-  const wantAscending = shown('up', '?keys=ci&sort=ttfb&dir=asc', 'ascending', ['req_d6629ea6-025', 'req_3546fede-0e5'], ['req_0739aa56-cac', 'req_bacc2d06-4d8', 7]);
+  const wantAscending = shown('up', '?keys=ci&sort=ttfb&dir=asc', 'ascending', ['req_0904eb23-c67', 'req_9eed763f-be4'], ['req_140ab4ca-e2c', 'req_ed277cb6-276', 12]);
   results.push({
     name,
     ok:
       JSON.stringify(bare) === JSON.stringify({ arrow: 'down', search: '?keys=ci', text: 'Sort: Time', title: 'Sorted by Time, descending', rows: 23 }) &&
-      JSON.stringify(ttfb) === JSON.stringify({ ...shown('down', '?keys=ci&sort=ttfb', 'descending', ['req_3546fede-0e5', 'req_d6629ea6-025'], ['req_bacc2d06-4d8', 'req_0739aa56-cac', 7]), sent: { dir: 'desc', order: 'ttfb_ms' } }) &&
+      JSON.stringify(ttfb) === JSON.stringify({ ...shown('down', '?keys=ci&sort=ttfb', 'descending', ['req_9eed763f-be4', 'req_0904eb23-c67'], ['req_ed277cb6-276', 'req_140ab4ca-e2c', 12]), sent: { dir: 'desc', order: 'ttfb_ms' } }) &&
       JSON.stringify(ascending) === JSON.stringify({ ...wantAscending, sent: { dir: 'asc', order: 'ttfb_ms' } }) &&
       JSON.stringify(reloaded) === JSON.stringify(wantAscending),
     missing: [`bare ${JSON.stringify(bare)}`, `ttfb ${JSON.stringify(ttfb)}`, `ascending ${JSON.stringify(ascending)}`, `reloaded ${JSON.stringify(reloaded)}`],
@@ -15371,13 +15372,15 @@ await forView('/requests', async () => {
 });
 
 // The two token keys on the ci key's requests at ten rows a page, each picked with its column on and read across the
-// three pages its cursors reach. Sixteen of the 23 rows carry the serving attempt's counts. The other seven stand last
-// with a dash, by id descending: the day's three drawn token counts, for which the router stores no usage
-// (req_bacc2d06-4d8, req_9de1cc62-954 and req_0739aa56-cac), the drawn req_b68906d8-252, whose one attempt answered
-// 429, and the story's three rows with no attempt (req_9b4f1c62-a07, req_51d0e2b8-7a0 and req_2d8e5b13-f40 in
-// `web/src/mock/requests.ts`). The fourth of the seven, req_9b4f1c62-a07, is the twentieth row, so the third page's
-// cursor carries no figure. Uncached input reads req_d6629ea6-025's 12,307 first and req_30bc648a-338's 63 last. Output
-// tokens reads the crossing's 2,900 first (BUDGET_CROSSING_ID) and req_d6629ea6-025's 140 last.
+// three pages its cursors reach. Eleven of the 23 rows carry the serving attempt's counts. The other twelve stand last
+// with a dash, by id descending: the day's two drawn token counts that answered, for which the router stores no usage
+// (req_d7807bad-04b and req_140ab4ca-e2c), the drawn token count that answered 429 (req_d6fdd492-289), the drawn
+// req_76986117-c63, whose one attempt answered 502, the five drawn turns behind the budget's crossing, which no account
+// served (req_ed277cb6-276, req_e7ff4697-035, req_e2a854a2-bcb, req_c1068afd-a38 and req_befcdb1b-0ca), and the story's
+// three rows with no attempt (req_9b4f1c62-a07, req_51d0e2b8-7a0 and req_2d8e5b13-f40 in `web/src/mock/requests.ts`).
+// The ninth of the twelve, req_76986117-c63, is the twentieth row, so the third page's cursor carries no figure.
+// Uncached input reads req_f7ca2b0b-112's 9,587 first and req_db24c421-4cd's 232 last. Output tokens reads the
+// crossing's 2,900 first (BUDGET_CROSSING_ID) and req_db24c421-4cd's 187 last.
 await forView('/requests', async () => {
   const read = async (label) => {
     const recorded = recordedCalls('listRequests');
@@ -15423,18 +15426,18 @@ await forView('/requests', async () => {
       recorded.restore();
     }
   };
-  const sentUnder = (order, cursor) => [null, cursor, ':req_9b4f1c62-a07'].map((c) => ({ cursor: c, dir: 'desc', order }));
-  const without = ['req_bacc2d06-4d8', 'req_0739aa56-cac', 7];
+  const sentUnder = (order, cursor) => [null, cursor, ':req_76986117-c63'].map((c) => ({ cursor: c, dir: 'desc', order }));
+  const without = ['req_ed277cb6-276', 'req_140ab4ca-e2c', 12];
   const input = await read('Uncached input');
   results.push({
     name: '/requests a pick of Uncached input with its column on pages by the serving count descending, the rows without one last with a dash, and the read sends input_tokens',
-    ok: JSON.stringify(input) === JSON.stringify({ figured: ['req_d6629ea6-025', '12.3K', 'req_30bc648a-338', '63'], rest: without, search: '?keys=ci&sort=input&rows=10', sent: sentUnder('input_tokens', '1484:req_3546fede-0e5') }),
+    ok: JSON.stringify(input) === JSON.stringify({ figured: ['req_f7ca2b0b-112', '9.6K', 'req_db24c421-4cd', '232'], rest: without, search: '?keys=ci&sort=input&rows=10', sent: sentUnder('input_tokens', '257:req_258741a7-e77') }),
     missing: [JSON.stringify(input)],
   });
   const output = await read('Output tokens');
   results.push({
     name: '/requests a pick of Output tokens with its column on pages by the serving count descending, the rows without one last with a dash, and the read sends output_tokens',
-    ok: JSON.stringify(output) === JSON.stringify({ figured: ['req_7c19e4a0-2f3', '2.9K', 'req_d6629ea6-025', '140'], rest: without, search: '?keys=ci&sort=output&rows=10', sent: sentUnder('output_tokens', '1033:req_52f62e67-839') }),
+    ok: JSON.stringify(output) === JSON.stringify({ figured: ['req_7c19e4a0-2f3', '2.9K', 'req_db24c421-4cd', '187'], rest: without, search: '?keys=ci&sort=output&rows=10', sent: sentUnder('output_tokens', '728:req_6bda630c-560') }),
     missing: [JSON.stringify(output)],
   });
 });
@@ -15492,12 +15495,12 @@ await forView('/requests', async () => {
 
 // The poll's merge files a landed row where the picked key pages it. The story's late request (`LATE_REQUEST_ID` in
 // `web/src/mock/requests.ts`, 640 ms to its first token) lands a few seconds after the load, and under TTFB ascending
-// it stands among the 640 ms rows of a page of 50 by its id, between req_7a2d4c18-e95 and req_7b2e5d93-a16.
+// it stands among the 640 ms rows of a page of 100 by its id, between req_7a2d4c18-e95 and req_7b2e5d93-a16.
 await forView('/requests', async () => {
   const LATE = 'req_7a3f0c26-d81';
   const idOf = (tr) => tr?.querySelector('.sub.mono')?.getAttribute('title') ?? null;
   const ids = (p) => [...p.container.querySelectorAll('.requests__table tbody tr')].map(idOf).filter((id) => id !== null);
-  const page = await mount('/requests?rows=50&sort=ttfb&dir=asc', { now: CLOCK_ORIGIN });
+  const page = await mount('/requests?rows=100&sort=ttfb&dir=asc', { now: CLOCK_ORIGIN });
   const listed = ids(page);
   await chooseInterval(page, '5 s');
   let drawn = listed;
@@ -15512,7 +15515,7 @@ await forView('/requests', async () => {
   const at = drawn.indexOf(LATE);
   results.push({
     name: '/requests under TTFB ascending an auto reload poll lands the late request where the key pages it, among the rows shown',
-    ok: listed.length === 50 && !listed.includes(LATE) && ticks > 1 && at > 0 && drawn[at - 1] === 'req_7a2d4c18-e95' && drawn[at + 1] === 'req_7b2e5d93-a16' && JSON.stringify(drawn) === JSON.stringify(route),
+    ok: listed.length === 100 && !listed.includes(LATE) && ticks > 1 && at > 0 && drawn[at - 1] === 'req_7a2d4c18-e95' && drawn[at + 1] === 'req_7b2e5d93-a16' && JSON.stringify(drawn) === JSON.stringify(route),
     missing: [`listed ${listed.length}, ${ticks} ticks, late at ${at} between ${drawn[at - 1]} and ${drawn[at + 1]}`, `drawn ${drawn.slice(Math.max(0, at - 2), at + 3).join(' | ')}`, `route ${route.slice(Math.max(0, at - 2), at + 3).join(' | ')}`],
   });
 });
@@ -16187,8 +16190,8 @@ await forView('/requests', async () => {
 });
 
 // The fallback mark on the Requests view, read off the mock's `REQUESTS`: the story's one fallback credit token, which
-// the laptop session's oldest refused turn of the default day, `req_3bd3ceda-9d3`, issued on secondary, and which the
-// session's next inference turn, `req_0f92cbbe-ddb`, presented and another account served. The bare list's first page
+// the laptop session's oldest refused turn of the default day, `req_abf1f581-27b`, issued on secondary, and which the
+// session's next inference turn, `req_aeb57bcb-b80`, presented and another account served. The bare list's first page
 // holds neither, while the session's address lists both, so the checks mount the session to read the issuer's account
 // on the hover and the Fallback filter alone to read the generic words.
 await forView('/requests', async () => {
@@ -16237,14 +16240,14 @@ await forView('/requests', async () => {
   results.push({ name: yesCheck, ok: JSON.stringify(yesRead) === JSON.stringify({ chip: 'fallback: yes', ids: [presenter.id], param: 'true', sent: true, title: 'A fallback token presented with this request' }), missing: [JSON.stringify(yesRead)] });
 
   const noCheck =
-    "/requests the Fallback filter's no lists the session's other fifteen requests, the issuing one among them and the presenting one left out, under the chip fallback: no, and the list read sends fallback false";
+    "/requests the Fallback filter's no lists the session's other eighteen requests, the issuing one among them and the presenting one left out, under the chip fallback: no, and the list read sends fallback false";
   const noLog = recordedCalls('listRequests');
   const no = await mount(`/requests?session=${presenter.sessionId}&fallback=false`, { now: CLOCK_ORIGIN });
   noLog.restore();
   const noIds = rowsOf(no).map(idOf);
   const noRead = { chip: chipRead(no, 'fallback'), issuer: noIds.includes(issuer.id), presenter: noIds.includes(presenter.id), rows: noIds.length, sent: sentOf(noLog) };
   no.unmount();
-  results.push({ name: noCheck, ok: JSON.stringify(noRead) === JSON.stringify({ chip: 'fallback: no', issuer: true, presenter: false, rows: 15, sent: false }), missing: [JSON.stringify(noRead)] });
+  results.push({ name: noCheck, ok: JSON.stringify(noRead) === JSON.stringify({ chip: 'fallback: no', issuer: true, presenter: false, rows: 18, sent: false }), missing: [JSON.stringify(noRead)] });
 
   const offerCheck = '/requests Add filter offers Fallback, its choices Either, yes and no, choosing yes writes fallback=true, and the bare list read sends no fallback';
   const bareLog = recordedCalls('listRequests');
@@ -18291,10 +18294,10 @@ await forView('/routing-log', async () => {
     page.unmount();
   }
   {
-    // The hour that ends two seconds before the story's placement of req_96dc9205-f11, on the evening before the pinned
+    // The hour that ends two seconds before the story's placement of req_76986117-c63, on the evening before the pinned
     // clock, holds 25 rows: a full page with no next cursor under Ascending, its first page all rows the table knows.
     // The placement is the one row that arrives before the first poll.
-    const id = 'req_96dc9205-f11';
+    const id = 'req_76986117-c63';
     const placement = (await api.listRoutingLog({ from: iso(CLOCK_ORIGIN - 24 * HOUR), limit: 25, request: id, to: iso(CLOCK_ORIGIN) })).rows.find((r) => r.type === 'decision');
     const t = Date.parse(placement?.at ?? '');
     const page = await mount('/routing-log?dir=asc', { now: t - 2_000 });
@@ -19477,7 +19480,7 @@ await forView('/routing-log', async () => {
   }
   {
     // A hold on the strategy's pick names no cohort, and the placement after it reads the account it waited on.
-    const { card, page, record } = await story('req_4f9d3b1d-76d', 1);
+    const { card, page, record } = await story('req_a4272889-e07', 1);
     scan('strategy hold', card);
     stripDrawn('strategy hold', card, modelPairs(record), record);
     await popoversOpen('strategy hold', page, card, record);
@@ -19488,9 +19491,9 @@ await forView('/routing-log', async () => {
       ok: record.outcome.hold?.cohort === null && hold?.second[0] === 'strategy pick' && (popoverRowOf(held, 'place') ?? []).includes('place strategy pick') && outcomeOf(card).Hold?.[1] === 'strategy pick',
       missing: [hold ? hold.second.join(' / ') : 'no hold station', rowsRead(held), JSON.stringify(outcomeOf(card).Hold)],
     });
-    const after = (await openRow(page, 'req_4f9d3b1d-76d/2'))?.querySelector('.decision-card');
+    const after = (await openRow(page, 'req_a4272889-e07/2'))?.querySelector('.decision-card');
     scan('placement after a strategy hold', after);
-    const second = await api.getDecision('req_4f9d3b1d-76d', 2);
+    const second = await api.getDecision('req_a4272889-e07', 2);
     stripDrawn('placement after a strategy hold', after, modelPairs(second), second);
     await popoversOpen('placement after a strategy hold', page, after, second);
     const { heldMs, waitedOn } = second.outcome.cohortHold;
@@ -19505,7 +19508,7 @@ await forView('/routing-log', async () => {
     // A request held at the cap until its bound ran out, with no leg dialed, answers 429 without a dispatch: the Hold
     // row reads that it ran out, and the Answer row reads the status that the record carries, which is the request
     // row's.
-    const [id, seq] = ['req_77634945-72b', 5];
+    const [id, seq] = ['req_088d831e-907', 5];
     const { card, page, record } = await story(id, seq);
     scan('exhaustion after a hold', card);
     stripDrawn('exhaustion after a hold', card, modelPairs(record), record);
@@ -20176,9 +20179,9 @@ await forView('/routing-log', async () => {
   }
   {
     // A placement beside the main conversation promised no size, so its cache read is weighed against the input. The
-    // seed seats the drawer's placement beside main on the newest drawn subagent turn that reads a cache, a Sonnet 4.5
-    // turn of the desktop session 7bea4514 on secondary at 11:53:49.
-    const { card, page, record } = await story('req_37e37256-959');
+    // seed seats the drawer's placement beside main on the newest drawn subagent turn that reads a cache, a Haiku 4.5
+    // turn of the desktop session fa23a6da on nightly at 12:38:15.
+    const { card, page, record } = await story('req_cb90b443-2f9');
     scan('with main placement', card);
     stripDrawn('with main placement', card, modelPairs(record), record);
     await popoversOpen('with main placement', page, card, record);
@@ -21887,14 +21890,15 @@ await forView('/analytics', async () => {
     });
   }
   {
-    // Sonnet 4.5 placed 10 of the day's 20 traced attempts: 1 by its messages, which was no hit, 7 by the static
-    // prefix, 6 of them hits, and the 2 beside the main conversation, both hits.
+    // Sonnet 4.5 placed 12 of the day's 24 traced attempts: 9 by their messages, 4 of them hits, which read the whole
+    // prefix that the placement promised, 2 by the static prefix, 1 of them a hit, and 1 beside the main conversation,
+    // a hit.
     const page = await mount('/analytics?models=claude-sonnet-4-5#cache', { now: CLOCK_ORIGIN });
     const rows = [...(cardOf(page, 'Placements by rung')?.querySelectorAll('tbody tr') ?? [])].map((tr) => [...tr.children].slice(0, 3).map((td) => td.textContent?.trim() ?? ''));
     page.unmount();
     results.push({
       name: "/analytics Placements by rung under one model of the Models filter counts that model's placements alone",
-      ok: JSON.stringify(rows) === JSON.stringify([['by its messages', '1', '0'], ['by its static prefix', '7', '6'], ['with the main conversation', '2', '2']]),
+      ok: JSON.stringify(rows) === JSON.stringify([['by its messages', '9', '4'], ['by its static prefix', '2', '1'], ['with the main conversation', '1', '1']]),
       missing: rows.map((r) => r.join(' ')),
     });
   }
@@ -21965,11 +21969,12 @@ await forView('/analytics', async () => {
 });
 
 // The Traffic section's Refusals by category card over the story's refused answers, read off the mock's `REQUESTS`:
-// `cyber` three times on claude-sonnet-5-5, `harmful` once on each of claude-sonnet-4-5 and claude-sonnet-5-5 and one
-// the upstream gave no category on claude-sonnet-4-5, all inside the default day, a bar per model and category as the
-// route counts them, and the story's one request that presented a fallback token, a `claude-code/cli` row, counted in
-// the subtitle. Each bar links the Requests view on its model's and category's refused answers over the whole hours the
-// route counts, from the hour that holds the page's start up to the clock, with no session.
+// `cyber` twice on claude-sonnet-5-5 and once on claude-sonnet-4-5, `harmful` once on each of
+// claude-haiku-4-5-20251001 and claude-sonnet-4-5 and one the upstream gave no category on claude-sonnet-4-5, all
+// inside the default day, a bar per model and category as the route counts them, the largest count first and then the
+// model and the category, and the story's one request that presented a fallback token, a `claude-code/cli` row, counted
+// in the subtitle. Each bar links the Requests view on its model's and category's refused answers over the whole hours
+// the route counts, from the hour that holds the page's start up to the clock, with no session.
 await forView('/analytics', async () => {
   const TITLE = 'Refusals by category';
   const SUBTITLE = 'Answers the upstream refused in range, by model and category, each a request that succeeded';
@@ -22015,14 +22020,15 @@ await forView('/analytics', async () => {
       titles.indexOf(TITLE) > 0 &&
       titles.indexOf(TITLE) === titles.indexOf('Refusals by code') + 1 &&
       subtitleOf(page) === `${SUBTITLE}. 1 request presented a fallback token` &&
-      JSON.stringify(countsOf(page)) === JSON.stringify([['sonnet-5-5 · cyber', '3'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · harmful', '1'], ['sonnet-5-5 · harmful', '1']]) &&
-      JSON.stringify(bars.map((b) => b.title)) === JSON.stringify(['claude-sonnet-5-5', 'claude-sonnet-4-5', 'claude-sonnet-4-5', 'claude-sonnet-5-5']) &&
+      JSON.stringify(countsOf(page)) === JSON.stringify([['sonnet-5-5 · cyber', '2'], ['haiku-4-5 · harmful', '1'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · cyber', '1'], ['sonnet-4-5 · harmful', '1']]) &&
+      JSON.stringify(bars.map((b) => b.title)) === JSON.stringify(['claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'claude-sonnet-4-5', 'claude-sonnet-4-5', 'claude-sonnet-4-5']) &&
       JSON.stringify(links) ===
         JSON.stringify([
           { from: span.from, models: 'claude-sonnet-5-5', refusal_categories: 'cyber', stop_reasons: 'refusal', to: span.to },
+          { from: span.from, models: 'claude-haiku-4-5-20251001', refusal_categories: 'harmful', stop_reasons: 'refusal', to: span.to },
           { from: span.from, models: 'claude-sonnet-4-5', refusal_categories: '-', stop_reasons: 'refusal', to: span.to },
+          { from: span.from, models: 'claude-sonnet-4-5', refusal_categories: 'cyber', stop_reasons: 'refusal', to: span.to },
           { from: span.from, models: 'claude-sonnet-4-5', refusal_categories: 'harmful', stop_reasons: 'refusal', to: span.to },
-          { from: span.from, models: 'claude-sonnet-5-5', refusal_categories: 'harmful', stop_reasons: 'refusal', to: span.to },
         ]),
     missing: [JSON.stringify(titles), subtitleOf(page) ?? 'no subtitle', JSON.stringify(countsOf(page)), JSON.stringify(bars.map((b) => b.title)), JSON.stringify(links)],
   });
@@ -22036,7 +22042,7 @@ await forView('/analytics', async () => {
   if (cyberHref === null) controlMissing(landingCheck, 'the cyber bar');
   else {
     const landed = await mount(cyberHref, { now: CLOCK_ORIGIN });
-    results.push({ name: landingCheck, ok: wanted.length === 3 && JSON.stringify(rowIds(landed)) === JSON.stringify(wanted), missing: [cyberHref, JSON.stringify(rowIds(landed)), JSON.stringify(wanted)] });
+    results.push({ name: landingCheck, ok: wanted.length === 2 && JSON.stringify(rowIds(landed)) === JSON.stringify(wanted), missing: [cyberHref, JSON.stringify(rowIds(landed)), JSON.stringify(wanted)] });
     landed.unmount();
   }
 
@@ -22068,7 +22074,7 @@ await forView('/analytics', async () => {
       during.codes > 0 &&
       during.errors > 0 &&
       retried.error === null &&
-      JSON.stringify(retried.counts) === JSON.stringify([['sonnet-5-5 · cyber', '3'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · harmful', '1'], ['sonnet-5-5 · harmful', '1']]),
+      JSON.stringify(retried.counts) === JSON.stringify([['sonnet-5-5 · cyber', '2'], ['haiku-4-5 · harmful', '1'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · cyber', '1'], ['sonnet-4-5 · harmful', '1']]),
     missing: [JSON.stringify(during), JSON.stringify(retried)],
   });
   failed.unmount();
@@ -22123,8 +22129,8 @@ await forView('/analytics', async () => {
       name: sessionCheck,
       ok:
         subtitleOf(scoped) === `${SUBTITLE}. 1 request presented a fallback token. The Session filter above does not apply here` &&
-        JSON.stringify(countsOf(scoped)) === JSON.stringify([['sonnet-5-5 · cyber', '3'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · harmful', '1'], ['sonnet-5-5 · harmful', '1']]) &&
-        scopedLinks.length === 4 &&
+        JSON.stringify(countsOf(scoped)) === JSON.stringify([['sonnet-5-5 · cyber', '2'], ['haiku-4-5 · harmful', '1'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · cyber', '1'], ['sonnet-4-5 · harmful', '1']]) &&
+        scopedLinks.length === 5 &&
         scopedLinks.every((l) => l !== null && !('session' in l)),
       missing: [subtitleOf(scoped) ?? 'no subtitle', JSON.stringify(countsOf(scoped)), JSON.stringify(scopedLinks)],
     });
@@ -22155,8 +22161,8 @@ await forView('/analytics', async () => {
       missedRead.counts.length === 0 &&
       missedRead.subtitle === `${SUBTITLE}. 0 requests presented a fallback token` &&
       subtitleOf(matched) === `${SUBTITLE}. 1 request presented a fallback token` &&
-      JSON.stringify(countsOf(matched)) === JSON.stringify([['sonnet-5-5 · cyber', '3'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · harmful', '1'], ['sonnet-5-5 · harmful', '1']]) &&
-      matchedLinks.length === 4 &&
+      JSON.stringify(countsOf(matched)) === JSON.stringify([['sonnet-5-5 · cyber', '2'], ['haiku-4-5 · harmful', '1'], ['sonnet-4-5 · none', '1'], ['sonnet-4-5 · cyber', '1'], ['sonnet-4-5 · harmful', '1']]) &&
+      matchedLinks.length === 5 &&
       matchedLinks.every((l) => l !== null && l.client === 'claude-code/cli' && !('session' in l)),
     missing: [JSON.stringify(missedRead), subtitleOf(matched) ?? 'no subtitle', JSON.stringify(countsOf(matched)), JSON.stringify(matchedLinks)],
   });
@@ -22180,15 +22186,14 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
   });
 }
 {
-  // The day holds one stream its client closed, the drawn `req_52f62e67-839` on ci, and two rejected requests: one the
-  // relay rejected on the account it chose, `req_4c1e8b27-d93` on laptop, and the turn that failed over and then ran its
-  // hold out beside a member that refused the model, `req_48db1b37-495`, which the relay answers `model_rejected`.
+  // The day holds one stream its client closed, the drawn `req_814c5400-517` on desktop, and one rejected request,
+  // which the relay rejected on the account it chose, `req_4c1e8b27-d93` on laptop.
   const card = [...m.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Requests by outcome');
   const legend = [...(card?.querySelectorAll('.legend li') ?? [])].map((li) => [[...li.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent?.trim()).join(''), li.querySelector('.legend__value')?.textContent?.trim() ?? '']);
   const count = Object.fromEntries(legend);
   results.push({
     name: "/analytics the Requests by outcome legend lists seven outcomes, the client's cancels after Incomplete and Rejected last, each with its count",
-    ok: JSON.stringify(legend.map(([label]) => label)) === JSON.stringify(['OK', 'Rate limited', 'Failed', 'Incomplete', 'Client canceled', 'Exhausted', 'Rejected']) && count['Client canceled'] === '1' && count.Rejected === '2',
+    ok: JSON.stringify(legend.map(([label]) => label)) === JSON.stringify(['OK', 'Rate limited', 'Failed', 'Incomplete', 'Client canceled', 'Exhausted', 'Rejected']) && count['Client canceled'] === '1' && count.Rejected === '1',
     missing: legend.length ? legend.map((entry) => entry.join(' ')) : ['no legend'],
   });
 }
@@ -22215,8 +22220,9 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
   // Opus conversation's three turns inside the dwell of nightly's Fable-week round, `req_5a8e3c07-d19`,
   // `req_b4d29e61-a73` and `req_e61f0b48-c25`, and the account-bound session's turn and auxiliary call on notebook
   // (`ACCOUNT_BOUND_TURN_IDS` and `ACCOUNT_BOUND_CALL_ID`), each answered.
-  // Ci's Failed and the line's errors leave out the stream its client closed, the drawn `req_52f62e67-839`, which counts
-  // under Client canceled.
+  // Desktop's Failed and the line's errors leave out the stream its client closed, the drawn `req_814c5400-517`, which
+  // counts under Client canceled. So the line's 41 errors, 26 failed, 3 incomplete, 11 exhausted and 1 rejected, stand
+  // over 280 of its 281 requests.
   const card = [...m.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Refusals by code');
   const codes = [...(card?.querySelectorAll('.hbars li') ?? [])].map((li) => [li.querySelector('.mono')?.textContent?.trim(), li.querySelector('.num')?.firstChild?.textContent?.trim()]);
   const table = [...m.container.querySelectorAll('.card--table')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Traffic by key');
@@ -22227,9 +22233,9 @@ expect('/analytics', m.text(), ['Custom', 'Group by', 'Add filter', 'Traffic', '
   results.push({
     name: "/analytics the Refused and Failed cells by key, the Refusals by code card and the Traffic line read the story's refusals apart from the counts",
     ok:
-      JSON.stringify(keys) === JSON.stringify([['desktop', '16', '3'], ['ci', '0', '2'], ['laptop', '7', '2']]) &&
+      JSON.stringify(keys) === JSON.stringify([['desktop', '12', '3'], ['ci', '1', '2'], ['laptop', '10', '2']]) &&
       JSON.stringify(codes) === JSON.stringify([['guardrail_blocked', '3'], ['client_not_allowed', '2'], ['accounts_protected', '1'], ['auth_unknown', '1'], ['client_contract', '1'], ['client_drift', '1']]) &&
-      line === '277 requests, 14.1% errors',
+      line === '281 requests, 14.6% errors',
     missing: [JSON.stringify(keys), JSON.stringify(codes), line ?? 'no line'],
   });
 }
@@ -23266,10 +23272,10 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       // mock/requests.ts), and the cost model has no weight for it. Over the day narrowed to it the Cost tile and the
       // meta read the dash titled why, and the Cost by key chart leaves a gap in each hourly bucket where a key holds a
       // plan row on it with tokens. No key totals above zero, so the note names them in the order each first draws (the
-      // earlier desktop holder in the range's first bucket, laptop in the second, desktop at 18:00), over 21 of the 25
-      // buckets. The holder's label reads its creation minute in the viewer's zone, UTC here. The day narrowed to
-      // Sonnet 5.5, which the cost model weighs, prices a figure and carries no note. The day ends at 14:30, inside its
-      // last hourly bucket, so on both pages the subtitle's first line closes on the partial bucket's note.
+      // earlier desktop holder and laptop in the range's first bucket, desktop at 18:00), over 19 of the 25 buckets.
+      // The holder's label reads its creation minute in the viewer's zone, UTC here. The day narrowed to Sonnet 5.5,
+      // which the cost model weighs, prices a figure and carries no note. The day ends at 14:30, inside its last hourly
+      // bucket, so on both pages the subtitle's first line closes on the partial bucket's note.
       localStorage.removeItem('phoebis.unit');
       const SUBTITLE = "Share of the chosen week per bucket, stacked, the subscription requests. The last bucket is partial: it holds the traffic up to the range's end";
       const costRead = (page) => {
@@ -23302,7 +23308,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
           unpriced.title === UNPRICED_TITLE &&
           /^- (and \$[\d,.]+ )?in range$/.test(unpriced.meta[0]) &&
           unpriced.meta[1] === UNPRICED_TITLE &&
-          unpriced.note === 'desktop (deleted, created May 19, 2026, 14:30) · laptop · desktop unpriced in 21 buckets, drawn as gaps' &&
+          unpriced.note === 'desktop (deleted, created May 19, 2026, 14:30) · laptop · desktop unpriced in 19 buckets, drawn as gaps' &&
           unpriced.subtitle === `${SUBTITLE}${unpriced.note}`,
         missing: [JSON.stringify(priced), JSON.stringify(unpriced)],
       });
@@ -24867,13 +24873,13 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     }
     const heads = [...(traffic('model')?.querySelectorAll('thead th') ?? [])].map((th) => th.textContent?.trim());
     results.push({ name: '/analytics the traffic table ends with the server-tool calls', ok: JSON.stringify(heads.slice(-3)) === JSON.stringify(['Failovers', 'Search', 'Fetch']), missing: heads });
-    const fable = trafficRows('model').find((row) => row[0] === 'claude-fable-5-1') ?? [];
+    const sonnet = trafficRows('model').find((row) => row[0] === 'claude-sonnet-5-5') ?? [];
     // The cells sit under their headers' indexes, the group column leading both rows.
-    const calls = (head) => Number((fable[heads.indexOf(head)] ?? '').replace(/,/g, ''));
+    const calls = (head) => Number((sonnet[heads.indexOf(head)] ?? '').replace(/,/g, ''));
     results.push({
       name: '/analytics a model whose answers reach server tools counts both calls',
       ok: heads.indexOf('Search') > 0 && heads.indexOf('Fetch') > 0 && calls('Search') > 0 && calls('Fetch') > 0,
-      missing: fable,
+      missing: sonnet,
     });
 
     await groupBy('Client');
@@ -26306,7 +26312,7 @@ await forView('/analytics', async () => {
 
 // The bar's Sort control over the open tab's group table. The key tables read the story's requests over the default
 // day (`REQUESTS` in `web/src/mock/requests.ts`, folded per key by the mock's breakdown, which answers the groups by
-// label): desktop 113, laptop 58, ci 21, notebook 18, the deleted desktop lifetime 11, fleet 3 and bench 2, and no
+// label): desktop 155, laptop 62, ci 21, notebook 20, the deleted desktop lifetime 18, fleet 3 and bench 2, and no
 // percentile without a sample. Traffic adds the unattributed group with no requests, which holds the send that the
 // relay refused at the revoked key, and the Latency and Cache tables leave it out. Under the model grouping the
 // requests refused before they resolved a model form the "no model" group with no requests, so its Error rate reads a
@@ -26377,13 +26383,13 @@ await forView('/analytics', async () => {
     await choose(page, 'Ascending');
     const low = read(page, 'Traffic by model');
     page.unmount();
-    const ZERO = ['claude-opus-5', 'claude-sonnet-4-6', 'claude-sonnet-5'];
-    // The day's error rates order the models: Fable's first, then Haiku 4.5's and Opus 5.5's, then Sonnet 5.5's and
-    // Sonnet 4.5's. Haiku 4.5's rate, with the stream its client closed left out, equals Opus 5.5's, so the name orders
-    // the two under both directions.
+    const ZERO = ['claude-opus-5', 'claude-opus-5-5', 'claude-sonnet-4-6'];
+    // The day's error rates order the models: Haiku 4.5's 14 of 53, Sonnet 5.5's 15 of 83, with the stream its client
+    // closed left out, Fable's 5 of 42, Sonnet 4.5's 6 of 72 and Sonnet 5's 1 of 15. The three models that answered
+    // every request tie at zero, so the name orders them under both directions.
     const want = {
-      high: shown('down', ['claude-fable-5-1', 'claude-haiku-4-5-20251001', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-sonnet-4-5', ...ZERO, 'no model'], '?by=model&sort=error_rate', 'Error rate', 'descending'),
-      low: shown('up', [...ZERO, 'claude-sonnet-4-5', 'claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'claude-opus-5-5', 'claude-fable-5-1', 'no model'], '?by=model&sort=error_rate&dir=asc', 'Error rate', 'ascending'),
+      high: shown('down', ['claude-haiku-4-5-20251001', 'claude-sonnet-5-5', 'claude-fable-5-1', 'claude-sonnet-4-5', 'claude-sonnet-5', ...ZERO, 'no model'], '?by=model&sort=error_rate', 'Error rate', 'descending'),
+      low: shown('up', [...ZERO, 'claude-sonnet-5', 'claude-sonnet-4-5', 'claude-fable-5-1', 'claude-sonnet-5-5', 'claude-haiku-4-5-20251001', 'no model'], '?by=model&sort=error_rate&dir=asc', 'Error rate', 'ascending'),
     };
     results.push({ name, ok: JSON.stringify({ high, low }) === JSON.stringify(want), missing: [`high ${JSON.stringify(high)}`, `low ${JSON.stringify(low)}`] });
   }
@@ -27642,11 +27648,12 @@ await forView(['/analytics', '/keys', '/pools', '/quota', '/routing-log', '/sess
     }
   }
   {
-    // The story's first session (`STORY_AGENTS[0]`) runs main, the fork c21e and e4b7, and c21e's two requests of the
-    // default day are req_96461df2-61a, eleven hours back, and the seed row of its recipe's last request,
-    // req_1a8d4f63-e27 at 13:56, beside a probe the page leaves out. Each is a first turn that finds no pin of its own,
-    // and its diagnostics member names its parent's last answer, which another account holds, so both read
-    // previous_message_not_found. The rollups carry no agent, so Add filter offers Agent under a session alone.
+    // The story's first session (`STORY_AGENTS[0]`) runs main, the fork c21e and e4b7, and c21e's three requests of the
+    // default day are req_099f954a-d07 at 00:20, req_cb90b443-2f9 at 12:38 and the seed row of its recipe's last
+    // request, req_1a8d4f63-e27 at 13:56. The first names its parent's last answer on secondary, the account that holds
+    // it, and the upstream answered messages_changed. The second names the first's answer and lands on nightly, so it
+    // reads previous_message_not_found, and the third lands on nightly behind it and reads none. The rollups carry no
+    // agent, so Add filter offers Agent under a session alone.
     const name = '/analytics an agent narrows the session view to its requests and its reasons links, and Add filter offers Agent under a session alone';
     const agent = 'c21e';
     const session = requests.find((r) => r.agentId === agent)?.sessionId ?? '';
@@ -27673,8 +27680,8 @@ await forView(['/analytics', '/keys', '/pools', '/quota', '/routing-log', '/sess
       name,
       ok:
         JSON.stringify(bare) === JSON.stringify(['true', "An agent narrows one session's view, so pick a session first."]) &&
-        JSON.stringify(read) === JSON.stringify({ chips: ['agent: c21e', `session: ${session.slice(0, 8)}…`], requests: 2, row: [null, null] }) &&
-        JSON.stringify(links) === JSON.stringify([{ agent, reason: 'previous_message_not_found', session }]),
+        JSON.stringify(read) === JSON.stringify({ chips: ['agent: c21e', `session: ${session.slice(0, 8)}…`], requests: 3, row: [null, null] }) &&
+        JSON.stringify(links) === JSON.stringify(['none', 'messages_changed', 'previous_message_not_found'].map((reason) => ({ agent, reason, session }))),
       missing: [JSON.stringify(bare), JSON.stringify(read), JSON.stringify(links)],
     });
   }
@@ -27683,13 +27690,13 @@ await forView(['/analytics', '/keys', '/pools', '/quota', '/routing-log', '/sess
     // again on its own and would hide an agent missing from the session log's keys. This span is custom and has
     // ended, so adding the Agent chip moves no other key and starts no poll. The chip is added, not removed: a read
     // that never reruns and a held answer merged under an unchanged key both leave the session's count, so either
-    // key missing the agent shows. The span holds three of the first session's rows, none a probe: c21e's
-    // req_96461df2-61a, main's req_285f44c1-b48 and e4b7's req_2e25caf4-526.
+    // key missing the agent shows. The span holds three of the first session's client requests, c21e's req_cb90b443-2f9
+    // and e4b7's req_c31264c9-65f and req_ed277cb6-276, and a probe that the page leaves out.
     const name = "/analytics adding the Agent chip under a custom range that has ended reads the agent's requests alone";
     const agent = 'c21e';
     const session = requests.find((r) => r.agentId === agent)?.sessionId ?? '';
-    const FROM = '2026-09-16T02:30:00.000Z';
-    const TO = '2026-09-16T09:30:00.000Z';
+    const FROM = '2026-09-16T09:30:00.000Z';
+    const TO = '2026-09-16T13:30:00.000Z';
     const page = await mount(`/analytics?session=${encodeURIComponent(session)}&from=${FROM}&to=${TO}`, { now: CLOCK_ORIGIN });
     const whole = total(page);
     const added = await applyText(page, 'Agent', agent);
@@ -27703,7 +27710,7 @@ await forView(['/analytics', '/keys', '/pools', '/quota', '/routing-log', '/sess
   }
   {
     // A session view folds the request log it reads, and that read asks for the probes too. The story's desktop session
-    // of the keepalive probe req_c41d0311-200 holds ten rows over the day back from the clock, four of them probes, so
+    // of the keepalive probe req_c41d0311-200 holds ten rows over the day back from the clock, two of them probes, so
     // with Include probes on its Traffic head counts 10, which a log read that leaves the probes out falls short of.
     const name = "/analytics a session's log lists the session's probes";
     const probe = requests.find((r) => r.id === 'req_c41d0311-200');
@@ -28154,17 +28161,18 @@ await forView('/keys', async () => {
   const shown = (arrow, rows, search, label, word, lines = [], lineTitle = null) => ({ arrow, rows, search, text: `Sort: ${label}`, title: `Sorted by ${label}, ${word}`, unit: 'native', lines, lineTitle });
   const ascending = shown('up', ['batch', 'from-pool', 'fleet', 'bench', 'ci', 'notebook', 'laptop', 'desktop'], '?sort=cost&dir=asc', 'Cost, 7d', 'ascending');
   // Laptop's week holds the rejection, the bare 502 and the request sent again after a failed connect of the log's
-  // first hour, `req_4c1e8b27-d93`, `req_8f5a2d16-c47` and `req_0e5a7c3b-f92`, each a request the rollups count.
+  // first hour, `req_4c1e8b27-d93`, `req_8f5a2d16-c47` and `req_0e5a7c3b-f92`, each a request the rollups count. Its
+  // 228 are the 62 of the log's day and 166 of the days synthesized before it.
   // Desktop's holds the two turns of the conversation that moved off the deleted retired workspace and the three turns
   // of the conversation whose pin the purge takes twice. The rounds' chains and the recipes' last requests add 31 seed
   // rows, 8 on laptop and 23 on desktop, and the moved pin's first turn `req_6d2a9f41-c37` and auxiliary call
-  // `req_9e1b4c63-a52` add 2 on desktop. Desktop's 147 are the 150 requests other than probes that its key sent since
+  // `req_9e1b4c63-a52` add 2 on desktop. Desktop's 155 are the 158 requests other than probes that its key sent since
   // it was issued at 18:00 on Sep 15, less the 3 that a guardrail refused before any account was asked, which the
   // rollups do not count. The account-bound session's placement and auxiliary call (`ACCOUNT_BOUND_TURN_IDS` and
   // `ACCOUNT_BOUND_CALL_ID`) add 2 on notebook, and the two turns of the session that all's Fable line moved off
   // primary (`FABLE_LINE_TURN_ID` and `FABLE_LINE_MOVE_ID`) 2 on laptop. Bench's Fable turn of 14:27:40, which the
   // workshop pool refused at its ceiling, sets the key's last use after fleet's and counts in no week.
-  const weeks = ['239 requests, 7d', '147 requests, 7d', '63 requests, 7d', '20 requests, 7d', '3 requests, 7d', '2 requests, 7d', '0 requests, 7d', '0 requests, 7d'];
+  const weeks = ['228 requests, 7d', '155 requests, 7d', '63 requests, 7d', '20 requests, 7d', '3 requests, 7d', '2 requests, 7d', '0 requests, 7d', '0 requests, 7d'];
   const created = ['created Sep 16, 2026', 'created Sep 15, 2026', 'created Sep 13, 2026', 'created Aug 27, 2026', 'created Aug 17, 2026', 'created Aug 13, 2026', 'created Jul 20, 2026', 'created May 19, 2026'];
   const wantPicks = {
     lastUsed: { ...shown('down', ['desktop', 'bench', 'fleet', 'ci', 'laptop', 'notebook', 'batch', 'from-pool'], '?sort=lastUsed', 'Last used', 'descending'), open: false },
@@ -29076,16 +29084,16 @@ await forView('/sessions', async () => {
     // rows' `spend.usd` and `spend.requests` (the mock's fold over the request seed in `web/src/mock/requests.ts`). The
     // five rows with no spend, `0f1d7c64`, `3e9b7c21`, `6d2f8b40`, `b7e2d5a9` and `cd9a5904`, stand last under Cost
     // either way and read by session id, while their zero requests put them first under Requests ascending. Laptop's
-    // `76ddb35b`, `4ef130f1` and `c64358b5`, at $0.3619, $0.2357 and $0.2235, stand between `c52dbc8e` at $0.3641 and
-    // `c8f4a2e7` at $0.2217. `0d588de5`, with its classifier call of 14:02:40, and `d7167642` tie at eight requests,
-    // and `229bf72c`, `7bea4514` and `c52dbc8e` at seven, each set read by session id under both directions. Desktop's
-    // and laptop's rows of `4ef130f1` tie at six requests on one id and keep the route's order, desktop's first, either
-    // way.
+    // `76ddb35b` at $0.2931 stands between desktop's `4ef130f1` at $0.3561 and `fa23a6da` at $0.2563, and laptop's
+    // `4ef130f1` at $0.1159 between `e7a4b2d9` at $0.1224 and `8b1f4c2e` at $0.1065. `0d588de5`, with its classifier
+    // call of 14:02:40, and `89cd1c92` tie at nine requests, and `229bf72c` and `fa23a6da` at eight, each set read by
+    // session id under both directions. Desktop's and laptop's rows of `4ef130f1` tie at six requests on one id and
+    // keep the route's order, desktop's first, either way, ahead of `7bea4514`, which ties with them.
     const ORDERS = {
-      cost: ['bcc805b6', '89cd1c92', '7bea4514', '0d588de5', 'desktop/4ef130f1', 'fa23a6da', '4a7c2e9b', '5f8a3c1e', 'd7167642', '229bf72c', 'c52dbc8e', '76ddb35b', 'laptop/4ef130f1', 'c64358b5', 'c8f4a2e7', '9c2d7e4a', '2c7e9a41', '1c0f9727', 'e7a4b2d9', '8b1f4c2e', '5eeed6ce', '7d3e1c20', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
-      costAsc: ['7d3e1c20', '5eeed6ce', '8b1f4c2e', 'e7a4b2d9', '1c0f9727', '2c7e9a41', '9c2d7e4a', 'c8f4a2e7', 'c64358b5', 'laptop/4ef130f1', '76ddb35b', 'c52dbc8e', '229bf72c', 'd7167642', '5f8a3c1e', '4a7c2e9b', 'fa23a6da', 'desktop/4ef130f1', '0d588de5', '7bea4514', '89cd1c92', 'bcc805b6', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
-      requests: ['bcc805b6', 'fa23a6da', '0d588de5', 'd7167642', '229bf72c', '7bea4514', 'c52dbc8e', 'desktop/4ef130f1', 'laptop/4ef130f1', '76ddb35b', '89cd1c92', '5eeed6ce', '5f8a3c1e', 'c64358b5', '8b1f4c2e', '1c0f9727', '2c7e9a41', '4a7c2e9b', '7d3e1c20', '9c2d7e4a', 'c8f4a2e7', 'e7a4b2d9', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
-      requestsAsc: ['0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904', 'e7a4b2d9', '1c0f9727', '2c7e9a41', '4a7c2e9b', '7d3e1c20', '9c2d7e4a', 'c8f4a2e7', '8b1f4c2e', '5eeed6ce', '5f8a3c1e', 'c64358b5', '76ddb35b', '89cd1c92', 'desktop/4ef130f1', 'laptop/4ef130f1', '229bf72c', '7bea4514', 'c52dbc8e', '0d588de5', 'd7167642', 'fa23a6da', 'bcc805b6'],
+      cost: ['229bf72c', '89cd1c92', 'bcc805b6', '0d588de5', '4a7c2e9b', '7bea4514', 'd7167642', '5f8a3c1e', 'desktop/4ef130f1', '76ddb35b', 'fa23a6da', 'c8f4a2e7', '5eeed6ce', '9c2d7e4a', '2c7e9a41', 'e7a4b2d9', 'laptop/4ef130f1', '8b1f4c2e', 'c52dbc8e', '1c0f9727', 'c64358b5', '7d3e1c20', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
+      costAsc: ['7d3e1c20', 'c64358b5', '1c0f9727', 'c52dbc8e', '8b1f4c2e', 'laptop/4ef130f1', 'e7a4b2d9', '2c7e9a41', '9c2d7e4a', '5eeed6ce', 'c8f4a2e7', 'fa23a6da', '76ddb35b', 'desktop/4ef130f1', '5f8a3c1e', 'd7167642', '7bea4514', '4a7c2e9b', '0d588de5', 'bcc805b6', '89cd1c92', '229bf72c', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
+      requests: ['d7167642', 'bcc805b6', '0d588de5', '89cd1c92', '229bf72c', 'fa23a6da', 'desktop/4ef130f1', 'laptop/4ef130f1', '7bea4514', '5f8a3c1e', 'c64358b5', '1c0f9727', '5eeed6ce', '76ddb35b', '8b1f4c2e', 'c52dbc8e', '2c7e9a41', '4a7c2e9b', '7d3e1c20', '9c2d7e4a', 'c8f4a2e7', 'e7a4b2d9', '0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904'],
+      requestsAsc: ['0f1d7c64', '3e9b7c21', '6d2f8b40', 'b7e2d5a9', 'cd9a5904', 'e7a4b2d9', '2c7e9a41', '4a7c2e9b', '7d3e1c20', '9c2d7e4a', 'c8f4a2e7', '1c0f9727', '5eeed6ce', '76ddb35b', '8b1f4c2e', 'c52dbc8e', '5f8a3c1e', 'c64358b5', 'desktop/4ef130f1', 'laptop/4ef130f1', '7bea4514', '229bf72c', 'fa23a6da', '0d588de5', '89cd1c92', 'bcc805b6', 'd7167642'],
     };
     const rowIds = (prefixes) => prefixes.map((p) => listedRow(listed, p)).map((s) => (s === undefined ? 'no session' : idOfRow(s)));
     const read = () => ({
@@ -29580,8 +29588,8 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   // The story's first session (`sessionSpec[0]`), whose recipes the route lists first: busy on desktop under primary
   // with two subagents on nightly, placed once, its main awaiting its cache evidence.
   const story = live(recipes[0]?.sessionId);
-  // The story's fifth session (`sessionSpec[4]`), whose main the mock's routing log places twice (`ROUTING_EVENTS` in
-  // `web/src/mock/routingLog.ts`).
+  // The story's fifth session (`sessionSpec[4]`), whose main the mock's routing log places five times
+  // (`ROUTING_EVENTS` in `web/src/mock/routingLog.ts`).
   const placed = listed.find((s) => !s.historical && s.sessionId.startsWith('89cd1c92'));
   // The written session (`sessionSpec[9]` and `WRITTEN_SUBAGENTS`), whose seven agents hold a line in each word.
   const written = live(recipes.find((r) => r.agentId === 'e7c1' && r.cause === 'agent_released')?.sessionId);
@@ -29599,9 +29607,9 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   {
     // Session: the id, then one line under it with the fork badge, the folded client version and the placements from 2
     // on, the raw user agent and the placements' sentence on its hover. A row with none of the three draws no line, and
-    // the speed chip stands in the Account cell, never here. The story's first session is placed once, the fifth
-    // twice, and the silent fork four times, its main's two placements and two moves in the mock's routing log, since
-    // its keepalive probe renews its pin and moves none.
+    // the speed chip stands in the Account cell, never here. The story's first session is placed once, the fifth five
+    // times, beside a helper's placement that counts for none, and the silent fork twice, its main's two placements in
+    // the mock's routing log, since its keepalive probe renews its pin and moves none.
     const lineOf = (s) => {
       const line = cellOf(s, 'Session')?.querySelector('.sub') ?? null;
       return line === null ? null : { badge: line.firstElementChild?.classList.contains('srow__fork') === true, text: line.textContent?.trim() ?? '', title: line.getAttribute('title') };
@@ -29610,9 +29618,9 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     const chips = [...page.container.querySelectorAll('tbody tr.srow')].filter((tr) => sessionCell(page, tr, 'Session')?.querySelector('.speed-chip') != null).length;
     const want = {
       client: { badge: false, text: 'Claude Code 2.0.44', title: 'claude-cli/2.0.44 (external, cli)' },
-      placed: { badge: false, text: 'Claude Code 2.1.310 · 2 placements', title: "claude-cli/2.1.310 (external, cli). How many times the router placed or moved this session's main conversation" },
+      placed: { badge: false, text: 'Claude Code 2.1.310 · 5 placements', title: "claude-cli/2.1.310 (external, cli). How many times the router placed or moved this session's main conversation" },
       registered: null,
-      silent: { badge: true, text: 'fork · Claude Code 2.1.310 · 4 placements', title: "claude-cli/2.1.310 (external, cli). How many times the router placed or moved this session's main conversation" },
+      silent: { badge: true, text: 'fork · Claude Code 2.1.310 · 2 placements', title: "claude-cli/2.1.310 (external, cli). How many times the router placed or moved this session's main conversation" },
       story: { badge: false, text: 'Claude Code 2.1.310', title: 'claude-cli/2.1.310 (external, cli)' },
     };
     results.push({
@@ -29719,9 +29727,9 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   }
   {
     // Requests: the session's client requests over its life under its key, set right, its last request's age under it,
-    // and the sentence with the instant on hover. The written session folds seven of its seed's requests on desktop
-    // (the probe and the rows under the ci and laptop keys left out), its subagent 4d1a's turn of 13:59 the last of
-    // them, and the laptop row the ledger never saw reads a muted zero.
+    // and the sentence with the instant on hover. The written session folds six of its seed's requests on desktop (the
+    // probe, the earlier holder's rows and the rows under the ci and laptop keys left out), its subagent 4d1a's turn of
+    // 13:59 the last of them, and the laptop row the ledger never saw reads a muted zero.
     const HINT = "Requests over the session's life";
     const requestsOf = (s) => {
       const td = cellOf(s, 'Requests');
@@ -29731,7 +29739,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     const lastAt = subjects.written?.lastRequestAt ?? null;
     const want = {
       unledgered: { count: '0', muted: true, right: true, sub: [], title: HINT },
-      written: { count: '7', muted: false, right: true, sub: [fmtRelative(lastAt, CLOCK_ORIGIN)], title: `${HINT}. Last request ${fmtAbsolute(lastAt)}` },
+      written: { count: '6', muted: false, right: true, sub: [fmtRelative(lastAt, CLOCK_ORIGIN)], title: `${HINT}. Last request ${fmtAbsolute(lastAt)}` },
     };
     results.push({
       name: "/sessions the Requests cell reads the session's lifetime count with its last request's age, a muted zero with none",
@@ -29740,16 +29748,16 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     });
   }
   {
-    // Cost under the Dollar equivalent position: the written session's seven client requests on desktop, the rows the
+    // Cost under the Dollar equivalent position: the written session's six client requests on desktop, the rows the
     // request seed draws onto its session (`SESSION_IDS[9]` in mock/requests.ts, its probe left out) and its subagent
-    // 4d1a's seed row, cost $1.46 together: main's on primary on claude-fable-5-1 ($0.3881), main's on overflow's API
-    // key on claude-fable-5-1 ($0.4812), main's ($0.0551) and e7c1's two ($0.0438 and $0.1846) on secondary on
-    // claude-sonnet-4-5, b2d8's 429 on claude-sonnet-4-5 that no account served ($0), and 4d1a's on primary on
-    // claude-fable-5-1 (`req_93a5e6f1-c04`, $0.3055). The figure reads the plan rows' $0.98 over "equivalent",
-    // since the secondary rows priced no share and the billed row's dollars sit on the badge, then the neutral +$ for
-    // the $0.4812 overflow's row billed and the neutral +2 in id order: overflow, whose API key billed that row with no
-    // plan share and whose line carries its dollars, and secondary, whose plan windows the three secondary rows spent
-    // on beside the row's primary. Under Native the cell draws its figure, no placeholder. The laptop row the ledger
+    // 4d1a's seed row, cost $0.86 together: 4f0c2a9e7b61d3c58's on primary on claude-sonnet-5-5 ($0.1024) and on
+    // nightly's fast lane on claude-opus-5-5 ($0.2767), main's ($0.0983) and e7c1's ($0.0754) on secondary on
+    // claude-sonnet-4-5, b2d8's 529 on overflow's API key on claude-sonnet-5-5 ($0), and 4d1a's on primary on
+    // claude-fable-5-1 (`req_93a5e6f1-c04`, $0.3055). The figure reads the plan rows' $0.58 over "equivalent",
+    // since the secondary rows priced no share and the fast row's dollars sit on the badge, then the neutral +$ for
+    // the $0.2767 nightly's row billed and the neutral +2 in id order: nightly, whose fast lane billed that row with no
+    // plan share and whose line carries its dollars, and secondary, whose plan windows the two secondary rows spent on
+    // beside the row's primary. Under Native the cell draws its figure, no placeholder. The laptop row the ledger
     // never saw reads a muted dash with the sentence, and the sub line reads the pin's burn per hour as the route
     // serves it, decayed from the pin's last use to the clock over its pool's burn average: the fleet session's
     // usage-based seat's $0.36 an hour (`FLEET_BURN`), folded at 14:25:30, 270 s on contract's 1,800 s, is
@@ -29770,10 +29778,10 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       name: "/sessions the Cost cell reads the written session's dollars over equivalent with its +$ and +N badges under Dollar equivalent, a figure under Native, a muted dash with none, and the pin's burn per hour under it",
       ok:
         absent.length === 0 &&
-        dollars.main === '$0.98' &&
+        dollars.main === '$0.58' &&
         dollars.sub[0] === 'equivalent' &&
-        JSON.stringify(dollars.badges) === JSON.stringify([{ cls: 'badge badge--neutral', text: '+$', title: '$0.48 billed in dollars' }, { cls: 'badge badge--neutral', text: '+2', title: 'Other accounts the requests spent on:\nOverflow workspace, $0.48 billed in dollars\nsecondary' }]) &&
-        (dollars.title ?? '').startsWith('7 requests. ') &&
+        JSON.stringify(dollars.badges) === JSON.stringify([{ cls: 'badge badge--neutral', text: '+$', title: '$0.28 billed in dollars' }, { cls: 'badge badge--neutral', text: '+2', title: 'Other accounts the requests spent on:\nnightly, $0.28 billed in dollars\nsecondary' }]) &&
+        (dollars.title ?? '').startsWith('6 requests. ') &&
         native.written.main !== null && native.written.main !== '' && !native.written.skeleton &&
         JSON.stringify({ badges: native.unledgered.badges, main: native.unledgered.main, sub: native.unledgered.sub, title: native.unledgered.title }) === JSON.stringify({ badges: [], main: '-', sub: [], title: 'No ledgered request yet' }) &&
         native.fleet.sub.at(-1) === '$0.31/h' &&
@@ -29858,27 +29866,30 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     // The summary line under the card's title, over the rows the filters keep: the 40 agents the Agents cells count, 11
     // busy, 7 idle and 4 parked among them, the busy subagent a7f3 of story 2's silent desktop session on secondary
     // reading unknown and counting in none, nightly's notebook row (`sessionSpec[19]`) idle, since its mod went silent
-    // beside main's idle recipe, the 110 client requests of the 24 whole hours before the current hour and the current
-    // hour so far, which the rows' `day` folds, laptop's 4ef130f1 and c52dbc8e adding six and seven, and a dash for
-    // their spend, since thirteen of the rows' days hold a plan request the cost model priced nothing for, c52dbc8e's
-    // among them, and a partial sum would read as the whole, then the $1.61 the day billed in dollars, $1.6063 over
-    // these rows of the request seed (mock/requests.ts): laptop's c52dbc8e's subagent failover that lands in nightly's
-    // overage on claude-haiku-4-5 (`req_2e7c90a1-6d4`, $0.0208), the failover session's auxiliary call that fails over
-    // into nightly's overage on claude-sonnet-5 (`MOVED_PIN_CALL_ID`, $0.0513), e4b7's row the seed draws onto the
-    // story's first session (`SESSION_IDS[0]`) on desktop, on overflow's API key on claude-fable-5-1 ($0.7747), the
-    // written session's row on overflow's API key that the Cost case names ($0.4812), the fleet session's three written
-    // rows on the fleet key, on contract's usage-based seat on claude-opus-5-5 and claude-sonnet-5-5 ($0.0554, $0.0174
-    // and $0.0337), 0b7f's written row on story 4's desktop session in nightly's overage on claude-sonnet-5 ($0.0055),
-    // the failover on story 5's desktop session that ends on overflow's API key on claude-sonnet-4-6
-    // (`REJECTION_STORY_ID`, $0.0357), the seed rows of the first session's c21e and e4b7 and of laptop's c64358b5's
-    // e90b in nightly's overage on claude-sonnet-5 and claude-haiku-4-5 ($0.0394, $0.035 and $0.0132), and story 3's
-    // Opus 5 turn on primary's fast lane (`req_b4d92e06-a17`, $0.043). The card's title carries its sentence on hover.
+    // beside main's idle recipe, the 109 client requests of the 24 whole hours before the current hour and the current
+    // hour so far, which the rows' `day` folds, laptop's 4ef130f1 and c52dbc8e adding six and three, and a dash for
+    // their spend, since eleven of the rows' days hold a plan request the cost model priced nothing for, the story's
+    // first session's among them, and a partial sum would read as the whole, then the $0.86 the day billed in dollars,
+    // $0.8561 over these rows of the request seed (mock/requests.ts): laptop's c52dbc8e's subagent failover that lands
+    // in nightly's overage on claude-haiku-4-5 (`req_2e7c90a1-6d4`, $0.0208), the failover session's auxiliary call
+    // that fails over into nightly's overage on claude-sonnet-5 (`MOVED_PIN_CALL_ID`, $0.0513) and the main turn the
+    // seed draws onto that session on overflow's API key on claude-fable-5-1 ($0.1223), the two rows the seed draws
+    // onto the story's first session (`SESSION_IDS[0]`) on desktop, c21e's in nightly's overage on claude-haiku-4-5
+    // ($0.0229) and e4b7's on overflow's API key on claude-sonnet-5-5 ($0.0403), the written session's row on nightly's
+    // fast lane that the Cost case names ($0.2767), the fleet session's three written rows on the fleet key, on
+    // contract's usage-based seat on claude-opus-5-5 and claude-sonnet-5-5 ($0.0554, $0.0174 and $0.0337), 0b7f's
+    // written row on story 4's desktop session in nightly's overage on claude-sonnet-5 ($0.0055), the failover on story
+    // 5's desktop session that ends on overflow's API key on claude-sonnet-4-6 (`REJECTION_STORY_ID`, $0.0357) and the
+    // turn the seed draws onto that session there on claude-haiku-4-5 ($0.0435), the seed rows of the first session's
+    // c21e and e4b7 and of laptop's c64358b5's e90b in nightly's overage on claude-sonnet-5 and claude-haiku-4-5
+    // ($0.0394, $0.035 and $0.0132), and story 3's Opus 5 turn on primary's fast lane (`req_b4d92e06-a17`, $0.043). The
+    // card's title carries its sentence on hover.
     const card = page.container.querySelector('.card--table');
     const subtitle = card?.querySelector('.card__subtitle')?.textContent ?? '';
     const parts = /^(.*) · (.*) requests and (.*) \+ (\$[\d.]+) in 24 h$/.exec(subtitle);
     results.push({
       name: "/sessions the card's summary line reads the agents by word, the day's requests and spend, and the dollars billed beside it, and the title its sentence on hover",
-      ok: card?.querySelector('.card__title [title]')?.getAttribute('title') === 'One row per session. Open a row for its agents, its routing and its cache warming.' && parts !== null && parts[1] === '40 agents: 11 busy, 7 idle, 4 parked' && parts[2] === '110' && parts[3] === '-' && parts[4] === '$1.61',
+      ok: card?.querySelector('.card__title [title]')?.getAttribute('title') === 'One row per session. Open a row for its agents, its routing and its cache warming.' && parts !== null && parts[1] === '40 agents: 11 busy, 7 idle, 4 parked' && parts[2] === '109' && parts[3] === '-' && parts[4] === '$0.86',
       missing: [subtitle, card?.querySelector('.card__title')?.outerHTML ?? 'no title'],
     });
   }
@@ -30271,7 +30282,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
         companion: true,
         labels: LABELS,
         routing: { Account: 'primary subscription', 'Pinned since': since(written?.pinnedAt ?? null), 'Shed mark': 'none', Moved: 'none', Runway: '35 min', Speed: 'full speed', Cycle: 'not measured yet' },
-        session: { Created: since(written?.firstRequestAt ?? null), Key: `desktop in pool ${poolOf(written)}`, Client: 'Claude Code 2.1.310', Project: 'not reported', Repository: 'not reported', Branch: 'not reported', Fork: 'none', Placements: '3' },
+        session: { Created: since(written?.firstRequestAt ?? null), Key: `desktop in pool ${poolOf(written)}`, Client: 'Claude Code 2.1.310', Project: 'not reported', Repository: 'not reported', Branch: 'not reported', Fork: 'none', Placements: '1' },
         links: { account: '/accounts/primary', fork: null, forkTitle: null, key: '/keys#desktop', log: written === undefined ? null : window(written), logText: 'View in routing log' },
         speed: false,
         clientTitle: 'claude-cli/2.1.310 (external, cli)',
@@ -30289,7 +30300,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
         companion: true,
         labels: LABELS,
         routing: { Account: 'secondary subscription', 'Pinned since': since(silent?.pinnedAt ?? null), 'Shed mark': 'none', Moved: 'none', Runway: 'none', Speed: 'full speed', Cycle: 'not measured yet' },
-        session: { Created: since(silent?.firstRequestAt ?? null), Key: `desktop in pool ${poolOf(silent)}`, Client: 'Claude Code 2.1.310', Project: 'not reported', Repository: 'not reported', Branch: 'not reported', Fork: `${silent?.forkedFrom?.slice(0, 13)}… at depth 3, on another account`, Placements: '4' },
+        session: { Created: since(silent?.firstRequestAt ?? null), Key: `desktop in pool ${poolOf(silent)}`, Client: 'Claude Code 2.1.310', Project: 'not reported', Repository: 'not reported', Branch: 'not reported', Fork: `${silent?.forkedFrom?.slice(0, 13)}… at depth 3, on another account`, Placements: '2' },
         links: { account: '/accounts/secondary', fork: silent === undefined ? null : `#${sessionRowId({ ...silent, sessionId: silent.forkedFrom })}`, forkTitle: silent?.forkedFrom ?? null, key: '/keys#desktop', log: silent === undefined ? null : window(silent), logText: 'View in routing log' },
         speed: false,
         clientTitle: 'claude-cli/2.1.310 (external, cli)',
@@ -30382,15 +30393,15 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   }
   {
     // The Agents table reads each line's own facts beside the session's: the written session's main line first with
-    // its own pin (claude-fable-5-1 at high effort, 16,228 tokens), main's two seed rows summed into its Requests, then
+    // its own pin (claude-fable-5-1 at high effort, 16,228 tokens), main's one seed row counted in its Requests, then
     // the busy subagent 4d1a on its own pin (22,000 tokens), which its one request wrote, the seed row of 13:59 that
     // carries the agent's type, a teammate (`STORY_AGENTS` in mock/requests.ts). The table closes
     // on the agent's menu, labeled with the agent. An agent's "+N" counts the accounts other than its line's: on the
-    // story's first session, a primary one, e4b7's line sits on nightly and its seed rows spent $0.97, $0.77 of it
-    // billed on overflow's API key and $0.20 on secondary's plan, while its token count on primary stores no usage and
-    // prices nothing. Its last turn on nightly (`req_c62e9b05-a41`) adds $0.035, billed in nightly's overage. So its
-    // Cost cell reads the plan rows' $0.20 over equivalent with +$ for the billed dollars and +2 for overflow's billed
-    // dollars and secondary's plan windows.
+    // story's first session, a primary one, e4b7's line sits on nightly and its seed rows spent $0.16, $0.04 of it
+    // billed on overflow's API key and $0.12 on secondary's plan, while its token count on secondary stores no usage
+    // and prices nothing. Its last turn on nightly (`req_c62e9b05-a41`) adds $0.035, billed in nightly's overage. So
+    // its Cost cell reads the plan rows' $0.12 over equivalent with +$ for the billed dollars and +2 for overflow's
+    // billed dollars and secondary's plan windows.
     const page = await mount('/sessions', { now: CLOCK_ORIGIN });
     const { heads, rows } = agentsOf(await openRow(page, written));
     const elsewhere = agentsOf(await openRow(page, story)).rows.find((r) => r.agent === 'e4b7');
@@ -30416,7 +30427,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
         menu: 'Actions for agent main',
         model: 'fable-5-1',
         modelTitle: 'claude-fable-5-1',
-        requests: '3',
+        requests: '1',
         status: { badge: 'badge badge--good', muted: false, text: 'idle', title: "Stopped and waiting for the user. Probed until the pool's idle window runs out, the break-even where the pool sets none." },
         type: '-',
       },
@@ -30444,7 +30455,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
         JSON.stringify(heads) === JSON.stringify(['Agent', 'Type', 'Model', 'Account', 'Context', 'Burn', 'Requests', 'Cost', 'Status', 'Cache', '']) &&
         rows[0]?.agent === 'main' &&
         JSON.stringify(read) === JSON.stringify({ busy: want.busy, main: want.main }) &&
-        JSON.stringify(elsewhereRead) === JSON.stringify({ badges: ['+$', '+2'], figure: '$0.20', sub: 'equivalent' }),
+        JSON.stringify(elsewhereRead) === JSON.stringify({ badges: ['+$', '+2'], figure: '$0.12', sub: 'equivalent' }),
       missing: [JSON.stringify(heads), JSON.stringify(read), `want ${JSON.stringify(want)}`, `e4b7 ${JSON.stringify(elsewhereRead)}`],
     });
   }

@@ -101,9 +101,10 @@ test("a refusal bar's link carries the client pattern its count was read under a
   const from = now - 24 * 3_600_000;
   const pattern = 'claude-code/cli';
   const count = await refusalCount({ clients: [pattern] });
-  // Three of the laptop's owed turns refused under cyber, every one on the pattern's client.
+  // Three of the laptop's owed turns refused under cyber, every one on the pattern's client, two of them Sonnet 5.5
+  // turns, which rank first.
   const cyber = count.rows.find((r) => r.category === 'cyber');
-  assert.equal(cyber?.requests, 3, JSON.stringify(count.rows));
+  assert.equal(cyber?.requests, 2, JSON.stringify(count.rows));
   // The route counts the whole hours the day touches, from 14:00 on the 15th up to 15:00 on the 16th.
   const hours = { from: Date.parse('2026-09-15T14:00:00Z'), to: Date.parse('2026-09-16T15:00:00Z') };
   const counted = unprobed.filter((r) => Date.parse(r.at) >= hours.from && Date.parse(r.at) < hours.to && d.matchesPattern(pattern, r.client ?? '-') && r.canonicalModel === cyber.model && r.attempts.at(-1)?.response?.stopReason === 'refusal' && r.attempts.at(-1).response.refusalCategory === 'cyber');

@@ -397,9 +397,14 @@ test('a pool that pins nothing holds no pin to read', async () => {
 // One load at a time, since each pins the clock its bundle reads while it loads.
 let loading = Promise.resolve();
 
+// A load whose draws hold what neither suite instant holds: a run-out whose members' credits the fast lane could not
+// draw, a token count that the ladder keeps off two members past a ceiling, a session row that a subagent's pin alone
+// holds, and a released subagent's return beside an expiry that the upstream named `unavailable`.
+const creditsDay = (loading = loading.then(() => storyAt('2026-09-24T21:30:00Z')));
+
 // The instant the smoke run and the browser pass pin, whose views the site's screenshots show, and a Sunday night,
 // where the draws skip the overnight hours and the weekend damps the synthesized days.
-for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
+for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
   const story = (loading = loading.then(() => storyAt(at)));
 
   test(`every id a row names is in the mock's own lists or an account the story deleted, under the one label the list gives it, at ${at}`, async () => {
@@ -1120,11 +1125,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // The Sunday night's draws hold no agent with probes alone, so that half reads at the smoke's instant alone.
     assert.ok(read.twoModels > 0 && (at !== '2026-09-16T14:30:00Z' || read.probesAlone > 0), `the story holds the agents both reads need: ${JSON.stringify(read)}`);
     // Story 0's desktop row under the live key, whose plan-funded client rows with tokens secondary serves at both
-    // instants and primary on the Sunday night. At the smoke's instant primary serves the row's token count, which
-    // stores no usage, and a 502 alone, and `req_9b6275a3-96b` is a plan-funded request on nightly with no token. Each
-    // prices nothing, so the fold keys no share for either account there.
+    // instants and nightly on the Sunday night. At the smoke's instant nightly serves the row in overage alone, and on
+    // the Sunday night primary serves the row's token count alone, which stores no usage. Neither prices a share, so
+    // the fold keys none for the account there.
     const story0 = seeded.find((row) => row.keyId === 'desktop' && row.keyGeneration === desktop && row.sessionId === s.lib.SESSION_IDS[0]);
-    const priced = at === '2026-09-16T14:30:00Z' ? ['secondary'] : ['primary', 'secondary'];
+    const priced = at === '2026-09-16T14:30:00Z' ? ['secondary'] : ['nightly', 'secondary'];
     assert.deepEqual(Object.keys(story0.spend.shares).sort(), priced, "story 0's desktop row keys the accounts that priced its plan rows");
   });
 
@@ -1886,10 +1891,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   test(`a drawn renewal reads its warmth and its stamps from its class, at ${at}`, async () => {
     const s = await story;
     // The router's `REFRESHING_CLASSES` (crates/routing/src/select.rs). `warmth_of` leaves the pin of each other class
-    // untouched, the workflow drawn at 14:30Z among them, whose class names no auxiliary. It reads a refreshing class
-    // on another lane than the row's cold, and the drawn rows draw their effort, which the lane holds, per row.
+    // untouched, the workflow drawn on the Sunday night among them, whose class names no auxiliary. It reads a
+    // refreshing class on another lane than the row's cold, and the drawn rows draw their effort, which the lane holds,
+    // per row.
     const REFRESHING = ['compaction', 'main', 'subagent'];
-    const AMONG = { '2026-09-16T14:30:00Z': 'req_9a2b94e2-a9c', '2026-09-20T03:40:00Z': 'req_1d7cb7dc-327' };
+    const AMONG = { '2026-09-16T14:30:00Z': 'req_0d668b4b-917', '2026-10-11T04:40:00Z': 'req_9877208b-cd3' };
     const drawn = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'renewed' && !s.lib.STORY_IDS.has(r.requestId) && !r.request.flags.probe && !r.request.flags.count);
     const readOf = (r) => {
       const renew = r.walk.find((w) => w.step === 'renew')?.facts ?? [];
@@ -1914,17 +1920,22 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.ok(onLane.length > 0 && offLane.length > 0, `the clock draws a renewal of the class main with no compaction on its row's lane (${onLane.length}) and one on another (${offLane.length})`);
   });
 
-  test(`the two run-outs read the exhaustion their members' obstacles name, at ${at}`, async () => {
-    const s = await story;
-    // One run-out waits beside a member that refused the model and one beside a member whose credits the fast lane
-    // could not draw, each at the clock that draws it.
-    const NAMED = { 'req_151f3e2e-d99': 'fast_credits', 'req_48db1b37-495': 'model_rejected' };
+  // Neither suite instant draws a run-out beside a member that refused the model or beside members whose credits the
+  // fast lane could not draw, so each of the two is read at a load of its own.
+  const runOutStories = [[at, story], ...(at === '2026-09-16T14:30:00Z' ? [['2026-09-24T21:30:00Z', creditsDay], ['2026-09-28T23:30:00Z', (loading = loading.then(() => storyAt('2026-09-28T23:30:00Z')))]] : [])];
+  const readExhaustions = async (when, s) => {
+    const NAMED = {
+      '2026-09-16T14:30:00Z': { 'req_088d831e-907': 'untimed', 'req_94711878-69e': 'untimed' },
+      '2026-09-24T21:30:00Z': { 'req_458d2232-379': 'untimed', 'req_9fdbf121-47f': 'fast_credits' },
+      '2026-09-28T23:30:00Z': { 'req_0028f00a-3c0': 'model_rejected' },
+      '2026-10-11T04:40:00Z': { 'req_66ec63d0-295': 'untimed', 'req_705342aa-3c6': 'timed' },
+    }[when];
     const runOuts = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'exhausted' && r.request.holds.at(-1)?.ranOut);
-    assert.ok(runOuts.some((r) => r.requestId in NAMED), `the story's run-outs: ${runOuts.map((r) => r.requestId).join(', ')}`);
+    assert.deepEqual(runOuts.map((r) => r.requestId).sort(), Object.keys(NAMED), "the story's run-outs");
     for (const r of runOuts) {
       const id = `${r.requestId}/${r.seq}`;
       const named = r.candidates.map((c) => `${c.accountId} ${c.obstacle?.name}`).join(', ');
-      if (r.requestId in NAMED) assert.equal(r.outcome.exhaustion?.kind, NAMED[r.requestId], `${id}: ${named}`);
+      assert.equal(r.outcome.exhaustion?.kind, NAMED[r.requestId], `${id}: ${named}`);
       // An obstacle a wait or a refusal names keeps the answer from reading untimed, and with every member tried or
       // off by the operator nothing else is left to name.
       const blocked = r.candidates.some((c) => !['attempted', 'operator', 'subscription_ended'].includes(c.obstacle?.name));
@@ -1934,11 +1945,12 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     // With no leg dialed the relay answers an untimed exhaustion as the cap and each other kind by its own code and
     // status, with the outcome at attempt 0, where the fast credits read rejected (`FailureClass::outcome` in
     // crates/relay/src/errors.rs).
-    const ANSWERED = { 'req_151f3e2e-d99': ['fast_credits_unavailable', 429, 'rejected'], 'req_77634945-72b': ['accounts_at_cap', 429, 'exhausted'] };
-    const undialed = s.requests.find((r) => ranOutRow(r) && r.attempts.length === 0);
-    assert.ok(undialed?.id in ANSWERED, `the run-out with no attempt: ${undialed?.id}`);
-    assert.deepEqual([undialed.errorCode, undialed.status, undialed.outcome], ANSWERED[undialed.id], `${undialed.id}'s answer`);
-  });
+    const ANSWERED = { fast_credits: ['fast_credits_unavailable', 429, 'rejected'], untimed: ['accounts_at_cap', 429, 'exhausted'] };
+    const undialed = s.requests.filter((r) => ranOutRow(r) && r.attempts.length === 0);
+    assert.equal(undialed.length, when === '2026-09-28T23:30:00Z' ? 0 : 1, 'the run-out with no attempt');
+    for (const r of undialed) assert.deepEqual([r.errorCode, r.status, r.outcome], ANSWERED[NAMED[r.id]], `${r.id}'s answer`);
+  };
+  for (const [when, told] of runOutStories) test(`the run-outs read the exhaustion their members' obstacles name, at ${when}`, async () => readExhaustions(when, await told));
 
   test(`a candidate the operator took out reads the operator obstacle with no reason, its state or its routing flag left on the candidate, at ${at}`, async () => {
     const s = await story;
@@ -1968,31 +1980,38 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     assert.deepEqual(between, []);
   });
 
-  test(`a run-out writes one held record per account its hold waited on and per member its answer passes over, and its exhausted row reads the held, exhaustion and answer facts, at ${at}`, async () => {
-    const s = await story;
+  const readRunOuts = async (when, s) => {
     const records = await decisionsOf(s);
     const from = iso(Math.min(...s.requests.map((r) => Date.parse(r.at))) - HOUR);
     // Each wait and each selection past the bound holds on the member that the engine's `choose` takes among the
     // members that the fit ladder keeps (`narrow_set` in crates/routing/src/select/walk.rs): the fitting ones ahead of
     // a least-bad one, then the best tier, then under Pace the best score of the pick. A member whose 5-hour reading
-    // stands over the pool's ceiling of 0.75 reads least bad, secondary's 0.80 at 14:30Z and nightly's 0.77 at 03:40Z,
-    // so each is passed over after overflow, which fits alone in tier 2/1/0. The wait of req_77634945-72b holds on
-    // nightly, whose score of 0.01016 tops primary's 0.00018 in tier 0/0/0. The row reads the hold that ran out, the
-    // exhaustion's own fact and the status the request was answered with, as `answer_fact` in
+    // stands over the pool's ceiling of 0.75 reads least bad, nightly's 0.77 and secondary's 0.76 beside
+    // req_088d831e-907, so each is passed over after overflow, which fits alone in tier 2/1/0. Nightly's score of
+    // 0.00861 tops secondary's 0.00329 in tier 0/0/0, so it goes first of the two. The row reads the hold that ran out,
+    // the exhaustion's own fact and the status the request was answered with, as `answer_fact` in
     // crates/routing/src/select.rs writes it: a model no member serves 404, an untimed exhaustion behind a dialed leg
-    // 503, the cap 429 with no leg dialed, and the fast credits' 429 where the members' credits are blocked.
+    // 503, the cap 429 with no leg dialed, a timed one 429 with its retry at the first cooldown's end, primary's 69 s
+    // behind its 429 of 07:41:58.039, and the fast credits' 429 where the members' credits are blocked.
     const held = ['held', 60_000, 'ms'];
     const none = ['retry', 'none', 'text'];
     const RUN_OUTS = {
       '2026-09-16T14:30:00Z': {
-        'req_48db1b37-495': { facts: [held, none, ['answer', 404, null]], held: ['primary', 'overflow'] },
-        'req_77634945-72b': { attempted: ['nightly', 'primary', 'overflow', 'secondary'], facts: [held, none, ['answer', 429, null]], held: ['nightly', 'primary', 'overflow', 'secondary'] },
+        'req_088d831e-907': { attempted: ['primary', 'overflow', 'nightly', 'secondary'], facts: [held, none, ['answer', 429, null]], held: ['primary', 'overflow', 'nightly', 'secondary'] },
+        'req_94711878-69e': { facts: [held, none, ['answer', 503, null]], held: ['secondary', 'overflow', 'nightly'] },
       },
-      '2026-09-20T03:40:00Z': {
-        'req_05945d59-178': { facts: [held, none, ['answer', 503, null]], held: ['primary', 'overflow', 'nightly'] },
-        'req_151f3e2e-d99': { facts: [held, ['cause', 'extra_usage_disabled', 'text'], ['answer', 429, null]], held: ['primary', 'overflow'] },
+      '2026-09-24T21:30:00Z': {
+        'req_458d2232-379': { facts: [held, none, ['answer', 503, null]], held: ['overflow', 'secondary'] },
+        'req_9fdbf121-47f': { facts: [held, ['cause', 'extra_usage_disabled', 'text'], ['answer', 429, null]], held: ['primary', 'overflow'] },
       },
-    }[at];
+      '2026-09-28T23:30:00Z': {
+        'req_0028f00a-3c0': { facts: [held, none, ['answer', 404, null]], held: ['primary', 'overflow'] },
+      },
+      '2026-10-11T04:40:00Z': {
+        'req_66ec63d0-295': { facts: [held, none, ['answer', 429, null]], held: ['primary', 'overflow', 'nightly', 'secondary'] },
+        'req_705342aa-3c6': { facts: [held, ['retry', Date.parse('2026-10-10T07:43:07.039Z'), 'time'], ['answer', 429, null]], held: ['nightly', 'overflow', 'secondary'] },
+      },
+    }[when];
     const runOuts = s.requests.filter(ranOutRow);
     assert.deepEqual(runOuts.map((r) => r.id).sort(), Object.keys(RUN_OUTS), "the clock's run-outs");
     for (const req of runOuts) {
@@ -2024,29 +2043,30 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
       const own = records.filter((r) => r.requestId === id && r.outcome.kind === 'held').sort((x, y) => x.seq - y.seq);
       assert.deepEqual(own.slice(0, waitedOn.length).map((r) => r.outcome.accountId), waitedOn, `${id}'s hold`);
     }
-    // The hold ahead of req_4f9d3b1d-76d's one attempt waits on primary, which the attempt did not try, and the request
+    // The hold ahead of req_a4272889-e07's one attempt waits on primary, which the attempt did not try, and the request
     // runs nothing out behind its placement.
-    if (at === '2026-09-16T14:30:00Z') {
-      const kinds = records.filter((r) => r.requestId === 'req_4f9d3b1d-76d').sort((x, y) => x.seq - y.seq).map((r) => r.outcome.kind);
-      assert.deepEqual(kinds, ['held', 'placed'], "req_4f9d3b1d-76d's records");
+    if (when === '2026-09-16T14:30:00Z') {
+      const kinds = records.filter((r) => r.requestId === 'req_a4272889-e07').sort((x, y) => x.seq - y.seq).map((r) => r.outcome.kind);
+      assert.deepEqual(kinds, ['held', 'placed'], "req_a4272889-e07's records");
     }
-  });
+  };
+  for (const [when, told] of runOutStories) test(`a run-out writes one held record per account its hold waited on and per member its answer passes over, and its exhausted row reads the held, exhaustion and answer facts, at ${when}`, async () => readRunOuts(when, await told));
 
   if (at === '2026-09-16T14:30:00Z') {
     test(`the dialed run-out's attempt ends with its request, and the held record and the cooldown behind its answer stand one wait earlier, at ${at}`, async () => {
       const s = await story;
-      const id = 'req_48db1b37-495';
+      const id = 'req_94711878-69e';
       // The requests route serves the attempt's duration as its end less its start, and the ledger ends the last
       // dialed attempt of an exhausted request at the request's end.
       const r = s.requests.find((x) => x.id === id);
       const [attempt] = r.attempts;
       assert.deepEqual(
         [attempt.startedAt, iso(Date.parse(attempt.startedAt) + attempt.durationMs), iso(Date.parse(r.at) + r.durationMs)],
-        ['2026-09-15T20:50:06.098Z', '2026-09-15T20:51:06.391Z', '2026-09-15T20:51:06.391Z'],
+        ['2026-09-15T14:44:52.846Z', '2026-09-15T14:45:53.495Z', '2026-09-15T14:45:53.495Z'],
       );
       const held = (await decisionsOf(s)).filter((x) => x.requestId === id && x.outcome.kind === 'held').sort((x, y) => x.seq - y.seq);
       const cooldowns = (await logOf(s)).filter((x) => x.type === 'event' && x.kind === 'cooldown_set' && x.requestId === id);
-      assert.deepEqual([held[0]?.request.at, cooldowns.map((e) => e.at)], ['2026-09-15T20:50:06.391Z', ['2026-09-15T20:50:06.391Z']]);
+      assert.deepEqual([held[0]?.request.at, cooldowns.map((e) => e.at)], ['2026-09-15T14:44:53.495Z', ['2026-09-15T14:44:53.495Z']]);
     });
   }
 
@@ -2685,14 +2705,14 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
   };
   test(`every partitions step reads its six facts bare and within the record's own set, a landing's ladder after its no-fit count, at ${at}`, async () => readPartitions(await story));
 
-  // Noon's story, loaded once beside the first instant. Its draws place req_ba0f39bd-fc9/1 on nightly on the least-bad
+  // Noon's story, loaded once beside the first instant. Its draws place req_50f47305-4e7/1 on nightly on the least-bad
   // rung beside secondary, which outlasts it, and neither suite instant draws such a record.
   if (at === '2026-09-16T14:30:00Z') {
-    const noon = (loading = loading.then(() => storyAt('2026-09-16T12:00:00Z')));
-    test('every partitions step reads its six facts bare and within its own set, and a drawn least-bad landing keeps its account, at 2026-09-16T12:00:00Z', async () => {
+    const noon = (loading = loading.then(() => storyAt('2026-09-18T12:00:00Z')));
+    test('every partitions step reads its six facts bare and within its own set, and a drawn least-bad landing keeps its account, at 2026-09-18T12:00:00Z', async () => {
       const records = await readPartitions(await noon);
-      const facts = records.find((r) => r.requestId === 'req_ba0f39bd-fc9' && r.seq === 1)?.walk.find((w) => w.step === 'partitions')?.facts ?? [];
-      // The rewrite of 0.01151 takes nightly's 5-hour window from 0.99 past 1, a wall of 0, and leaves secondary's 0.8
+      const facts = records.find((r) => r.requestId === 'req_50f47305-4e7' && r.seq === 1)?.walk.find((w) => w.step === 'partitions')?.facts ?? [];
+      // The rewrite of 0.02062 takes nightly's 5-hour window from 0.99 past 1, a wall of 0, and leaves secondary's 0.8
       // under 1 with no burn, so no wall, the longest. The ladder's marks hold secondary at its cap beside primary,
       // which outscores nightly, and overflow, which fits, so nightly stands alone on the rung.
       assert.deepEqual(facts.filter((f) => ['at_cap', 'no_fit', 'ladder'].includes(f.key)).map((f) => [f.key, f.value]), [['at_cap', 3], ['no_fit', 0], ['ladder', 'least_bad']]);
@@ -2700,7 +2720,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
 
     // Catches a story placement whose free siblings the ladder prefers: the turn that the relay rejected as it built the
     // body stands on secondary, which lands its rewrite alone, where primary and overflow fit.
-    test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-16T12:00:00Z', async () => assertKept(await noon));
+    test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-18T12:00:00Z', async () => assertKept(await noon));
   }
 
   const rowOf = (records, id, accountId) => {
@@ -3409,9 +3429,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-09-20T03:40:00Z']) {
     const order = (x, y) => x[0].localeCompare(y[0]);
     assert.deepEqual(read.sort(order), want.sort(order));
     assert.ok(new Set(read.map((x) => x[3])).size > 1, `the causes read ${[...new Set(read.map((x) => x[3]))].join(', ')}`);
-    // The clock's dialed run-out held nothing ahead of its one attempt, which ended at 20:50:06.391 and at
-    // 14:51:28.034, so its booking ends with the request, a bound of 60 s later.
-    const ENDS = { '2026-09-16T14:30:00Z': ['req_48db1b37-495', '2026-09-15T20:51:06.391Z'], '2026-09-20T03:40:00Z': ['req_05945d59-178', '2026-09-19T14:52:28.034Z'] };
+    // The clock's dialed run-out held nothing ahead of its one attempt, which ended at 14:44:53.495 and at
+    // 07:41:58.039, so its booking ends with the request, a bound of 60 s later.
+    const ENDS = { '2026-09-16T14:30:00Z': ['req_94711878-69e', '2026-09-15T14:45:53.495Z'], '2026-10-11T04:40:00Z': ['req_705342aa-3c6', '2026-10-10T07:42:58.039Z'] };
     const [runOut, endedAt] = ENDS[at];
     assert.equal(expired.find((e) => e.requestId === runOut)?.at, endedAt, `${runOut}'s booking ends with the request`);
   });
@@ -4614,12 +4634,10 @@ test("a pinned row's runway reads its account's held windows against the ceiling
   assert.deepEqual(runwayOf(s.sessions, '5f8a3c1e'), [true, 3_527_216], 'the slowed pin on studio');
 });
 
-// Laptop's session c52dbc8e lists the pin its subagent's failover wrote. Loaded at 04:30, the log holds no pin event of
-// its main, so the route counts nothing for the row.
-const subagentPinned = (loading = loading.then(() => storyAt('2026-09-16T04:30:00.000Z')));
-
+// Laptop's session c52dbc8e lists the pin its subagent's failover wrote. At this load the log holds no pin event of its
+// main, so the route counts nothing for the row.
 test("a session's placements count no seeded creation of a pin that a subagent holds", async () => {
-  const s = await subagentPinned;
+  const s = await creditsDay;
   const ofSession = (x) => x.keyId === 'laptop' && x.sessionId?.startsWith('c52dbc8e');
   const mainEvents = s.lib.ROUTING_EVENTS.filter((e) => ofSession(e) && e.agentId === 'main' && (e.kind === 'pin_created' || e.kind === 'pin_migrated'));
   assert.equal(mainEvents.length, 0, "main's pin events at this load");
@@ -4664,34 +4682,37 @@ async function assertCountAmongTies(s, id) {
   assert.deepEqual(off.map((r) => `${r.seq} on ${r.outcome.accountId} among the kept ${JSON.stringify(kept(r))} with the ties ${JSON.stringify(ties(r))} behind ${JSON.stringify(ahead(r))}`), []);
 }
 
-// Loaded at 01:30, the day draws the count req_4ecd7706-b39 at 22:51:44, behind nightly's spend cap raise at 22:30:12
-// and ahead of each head that the draws place on nightly behind it, so its selection reads nightly outside its
-// overage. Its record reads primary's windows at 0.02 and 0.70, under all's ceilings of 0.75 and 0.78, nightly's
-// 5-hour window at 0.77 and secondary's at 0.99.
-const countAhead = (loading = loading.then(() => storyAt('2026-09-16T01:30:00Z')));
-
-// Catches a drawn attempt handed to an account that a line closes: the second attempt of the inference req_cb8afa9c-aad
+// Catches a drawn attempt handed to an account that a line closes: the second attempt of the inference req_69f6ffd0-8cb
 // draws primary at the Fable line, with nightly tried and overflow, a member outside the key's lane, open.
-test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-16T01:30:00Z', async () => assertKept(await countAhead));
+const handedPastLine = (loading = loading.then(() => storyAt('2026-09-17T13:30:00Z')));
+test('the member a placement, a move or a hold names is one the partitions kept, at 2026-09-17T13:30:00Z', async () => assertKept(await handedPastLine));
 
+// Loaded at 21:30, the day draws the count req_17a650c0-3be at 19:24:58, behind nightly's spend cap raise at 18:30:12
+// and ahead of each head that the draws place on nightly behind it, so its selection reads nightly outside its
+// overage. Its record reads primary's windows at 0.15 and 0.71, under all's ceilings of 0.75 and 0.78, nightly's
+// 5-hour window at 0.77 and secondary's at 0.99.
+//
 // Catches a count ranked by tier and score alone, which stands on nightly at 0.77 against the 5-hour ceiling of 0.75,
 // and a record that reads no fit for a drawn count.
-test('a token count lands on the member that fits where the others read past a ceiling, and its record reads the fit of each, at 2026-09-16T01:30:00Z', async () => {
-  const s = await countAhead;
-  const record = await s.api.getDecision('req_4ecd7706-b39', 1);
+test('a token count lands on the member that fits where the others read past a ceiling, and its record reads the fit of each, at 2026-09-24T21:30:00Z', async () => {
+  const s = await creditsDay;
+  const record = await s.api.getDecision('req_17a650c0-3be', 1);
   const fitOn = (id) => record?.candidates.find((c) => c.accountId === id)?.fit;
   assert.deepEqual([record?.outcome.accountId, fitOn('primary'), fitOn('nightly'), fitOn('secondary')], ['primary', 'fits', 'least_bad', 'least_bad']);
 });
 
-// The regression case of a count that fails over between nightly's spend cap raise and its first head. Loaded at
-// 17:30, the day raises the cap at 14:30:12 and draws the count req_4339029f-272 at 14:54:33, ahead of each head on
-// nightly. Catches a count whose draw ranks by tier and score alone, which sends its first attempt to secondary, whose
-// 5-hour window reads 0.99, while its record's ladder keeps primary alone.
-const countFailsOver = (loading = loading.then(() => storyAt('2026-09-16T17:30:00Z')));
+// The regression case of a count that fails over between nightly's spend cap raise and its first head. This load raises
+// the cap at 11:30:12 and draws the count req_f94da325-943 at 11:38:04, whose second attempt is that first head.
+// Catches a count whose draw ranks by tier and score alone, which sends its first attempt to secondary, whose 5-hour
+// window reads 0.99, while its record's ladder keeps primary alone.
+const countFailsOver = (loading = loading.then(() => storyAt('2026-09-18T14:30:00Z')));
 
-test("each attempt of a token count that fails over ahead of nightly's first head behind its spend cap raise lands on a member its ladder kept, among the ties of its pick in the best tier, at 2026-09-16T17:30:00Z", async () => {
-  await assertCountAmongTies(await countFailsOver, 'req_4339029f-272');
+test("each attempt of a token count that fails over ahead of nightly's first head behind its spend cap raise lands on a member its ladder kept, among the ties of its pick in the best tier, at 2026-09-18T14:30:00Z", async () => {
+  await assertCountAmongTies(await countFailsOver, 'req_f94da325-943');
 });
+
+// An instant half an hour ahead of the band's close.
+const bandClosing = (loading = loading.then(() => storyAt('2026-09-16T17:30:00Z')));
 
 // Catches one rate across the band's close at 18:00, under which studio's 0.063 to its ceiling take 3,527,216 ms at
 // 0.0643 an hour and end ahead of its reset at 18:29, and a band put on the burn of interactive clients, under which
@@ -4699,7 +4720,7 @@ test("each attempt of a token count that fails over ahead of nightly's first hea
 // to 0.7 of its rate at the close and the runway passes the reset. Primary's are the CLI's, whose 5-hour window the
 // band does not weigh, so its runway is (0.75 - 0.62) / 0.224 hours across the close.
 test("a pinned row's runway cuts a base burn at the band's close and leaves an interactive one whole", async () => {
-  const s = await countFailsOver;
+  const s = await bandClosing;
   assert.deepEqual(runwayOf(s.sessions, '5f8a3c1e'), [false, null], "the notebook's pin on studio");
   assert.deepEqual(runwayOf(s.sessions, '0d588de5'), [true, 2_089_286], "desktop's pin on primary");
 });
@@ -4710,7 +4731,7 @@ test("a pinned row's runway cuts a base burn at the band's close and leaves an i
 // to 0.7 of its rate at the close. So the half hour to the close takes 0.117, and the 0.013 left last 202,597 ms at
 // 0.231 an hour.
 test("a member's base entry cuts the prior at the band's close and leaves the burn of interactive pins whole", async () => {
-  const s = await countFailsOver;
+  const s = await bandClosing;
   const primary = s.pools.find((p) => p.id === 'all').members.find((m) => m.accountId === 'primary');
   assert.equal(primary.regimeFits.find((f) => f.regime === null).runwayMs, 2_002_597);
 });
@@ -4737,8 +4758,8 @@ test("a session's placements leave out a creation of main that a helper's reques
 });
 
 // Catches a walk that reads the pool's tier for an entry's lifetime, by the first turn, and one that states the entry
-// past its lifetime whatever the instant, by the second. Laptop's main turn on secondary of 15:33:36 the day before
-// (req_b9b779ef-af6) comes 9 min 40 s behind its pin's last turn, past the five minutes its pin's line holds and inside
+// past its lifetime whatever the instant, by the second. Laptop's main turn on secondary of 15:26:49 the day before
+// (req_a0bb5c98-4e3) comes 6 min 3 s behind its pin's last turn, past the five minutes its pin's line holds and inside
 // the hour that all's policy gives a plan account's main turn. Desktop's main turn on primary of 14:12:30
 // (req_6e1f3b98-a24) comes 46 s behind its pin's last turn.
 test("a turn reads its pin's entry past its lifetime by the pin's own TTL and counts, and a turn inside it reads its entry alive", async () => {
@@ -4747,25 +4768,25 @@ test("a turn reads its pin's entry past its lifetime by the pin's own TTL and co
     const row = (await s.api.getRequest(id))?.request;
     return row && [row.attempts[0].entryExpired, s.lib.expiredBetweenTurns(row)];
   };
-  assert.deepEqual(await Promise.all([factOf('req_b9b779ef-af6'), factOf('req_6e1f3b98-a24')]), [
+  assert.deepEqual(await Promise.all([factOf('req_a0bb5c98-4e3'), factOf('req_6e1f3b98-a24')]), [
     [true, true],
     [false, false],
   ]);
 });
 
-// Catches a mock that feeds the Cache tab and the keepalive's two counts one count. The day holds seven expiries,
-// laptop's two of them: its main turn of 15:33:36 the day before (req_b9b779ef-af6) and the night's turn of its
-// subagent e90b at 04:37:26 (req_f05195b5-f2f), which read the report of the agent's turn of 04:27:56 with no request
-// of its pin between. That turn's answer stopped with `end_turn`, which ends a subagent under the router's rule, so the
-// turn of 04:37:26 is the agent's return. The Cache tab's laptop row counts both, and the overview and the attention
-// item count the six expiries of the agents that the keepalive held, among them desktop's main turn of 21:17:29 the
-// day before (req_f6937251-3c4), whose short read the upstream named `unavailable`, a reason that names no change.
+// Catches a mock that feeds the Cache tab and the keepalive's two counts one count. The day to 21:30 holds five
+// expiries, laptop's two of them: its main turn of 08:54:24 (req_6bbec8f7-5c5) and the night's turn of its subagent
+// a7f3 at 01:37:43 (req_ad25fd61-17f), which read the report of the agent's turn of 01:30:10 with no request of its pin
+// between. That turn's answer stopped with `end_turn`, which ends a subagent under the router's rule, so the turn of
+// 01:37:43 is the agent's return. The Cache tab's laptop row counts both, and the overview and the attention item count
+// the four expiries of the agents that the keepalive held, among them desktop's main turn of 05:34:09
+// (req_1232e064-8f4), whose short read the upstream named `unavailable`, a reason that names no change.
 test("a released agent's return counts in its key's Cache row and in neither the keepalive overview's count nor the attention item's", async () => {
-  const s = await pinned;
+  const s = await creditsDay;
   const groups = await s.api.getAnalyticsBreakdown({ from: iso(s.now - DAY), groupBy: 'key', to: iso(s.now) });
   const overview = await s.api.getKeepaliveOverview();
   const item = s.attention.find((i) => i.kind === 'expired_between_turns');
-  assert.deepEqual([groups.find((g) => g.key === 'laptop')?.expiredBetweenTurns, overview.expiredBetweenTurns24h, item?.detail.expired], [2, 6, 6]);
+  assert.deepEqual([groups.find((g) => g.key === 'laptop')?.expiredBetweenTurns, overview.expiredBetweenTurns24h, item?.detail.expired], [2, 4, 4]);
 });
 
 // Catches a fold that books a move on its destination alone. The deleted retired workspace holds no window reading,
@@ -4777,11 +4798,11 @@ test('an account with no window reading lists the hour of its pin events, a move
 });
 
 // Catches a fold that books no cooldown time for an account with no window reading, or books it to another hour. The
-// 429 of research at 03:38:20.093 (req_b68906d8-252) set a cooldown of 65 s, to 03:39:25.093.
+// 429 of research at 08:47:43.598 (req_d6fdd492-289) set a cooldown of 55 s, to 08:48:38.598.
 test('an account with no window reading counts the time of its cooldown in the hour it elapsed in', async () => {
   const s = await pinned;
   const rows = (await s.api.listAccountRollups(iso(s.now - DAY), iso(s.now + DAY))).filter((r) => r.accountId === 'research');
-  assert.deepEqual(rows.map((r) => [r.hour, r.cooldownSeconds]), [['2026-09-16T03:00:00.000Z', 65]]);
+  assert.deepEqual(rows.map((r) => [r.hour, r.cooldownSeconds]), [['2026-09-16T08:00:00.000Z', 55]]);
 });
 
 // Catches a dropped lookup of an ended plan's windows, which leaves its sampled hours with their peaks and no window.
@@ -4836,24 +4857,36 @@ test("the hour a full day back counts toward the accounts' and pools' day totals
   }
 });
 
+// An evening instant, whose drawn day holds a desktop turn behind a 529 that the relay committed and a laptop turn that
+// found its pin live on nightly in overage. It loads behind the first hour's load, since two loads at once would each
+// restore the other's pinned clock.
+const evening = (loading = firstHour.then(() => storyAt('2026-09-23T19:30:00Z')));
+
 // Catches a renewal counted behind a 200 alone, under which the turn reads the 529's selection and an idle age of
-// 338,998 ms: req_6790008b-b03 went to primary at 05:45:39.804Z and was answered 529 after 283 ms, and the router
+// 333,001 ms: req_a389f830-2f4 went to primary at 16:16:08.179Z and was answered 529 after 382 ms, and the router
 // renews the pin at the end of a 529 that it commits.
 test("a turn behind a committed 529 reads its pin's last use at the 529's end", async () => {
-  const record = await (await firstHour).api.getDecision('req_1d67a0c9-802', 1);
-  assert.deepEqual([record?.pin?.found, record?.pin?.lastUsedAt, record?.pin?.idleMs], ['live', '2026-09-16T05:45:40.087Z', 338_715]);
+  const record = await (await evening).api.getDecision('req_c2f4bc9d-7a9', 1);
+  assert.deepEqual([record?.pin?.found, record?.pin?.lastUsedAt, record?.pin?.idleMs], ['live', '2026-09-23T16:16:08.561Z', 332_619]);
 });
-
-// An evening instant, whose drawn day holds a laptop turn that found its pin live on nightly in overage. It loads
-// behind the first hour's load, since two loads at once would each restore the other's pinned clock.
-const evening = (loading = firstHour.then(() => storyAt('2026-09-16T18:10:00Z')));
 
 test("a drawn turn whose live pin the overage rule moves stays on its own plan rather than renewing the pin", async () => {
   const s = await evening;
-  // Nightly reads overage from the first head after its cap's raise at 11:30:12, and all prefers the plan, so step 4
-  // hands the 15:19 turn's pin from nightly to primary, which holds plan allowance, ahead of any renewal.
-  const first = (await s.api.getRequest('req_2aab0f53-c41'))?.request.attempts[0];
+  // Nightly reads overage from the first head after its cap's raise at 16:30:12, and all prefers the plan, so step 4
+  // hands the 16:41 turn's pin from nightly to primary, which holds plan allowance, ahead of any renewal.
+  const first = (await s.api.getRequest('req_c5ba0ecd-3e5'))?.request.attempts[0];
   assert.deepEqual(first && [first.accountId, first.overageInUse, first.selection?.renewed], ['primary', false, false]);
+});
+
+// Catches a drawn probe that takes the attempts of a turn, where the router's probe has the account of its pin alone. A
+// draw of up to three attempts gives a probe of this load three on secondary.
+const probed = (loading = loading.then(() => storyAt('2026-10-07T14:30:00Z')));
+
+test('no drawn probe holds a second attempt', async () => {
+  const s = await probed;
+  const probes = s.requests.filter((r) => r.kind === 'probe' && r.attempts.length > 0 && !s.lib.STORY_IDS.has(r.id) && !s.lib.UNSEEDED_IDS.has(r.id));
+  assert.ok(probes.length > 0, 'the load draws a probe that reached the upstream');
+  assert.deepEqual(probes.filter((r) => r.attempts.length > 1).map((r) => `${r.id} ${r.attempts.map((a) => a.accountId).join(', ')}`), []);
 });
 
 test("a used reset's drops land on the mock's clock, dated one poll interval past the use", async () => {

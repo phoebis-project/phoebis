@@ -6,7 +6,6 @@ import type {
 import type { GuardrailMatch } from '@/api/types';
 import { classLegendOf, keptWarmTokens } from '@/lib/analytics';
 import { emptyCacheMissReasons, emptyWastedProbeReasons } from '@/lib/cache';
-import { AGENT_TYPES } from '@/lib/client';
 import { equivalentIn, fundingOf, inBand, modelWeeks, pricedWindow, shareIn, tierCapacity, weightOf } from '@/lib/costs';
 import { addCount, emptyCounts } from '@/lib/counts';
 import { NO_CLASS, NO_EFFORT, expiredBetweenTurns, foldClassifier, foldEffort, foldRequestClass, foldSpeed, hitUnderReason, servedMissReason, servingAttempt, servingResponse } from '@/lib/dimensions';
@@ -27,19 +26,14 @@ import { round } from './round';
 import { ACCOUNT_ROLLUP_SAMPLE, REQUEST_SAMPLE, TABLES, tablesFor } from './samples';
 import { DAY, DELETED_HOLDER_END, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, OVERFLOW_LAPSED_AT, OVERFLOW_PAUSED_AT, RESEARCH_BUDGET_AT, clock, daysAgo, endOfMonth, iso, startOfDay, startOfHour, startOfMonth } from './time';
 
-const rng = createRng(7_331);
-// The upstream's own ids draw from a stream of their own, so they move no draw of the rows.
-const upstreamIds = createRng(9_191);
 const upstreamIdFrom = (stream: Rng) => (prefix: string) => `${prefix}${stream.uuid().replace(/-/g, '').slice(0, 22)}`;
-const upstreamId = upstreamIdFrom(upstreamIds);
 
 /**
  * A story attempt's upstream id, drawn from a stream seeded by the seed's id and the attempt's index, so a seed added
  * anywhere in the list moves no other row's ids. `storyRow` asks the message id first, then the request id.
  */
 const storyUpstreamIds = (seedId: string, attempt: number): ((prefix: string) => string) => upstreamIdFrom(createRng(fnv1a(`${seedId}/${attempt}`)));
-// The instants inside a request (the write, the first content, the stream's close) draw from a stream of their own,
-// so they move no draw of the rows and no hint.
+// The instants inside a request (the write and the stream's close) draw from a stream of their own.
 const phaseRng = createRng(3_571);
 /** The stream's close lands this many milliseconds before the finish at most, so the first content never passes it. */
 const STREAM_TAIL = 30;
@@ -78,7 +72,8 @@ const accountTier = (accountId: string): string | null => accountById.get(accoun
 /** The serving account's usage-based class, as the ledger stores it on the attempt. */
 const usageBasedOf = (accountId: string): boolean => accountById.get(accountId)?.usageBased ?? false;
 
-export const SESSION_IDS = Array.from({ length: 14 }, () => rng.uuid());
+const sessionIds = createRng(7_331);
+export const SESSION_IDS = Array.from({ length: 14 }, () => sessionIds.uuid());
 
 /** An earlier holder of `desktop`, created long before the live one. */
 export const DELETED_HOLDER_GENERATION = Date.parse(daysAgo(120));
@@ -117,14 +112,11 @@ export const STORY_AGENTS: Readonly<Partial<Record<number, readonly { id: string
 };
 const storyAgentsOf = (sessionId: string | null) => (sessionId === null ? undefined : STORY_AGENTS[SESSION_IDS.indexOf(sessionId)]) ?? [];
 /**
- * A drawn row's agent on its session's story, from one draw per row so every later roll stays: main on three slots of
- * seven, else the story's subagent the slot names, main where the story holds none.
+ * A drawn row's agent on its session's story: main on three slots of seven, else the story's subagent the slot names,
+ * main where the story holds none.
  */
-function storyAgent(sessionId: string, hints: Rng): { id: string; type: string | null } {
-  const slot = rng.int(0, 6);
-  // The hint stream draws a type on every subagent slot and leaves it unused, the story naming the type, since the
-  // hints drawn after it read the stream from there.
-  if (slot >= 3) hints.pick(AGENT_TYPES);
+function storyAgent(sessionId: string, stream: Rng): { id: string; type: string | null } {
+  const slot = stream.int(0, 6);
   const agents = storyAgentsOf(sessionId);
   const agent = slot < 3 || agents.length === 0 ? null : agents[(slot - 3) % agents.length];
   return { id: agent?.id ?? 'main', type: agent?.type ?? null };
@@ -237,19 +229,13 @@ const walkBack = (w: RateLimitWindow, atMs: number, olderFactor: () => number): 
   return { id: w.id, resetsAt: iso(resetThen), utilization: Math.min(Math.floor(utilization * 100 + 1e-9) / 100, 0.99) };
 };
 
-export const oauthWindows = (accountId: string, atMs: number, olderFactor: () => number = () => rng.float(0.4, 1.1)): AttemptWindow[] => {
+export const oauthWindows = (accountId: string, atMs: number, olderFactor: () => number): AttemptWindow[] => {
   const account = accountById.get(accountId);
   if (!account || account.kind !== 'oauth') return [];
-  // The drawn day's ids are pinned by the checks and the site's screenshots, so a story edit that moves a request
-  // between windows keeps the stream's number of draws. The drawn day was seeded while secondary's 5-hour window opened
-  // at 10:42, and the story opens it at 09:55, so a walk back of secondary between the two reads the live window and
-  // draws nothing: it draws one older factor here and drops it. Moving either bound shifts every later drawn id.
-  if (accountId === 'secondary' && atMs >= clock(9, 55) && atMs < clock(10, 42)) olderFactor();
   // A head reports the two shared windows and the overage week; a week only the poll reads never reaches an attempt.
   const reported = account.windows.filter((w) => w.id === '5h' || w.id === '7d').map((w) => storyReading(accountId, w, walkBack(w, atMs, olderFactor), atMs));
   // Plans that serve Fable send its weekly headers alongside the other two; the
-  // rest send nothing and the detail panel reads n/a. A fixed factor rather than
-  // a draw keeps the seeded stream the other fixtures read from where it was.
+  // rest send nothing and the detail panel reads n/a.
   if (!account.fableWindow) return reported;
   return [...reported, storyReading(accountId, account.fableWindow, walkBack(account.fableWindow, atMs, () => 0.8), atMs)];
 };
@@ -278,27 +264,27 @@ export const walkedPaceOf = (id: string, at: number, model: string, pool: PoolSe
 /** Neither a probe nor a token count thinks or reaches a server tool, so both carry the counts at zero. */
 const NO_ANSWER_FACTS = { thinking: 0, webFetch: 0, webSearch: 0 };
 
-function usageFor(model: string, kind: RequestKind): Usage {
-  if (kind === 'probe') return { input: 0, cacheRead: rng.chance(0.9) ? rng.int(30_000, 90_000) : 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 1, ...NO_ANSWER_FACTS };
+function usageFor(model: string, kind: RequestKind, stream: Rng): Usage {
+  if (kind === 'probe') return { input: 0, cacheRead: stream.chance(0.9) ? stream.int(30_000, 90_000) : 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 1, ...NO_ANSWER_FACTS };
   const big = model.includes('fable') || model.includes('opus');
-  const cached = rng.chance(0.72);
-  const contextTokens = rng.int(big ? 40_000 : 12_000, big ? 180_000 : 90_000);
-  const cacheRead = cached ? Math.round(contextTokens * rng.float(0.8, 0.98)) : 0;
+  const cached = stream.chance(0.72);
+  const contextTokens = stream.int(big ? 40_000 : 12_000, big ? 180_000 : 90_000);
+  const cacheRead = cached ? Math.round(contextTokens * stream.float(0.8, 0.98)) : 0;
   const fresh = contextTokens - cacheRead;
-  const writes1h = rng.chance(0.35);
+  const writes1h = stream.chance(0.35);
   // One draw either way, since a request writes a 5-minute entry or a 1-hour one and never both.
-  const written = Math.round(fresh * rng.float(0.6, 0.95));
-  const output = rng.int(big ? 400 : 120, big ? 6_000 : 2_400);
+  const written = Math.round(fresh * stream.float(0.6, 0.95));
+  const output = stream.int(big ? 400 : 120, big ? 6_000 : 2_400);
   return {
-    input: Math.round(fresh * rng.float(0.05, 0.35)),
+    input: Math.round(fresh * stream.float(0.05, 0.35)),
     cacheRead,
     cacheWrite5m: writes1h ? 0 : written,
     cacheWrite1h: writes1h ? written : 0,
     output,
     // Only the larger models are asked to think in this story, and a thinking answer spends much of its output there.
-    thinking: big ? Math.round(output * rng.float(0.2, 0.7)) : 0,
-    webFetch: rng.chance(0.08) ? 1 : 0,
-    webSearch: rng.chance(0.15) ? rng.int(1, 4) : 0,
+    thinking: big ? Math.round(output * stream.float(0.2, 0.7)) : 0,
+    webFetch: stream.chance(0.08) ? 1 : 0,
+    webSearch: stream.chance(0.15) ? stream.int(1, 4) : 0,
   };
 }
 
@@ -355,9 +341,6 @@ function savingUsdOf(model: string, kept: { tokens1h: number; tokens5m: number }
 const keptOf = (r: RequestLog) => (r.usage.cacheWrite1h > 0 ? { tokens1h: r.usage.cacheRead, tokens5m: 0 } : { tokens1h: 0, tokens5m: r.usage.cacheRead });
 
 export const sumSplit = (parts: CostSplit[]): CostSplit => sumEach<Record<keyof CostSplit, number>>(parts, emptySplit());
-
-// Its own stream, so these draws leave the fixtures the main stream feeds alone.
-const missRng = createRng(1_517);
 
 /**
  * The keys whose client sends a diagnostics member and a thinking-binding token of its own: the current Claude Code
@@ -424,8 +407,8 @@ function thinkingSourceOf(keyId: string | null, poolId: string | null, kind: Req
 }
 
 /** The reason an OAuth account's answer draws where the body named a message the account holds. */
-const compare = (): CacheMissReason =>
-  missRng.weighted<CacheMissReason>([
+const compare = (stream: Rng): CacheMissReason =>
+  stream.weighted<CacheMissReason>([
     { value: 'none', weight: 72 },
     { value: 'messages_changed', weight: 7 },
     { value: 'system_changed', weight: 4 },
@@ -440,12 +423,11 @@ const compare = (): CacheMissReason =>
  * to compare against. An API-key account in this fixture answers without the beta, so it compares nothing. A failover's
  * leg waits for the walk, which reads it off the account of the leg before it.
  */
-function diagnosed(attempts: Attempt[], kind: RequestKind): Attempt[] {
+function diagnosed(attempts: Attempt[], kind: RequestKind, stream: Rng): Attempt[] {
   return attempts.map((a) => {
     if (a.upstreamStatus !== 200 || kind === 'count_tokens' || a.index > 0) return a;
-    // The draw stands wherever an OAuth account's first answer stands, whatever word the attempt files, so every later
-    // draw keeps its place.
-    return { ...a, cacheMissReason: a.accountKind === 'oauth' ? compare() : null };
+    // Drawn for each first answer of an OAuth account, since the walk alone reads whether its body named a message.
+    return { ...a, cacheMissReason: a.accountKind === 'oauth' ? compare(stream) : null };
   });
 }
 
@@ -616,7 +598,7 @@ function servable(pool: PoolSeed | undefined, accountId: string, atMs: number, m
 
 /**
  * An account a request is handed to, or a story attempt's, walks its windows back at a fixed factor, not a draw, and so
- * does a member that a decision reads where no attempt names it. A draw would move the story's streams.
+ * does a member that a decision reads where no attempt names it, so an attempt and its record read one figure.
  */
 export const SERVED_FACTOR = 0.8;
 
@@ -732,45 +714,37 @@ const messageResponse = (message: boolean, geo: string, speed: string, stopReaso
  * exhausted without an upstream call), and fewer than drawn when the lane ran out of accounts it had not tried or an
  * answer ended it. An attempt of an inference that reads the lines, drawn on an account that a line closes, goes to one
  * that the lines leave open, where the lane or else its pool holds one the request has not tried. `whole` says the
- * request answered as drawn: every drawn attempt made, and none added after a 429. `drawnHead` is where the draws end
- * when secondary is barred from a fast request's earlier attempts alone and every drawn attempt runs. The usage draw is
- * sized by it, so every row keeps the draws the stream gives it.
+ * request answered as drawn: every drawn attempt made, and none added after a 429.
  */
-function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWanted: number, model: string, fast: boolean, requestKind: RequestKind): { attempts: Attempt[]; chainFrom: number; drawnHead: string | undefined; whole: boolean } {
+function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWanted: number, model: string, fast: boolean, requestKind: RequestKind, stream: Rng): { attempts: Attempt[]; chainFrom: number; whole: boolean } {
   const count = requestKind === 'count_tokens';
+  const upstreamId = upstreamIdFrom(stream);
   const attempts: Attempt[] = [];
-  const trail: string[] = [];
-  const drawnTrail: string[] = [];
   const pool = [...lane.accountIds];
   const lanePool = poolById.get(lane.poolId);
   const members = (lanePool?.members ?? []).map((m) => m.accountId);
   let cursor = atMs;
-  let ended = false;
-  let drawnEnded = false;
-  let committed = false;
   for (let i = 0; i < attemptsWanted; i += 1) {
     const last = i === attemptsWanted - 1;
-    const drawnId = pool.length > 1 && i === 0 && lane.poolId === 'all' && rng.chance(0.3) ? 'secondary' : rng.pick(pool);
+    const drawnId = pool.length > 1 && i === 0 && lane.poolId === 'all' && stream.chance(0.3) ? 'secondary' : stream.pick(pool);
     const idx = pool.indexOf(drawnId);
     if (idx >= 0 && pool.length > 1) pool.splice(idx, 1);
-    // The stream draws as it always has, so a request handed off an account keeps every later draw where it was: an
-    // account it tried already, or one that could not serve then, hands the attempt to the lane's first account that
-    // could and was not tried, and with none left the request ends at the attempt before. An inference that reads the
-    // lines passes over an account that a line closes, since the engine's partition drops it while a member stands
-    // open: it takes the lane's first open account, else the pool's first open member, else the closed account. A token
-    // count goes where the engine's order puts it among the members of the lane's pool that could take it.
-    const upstreamStatus = last ? finalStatus : rng.weighted([{ value: 429, weight: 6 }, { value: 529, weight: 2 }, { value: 502, weight: 1 }]);
+    // A drawn account that the request tried already, or that could not serve then, hands the attempt to the lane's
+    // first account that could and was not tried, and with none left the request ends at the attempt before. An
+    // inference that reads the lines passes over an account that a line closes, since the engine's partition drops it
+    // while a member stands open: it takes the lane's first open account, else the pool's first open member, else the
+    // closed account. A token count goes where the engine's order puts it among the members of the lane's pool that
+    // could take it.
+    const upstreamStatus = last ? finalStatus : stream.weighted([{ value: 429, weight: 6 }, { value: 529, weight: 2 }, { value: 502, weight: 1 }]);
     const outcome: AttemptOutcome = upstreamStatus === 200 ? 'succeeded' : upstreamStatus === 429 ? 'rate_limited' : 'upstream_error';
-    // Drawn ahead of the hand-off, since a token count's order reads the drawn account's windows. The lines up to the
-    // attempt draw nothing, so the stream keeps its order.
-    const durationMs = last && finalStatus === 200 ? rng.int(900, 22_000) : rng.int(120, 900);
-    const drawnReadings = oauthWindows(drawnId, cursor);
+    const durationMs = last && finalStatus === 200 ? stream.int(900, 22_000) : stream.int(120, 900);
+    const drawnReadings = oauthWindows(drawnId, cursor, () => stream.float(0.4, 1.1));
     // Secondary serves Sonnet 4.5 alone, so it takes a request only as its last attempt, where the request is the
     // Sonnet 4.5 turn it serves rather than the model the lane drew. A token count goes where the engine's order puts
     // it at any attempt, since the pick that order follows reads secondary beside the others. The order reads the drawn
     // account by its own windows, and by the walk back behind a 429. The record reads the drawn account the same way
     // where the count lands on it, and by the walk back where the count lands on another member (`countOrder`).
-    const untried = (id: string) => !trail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
+    const untried = (id: string) => !attempts.some((a) => a.accountId === id) && servable(lanePool, id, cursor, model, fast) && !(!last && !count && id === UNPRICED_ACCOUNT);
     // The lines read each member by the windows that the attempt's record will read on it, so the attempt and its
     // record agree on the members that a line closes. The drawn account is the exception where the attempt lands on
     // another member, since the record then reads it by the walk back, as for a count (`countOrder`).
@@ -779,29 +753,19 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     const takers = [drawnId, ...lane.accountIds].filter(untried);
     const pastLines = takers.length === 0 ? undefined : (takers.find(open) ?? members.find((id) => untried(id) && open(id)) ?? takers[0]);
     const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnReadings)[0] : pastLines;
-    if (handedTo === undefined) ended = true;
-    // The trail `drawnHead` reads, on the hand-off the usage draw is sized by.
-    const drawnUntried = (id: string) => !drawnTrail.includes(id) && servable(lanePool, id, cursor, model, fast) && !(fast && !last && id === UNPRICED_ACCOUNT);
-    const drawnTo = drawnUntried(drawnId) ? drawnId : lane.accountIds.find((id) => id !== drawnId && drawnUntried(id));
-    if (drawnTo === undefined) drawnEnded = true;
-    if (!drawnEnded) drawnTrail.push(drawnTo ?? drawnId);
-    const accountId = handedTo ?? drawnId;
+    if (handedTo === undefined) break;
     // A head reads the account's windows as they stand, a 429's as much as any other.
-    const windows = accountId === drawnId ? drawnReadings : oauthWindows(accountId, cursor, () => SERVED_FACTOR);
+    const windows = handedTo === drawnId ? drawnReadings : oauthWindows(handedTo, cursor, () => SERVED_FACTOR);
     const rateLimitHit = upstreamStatus === 429;
     // The stop reason, the speed and the geography come with the message of an answer, and neither an error document
     // nor a token count's `{"input_tokens":7}` carries one of them.
-    const answered = upstreamStatus === 200;
-    const message = answered && !count;
-    // The upstream names its request on every answer, an error document included, and a message on an inference's 200
-    // alone. A token count still draws the message id it drops, so no later attempt's upstream ids move.
-    const messageId = answered ? upstreamId('msg_01') : null;
-    const kind = kindOf(accountId);
-    const attempt: Attempt = {
-      accountId,
+    const message = upstreamStatus === 200 && !count;
+    const kind = kindOf(handedTo);
+    attempts.push({
+      accountId: handedTo,
       accountKind: kind,
       cacheMissReason: null,
-      cooldownSet: rateLimitHit ? rateLimitCooldown(windows, cursor + durationMs, rng.int(20, 75)) : null,
+      cooldownSet: rateLimitHit ? rateLimitCooldown(windows, cursor + durationMs, stream.int(20, 75)) : null,
       durationMs,
       // Read off the day's rows with the previous size (`walkSessionTurns`).
       entryExpired: null,
@@ -820,20 +784,18 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       // on the standard tier.
       serviceTier: message ? 'standard' : null,
       startedAt: iso(cursor),
-      tier: accountTier(accountId),
-      upstreamMessageId: message ? messageId : null,
+      tier: accountTier(handedTo),
+      // The upstream names its request on every answer, an error document included, and a message on an inference's 200
+      // alone.
+      upstreamMessageId: message ? upstreamId('msg_01') : null,
       upstreamRequestId: upstreamId('req_011C'),
       upstreamStatus,
-      usageBased: usageBasedOf(accountId),
+      usageBased: usageBasedOf(handedTo),
       windows,
-    };
-    if (!ended) {
-      trail.push(accountId);
-      if (!committed) attempts.push(attempt);
-      // The relay commits a 529 or a 502 to the client, so the request ends on it and fails over only on a 429.
-      if (!last && upstreamStatus !== 200 && upstreamStatus !== 429) committed = true;
-    }
-    cursor += durationMs + rng.int(40, 400);
+    });
+    // The relay commits a 529 or a 502 to the client, so the request ends on it and fails over only on a 429.
+    if (!last && upstreamStatus !== 429) break;
+    cursor += durationMs + stream.int(40, 400);
   }
   // A 429 fails over until no member of the pool is left that could serve, so a request that answered one tried each
   // member the draw left, on no draw, in the order the reselect takes them: the pool's tiers, which its order follows
@@ -865,7 +827,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
       cursor += 400;
     }
   }
-  return { attempts, chainFrom: attempts.length - added, drawnHead: drawnTrail[drawnTrail.length - 1], whole: !ended && !committed && added === 0 };
+  return { attempts, chainFrom: attempts.length - added, whole: attempts.length === attemptsWanted && added === 0 };
 }
 
 /** The digest of the story's one fallback credit token, in the capture's shape: 64 hex characters. */
@@ -877,12 +839,10 @@ const onServing = (attempts: Attempt[], edit: (a: Attempt) => Attempt): Attempt[
 function buildRequests(): RequestLog[] {
   const rows: RequestLog[] = [];
   const span = 24 * HOUR;
-  // The eligible rows take in turn what the drawer and the refusal views read, without a draw of their own, so no later
-  // draw moves: the drawer's refusal line first, then a row of `server` and one of `stripped`, the standing of a record
-  // that a release up to 0.4.1 stored, then the refusals the Refusals by category card ranks and the Requests filters
-  // keep, `cyber` three times in all, `harmful` twice and one the upstream gave no category. The standings keep the
-  // second and the third eligible rows, so the row the stripped standing moves to notebook, which the passes after the
-  // loop draw less for, stays the one it is.
+  // The eligible rows take in turn what the drawer and the refusal views read: the drawer's refusal line first, then a
+  // row of `server` and one of `stripped`, the standing of a record that a release up to 0.4.1 stored, then the
+  // refusals the Refusals by category card ranks and the Requests filters keep, `cyber` three times in all, `harmful`
+  // twice and one the upstream gave no category.
   const owed: ({ autoMode: AutoMode } | { refusal: string | null })[] = [
     { refusal: 'cyber' },
     { autoMode: 'server' },
@@ -893,61 +853,59 @@ function buildRequests(): RequestLog[] {
     { refusal: 'harmful' },
     { refusal: 'cyber' },
   ];
-  // A separate stream so the hint draws do not shift the rest of the row's draws.
-  const hints = createRng(6_061);
   for (let i = 0; i < 232; i += 1) {
-    const lane = rng.weighted([{ value: LANES[0], weight: 11 }, { value: LANES[1], weight: 5 }, { value: LANES[2], weight: 1.6 }]);
+    // Every draw of the turn comes from its own stream, so none reaches another turn. The seed reads the hour of the
+    // load, so each hour draws a day of its own, and a rare pair of turns that a case reads stands at some of them. The
+    // word was searched for: under it the loads that the suites and the smoke name hold the rows that their cases read.
+    const stream = createRng(fnv1a(`turn382326/${i}/${startOfHour(NOW)}`));
+    const lane = stream.weighted([{ value: LANES[0], weight: 11 }, { value: LANES[1], weight: 5 }, { value: LANES[2], weight: 1.6 }]);
     // Skew toward recent hours so the dashboard's "recent" table is dense.
-    const offset = Math.pow(rng.next(), 1.4) * span;
+    const offset = Math.pow(stream.next(), 1.4) * span;
     // Whole milliseconds, as the ledger stamps an instant, so the figures read off the row's instants carry no
     // fraction.
-    const atMs = Math.floor(NOW - offset - rng.int(1, 60) * 1000);
+    const atMs = Math.floor(NOW - offset - stream.int(1, 60) * 1000);
     const hourOfDay = new Date(atMs).getHours();
-    if (hourOfDay >= 1 && hourOfDay <= 6 && rng.chance(0.65)) continue;
-    const kind = rng.weighted<RequestKind>(warmsCaches(lane.keyId, lane.poolId) ? WARMED_KINDS : TRAFFIC_KINDS);
-    const drawn = rng.weighted(lane.models);
-    const finalStatus = kind === 'probe' ? (rng.chance(0.97) ? 200 : 502) : rng.weighted([{ value: 200, weight: 88 }, { value: 429, weight: 5 }, { value: 529, weight: 3 }, { value: 502, weight: 2 }]);
-    const attemptsWanted = finalStatus === 200 ? (lane.poolId === 'all' && rng.chance(0.14) ? rng.int(2, 3) : 1) : rng.int(1, 3);
-    const { attempts: tried, chainFrom, drawnHead, whole } = buildAttempts(lane, atMs, finalStatus, attemptsWanted, drawn, fastTurn(lane.keyId, drawn, kind), kind);
-    // A request no account could serve still draws its answer below, so every later row keeps its draws.
+    // The chance is drawn whatever the hour, so the hour that a load gives a turn moves none of its later draws.
+    if (stream.chance(0.65) && hourOfDay >= 1 && hourOfDay <= 6) continue;
+    const kind = stream.weighted<RequestKind>(warmsCaches(lane.keyId, lane.poolId) ? WARMED_KINDS : TRAFFIC_KINDS);
+    const drawn = stream.weighted(lane.models);
+    const finalStatus = kind === 'probe' ? (stream.chance(0.97) ? 200 : 502) : stream.weighted([{ value: 200, weight: 88 }, { value: 429, weight: 5 }, { value: 529, weight: 3 }, { value: 502, weight: 2 }]);
+    // The router's probe goes to the account of its pin alone, so it makes one attempt.
+    const attemptsWanted = kind === 'probe' ? 1 : finalStatus === 200 ? (lane.poolId === 'all' && stream.chance(0.14) ? stream.int(2, 3) : 1) : stream.int(1, 3);
+    const { attempts: tried, chainFrom, whole } = buildAttempts(lane, atMs, finalStatus, attemptsWanted, drawn, fastTurn(lane.keyId, drawn, kind), kind, stream);
     const head = tried[tried.length - 1] as Attempt | undefined;
     // A token count keeps the model it asks about on secondary, so each of its selections reads the one model that the
     // engine's order placed it by.
     const model = kind === 'count_tokens' ? drawn : modelOf(tried, drawn);
-    // The usage draws take the size of the model the draws end on, so every later row keeps its draws. A model that
-    // is not asked to think reads none. The router stores no usage for a token count, so its usage reads zeros, while
-    // its one draw is still taken where the usage would be and stands for the relay's estimate of the body.
-    const counted = finalStatus === 200 && kind === 'count_tokens' ? rng.int(2_000, 60_000) : null;
-    const drawnUsage = finalStatus === 200 && counted === null ? usageFor(modelOn(drawnHead ?? '', drawn), kind) : { input: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0, ...NO_ANSWER_FACTS };
-    const usage = model.includes('fable') || model.includes('opus') ? drawnUsage : { ...drawnUsage, thinking: 0 };
+    // The request ended as drawn on an answer. Any other end writes its own figures below.
+    const answered = whole && finalStatus === 200;
+    // The router stores no usage for a token count, so its usage reads zeros, and its one draw stands for the relay's
+    // estimate of the body.
+    const counted = answered && kind === 'count_tokens' ? stream.int(2_000, 60_000) : null;
+    const usage = answered && kind !== 'count_tokens' ? usageFor(model, kind, stream) : { input: 0, cacheRead: 0, cacheWrite5m: 0, cacheWrite1h: 0, output: 0, ...NO_ANSWER_FACTS };
     // The story hour's rows leave below, so the rows the drawer reads land before it.
-    const owable = lane.keyId === 'laptop' && kind === 'inference' && finalStatus === 200 && whole && atMs < STORY_HOUR_FROM;
+    const owable = lane.keyId === 'laptop' && kind === 'inference' && answered && atMs < STORY_HOUR_FROM;
     const turn = owable ? owed.shift() : undefined;
     const autoMode = turn !== undefined && 'autoMode' in turn ? turn.autoMode : null;
-    const transport = kind === 'inference' ? (rng.chance(0.86) ? 'sse' : 'json') : 'json';
+    const transport = kind === 'inference' ? (stream.chance(0.86) ? 'sse' : 'json') : 'json';
     // The request runs from its arrival to its last attempt's end, the gaps between attempts included, as the router
     // stamps it.
     const durationMs = head === undefined ? 0 : attemptEnd(head) - atMs;
     // A 429 fails the attempt over, so a request that answers one has run its lane out and the router answers it.
     const errorCode = finalStatus === 200 ? null : finalStatus === 429 ? 'accounts_exhausted' : finalStatus === 529 ? 'overloaded_error' : 'api_error';
     // The head lands inside the serving attempt: past the write at its start, and far enough before its end for the
-    // content and the stream's close to follow. One draw either way, so every later row keeps its draws.
+    // content and the stream's close to follow.
     const [headLo, headHi] = kind === 'probe' ? [180, 900] : [420, 4_200];
-    const headGap = finalStatus === 200 && kind !== 'count_tokens' ? rng.int(headLo, Math.max(headLo, Math.min(headHi, head === undefined ? headHi : (head.durationMs ?? 0) - STREAM_TAIL))) : null;
-    const ttfbMs = headGap === null || head === undefined ? null : Date.parse(head.startedAt) - atMs + headGap;
+    const ttfbMs = head === undefined || !answered || kind === 'count_tokens' ? null : Date.parse(head.startedAt) - atMs + stream.int(headLo, Math.max(headLo, Math.min(headHi, (head.durationMs ?? 0) - STREAM_TAIL)));
     // Streams open with a message_start frame, so the first content token lands a little after the first byte and
-    // before the stream's close; JSON responses arrive whole. The draw on the main stream is taken and set aside so
-    // every later row keeps its draws, and the gap comes from the phase stream.
-    if (headGap !== null && kind === 'inference' && transport === 'sse') rng.int(40, 600);
-    const ttftMs = ttfbMs === null || kind !== 'inference' || transport !== 'sse' ? ttfbMs : ttfbMs + Math.min(phaseRng.int(40, 600), Math.max(0, durationMs - STREAM_TAIL - ttfbMs));
-    const id = `req_${rng.uuid().slice(0, 12)}`;
-    const sessionId = rng.pick(SESSION_IDS);
-    const agent = storyAgent(sessionId, hints);
-    // The marker reads the session, so the reasons the member decides follow its draw. They draw from a stream of their
-    // own, so their place moves no draw of the main stream.
+    // before the stream's close; JSON responses arrive whole.
+    const ttftMs = ttfbMs === null || kind !== 'inference' || transport !== 'sse' ? ttfbMs : ttfbMs + Math.min(stream.int(40, 600), Math.max(0, durationMs - STREAM_TAIL - ttfbMs));
+    const id = `req_${stream.uuid().slice(0, 12)}`;
+    const sessionId = stream.pick(SESSION_IDS);
+    const agent = storyAgent(sessionId, stream);
     const ownMarker = ownMarkerOf({ classifier: REQUEST_SAMPLE.classifier, kind, poolId: lane.poolId, sessionId });
     const source = sourceOf(lane.keyId, lane.poolId, kind, tried.length > 0, ownMarker);
-    const diagnosis = diagnosed(tried, kind);
+    const diagnosis = diagnosed(tried, kind, stream);
     const attempts =
       turn !== undefined && 'refusal' in turn
         ? onServing(diagnosis, (a) => ({ ...a, response: { ...a.response, refusalCategory: turn.refusal, refusalRecommendedModel: 'claude-opus-5', stopReason: 'refusal' } }))
@@ -985,23 +943,23 @@ function buildRequests(): RequestLog[] {
       userAgent: USER_AGENTS[lane.keyId] ?? null,
       client: CLIENTS[lane.keyId] ?? null,
       agentType: agent.type,
-      compaction: hints.chance(0.04) ? 'auto' : null,
-      contextCompacted: hints.chance(0.04) ? 'auto' : null,
-      prevToolMs: hints.chance(0.5) ? hints.int(200, 90_000) : null,
-      turnOrigin: lane.keyId === 'ci' ? null : hints.chance(0.9) ? 'human' : hints.pick(['scheduled', 'auto_continuation']),
+      compaction: stream.chance(0.04) ? 'auto' : null,
+      contextCompacted: stream.chance(0.04) ? 'auto' : null,
+      prevToolMs: stream.chance(0.5) ? stream.int(200, 90_000) : null,
+      turnOrigin: lane.keyId === 'ci' ? null : stream.chance(0.9) ? 'human' : stream.pick(['scheduled', 'auto_continuation']),
       capturedBodies: lane.keyId === 'laptop',
       shape: {
         contextEdits: ['clear_thinking_20251015'],
-        effort: rng.pick<string | null>(['high', 'max', null]),
+        effort: stream.pick<string | null>(['high', 'max', null]),
         maxTokens: 32_000,
-        messageCount: rng.int(1, 40),
+        messageCount: stream.int(1, 40),
         requestedServiceTier: null,
         requestedSpeed: null,
         systemBlocks: 4,
         temperature: null,
         thinkingBudget: 31_999,
         thinkingType: 'enabled',
-        toolCount: rng.int(8, 30),
+        toolCount: stream.int(8, 30),
       },
       // Only the laptop key captures bodies here, and every seventh of its rows drew an answer past the cap. A token
       // count's answer is one small object, which the router stores whole.
@@ -1013,10 +971,8 @@ function buildRequests(): RequestLog[] {
     else if (counted !== null) COUNTED_BODY_TOKENS.set(id, counted);
     // A dropped check is a record that a release up to 0.4.1 stored under a key whose auto-mode setting stood off. In
     // the story that key is notebook, whose pool's one member served it, and notebook captures no bodies. The row keeps
-    // every other value it drew on the laptop lane, so this loop's later draws stay where they were, and the model the
-    // lane drew rather than the one `secondary` serves, which stays on `secondary`. The passes after the loop draw per
-    // row by its key and pool (a lane in `LANES`, which has none for notebook, and the pool's cache warming), so they
-    // draw less for this row and their later draws move.
+    // every other value it drew on the laptop lane, and the model the lane drew rather than the one `secondary` serves,
+    // which stays on `secondary`.
     if (autoMode === 'stripped') {
       const moved = rows[rows.length - 1];
       // The pool's one member takes the request once: the answering attempt is the request's only one.
@@ -1056,8 +1012,7 @@ function buildRequests(): RequestLog[] {
   const holderLast = holderRows.find((r) => r.kind !== 'probe');
   if (holderLast) Object.assign(holderLast, { sessionId: SESSION_IDS[0] });
   // The newest desktop stream with a 200 head other than `skip` ends on the code and the outcome given, its serving
-  // attempt failed upstream ahead of the message_delta that carries the stop reason. Neither pass draws, so every row
-  // keeps its draws.
+  // attempt failed upstream ahead of the message_delta that carries the stop reason.
   const failStream = (skip: RequestLog | undefined, errorCode: string, outcome: RequestOutcome): RequestLog | undefined => {
     const row = rows.find((r) => r !== skip && r.keyId === 'desktop' && r.kind === 'inference' && r.transport === 'sse' && r.status === 200);
     if (row) {
@@ -1100,7 +1055,7 @@ function buildRequests(): RequestLog[] {
     canceled.attempts = canceled.attempts.map((a) => ({ ...a, outcome: 'canceled' as const, response: { ...a.response, stopReason: null } }));
   }
   // The day's one fallback: the oldest refused laptop turn issued a credit token, and the session's next inference
-  // turn on the key presented it. Neither pass draws, so every row keeps its draws.
+  // turn on the key presented it.
   const oldestFirst = [...rows].reverse();
   const issuer = oldestFirst.find((r) => r.keyId === 'laptop' && servingResponse(r)?.stopReason === 'refusal');
   const presenter = issuer && oldestFirst.find((r) => r.keyId === issuer.keyId && r.sessionId === issuer.sessionId && r.kind === 'inference' && Date.parse(r.at) > Date.parse(issuer.at));
@@ -2589,7 +2544,7 @@ export const RENEWED_ON_PIN: ReadonlySet<string> = (() => {
     r.accountId = to;
     // The cache comparison follows the account's kind, since an API key answers without the beta.
     if (moved.accountKind === head.accountKind) r.attempts = [moved];
-    else r.attempts = diagnosed([{ ...moved, cacheMissReason: null }], r.kind);
+    else r.attempts = diagnosed([{ ...moved, cacheMissReason: null }], r.kind, createRng(fnv1a(`${r.id}/renewal`)));
     renewed.add(r.id);
   });
   // A seated turn renews the pin its drawn placement stood beside, so its record reads that pin's idle age off the
@@ -3225,9 +3180,8 @@ function phaseRequests() {
  * `not_returned`. One the build left unfiled (a leg) that named one draws the comparison a turn that stayed draws,
  * `none` on a story row, which draws nothing. A turn behind a sweep leaves no account, so its member travels as sent,
  * and where it lands off the account that answered its agent's last turn, that account alone holds the message it
- * names: it files `previous_message_not_found`, the comparison drawn and set aside so every later draw keeps its place.
- * A row stored before the relay filed its words keeps its null, and a token count and a request that the relay answered
- * itself (`answeredByRelay`) file none.
+ * names: it files `previous_message_not_found`. A row stored before the relay filed its words keeps its null, and a
+ * token count and a request that the relay answered itself (`answeredByRelay`) file none.
  */
 function walkSessionTurns() {
   const rows = new Map<string, { accountId: string; at: number; auxiliaryOnly: boolean; ended: boolean; refreshedAt: number; size: number | null }>();
@@ -3287,7 +3241,7 @@ function walkSessionTurns() {
       if (r.diagnosticsSource === null) a.cacheMissReason = 'not_requested';
       else if (!named || a.accountKind !== 'oauth') a.cacheMissReason = 'not_returned';
       else {
-        if (a.cacheMissReason === null) a.cacheMissReason = drawnRow(r) ? compare() : 'none';
+        if (a.cacheMissReason === null) a.cacheMissReason = drawnRow(r) ? compare(createRng(fnv1a(`${r.id}/comparison`))) : 'none';
         if (i === 0 && read === 'none' && lastAnswer !== undefined && lastAnswer !== a.accountId) a.cacheMissReason = 'previous_message_not_found';
       }
     });

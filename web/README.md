@@ -8,8 +8,9 @@ accounts, groups them into pools, issues keys, and records per-request statistic
 `MockApi` in `src/mock/index.ts` implements the same interface from fixture data, for the mock's browser pass, the
 smoke checks, the unit tests, and work on a view without a router. It is chosen only when `VITE_PHOEBIS_MOCK=1` is set
 and never ships in the served bundle. A seeded pseudo-random generator produces seven days of quota history and a day
-of request logs, so charts look the same on each reload. The mock refuses what the router refuses for the inputs the
-forms bound, in the route's own wording, so a form that drifts from its route fails against the mock as well.
+of request logs. The seed of the request logs reads the hour of the load, so charts look the same on each reload within
+that hour. The mock refuses what the router refuses for the inputs the forms bound, in the route's own wording, so a
+form that drifts from its route fails against the mock as well.
 
 ## Run it
 
