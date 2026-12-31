@@ -22655,6 +22655,99 @@ async fn a_session_whose_failover_found_no_account_comes_back_with_its_burn() {
     }
 }
 
+/// `account`'s refusal of a request of `s1` with a cooldown until `until`, which names the pin that stands. The loop has
+/// handled it when the function answers, so the failover's minute starts at the clock of the call.
+async fn refused_on(handle: &RouterHandle, account: &str, until: i64) {
+    let mut refusal = cooled(account, "account", until, "rate_limit", FIVE_HOUR);
+    if let Report::Cooldown { pin, .. } = &mut refusal {
+        *pin = Some(session_pin(handle, "s1").await);
+    }
+    handle.report(refusal).await;
+    handle.pins().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_hold_class_request_behind_two_refused_accounts_returns_to_the_one_that_served_last() {
+    // b first in the pool's order, so the strategy places a request without a bind on b.
+    let store = shedding_store(&["b", "a"]);
+    store
+        .upsert_pin(&stored_pin(&store, "s1", "a", 1, 4.0))
+        .unwrap();
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(store, clock(&now), RouterConfig::default()).unwrap();
+    // Past the minute in which a landing reads the row that the failover took.
+    let back = AT + 120_000;
+    refused_on(&handle, "a", back).await;
+    let retry = handle
+        .select(request(&handle, Some("s1"), AT))
+        .await
+        .unwrap();
+    assert_eq!(landed_on(retry).0, "b", "the failover's retry lands on b");
+    refused_on(&handle, "b", back).await;
+    now.store(back, Ordering::SeqCst);
+    let referencing = SelectRequest {
+        request_id: "r-2".into(),
+        portability: Portability::Hold,
+        ..request(&handle, Some("s1"), back)
+    };
+    assert_eq!(
+        landed_on(handle.select(referencing).await.unwrap()).0,
+        "a",
+        "b answered nothing, so the state that the request references lives on a"
+    );
+}
+
+#[tokio::test]
+async fn a_session_returns_with_the_sums_of_its_last_pin_and_not_of_an_earlier_failovers_record() {
+    use phoebis_routing::MigrateReason;
+    let store = shedding_store(&["a", "b", "c"]);
+    for account in ["a", "b", "c"] {
+        with_tier(&store, account);
+    }
+    store
+        .upsert_pin(&stored_pin(&store, "s1", "a", 1, 4.0))
+        .unwrap();
+    let now = Arc::new(AtomicI64::new(AT));
+    let handle = spawn(store, clock(&now), priced_config()).unwrap();
+    let back = AT + 120_000;
+    refused_on(&handle, "a", back).await;
+    let landing = handle
+        .select(quota_turn(&handle, Some("s1"), AT))
+        .await
+        .unwrap();
+    // b serves the retry and reports the session's first thinking tokens.
+    handle
+        .report(answered(selected_pin(landing), 1_000, Some(700), None))
+        .await;
+    handle.report(windows("b", 1.0, 0.3, AT)).await;
+    handle.report(windows("c", 0.1, 0.1, AT)).await;
+    handle.samples().await.unwrap();
+    assert_eq!(
+        landed_on(
+            handle
+                .select(quota_turn(&handle, Some("s1"), AT + 1))
+                .await
+                .unwrap()
+        ),
+        ("c".into(), Some(MigrateReason::Spent)),
+        "b spends its window, and the spent move takes the session to c"
+    );
+    refused_on(&handle, "c", back).await;
+    now.store(back, Ordering::SeqCst);
+    handle
+        .select(quota_turn(&handle, Some("s1"), back))
+        .await
+        .unwrap();
+    let pins = handle.pins().await.unwrap();
+    assert_eq!(
+        pins.iter()
+            .map(|pin| pin.thinking_sums.get("b").map(|sum| sum.tokens))
+            .collect::<Vec<_>>(),
+        [Some(700)],
+        "the return takes up the sum that b's answer left"
+    );
+}
+
 #[tokio::test]
 async fn a_hold_class_request_behind_a_released_pin_returns_to_the_refused_requests_account() {
     // b first in the pool's order, so the strategy places a fresh session on b.

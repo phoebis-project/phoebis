@@ -322,7 +322,7 @@ impl Found {
 /// What step 1 read of the session, which no later step changes.
 struct PinStep {
     follows_bound: bool,
-    lapsed: Option<(LapsedAgentRow, bool)>,
+    lapsed: Option<LapsedAgentRow>,
     lapsed_holder: Option<Holder>,
     own_key: Option<PinKey>,
     /// The account of the live pin as step 1 read it, whatever a later step makes of the pin: the fast answer names
@@ -517,8 +517,8 @@ impl<'a> Walk<'a, '_> {
         // under the request's key, or the one a row idle past the TTL stands in for, since the same selection writes
         // the pin that carries the figures. An owned copy, since the booking and the pin's write borrow the state
         // mutably. A token count, a probe and a request that follows a bound row or record place no pin, so they read
-        // neither. The second member says the state holds it as a record, which the pin's write takes.
-        let mut lapsed: Option<(LapsedAgentRow, bool)> = None;
+        // neither.
+        let mut lapsed: Option<LapsedAgentRow> = None;
         let reads_lapsed = !(request.count || request.probe.is_some());
         if let Some(session) = session {
             let key = request.pin_key();
@@ -650,7 +650,7 @@ impl<'a> Walk<'a, '_> {
                         });
                     }
                     if keeps_record && reads_lapsed && !follows_bound {
-                        lapsed = Some((state.lapsed_record_of(pool, &current, request.now), false));
+                        lapsed = Some(state.lapsed_record_of(pool, &current, request.now));
                     }
                 }
                 own = match found {
@@ -686,7 +686,7 @@ impl<'a> Walk<'a, '_> {
                     }
                 }
                 if reads_lapsed && !follows_bound {
-                    lapsed = record.map(|kept| (kept.clone(), true));
+                    lapsed = record.cloned();
                 }
             }
             own_key = Some(key);
@@ -1678,7 +1678,7 @@ impl<'a> Walk<'a, '_> {
         // read it.
         let prior = match (moving, &request.failed_over, lapsed) {
             (None, None, None) if replaces_row && own.and_then(Own::live).is_some() => Vec::new(),
-            (None, None, Some((kept, _))) if kept_burn(kept) => Vec::new(),
+            (None, None, Some(kept)) if kept_burn(kept) => Vec::new(),
             (None, None, _) => fresh_prior(state, snapshot, pool, request.now),
             _ => Vec::new(),
         };
@@ -2109,9 +2109,7 @@ impl<'a> Walk<'a, '_> {
         let rec = &mut *self.rec;
         let writes = &mut *self.writes;
         let PinStep {
-            lapsed,
-            previous_account,
-            ..
+            previous_account, ..
         } = pin_step;
         let chosen = picked.chosen;
         let own = moves.own();
@@ -2250,13 +2248,13 @@ impl<'a> Walk<'a, '_> {
                 );
             }
             let handed = pin_ref(&row, Some(state.raise_stamp(&row.key())));
-            // The record leaves with the pin it fed, a failover's landing among them. Where the placement read none, a
-            // record under the key stands beside the new pin until the next purge tick.
-            let taken = lapsed
-                .as_ref()
-                .is_some_and(|(_, stored)| *stored)
-                .then(|| state.take_lapsed_agent(&row.key()))
-                .flatten();
+            // A record under the key leaves with the placement, whose row is the newer one. A landing on a row in
+            // `failed_over` leaves it, since a failover's record names the account that served the session last, and
+            // `invalidate_failover` keeps it where the landing's account refuses the request too.
+            let taken = match failed_over {
+                Some(_) => None,
+                None => state.take_lapsed_agent(&row.key()),
+            };
             writes.push(StateWrite::UpsertPin(row));
             if let Some(record) = taken {
                 writes.push(StateWrite::DeleteLapsedAgent(record.key()));
@@ -2353,7 +2351,7 @@ fn figures_of<'f>(
     match (moving, &request.failed_over, &pin_step.lapsed) {
         (Some(row), ..) => Figures::Pin(row),
         (None, Some(failed_over), _) => Figures::FailedOver(failed_over),
-        (None, None, Some((kept, _))) => Figures::Lapsed(kept, prior),
+        (None, None, Some(kept)) => Figures::Lapsed(kept, prior),
         (None, None, None) if replaces_row => match own.and_then(Own::live) {
             Some(live) => Figures::Replaced(&live.row),
             None => Figures::LeftBehind(prior),

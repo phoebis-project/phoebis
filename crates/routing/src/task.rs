@@ -5949,9 +5949,11 @@ impl Task {
     /// A failover's invalidation of the pin under `key` on `account_id`: the row leaves the state with the `released`
     /// mark it carried, and its entry stands for the session's landing under `reason` and `cause`. It also keeps a
     /// lapsed agent's record of the row, as an idle expiry does, because the entry ends after `MIGRATION_WINDOW_MS` and
-    /// a session whose failover found no account can come back later. Answers the writes of the loss: the pin's delete,
-    /// and the record where the snapshot holds the key's pool. A row whose session holds account state stays, and the
-    /// function answers an empty list.
+    /// a session whose failover found no account can come back later. A row that nothing renewed since its placement
+    /// served nothing, so where a record stands under its key already, that record stays: it names the account that
+    /// served the session last. Answers the writes of the loss: the pin's delete, and the record that the row leaves
+    /// where the snapshot holds the key's pool. A row whose session holds account state stays, and the function answers
+    /// an empty list.
     fn invalidate_failover(
         &mut self,
         pin: &PinRef,
@@ -5960,6 +5962,9 @@ impl Task {
         reason: &'static str,
         cause: Option<MoveCause>,
     ) -> Vec<StateWrite> {
+        // Read ahead of the take, which drops the renewal with the row.
+        let record_stays =
+            !self.state.renewed_since_placement(&key) && self.state.lapsed_agent(&key).is_some();
         let Some(row) = self.state.invalidate_pin(pin, account_id) else {
             return Vec::new();
         };
@@ -5968,7 +5973,11 @@ impl Task {
         if let Some(event) = released_mark(&snapshot, &row, now) {
             self.emit(event);
         }
-        let writes = self.lapse_pin(&snapshot, key.clone(), &row, now);
+        let writes = if record_stays {
+            vec![StateWrite::DeletePin(key.clone())]
+        } else {
+            self.lapse_pin(&snapshot, key.clone(), &row, now)
+        };
         self.invalidated.insert(
             key,
             Invalidated {

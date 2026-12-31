@@ -4454,8 +4454,8 @@ impl RoutingState {
                 if let Some(memory) = memory {
                     self.pin_memory.insert(dated_key.clone(), memory);
                 }
-                // A placement takes a lapsed agent's record with its pin's write, so a record left beside the moved pin
-                // would outlive the pin with an older burn and older sums.
+                // A lapsed agent's record left beside the moved pin would outlive the pin with an older burn and older
+                // sums.
                 if self.lapsed_agents.remove(&dated_key).is_some() {
                     rekey.delete_lapsed_agents.push(dated_key.clone());
                 }
