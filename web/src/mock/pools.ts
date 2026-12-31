@@ -213,9 +213,10 @@ export const eligibilityOf = (a: Account | undefined, policy: PoolInput['overage
  * A pool as the story seeds it and the mock stores it. The route lists a pool's keys from the key registry, so the
  * story seeds none on the pool itself. Its pins are its members' sum, which the pool view reads, so the seed holds no
  * figure of its own. Its guardrails are the attachments' and its warnings the route's checks on its settings, both of
- * which the pool view reads as the route does.
+ * which the pool view reads as the route does. Its status is the operator's switch alone, since the pool view reads the
+ * other statuses off the members' verdicts.
  */
-export type PoolSeed = Omit<Pool, 'activePins' | 'guardrails' | 'keys' | 'members' | 'warnings'> & { members: MemberSeed[] };
+export type PoolSeed = Omit<Pool, 'activePins' | 'guardrails' | 'keys' | 'members' | 'status' | 'warnings'> & { members: MemberSeed[]; status: PoolInput['status'] };
 
 const unbudgeted = (accountId: string, priority: number): MemberSeed => ({ accountId, budgetDailyUsd: null, budgetMonthlyUsd: null, priority, spends: [] });
 
@@ -332,12 +333,25 @@ export const UNTIL_DRAWN: Pick<PoolSeed, 'day24h' | 'requests24h' | 'traffic24h'
   traffic24h: Array.from({ length: 25 }, (_, i) => ({ at: iso(startOfHour(NOW) - (24 - i) * HOUR), billedUsd: 0, costUsd: 0, equivalent: 0, failed: 0, requests: 0, tokens: 0 })),
 };
 
+// The cache TTL policies of the pools `all` and `work`, from which their keepalive figures are composed too.
+const ALL_POOL_CACHE_TTL: PoolCacheTtl = {
+  enabled: true,
+  injectWhenAbsent: true,
+  plan: {
+    main: '1h',
+    subagent: '5m',
+    models: [{ model: 'claude-haiku-4-5-20251001', main: '5m', subagent: '5m' }],
+  },
+  metered: { main: '5m', subagent: '5m', models: [] },
+};
+const WORK_POOL_CACHE_TTL: PoolCacheTtl = { ...CACHE_TTL_DEFAULTS, enabled: true };
+
 const POOL_ROWS: PoolSeed[] = [
   {
     ...POOL_SAMPLE,
     id: 'all',
     name: 'all',
-    status: 'degraded',
+    status: 'active',
     strategy: 'pace',
     preferSubscription: true,
     overagePolicy: 'prefer_plan',
@@ -367,22 +381,13 @@ const POOL_ROWS: PoolSeed[] = [
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: true },
     // Three plan members on the hour (Haiku's five-minute override lands inside the range) and the API-key
     // `overflow` on the metered five minutes, which brings the low end: 46 minutes to 44.1 hours.
-    keepaliveResolved: resolvedFor([...FIGURES.plan['1h'], ...FIGURES.dollars['5m']], KEEPALIVE_DEFAULTS),
+    keepaliveResolved: resolvedFor(composedFor(['plan', 'dollars'], ALL_POOL_CACHE_TTL), KEEPALIVE_DEFAULTS),
     // Both features under accounts outside the pool, since a selection is bound to none: studio, a member of work,
     // and reserve, in no pool.
     featureAccounts: { artifacts: 'studio', connectors: 'reserve' },
     cacheDiagnostics: true,
     thinkingDiagnostics: true,
-    cacheTtl: {
-      enabled: true,
-      injectWhenAbsent: true,
-      plan: {
-        main: '1h',
-        subagent: '5m',
-        models: [{ model: 'claude-haiku-4-5-20251001', main: '5m', subagent: '5m' }],
-      },
-      metered: { main: '5m', subagent: '5m', models: [] },
-    },
+    cacheTtl: ALL_POOL_CACHE_TTL,
     bodyCaptureHours: 24,
     modelRules: [{ not: true, pattern: 'claude-3*' }],
     members: [
@@ -420,8 +425,7 @@ const POOL_ROWS: PoolSeed[] = [
     ...POOL_SAMPLE,
     id: 'jobs',
     name: 'jobs',
-    // Its one member has spent its daily budget, which leaves the pool nothing to route to until the day ends.
-    status: 'exhausted',
+    status: 'active',
     strategy: 'round_robin',
     preferSubscription: false,
     overagePolicy: 'allow',
@@ -498,11 +502,11 @@ const POOL_ROWS: PoolSeed[] = [
     // Warming on with the plan's main turns on the hour, and the annex on the metered five minutes, which brings the
     // low end.
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: true },
-    keepaliveResolved: resolvedFor([...FIGURES.plan['1h'], ...FIGURES.dollars['5m']], KEEPALIVE_DEFAULTS),
+    keepaliveResolved: resolvedFor(composedFor(['plan', 'dollars'], WORK_POOL_CACHE_TTL), KEEPALIVE_DEFAULTS),
     // The connectors alone, under the account all selects too, so two pools name one account.
     featureAccounts: { artifacts: null, connectors: 'reserve' },
     cacheDiagnostics: false,
-    cacheTtl: { ...CACHE_TTL_DEFAULTS, enabled: true },
+    cacheTtl: WORK_POOL_CACHE_TTL,
     bodyCaptureHours: 0,
     modelRules: [],
     members: [unbudgeted('studio', 0), unbudgeted('annex', 1)],
@@ -527,7 +531,7 @@ const POOL_ROWS: PoolSeed[] = [
     // Off, since every write on the seat costs dollars. A usage-based member keeps the metered set, so the figures are
     // the dollar rows' on both TTLs, as a policy that leaves the markers as sent brings them.
     keepalive: { ...KEEPALIVE_DEFAULTS, enabled: false },
-    keepaliveResolved: resolvedFor([...FIGURES.dollars['5m'], ...FIGURES.dollars['1h']], KEEPALIVE_DEFAULTS),
+    keepaliveResolved: resolvedFor(composedFor(['dollars'], POOL_SAMPLE.cacheTtl), KEEPALIVE_DEFAULTS),
     bodyCaptureHours: 0,
     modelRules: [],
     members: [unbudgeted('contract', 1)],
@@ -566,7 +570,7 @@ const POOL_ROWS: PoolSeed[] = [
     // exhausted and the attention list names it nowhere.
     id: 'sidelined',
     name: 'sidelined',
-    status: 'exhausted',
+    status: 'active',
     strategy: 'pace',
     preferSubscription: true,
     overagePolicy: 'prefer_plan',

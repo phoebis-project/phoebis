@@ -2,7 +2,7 @@ import type { Account, AgentContext, AgentRequests, BurnFigures, BurnUnit, Compa
 import { anchorTier, fundingOf, tierCapacity, weightOf, type CostWindow } from '@/lib/costs';
 import { groupInto } from '@/lib/counts';
 import { expiredBetweenTurns, servingAttempt } from '@/lib/dimensions';
-import { byteOrder, tokensTotal } from '@/lib/format';
+import { byteOrder, keyGenerationOf, tokensTotal } from '@/lib/format';
 import { pinTtlMs, recipeFiler } from '@/lib/keepalive';
 import { endOf, isPaidSource, readWindows } from '@/lib/quota';
 import { compareRequests } from '@/lib/requests';
@@ -609,7 +609,7 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
   // out as well, so the rows after this one keep their rolls. A fixed row draws nothing, so it takes its own.
   const drawnId = spec.fixed ? spec.sessionId : i < SESSION_IDS.length ? SESSION_IDS[i] : rng.uuid();
   const written = spec.fixed ? spec.figures : null;
-  const keyGeneration = Date.parse(keyById.get(spec.keyId)!.createdAt);
+  const keyGeneration = keyGenerationOf(keyById.get(spec.keyId)!);
   const sessionId = spec.sessionId ?? drawnId;
   const seen = ledgered.get(activityOf(spec.keyId, keyGeneration, sessionId)) ?? null;
   const pinWrite = spec.pinnedBy === undefined ? null : storyPinWrite(spec.pinnedBy.requestId, spec.accountId, sessionId, spec.pinnedBy.stamped === true);
@@ -753,7 +753,7 @@ const pinlessRow = (fields: Pick<Session, 'accountId' | 'historical' | 'keyGener
 // A companion registered this session before its first request reached the router, so it holds no pin, no placement
 // and no activity of its own. Its id is written out rather than drawn, which would shift every later roll in this file.
 SESSIONS.push({
-  ...pinlessRow({ accountId: null, historical: false, keyGeneration: Date.parse(keyById.get('laptop')!.createdAt), keyId: 'laptop', lastRequestAt: null, model: null, sessionId: '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43' }),
+  ...pinlessRow({ accountId: null, historical: false, keyGeneration: keyGenerationOf(keyById.get('laptop')!), keyId: 'laptop', lastRequestAt: null, model: null, sessionId: '0f1d7c64-3b2a-4f58-9c7e-1a5b0e8d2f43' }),
   companion: 'reporting',
   lifecycle: 'registered',
   presenceAgeSeconds: 31,
@@ -1075,7 +1075,7 @@ const writtenRow = (
   { dollars, firstSeen, ...row }: Pick<Session, 'agentId' | 'burn' | 'keyId' | 'sessionId'> & Partial<Pick<Session, 'companion' | 'presenceAgeSeconds'>> & { accountId: string; dollars?: number; firstSeen: string },
   lines: (Parameters<typeof pinLine>[0] & { refreshedAt?: string })[],
 ): Session => {
-  const keyGeneration = Date.parse(keyById.get(row.keyId)!.createdAt);
+  const keyGeneration = keyGenerationOf(keyById.get(row.keyId)!);
   const key = activityOf(row.keyId, keyGeneration, row.sessionId);
   const usd = burnUnitOf(row.accountId) === 'usd';
   const burn = usd ? (dollars ?? row.burn) : row.burn;
@@ -1280,7 +1280,7 @@ if (holderRow?.lastRequestAt && insideSessionExpiry(holderRow.lastRequestAt, NOW
 // lists it off the ledger's rows with no pin and no recipe, so a drifting or blocked client stays visible, and the
 // activity fold gives it the newest refusal as its last request, and only while that refusal is inside the router's
 // session expiry, the non-companion timeout leaving it out of the route's list sooner.
-const blockedGeneration = Date.parse(keyById.get('desktop')!.createdAt);
+const blockedGeneration = keyGenerationOf(keyById.get('desktop')!);
 const blockedLast = REQUESTS.find((r) => r.kind !== 'probe' && r.keyId === 'desktop' && r.keyGeneration === blockedGeneration && r.sessionId === BLOCKED_SESSION_ID);
 function refusalOnlyRows(): Session[] {
   if (!blockedLast || !insideSessionExpiry(blockedLast.at, NOW)) return [];
@@ -1541,7 +1541,7 @@ const placementsOf = (s: Session, events: readonly PinEvent[]): number => {
   const live = keyById.get(s.keyId);
   // The story's key map keeps a key the operator deleted, whose own rows no live key bounds, so only a later
   // generation's creation ends a historical row's count.
-  const until = s.historical && live !== undefined && Date.parse(live.createdAt) > s.keyGeneration ? Date.parse(live.createdAt) : Number.POSITIVE_INFINITY;
+  const until = s.historical && live !== undefined && keyGenerationOf(live) > s.keyGeneration ? keyGenerationOf(live) : Number.POSITIVE_INFINITY;
   const own = events.filter((e) => Date.parse(e.at) >= s.keyGeneration && Date.parse(e.at) < until);
   // An earlier holder's row can carry the key id and the session of a live key's pinned row, so the generation tells
   // the two apart.

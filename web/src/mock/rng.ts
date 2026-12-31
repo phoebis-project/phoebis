@@ -1,3 +1,5 @@
+import { fnv1a } from '@/lib/hash';
+
 // mulberry32: small, fast, and deterministic for a given seed, so a fixture
 // draws the same values from one seed on every load.
 export interface Rng {
@@ -42,3 +44,6 @@ export function createRng(seed: number): Rng {
     },
   };
 }
+
+/** The stream that `seed` names. A draw added to one named stream moves no draw of another. */
+export const rngOf = (seed: string): Rng => createRng(fnv1a(seed));

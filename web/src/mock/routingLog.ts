@@ -8,7 +8,6 @@ import { modelWeeks } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { servingAttempt } from '@/lib/dimensions';
 import { placementHit } from '@/lib/format';
-import { fnv1a } from '@/lib/hash';
 import { recipeFiler } from '@/lib/keepalive';
 import { MODEL_SCOPE_PREFIX, endOf, isPaidSource, readWindows, windowOf } from '@/lib/quota';
 import { compareRows, movedFrom } from '@/lib/routingLog';
@@ -23,7 +22,7 @@ import { DELETED_ACCOUNTS, KEYS, KEY_REVOKED_AT, RETIRED, WORST_BUCKET, affinity
 import { ACCOUNT_BOUND_CALL_ID, ATTEMPT_COOLDOWNS, BUDGET_CROSSING_ID, CAP_ANSWER, CLIENTS, CLIMB_SESSION_ID, COOLDOWNS, COUNTED_BODY_TOKENS, EXHAUSTION_ANSWERS, FABLE_LINE_MOVE_ID, FABLE_LINE_TURN_ID, FAILOVER_REASONS, FORCED_MOVE_ID, HAIKU, JUDGED_TURN_IDS, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, NO_PIN_DRAWS, OPENING_SESSION_IDS, OPUS_MORNING_SESSION_ID, OVERAGE_FROM, RELEASED_SESSION_ID, RENEWED_ON_PIN, REQUEST_EVENTS, REQUESTS, REWRITE_HELD_ID, ROUTER_RESTARTED_AT, SERVED_FACTOR, SESSION_IDS, SHORTEST_CACHE_LIFETIME, SLOWED_SESSION_ID, STORY_ACCOUNT_CHANGES, STORY_HOUR_FROM, STORY_IDS, TIE_STORY_ID, UNAVAILABLE_TURN_ID, UNSEEDED_IDS, WORKSHOP_REFUSED_ID, accountBoundAt, answerAt, attemptEnd, budgetsAt, carriesConversation, compareTiers, cooldownSetBy, creditsAt, drawnWindows, drawsPlanWindow, enabledAt, exhaustionOf, failsOver, holds, inOverageAt, membersAt, migrationAt, oauthWindows, obstacleOf, pinCacheTtlOf, pinKeyOf, pinReadAt, pinStampOf, portableOf, ranOutAfterAttempts, ranOutBeforeAttempts, renewalEndOf, requestById, requestEnd, resentInPlace, stateAt, sweepAfter, takesPin, walkedPaceOf, weekWindowOf } from './requests';
 import { cooldownRefusal, FABLE_USE, RESET_BLOCKS, type MockGrant, type MockUse } from './resets';
 import { dropSizeOf, droppedThinkingOf, moveSizeOf, proWeekRewriteOf, rewriteTokensOf } from './rewrite';
-import { createRng, type Rng } from './rng';
+import { rngOf, type Rng } from './rng';
 import { round } from './round';
 import { TABLES, regimeFor } from './samples';
 import { DAY, HOUR, MINUTE, NOW, RESEARCH_BUDGET_AT, clock, iso, startOfDay } from './time';
@@ -63,7 +62,7 @@ const bodyTokensOf = (r: RequestLog) => (r.kind === 'count_tokens' ? (COUNTED_BO
 // its first use, so its draws move no other request's.
 const inFlightStreams = new Map<string, Rng>();
 const inFlightRngOf = (id: string): Rng => {
-  const stream = inFlightStreams.get(id) ?? createRng(fnv1a(`${id}/in-flight`));
+  const stream = inFlightStreams.get(id) ?? rngOf(`${id}/in-flight`);
   inFlightStreams.set(id, stream);
   return stream;
 };
@@ -73,7 +72,7 @@ const hashes = new Map<string, string>();
 const hashOf = (boundary: string): string => {
   let hash = hashes.get(boundary);
   if (hash === undefined) {
-    const digits = createRng(fnv1a(boundary));
+    const digits = rngOf(boundary);
     hash = Array.from({ length: 64 }, () => Math.floor(digits.next() * 16).toString(16)).join('');
     hashes.set(boundary, hash);
   }
@@ -390,6 +389,8 @@ const burnsOf = (spec: Spec, accountId: string): Record<string, number> => {
   return spec.at <= CURRENT_SESSION_LANDED_AT ? { ...row, ...fable, five_hour: PRIMARY_EARLIER_BURN } : { ...row, ...fable };
 };
 
+const regimeOn = (pool: Pick<PoolSeed, 'id'>, accountId: string): string | null => burnRegimeOf(keyIdsOf(KEYS, pool.id), accountId);
+
 /**
  * A candidate's plan window off one reading, with its lead and its projection as the router reads them. The peak band
  * weighs the burn under `regime`, the one of the clients that burn the window.
@@ -561,7 +562,7 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
     if (a.kind === 'oauth') {
       const head = r.attempts.some((x) => x.accountId === a.id) || a.id === 'primary';
       const ageMs = head ? 4_000 : 120_000;
-      const regime = burnRegimeOf(keyIdsOf(KEYS, pool.id), a.id);
+      const regime = regimeOn(pool, a.id);
       for (const w of readingsOf(spec, a.id)) {
         const name = WINDOW_KEY[w.id];
         if (name === undefined || w.utilization === null) continue;
@@ -709,7 +710,7 @@ function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCei
   if (endsAt !== null && endsAt - at <= pool.windDownMinutes * MINUTE) return read([fact('end', endsAt, 'time')], 'ending');
   if (c.kind === 'api_key') return (c.windows.worst_bucket?.utilization ?? 0) < 1 ? read([], 'fits') : read([], 'least_bad', [], [{ pastReset: false, runway: 0, short: false, window: null }]);
   const rewrite = rewriteOf(tokens, model);
-  const burnRegime = burnRegimeOf(keyIdsOf(KEYS, pool.id), c.accountId);
+  const burnRegime = regimeOn(pool, c.accountId);
   const pinRegime = regimeFor(client);
   const projections: WalkFact[] = [];
   const rewrites: WalkFact[] = [];
@@ -1172,7 +1173,7 @@ function wallOf(source: RecordCandidate, window: string, at: number, pool: PoolS
   const reading = source.windows[window];
   if (reading === undefined || reading.horizon === null) return null;
   const horizon = Date.parse(reading.horizon);
-  const rise = increaseOf([{ rate: source.burn[window] ?? 0, regime: burnRegimeOf(keyIdsOf(KEYS, pool.id), source.accountId) }], { at, horizon, window });
+  const rise = increaseOf([{ rate: source.burn[window] ?? 0, regime: regimeOn(pool, source.accountId) }], { at, horizon, window });
   return rise > 0 ? Math.round(at + ((1 - reading.utilization) / rise) * (horizon - at)) : null;
 }
 
