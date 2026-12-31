@@ -452,22 +452,20 @@ impl Store {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let now = self.now_ms();
-        let updated = tx.execute(
-            concat!(
-                "UPDATE accounts SET lifecycle_generation = lifecycle_generation + 1, ",
-                state_write!("?2", "?3", "NULL"),
-                ", state_cause = ?4, revision = revision + 1, updated_at = ?3 WHERE id = ?1"
-            ),
-            params![id, AccountState::Disconnected, now, cause],
-        )?;
-        if updated == 0 {
-            return Err(StoreError::AccountNotFound(id.to_string()));
-        }
-        let new_generation: i64 = tx.query_row(
-            "SELECT lifecycle_generation FROM accounts WHERE id = ?1",
-            params![id],
-            |row| row.get(0),
-        )?;
+        let new_generation: Option<i64> = tx
+            .query_row(
+                concat!(
+                    "UPDATE accounts SET lifecycle_generation = lifecycle_generation + 1, ",
+                    state_write!("?2", "?3", "NULL"),
+                    ", state_cause = ?4, revision = revision + 1, updated_at = ?3 WHERE id = ?1 \
+                     RETURNING lifecycle_generation"
+                ),
+                params![id, AccountState::Disconnected, now, cause],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let new_generation =
+            new_generation.ok_or_else(|| StoreError::AccountNotFound(id.to_string()))?;
         tx.execute("DELETE FROM credentials WHERE account_id = ?1", params![id])?;
         tx.execute(
             "DELETE FROM api_key_secrets WHERE account_id = ?1",
