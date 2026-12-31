@@ -136,6 +136,26 @@ test("a write of the detail's menu that the router refuses queues one failure wi
   );
 });
 
+test('an Enter held since Cancel of the label editor presses no Edit label', async () => {
+  api.getSettings = async () => ({ subscriptionCosts: { problem: null } });
+  const container = await mountDetail();
+  const button = (label) => [...container.querySelectorAll('.detail__title button')].find((b) => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === label);
+  act(() => button('Edit label')?.click());
+  act(() => button('Cancel')?.focus());
+  act(() => button('Cancel')?.click());
+  const edit = button('Edit label');
+  assert.equal(edit !== undefined && document.activeElement === edit, true, 'the closed editor hands the focus to Edit label');
+  // jsdom presses no button on a key, so the case reads whether the default action that presses it in a browser stands.
+  const presses = (repeat) => {
+    let kept;
+    act(() => {
+      kept = edit.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', repeat }));
+    });
+    return kept;
+  };
+  assert.deepEqual({ held: presses(true), pressed: presses(false) }, { held: false, pressed: true });
+});
+
 test('a confirm that is out keeps its pairing, so its refusal lands there', async () => {
   api.getSettings = async () => ({ subscriptionCosts: { problem: null } });
   api.listAccounts = async () => [{ ...account, label: 'studio' }];
