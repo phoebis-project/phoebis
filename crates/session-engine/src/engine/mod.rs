@@ -30,8 +30,8 @@ use tokio_util::task::TaskTracker;
 use crate::engine::persist::Dirty;
 use crate::sessions::config::SessionCaps;
 use crate::sessions::state::{
-    agent_ref, Action, ActionKind, Arrived, ParkPassed, SessionKey, SessionsState, Slot,
-    AGENT_HELD, MAIN_AGENT,
+    agent_ref, Action, ActionKind, Arrived, ParkPassed, SessionKey, SessionsState, AGENT_HELD,
+    MAIN_AGENT,
 };
 use crate::sessions::view::SessionCounts;
 use crate::warming::agent::warming_mut;
@@ -692,13 +692,8 @@ impl Engine {
         // The recipe set aside waits for this request's completion, so each return below that takes no observation
         // drops it: nothing would complete to restore it.
         inner.warm(|w, s| w.set_aside(s, &key, &agent_id, now));
-        let slot = inner.sessions.arrival_slot(&key, now);
+        let refused = inner.sessions.arrival_slot(&key, now);
         inner.touch_session(&key);
-        let refused = match slot {
-            Slot::OverSessions => Some(Reason::SessionLimit),
-            Slot::OverAgents => Some(Reason::AgentLimit),
-            Slot::Held | Slot::Taken => None,
-        };
         if let Some(reason) = refused {
             // The agent saw a real request, so the view lists its line with the cause, and `slotted` stays false,
             // so the session holds no slot.

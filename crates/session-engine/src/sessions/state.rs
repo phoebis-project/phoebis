@@ -378,16 +378,6 @@ pub(crate) fn agent_ref<'a>(
     sessions.get(key)?.agents.get(agent_id)
 }
 
-/// What an arrival's request does to its session's slots: the session held them already, took them now, or was refused
-/// them over the session cap or over the agent cap.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Slot {
-    Held,
-    Taken,
-    OverSessions,
-    OverAgents,
-}
-
 /// What an arrival's request does to the agent's record: an `unknown` record stays as it is, and any other turns busy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Arrived {
@@ -589,19 +579,13 @@ impl SessionsState {
     ) -> bool {
         // The purge ends a session whose key id now belongs to a later holder, but only at the next tick: until
         // then this is the previous holder's session, and a request of another generation arms nothing on it.
-        let Some(session) = self.held_by(key, key_generation) else {
-            return false;
-        };
-        if session.ended {
-            return false;
-        }
-        let Some(agent) = session.agents.get(agent_id) else {
-            return false;
-        };
-        if agent.state == AgentState::Released {
-            return false;
-        }
-        true
+        self.held_by(key, key_generation).is_some_and(|session| {
+            !session.ended
+                && session
+                    .agents
+                    .get(agent_id)
+                    .is_some_and(|agent| agent.state != AgentState::Released)
+        })
     }
 
     /// Whether the instance an arrival names is the session's, while the session reads attended. The session's first
@@ -632,14 +616,15 @@ impl SessionsState {
         true
     }
 
-    /// Stamps the session's last real request, and decides its slots at the first request the caps admit.
-    pub(crate) fn arrival_slot(&mut self, key: &SessionKey, now: i64) -> Slot {
+    /// Stamps the session's last real request, and decides its slots at the first request the caps admit. Answers the
+    /// cap that refuses the request its slot.
+    pub(crate) fn arrival_slot(&mut self, key: &SessionKey, now: i64) -> Option<Reason> {
         // A request refused the slot below moves the session's request time too, which is saved, since the expiry
         // counts from it across a restart.
         let session = self.entries.get_mut(key).unwrap();
         session.last_real_at = Some(now);
         if session.slotted {
-            return Slot::Held;
+            return None;
         }
         let joining = session.agents.len();
         // A session takes its slots at the first real request the caps admit, so both caps are read here at each of
@@ -647,13 +632,13 @@ impl SessionsState {
         // the agent count only where they all fit. A request over either cap is refused the slot as a registration
         // over it is: it keeps nothing and leaves `slotted` false, so the session's next request reads the caps again.
         if !self.session_fits() {
-            return Slot::OverSessions;
+            return Some(Reason::SessionLimit);
         }
         if !self.agents_fit(joining, 0) {
-            return Slot::OverAgents;
+            return Some(Reason::AgentLimit);
         }
         self.entries.get_mut(key).unwrap().slotted = true;
-        Slot::Taken
+        None
     }
 
     /// Leaves an `unknown` record as it is, and moves any other to busy at `now`.
