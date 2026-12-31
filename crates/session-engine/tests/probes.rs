@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use common::*;
-use fake_upstream::{install_at, Captured, Respond};
+use fake_upstream::{install_at, Captured, Respond, SseEvent};
 use phoebis_bus::Outcome;
 use phoebis_relay::Accounting;
 use phoebis_session_engine::{
@@ -2096,15 +2096,53 @@ async fn a_probe_pause_survives_late_stream_usage() {
     );
 }
 
+/// A measured answer whose model asked its advisor: the first turn read 104,437 tokens and wrote 1,180 for an hour, and
+/// the second read those 105,617 and wrote 1,205 for five minutes. The delta sums the two turns, while a probe replays
+/// the request and so reads the first turn's prefix.
 #[tokio::test]
-async fn shorter_stream_evidence_recomputes_from_the_last_refresh() {
-    let r = rig(RigSpec::default()).await;
-    let body = BODY.replace(
-        r#""cache_control":{"type":"ephemeral"}"#,
-        r#""cache_control":{"type":"ephemeral","ttl":"1h"}"#,
+async fn an_answer_with_an_advisor_turn_arms_the_recipe_from_its_start() {
+    let mut r = rig(hour_spec()).await;
+    let event = |event: &str, data: &str| SseEvent {
+        event: event.into(),
+        data: data.into(),
+    };
+    r.up.push_credential_rule(
+        A,
+        "/v1/messages",
+        Respond::Sse {
+            status: 200,
+            headers: vec![],
+            events: vec![
+                event(
+                    "message_start",
+                    r#"{"type":"message_start","message":{"id":"msg_s","usage":{"input_tokens":2,"cache_read_input_tokens":104437,"cache_creation_input_tokens":1180,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1180},"output_tokens":1}}}"#,
+                ),
+                event(
+                    "message_delta",
+                    r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":4,"cache_read_input_tokens":210054,"cache_creation_input_tokens":2385,"output_tokens":467,"iterations":[{"type":"message","input_tokens":2,"cache_read_input_tokens":104437,"cache_creation_input_tokens":1180,"cache_creation":{"ephemeral_5m_input_tokens":0,"ephemeral_1h_input_tokens":1180},"output_tokens":26},{"type":"advisor_message","model":"claude-fable-5-2","input_tokens":107354,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":12276},{"type":"message","input_tokens":2,"cache_read_input_tokens":105617,"cache_creation_input_tokens":1205,"cache_creation":{"ephemeral_5m_input_tokens":1205,"ephemeral_1h_input_tokens":0},"output_tokens":441}]}}"#,
+                ),
+                event("message_stop", r#"{"type":"message_stop"}"#),
+            ],
+            delay_between: std::time::Duration::ZERO,
+        },
     );
+    let start = r.now();
+    r.observe_with("main", &hour_body()).await;
+    r.up.push_credential_rule(A, "/v1/messages", probe_answer(105_617, 0));
+    step_to_the_next_probe(&mut r).await;
+    let view = r.view("main");
+    assert_eq!(
+        (view.cause, view.ttl_seconds, view.next_probe_at),
+        (Reason::Scheduled, 3_600, Some(start + 5_400_000)),
+        "{view:?}"
+    );
+}
+
+#[tokio::test]
+async fn late_stream_usage_leaves_the_schedule_of_a_completed_refresh() {
+    let r = rig(hour_spec()).await;
     r.pin("main", "claude-sonnet-4-5", "a").await;
-    r.engine.observe(r.observed("req", "main", &body));
+    r.engine.observe(r.observed("req", "main", &hour_body()));
     r.engine.observe(r.selected("req", "a"));
     let emit = |bucket: &str| {
         phoebis_bus::Event::ResponseChunk(phoebis_bus::ResponseChunk {
@@ -2123,24 +2161,15 @@ async fn shorter_stream_evidence_recomputes_from_the_last_refresh() {
     };
     let start = r.now();
     r.engine.observe(emit("1h"));
-    assert_eq!(
-        r.view("main").next_probe_at,
-        Some(start + 3_600_000 - 360_000)
-    );
-    r.engine.observe(emit("5m"));
-    assert_eq!(
-        r.view("main").next_probe_at,
-        Some(start + 270_000),
-        "the shorter evidence wins"
-    );
-    r.advance(270_000);
+    assert_eq!(r.view("main").next_probe_at, Some(start + 2_700_000));
+    r.advance(2_700_000);
     r.engine.step().await;
     no_probe_running(&r.engine).await;
     r.advance(10_000);
     r.engine.observe(emit("5m"));
     assert_eq!(
         r.view("main").next_probe_at,
-        Some(start + 540_000),
+        Some(start + 5_400_000),
         "late usage did not undo the completed refresh"
     );
 }

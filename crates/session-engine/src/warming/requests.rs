@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use phoebis_bus::{
-    AccountSelected, Outcome, RequestComplete, RequestObserved, ResponseChunk, ResponseHead,
+    AccountSelected, Outcome, Phase, RequestComplete, RequestObserved, ResponseChunk, ResponseHead,
 };
 use phoebis_ledger::Speed;
 use phoebis_routing::{Holder, PinUsage, RegistrySnapshot};
@@ -560,12 +560,17 @@ impl WarmingState {
         if !sessions.live(key, agent_id) {
             return Changes::default();
         }
-        let current_attempt = warming_ref(&self.agents, key, agent_id)
+        let Some(observation) = warming_ref(&self.agents, key, agent_id)
             .expect(AGENT_HELD)
             .current
             .as_ref()
-            .map(|o| o.attempt);
-        if current_attempt != Some(chunk.attempt) {
+            .filter(|o| o.attempt == chunk.attempt)
+        else {
+            return Changes::default();
+        };
+        // The delta of an answer with an advisor call sums the turns around the call, so its counts double the prefix
+        // that a probe reads back and can carry the second turn's shorter write.
+        if observation.expected > 0 && matches!(chunk.phase, Some(Phase::MessageDelta { .. })) {
             return Changes::default();
         }
         self.observe_usage(sessions, key, agent_id, usage)

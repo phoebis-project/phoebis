@@ -127,6 +127,10 @@ the first release, 0.1.0.
   that burn by the band of each hour up to the horizon ([Plan meter](statistics.md#plan-meter)). The releases up to
   0.5.6 take the rate of the instant for the whole time. Shortly before the peak band, a session outside the interactive
   regime therefore needs more 5-hour room on an account to fit it, and near the end of the band it needs less.
+- A keepalive recipe behind a streamed answer with an advisor call keeps its probes. The router takes the count that a
+  probe has to read back, and the cache TTL, from the stream's start. The releases up to 0.5.6 take both from the
+  stream's end, whose counts are the sums of the turns around the call, so they pause the recipe at its first probe
+  under `partial_cache_coverage` ([The five states](keepalive.md#the-five-states)) until the agent's next request.
 
 ## 0.5.6
 
