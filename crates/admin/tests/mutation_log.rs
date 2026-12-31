@@ -1,6 +1,6 @@
 //! The trail of what the operator changed: each mutation of an admitted caller, whatever its answer, and each accepted
-//! login writes one `info` line naming its method, matched route, status, entity and session, and nothing a log must
-//! not hold.
+//! login writes one `info` line naming its method, matched route, status and entity, and the session of an admitted
+//! caller, and nothing a log must not hold.
 mod common;
 
 use axum::body::Body;
