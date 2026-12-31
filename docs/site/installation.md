@@ -326,10 +326,10 @@ prints, naming the key and the path ([TLS on the listeners](#tls-on-the-listener
 
 On shutdown, by Ctrl-C, SIGTERM or a hangup such as a closed terminal, the router stops under one budget of 35 seconds,
 which its phases share in the order [Upgrades and renewals](operations.md#upgrades) gives, with up to 30 of them for the
-drain of in-flight requests. A credential refresh still in flight is waited for up to its own 30-second timeout or what
-is left of the budget, whichever is shorter, so a token the upstream already rotated is stored rather than lost to the
-next start's quarantine. A router started with the hangup signal ignored, as under `nohup`, keeps running through a
-hangup.
+drain of in-flight requests. A signal that arrives while the router starts waits for the start's end, and the budget of
+35 seconds begins there. A credential refresh still in flight is waited for up to its own 30-second timeout or what is
+left of the budget, whichever is shorter, so a token the upstream already rotated is stored rather than lost to the next
+start's quarantine. A router started with the hangup signal ignored, as under `nohup`, keeps running through a hangup.
 
 `health` loads the file without resolving its secrets, so it needs the file and not the secret's environment. It
 connects to `proxy.listen`, or to the loopback address of the same family when the listener is bound on every interface,
