@@ -2270,12 +2270,17 @@ textarea.input {
     position: fixed;
     z-index: var(--z-drawer);
     width: var(--sidebar-w);
+    visibility: hidden;
     transform: translateX(-100%);
-    transition: transform 160ms ease-out;
+    transition: transform 160ms ease-out, visibility 0s linear 160ms;
   }
 
+  /* The visibility changes at once as the drawer opens, since the shell focuses its first link right behind the class
+     change and a transition starts at the hidden value, which takes no focus. */
   .nav-open .sidebar {
+    visibility: visible;
     transform: none;
+    transition: transform 160ms ease-out;
   }
 
   .nav-open .scrim {

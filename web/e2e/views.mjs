@@ -12848,6 +12848,21 @@ async function recentTableUnderScrollbar(theme) {
   }
 }
 
+/** The first Tab of the Dashboard loaded at 390 by 800, on the menu button while the closed drawer holds no Tab stop. */
+async function closedDrawerTabStop(theme) {
+  try {
+    await page.setViewportSize({ height: 800, width: 390 });
+    await loadAtOrigin('/', '.stat-grid');
+    await page.keyboard.press('Tab');
+    const first = await page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.trim() ?? null);
+    measurements.push(`${theme} / first Tab at 390px: ${JSON.stringify(first)}`);
+    if (first !== 'Toggle navigation') failures.push(`${theme} / first Tab at 390px: the focus lands on ${JSON.stringify(first)}, not on the menu button`);
+  } finally {
+    await page.setViewportSize({ height: 800, width: 1280 });
+    await settle();
+  }
+}
+
 /**
  * The cost reference from Sessions, walked tab by tab at 1280 by 800 and at 1440 by 900: no table runs past its wrap,
  * every second model sits on --stripe against --surface with its sub-rows on its shade, the older models' fold row sits
@@ -14883,6 +14898,10 @@ try {
         await page.evaluate((t) => localStorage.setItem('phoebis.theme', t), theme);
         await bodyWidthFloor(theme);
       }
+      // The shell's Tab stops read no theme, so one run catches them.
+      at = 'light / the shell';
+      await page.evaluate(() => localStorage.setItem('phoebis.theme', 'light'));
+      await closedDrawerTabStop('light');
     }
     // Headless Chromium hides scrollbars, and with them the gutter a list in flow gives a clipping wrap, which pushes
     // a right-aligned trigger aside wherever a browser draws scrollbars (Windows and Linux by default). The Keys page's

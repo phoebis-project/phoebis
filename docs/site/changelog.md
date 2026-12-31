@@ -217,11 +217,13 @@ the first release, 0.1.0.
   the focus to the title of the "Request details" drawer, and a close from inside the drawer returns it to the row. In
   the releases up to 0.5.6 the focus falls to the page behind each of those presses and behind the drawer's close
   button, except that Enter or Space on a row leaves it on the row.
-- A control of the console that takes the focus from the keyboard scrolls clear of the bars at the top of the window.
-  While the router does not answer, a view whose code has not loaded yet reads "This page could not load" with the
-  navigation in place, and a call that got no answer reads `the router did not answer` ([The
-  shell](console.md#the-shell)). In the releases up to 0.5.6 the bars can cover a focused control, the tab reloads into
-  the browser's own error page, and the call reads the browser's own text, such as `Failed to fetch`.
+- On a narrow window the closed navigation of the console takes no Tab stop, and opening it moves the focus to its first
+  link. A control that takes the focus from the keyboard scrolls clear of the bars at the top of the window. While the
+  router does not answer, a view whose code has not loaded yet reads "This page could not load" with the navigation in
+  place, and a call that got no answer reads `the router did not answer` ([The shell](console.md#the-shell)). In the
+  releases up to 0.5.6 the links of the closed navigation take the focus out of sight, the bars can cover a focused
+  control, the tab reloads into the browser's own error page, and the call reads the browser's own text, such as
+  `Failed to fetch`.
 - Enter held down in the "Admin secret" field of the console's login sends one login. In the releases up to 0.5.6 it
   sends one more each time the router refuses the last, and five failed logins in a minute refuse each login for the
   rest of it ([admin](installation.md#admin)).

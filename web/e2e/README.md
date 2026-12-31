@@ -453,7 +453,8 @@ tables plain), the scroll lock behind a modal dialog (in the mock pass, on the P
 scrollbars: a wheel over the page moves it, a wheel over the open dialog's backdrop leaves the page's scroll and its
 content box where they stood, and the close returns the page to the scroll it had), the Dashboard's bottom row under a
 drawn scrollbar (in the mock pass, in the browser that shows scrollbars, at 1510 by 800: the scrollbar's width and the
-content's recorded, and the recent requests table inside its card), the cost reference, its headline words (mock pass,
+content's recorded, and the recent requests table inside its card), the closed drawer (mock pass, at 390 by 800: the
+first Tab of a loaded Dashboard on the menu button), the cost reference, its headline words (mock pass,
 at 1280 by 800: the tabs reading Tiers and peak band, Plan rates and API prices, the Windows by tier group rows reading
 the Interactive title, then the Headless title, the first one's cell in the type size of the table's first head and
 heavier, both weights recorded, the Peak band card's subtitle reading the shipped band sentence after "This week.", Plan

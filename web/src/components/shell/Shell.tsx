@@ -52,10 +52,12 @@ export function Shell() {
   const queue = useToastQueue();
   const settings = useAsync(() => api.getSettings(), []);
   const [navOpen, setNavOpen] = useState(false);
+  const drawerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     // The drawer is drawn on a narrow window alone.
     if (!navOpen || !narrow) return;
+    drawerRef.current?.querySelector('a')?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       // The details of a request under the drawer close on the same key at the window.
@@ -111,7 +113,7 @@ export function Shell() {
 
   return (
     <div className={`shell ${navOpen ? 'nav-open' : ''}`}>
-      <aside className="sidebar" id={DRAWER_ID}>
+      <aside className="sidebar" id={DRAWER_ID} ref={drawerRef}>
         <div className="brand">
           <span className="brand__mark" aria-hidden>
             <Mark size={26} />
