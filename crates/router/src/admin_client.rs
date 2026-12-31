@@ -28,7 +28,7 @@ pub struct Common {
     /// A PEM bundle to trust in place of the system roots, for a listener whose pair a private CA signed.
     #[arg(long, value_name = "PATH")]
     pub ca: Option<PathBuf>,
-    /// Print the route's answer verbatim on stdout and nothing on stderr but errors.
+    /// Print the answer as JSON on stdout.
     #[arg(long)]
     pub json: bool,
     /// The variable holding the admin secret. `admin.secret_env` by default.
