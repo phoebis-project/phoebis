@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, type Location, type To } from 'react-router-dom';
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiError } from '@/api';
@@ -303,6 +303,9 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
   // nor reads their routes.
   const allowanceShown = account.kind === 'oauth' && !account.usageBased;
   const history = useAsync(() => (allowanceShown ? api.getQuotaHistory(account.id) : Promise.resolve(null)), [account.id, allowanceShown]);
+  // The hook answers a new `reload` on each render, which would end the trend chart's memo.
+  const latestReload = useLatest(history.reload);
+  const reloadHistory = useCallback(() => latestReload.current(), [latestReload]);
   // A weekly row changes once a week, so the block reads again on the bar's Refresh and once the list's poll answers a
   // weekly window past its reset, never at the list's cadence. The route ends the week at the term's end, which moves
   // with a saved or cleared end and with the plan-ended flag while the windows keep their resets, so those read again
@@ -731,7 +734,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
 
       {allowanceShown && (
         <Card title="7-day trend" subtitle="Utilization of each window, sampled every 5 minutes">
-          <TrendChart emptyBody={trendEmptyBody} emptyTitle={trendEmptyTitle} history={history.data} loading={history.loading} hasFable={account.fableWindow !== null} />
+          <TrendChart emptyBody={trendEmptyBody} emptyTitle={trendEmptyTitle} error={history.error} hasFable={account.fableWindow !== null} history={history.data} loading={history.loading} reload={reloadHistory} />
         </Card>
       )}
 
@@ -1047,12 +1050,13 @@ function AllowanceColumn({ account, costs, holder, week, window: w }: { account:
 
 // Memoized, since the list's poll and the clock re-render the detail, and each render would rebuild the chart's lines
 // from the week of samples its props have not changed. So the detail hands it the empty state's words, never the
-// account or the clock.
-const TrendChart = memo(function TrendChart({ emptyBody, emptyTitle, history, loading, hasFable }: { emptyBody: string; emptyTitle: string; hasFable: boolean; history: QuotaHistory[] | null; loading: boolean }) {
+// account or the clock, and a `reload` that stays one function.
+const TrendChart = memo(function TrendChart({ emptyBody, emptyTitle, error, hasFable, history, loading, reload }: { emptyBody: string; emptyTitle: string; error: string | null; hasFable: boolean; history: QuotaHistory[] | null; loading: boolean; reload: () => Promise<void> }) {
   const ink = useChartInk();
   const data = useMemo(() => (history ? joinTrend(history) : []), [history]);
   // The Fable line draws for the history's own samples too, so a row whose windows the route withholds keeps it.
   const fable = hasFable || (history ?? []).some((h) => h.windowId === '7d_fable' && h.samples.length > 0);
+  if (!loading && error !== null) return <ErrorState title="Could not load the 7-day trend" body={error} retry={reload} />;
   if (loading || !history) return <Skeleton height={CHART_HEIGHT} />;
   if (data.length === 0) return <EmptyState title={emptyTitle} body={emptyBody} />;
   const series: { color: string; dashed?: boolean; key: 'u5' | 'u7' | 'uf'; name: string; type: 'linear' | 'monotone'; width: number }[] = [

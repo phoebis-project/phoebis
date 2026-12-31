@@ -10,14 +10,14 @@ import { SortControl } from '@/components/SortControl';
 import { OptionList, type Option, walkFocus } from '@/components/ui/OptionList';
 import { Popover, PopoverHost, useHoldHost } from '@/components/ui/Popover';
 import { IconChevron, IconInfo, IconPlus } from '@/components/ui/icons';
-import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorRow, Field, GroupedDialog, Input, Menu, PageLink, Refusal, Segmented, Select, Skeleton, StaleRefusal, StampSub, Toggle, type DialogGroup } from '@/components/ui/primitives';
+import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorRow, Field, GroupedDialog, Input, Menu, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, StampSub, Toggle, type DialogGroup } from '@/components/ui/primitives';
 import { GUARDRAIL_SORT_KEYS, GUARDRAILS_CODEC, poolKeysHref, requestHref, sortDirOf, type GuardrailsAddress } from '@/lib/address';
 import { effectiveCaptureHours } from '@/lib/capture';
 import { groupInto } from '@/lib/counts';
 import { fmtAbsolute, fmtInt, messageOf, plural } from '@/lib/format';
 import { derivedId, refusalsView, sameMembers, sameValues, saveStatus } from '@/lib/forms';
 import { guardrailRefusals, MODE_TONE, presetBadges, verdictWords } from '@/lib/guardrails';
-import { useAsync, useQueryFilters } from '@/lib/hooks';
+import { useAsync, useQueryFilters, type Loaded } from '@/lib/hooks';
 import { orderRows, type SortFigure } from '@/lib/sort';
 
 const LEAD = 'A guardrail checks each request against its conditions before any account is selected. Observe records the matches, enforce refuses them with a 403.';
@@ -272,8 +272,8 @@ export function GuardrailsPage(): JSX.Element {
           existing={dialog?.existing ?? null}
           source={dialog?.source}
           existingIds={new Set((list ?? []).map((g) => g.id))}
-          keys={keys.data ?? []}
-          pools={pools.data ?? []}
+          keysRead={keys}
+          poolsRead={pools}
           presets={presetList}
           // Closing reads the list again, which a stale save's Reload counts on whatever the auto reload is set to.
           onClose={() => {
@@ -345,13 +345,17 @@ function Picker({ empty, label, one, onChange, options, value }: { empty: string
   );
 }
 
+type ListRead<T> = Pick<Loaded<T[]>, 'data' | 'error' | 'reload'>;
+
 /**
  * Create, edit or copy a guardrail. `existing` switches the dialog to edit mode. `source` opens a create filled from
  * another guardrail or a preset, whose stamp the create sends as `preset` and `presetVersion`, so a copy keeps its
  * source's version. `existingIds` are the listed guardrails' ids, which a create's derived id is checked against before
  * the route's 409.
  */
-function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, pools, presets, source }: { existing: Guardrail | null; existingIds: ReadonlySet<string>; keys: ApiKey[]; onClose: () => void; onSaved: (g: Guardrail) => void; open: boolean; pools: Pool[]; presets: GuardrailPreset[]; source?: Guardrail }): JSX.Element {
+function GuardrailDialog({ existing, existingIds, keysRead, onClose, onSaved, open, poolsRead, presets, source }: { existing: Guardrail | null; existingIds: ReadonlySet<string>; keysRead: ListRead<ApiKey>; onClose: () => void; onSaved: (g: Guardrail) => void; open: boolean; poolsRead: ListRead<Pool>; presets: GuardrailPreset[]; source?: Guardrail }): JSX.Element {
+  const keys = keysRead.data ?? [];
+  const pools = poolsRead.data ?? [];
   const [chosen, setChosen] = useState<GuardrailGroup>('identity');
   const [form, setForm] = useState<GuardrailForm>(() => formOf(null, undefined));
   // The values the dialog opened with, which the discard question compares the fields against.
@@ -574,11 +578,13 @@ function GuardrailDialog({ existing, existingIds, keys, onClose, onSaved, open, 
           <div>
             <Picker label="Pools" empty="No pools" one="pool" options={poolOptions} value={form.pools} onChange={(next) => edit({ pools: next })} />
           </div>
+          {poolsRead.error !== null && <ReadNotice className="muted" name="pools" error={poolsRead.error} retry={poolsRead.reload} />}
         </Field>
         <Field label="Keys" plain className="cell--half">
           <div>
             <Picker label="Keys" empty="No keys" one="key" options={keyOptions} value={form.keys} onChange={(next) => edit({ keys: next })} />
           </div>
+          {keysRead.error !== null && <ReadNotice className="muted" name="keys" error={keysRead.error} retry={keysRead.reload} />}
         </Field>
       </div>
     ),

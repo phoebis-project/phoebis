@@ -76,7 +76,8 @@ function QueueProbe({ seen }) {
   return null;
 }
 
-const allowanceCard = (container) => [...container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === 'Allowance left at reset');
+const cardOf = (container, title) => [...container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === title);
+const allowanceCard = (container) => cardOf(container, 'Allowance left at reset');
 
 test('a settings read that fails once, then Try again, draws the allowance card from the second answer', async () => {
   let settingsReads = 0;
@@ -99,6 +100,18 @@ test('a settings read that fails once, then Try again, draws the allowance card 
     [card?.querySelector('.empty__title')?.textContent ?? null, card?.querySelector(':scope > p.muted')?.textContent ?? null],
     [null, "No weekly reset recorded yet. The first shows once this account's week ends."],
     "Try again reads the settings again, and the card draws from that answer's cost model",
+  );
+});
+
+test('a quota history that fails draws its error, and no skeleton', async () => {
+  api.getSettings = async () => ({ subscriptionCosts: { problem: null } });
+  api.getQuotaHistory = async () => {
+    throw new Error('the ledger is unavailable');
+  };
+  const card = cardOf(await mountDetail(), '7-day trend');
+  assert.deepEqual(
+    [card?.querySelector('.empty__title')?.textContent ?? null, card?.querySelector('.empty__body')?.textContent ?? null, card?.querySelectorAll('.skeleton').length],
+    ['Could not load the 7-day trend', 'the ledger is unavailable', 0],
   );
 });
 
