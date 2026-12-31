@@ -141,26 +141,24 @@ fn entity_of(
     path: &str,
     created: Option<&CreatedId>,
 ) -> (&'static str, Option<String>) {
-    let pattern: Vec<&str> = route.split('/').collect();
-    let actual: Vec<&str> = path.split('/').collect();
-    let segment = |name: &str| {
-        pattern
-            .iter()
-            .position(|s| *s == name)
-            .and_then(|i| actual.get(i))
-            .map(|s| s.to_string())
+    let entity = match route.split('/').nth(2) {
+        Some("accounts") => "account",
+        Some("guardrails") => "guardrail",
+        Some("keys") => "key",
+        Some("ledger") => "ledger",
+        Some("pools") => "pool",
+        Some("oauth") => "pairing",
+        Some("session") => "admin_session",
+        // A write that a read route refuses, such as one on `/admin/requests/{id}`, touches no entity, so its line names
+        // no id.
+        _ => return ("none", None),
     };
-    let created = created.map(|c| c.0.clone());
-    match pattern.get(2).copied() {
-        Some("accounts") => ("account", segment("{id}").or(created)),
-        Some("guardrails") => ("guardrail", segment("{id}").or(created)),
-        Some("keys") => ("key", segment("{id}").or(created)),
-        Some("ledger") => ("ledger", None),
-        Some("pools") => ("pool", segment("{id}").or(created)),
-        Some("oauth") => ("pairing", segment("{id}").or(created)),
-        Some("session") => ("admin_session", None),
-        _ => ("none", None),
-    }
+    let id = route
+        .split('/')
+        .zip(path.split('/'))
+        .find_map(|(name, value)| (name == "{id}").then(|| value.to_string()))
+        .or_else(|| created.map(|created| created.0.clone()));
+    (entity, id)
 }
 
 /// `None` admits the request; anything else is the refusal to answer with.
