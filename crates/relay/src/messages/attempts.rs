@@ -60,8 +60,6 @@ struct Passes {
     /// answer names so the keepalive pauses under the authentication reason. Never cleared: a later leg's
     /// failover of another kind does not undo the mark.
     auth_marked: bool,
-    /// Once per request: every selection of it hands the same estimate in.
-    body_tokens: u64,
     /// Whether any leg dialled, which an untimed exhaustion reads with `held_out`.
     dialed: bool,
     /// The accounts this request was held for once already. A freed slot is read, not reserved, so another
@@ -123,10 +121,7 @@ impl Relay {
                 trace.request_id.clone(),
             )
         });
-        let mut passes = Passes {
-            body_tokens: body_tokens(admitted.raw),
-            ..Passes::default()
-        };
+        let mut passes = Passes::default();
 
         loop {
             let now = (self.clock)();
@@ -268,7 +263,7 @@ impl Relay {
                 lane: admitted.lane.clone(),
                 fast: admitted.fast,
                 classifier: admitted.classifier,
-                body_tokens: passes.body_tokens,
+                body_tokens: body_tokens(admitted.raw),
                 // The store reads an empty word back as none, so the live pin carries none as well and
                 // reads the same before a restart as after it.
                 effort: facts.shape.effort.clone().filter(|e| !e.is_empty()),
