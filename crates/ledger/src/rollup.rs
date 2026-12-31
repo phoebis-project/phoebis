@@ -2262,12 +2262,12 @@ fn take_span(
     account_id: &str,
     scope: &str,
 ) -> Result<Option<i64>, LedgerError> {
-    let span = read_span(tx, account_id, scope)?;
-    if span.is_some() {
-        tx.prepare_cached("DELETE FROM cooldown_spans WHERE account_id = ?1 AND scope = ?2")?
-            .execute(params![account_id, scope])?;
-    }
-    Ok(span)
+    Ok(tx
+        .prepare_cached(
+            "DELETE FROM cooldown_spans WHERE account_id = ?1 AND scope = ?2 RETURNING until",
+        )?
+        .query_row(params![account_id, scope], |r| r.get(0))
+        .optional()?)
 }
 
 /// Adds to an hour's booked cooldown seconds for a scope, so a later announcement in the same hour accumulates
@@ -2287,24 +2287,19 @@ fn add_segment(
     Ok(())
 }
 
-/// Every hour a scope's open cooldown booked seconds into, removed so a clear reads each exactly once.
+/// Every hour a scope's open cooldown booked seconds into, in no order, removed so a clear reads each exactly once.
 fn take_segments(
     tx: &Transaction<'_>,
     account_id: &str,
     scope: &str,
 ) -> Result<Vec<(i64, u64)>, LedgerError> {
-    let segments = {
-        let mut stmt = tx.prepare_cached(
-            "SELECT hour, seconds FROM cooldown_segments WHERE account_id = ?1 AND scope = ?2",
-        )?;
-        let rows = stmt.query_map(params![account_id, scope], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as u64))
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()?
-    };
-    tx.prepare_cached("DELETE FROM cooldown_segments WHERE account_id = ?1 AND scope = ?2")?
-        .execute(params![account_id, scope])?;
-    Ok(segments)
+    let mut stmt = tx.prepare_cached(
+        "DELETE FROM cooldown_segments WHERE account_id = ?1 AND scope = ?2 RETURNING hour, seconds",
+    )?;
+    let rows = stmt.query_map(params![account_id, scope], |r| {
+        Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? as u64))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
 }
 
 /// The seconds of a booked cooldown segment that have not elapsed at `at`: the part of the hour between `at` and
