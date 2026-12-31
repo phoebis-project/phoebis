@@ -49,7 +49,7 @@ use crate::openapi::{not_an_object_refusal, ErrorBody, RegistryUnavailable, Stor
 use crate::{
     accounts, analytics, attention, dashboard, guardrails, keepalive, keys, models, on_store,
     on_store_answer, openapi, pools, pricing, readiness, requests, sessions, settings, tls,
-    AdminState, ClaimRunning, LoginError, NewAccount,
+    AdminState, ClaimRunning, LoginError,
 };
 
 /// Covers a slow control-plane answer without letting one stalled exchange hold an admin request open
@@ -1171,9 +1171,9 @@ async fn pairing_start(
     let Ok(input) = serde_json::from_slice::<PairingStartInput>(&body) else {
         return Err(malformed());
     };
-    let (account_id, new_account) = match (input.account_id, input.new_account) {
+    let (account_id, new_label) = match (input.account_id, input.new_account) {
         (Some(account_id), None) => (account_id, None),
-        (None, Some(new_account)) => (new_account.id.clone(), Some(new_account)),
+        (None, Some(new_account)) => (new_account.id, Some(new_account.label)),
         _ => return Err(malformed()),
     };
     let kind = match input.login.as_deref() {
@@ -1186,8 +1186,8 @@ async fn pairing_start(
             ))
         }
     };
-    // The lifecycle the pairing starts from, and the row a start with `new` leaves for the confirm to write.
-    let (lifecycle_generation, new_account) = match new_account {
+    // The lifecycle the pairing starts from, and the label a start with `new` leaves for the row the confirm writes.
+    let (lifecycle_generation, new_label) = match new_label {
         None => {
             let read = account_id.clone();
             let row = on_store_answer(&state, move |state| account(state, &read)).await?;
@@ -1201,10 +1201,10 @@ async fn pairing_start(
             }
             (row.lifecycle_generation, None)
         }
-        Some(new_account) => {
-            accounts::check_slug(&new_account.id)?;
-            accounts::within_text_bound("label", Some(&new_account.label))?;
-            let label = new_account.label.trim().to_string();
+        Some(label) => {
+            accounts::check_slug(&account_id)?;
+            accounts::within_text_bound("label", Some(&label))?;
+            let label = label.trim().to_string();
             if label.is_empty() {
                 return Err(failure(
                     StatusCode::BAD_REQUEST,
@@ -1213,20 +1213,14 @@ async fn pairing_start(
             }
             // No row is written until the confirm, so a held id is refused here. A create that lands in between
             // meets the store's constraint at the confirm instead.
-            let read = new_account.id.clone();
+            let read = account_id.clone();
             match on_store(&state, move |state| state.store.account(&read)).await {
                 Ok(None) => {}
                 Ok(Some(_)) => return Err(failure(StatusCode::CONFLICT, accounts::DUPLICATE_ID)),
                 Err(error) => return Err(store_failure(error)),
             }
             // A row born at the confirm starts its lifecycle at 1, as a created row does.
-            (
-                1,
-                Some(NewAccount {
-                    id: new_account.id,
-                    label,
-                }),
-            )
+            (1, Some(label))
         }
     };
     // The provider knows two redirects for this client: a loopback URL on an OS-assigned port, and a page on
@@ -1251,7 +1245,7 @@ async fn pairing_start(
         &caller.session_id,
         lifecycle_generation,
         session.deadline,
-        new_account,
+        new_label,
     );
     let url = authorization_url(
         state.profile,
@@ -1515,12 +1509,12 @@ async fn pairing_confirm(
             email: pending.identity.email.clone(),
             organization_uuid: pending.identity.organization_uuid.clone(),
         };
-        let (row, created) = match pending.new_account {
-            Some(new_account) => {
+        let (row, created) = match pending.new_label {
+            Some(label) => {
                 let row = AccountRow {
-                    id: new_account.id,
+                    id: pending.account_id,
                     kind: AccountKind::Oauth,
-                    label: new_account.label,
+                    label,
                     enabled: true,
                     identity: Some(identity),
                     lifecycle_generation: 1,

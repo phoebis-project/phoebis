@@ -283,17 +283,9 @@ pub struct TakenExchange {
     pub bundle: NewBundle,
     pub identity: PendingIdentity,
     pub lifecycle_generation: u64,
-    /// Set for a pairing started with `new`: the row the confirm creates. `None` for an existing row.
-    pub new_account: Option<NewAccount>,
+    /// Set for a pairing started with `new`: the label of the row the confirm creates. `None` for an existing row.
+    pub new_label: Option<String>,
     pub profile: ProfileResponse,
-}
-
-/// The row a pairing started with `new` creates at its confirm. Until then the id is held here, in memory, so a
-/// pairing nobody confirms leaves no row and the id free.
-#[derive(Clone, Debug)]
-pub struct NewAccount {
-    pub id: String,
-    pub label: String,
 }
 
 struct PairingRecord {
@@ -305,8 +297,9 @@ struct PairingRecord {
     /// The account's lifecycle generation when the pairing started. A bundle confirmed past a bump was
     /// issued for a slot that has since been disconnected.
     lifecycle_generation: u64,
-    /// The row the confirm creates, for a pairing started with `new`.
-    new_account: Option<NewAccount>,
+    /// The label of the row the confirm creates under `account_id`, for a pairing started with `new`. Until the confirm
+    /// the id is held here, in memory, so a pairing nobody confirms leaves no row and the id free.
+    new_label: Option<String>,
     phase: Phase,
 }
 
@@ -324,7 +317,7 @@ impl PairingVault {
         admin_session_id: &str,
         lifecycle_generation: u64,
         deadline: i64,
-        new_account: Option<NewAccount>,
+        new_label: Option<String>,
     ) {
         self.records.lock().expect(LOCK_POISONED).insert(
             session_id.to_string(),
@@ -333,7 +326,7 @@ impl PairingVault {
                 admin_session_id: admin_session_id.to_string(),
                 deadline,
                 lifecycle_generation,
-                new_account,
+                new_label,
                 phase: Phase::Started,
             },
         );
@@ -374,7 +367,7 @@ impl PairingVault {
             bundle: exchange.bundle,
             identity: exchange.identity,
             lifecycle_generation: record.lifecycle_generation,
-            new_account: record.new_account.clone(),
+            new_label: record.new_label.clone(),
             profile: exchange.profile,
         })
     }
