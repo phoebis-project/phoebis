@@ -484,19 +484,10 @@ impl CatalogService {
             // no rows, so the next occurrence past the minute retries as before rather than staying silent.
             if refreshed.error.is_none() {
                 let mut mismatched = service.mismatched.lock().expect(MISMATCHED_POISONED);
-                let carried: Vec<(String, String, String)> = mismatched
-                    .iter()
-                    .filter(|(id, _, _)| id == &triple.0)
-                    .cloned()
-                    .collect();
-                for candidate in carried.into_iter().chain(std::iter::once(triple)) {
-                    let spelling = undated_id(&candidate.1).to_string();
-                    if service.lookup(&spelling).as_deref() == Some(candidate.2.as_str()) {
-                        mismatched.remove(&candidate);
-                    } else {
-                        mismatched.insert(candidate);
-                    }
-                }
+                mismatched.insert(triple);
+                mismatched.retain(|(id, resolved, served)| {
+                    *id != row.id || service.lookup(undated_id(resolved)).as_ref() != Some(served)
+                });
             }
         });
     }
