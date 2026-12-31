@@ -5432,8 +5432,8 @@ fn series_edges(from: i64, to: i64, bucket_seconds: i64) -> Result<(i64, i64), L
 }
 
 /// The bucket edges a `SeriesFilter` reads over, past the guard every series reader shares. A six-hour or daily
-/// bucket's first edge can lie before the hour that holds `from`, so a reader of the rollups binds that hour, and a
-/// reader that keeps its points on the bucket grid still sums no hour before the range's own.
+/// bucket's first edge can lie before the hour that holds `from`. The burn readers reach back to that edge, and each
+/// other reader binds the hour that holds `from`, so it sums no hour before the range's own.
 fn bucket_range(filter: &SeriesFilter) -> Result<(i64, i64), LedgerError> {
     series_edges(filter.from, filter.to, filter.bucket_seconds)
 }
