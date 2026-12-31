@@ -8,7 +8,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use phoebis_relay::{CacheTtl, CacheTtlPolicy};
+use phoebis_relay::CacheTtlPolicy;
 use phoebis_routing::{AccountProjection, BurnUnit, MemberSpend, Obstacle, RegistrySnapshot};
 use phoebis_session_engine::{pool_fundings, CeilingInputs, KeepalivePolicy};
 use phoebis_store::{
@@ -1023,10 +1023,7 @@ fn warnings_of(row: &PoolRow, cache_ttl: &CacheTtlPolicy, cohort: usize) -> Vec<
         cache_ttl.metered.subagent,
     ]
     .into_iter()
-    .map(|ttl| match ttl {
-        CacheTtl::FiveMinutes => 300,
-        CacheTtl::OneHour => 3_600,
-    })
+    .map(|ttl| ttl.ms() as u64 / 1_000)
     .max()
     .unwrap_or(0);
     // The relay injects only under a policy that is on, so an injection switch on a policy that is off injects nothing.
