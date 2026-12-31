@@ -228,6 +228,20 @@ the first release, 0.1.0.
 - Enter held down in the "Admin secret" field of the console's login sends one login. In the releases up to 0.5.6 it
   sends one more each time the router refuses the last, and five failed logins in a minute refuse each login for the
   rest of it ([admin](installation.md#admin)).
+- Several texts of the console match the state that they describe. On [Sessions](console.md#sessions), `seen {ago}`
+  grows on from the companion's last report. On [Accounts](console.md#accounts), an API-key account names `PATCH
+  /admin/accounts/{id}` as the way to a new key, its Secret row reads "none" once Disconnect has deleted the key, and a
+  failed read of the card "7-day trend" draws its error with "Try again". The [Keys](console.md#keys) table reads "No
+  keys match" where the search and the filters hide each key, and a key whose expiry lies past the range of a date reads
+  "Never" in it. [Pools](console.md#pools) reads "No pools yet" with "Create pool" before the first pool, the pool
+  dialog holds its save on a priority above 4,294,967,295, which the router refuses, and the hint of the "5-hour
+  shedding" switch says what turning it off does. The dialog of a [guardrail](console.md#guardrails) names a failed read
+  of the pools or the keys under its picker. In the releases up to 0.5.6 the age stands still while auto reload is off,
+  a menu is open or the router does not answer, an API-key account is asked to pair, the trend card keeps its
+  placeholder behind a failed read and the guardrail dialog opens an empty picker behind one, the two empty lists say
+  nothing, one such expiry fails the whole key list, and the hint opens with "Off" under a switch that is on. The
+  details of a lapsed prefix in the [Routing log](console.md#routing-log) lose the line "Listed", which is wrong in
+  those releases.
 
 ## 0.5.6
 
