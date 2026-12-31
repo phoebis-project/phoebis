@@ -317,7 +317,8 @@ const SEEDS = [
     cooldowns: [],
   },
   // The work pool's Max 5x login, paired a fortnight ago, as read at 14:05 above. Its sessions' burn is half their
-  // demand, and the window reads 0.887 now, the burn since 14:05 added, which lands it on the ceiling at the reset.
+  // demand, and the window reads 0.887 now, the burn since 14:05 added, which lands it on the ceiling at the reset
+  // where no edge of the peak band lies between.
   {
     ...ACCOUNT_SAMPLE,
     id: 'studio',
