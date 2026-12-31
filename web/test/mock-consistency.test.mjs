@@ -4633,6 +4633,22 @@ test("a pinned row's runway reads its account's held windows against the ceiling
   assert.deepEqual(runwayOf(s.sessions, '5f8a3c1e'), [true, 3_527_216], 'the slowed pin on studio');
 });
 
+// Catches a last use read off a request's start, by studio's rows, and a refresh that leaves the probes out, by the row
+// of the session that failed over at 14:02:11. The router stamps a pin's last use at the end of each committed answer,
+// and the refresh with it at the end of a probe's. The session's last answered probe (req_e4a92c17-b60) went out at
+// 14:20:40 and ran 900 ms.
+test("a pin's last use on the sessions route is the newest stamp of its requests", async () => {
+  const s = await pinned;
+  const onStudio = s.sessions.filter((x) => x.keyId === 'notebook' && x.accountId === 'studio');
+  assert.equal(onStudio.length, 5, "studio's notebook sessions");
+  for (const x of onStudio) {
+    // The requests run newest first.
+    const last = s.requests.find((r) => r.keyId === 'notebook' && r.sessionId === x.sessionId && r.agentId === 'main').attempts.at(-1);
+    assert.equal(x.agentContexts.find((c) => c.agentId === 'main').lastUsedAt, iso(Date.parse(last.startedAt) + last.durationMs), `main's line of ${x.sessionId}`);
+  }
+  assert.equal(s.sessions.find((x) => x.keyId === 'desktop' && x.sessionId.startsWith('bcc805b6')).lastRefreshAt, '2026-09-16T14:20:40.900Z', 'the refresh of the session that failed over');
+});
+
 // Laptop's session c52dbc8e lists the pin its subagent's failover wrote. At this load the log holds no pin event of its
 // main, so the route counts nothing for the row.
 test("a session's placements count no seeded creation of a pin that a subagent holds", async () => {

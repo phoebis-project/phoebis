@@ -581,13 +581,13 @@ function storyRequest(id: string): RequestLog {
 }
 
 /**
- * The end of the newest request that the main agent of a session had answered on an account. A probe is left out, since
- * it renews the pin and leaves the cache as it found it.
+ * The end of the newest request, a probe among them, that the main agent of a session had answered on an account. The
+ * router's renewal report of an answered probe stamps the pin's refresh with its last use.
  */
 function newestAnswerOn(keyId: string, sessionId: string, accountId: string): string | null {
   const ends = REQUESTS.flatMap((r) => {
     const last = servingAttempt(r);
-    const answered = r.kind !== 'probe' && r.keyId === keyId && r.sessionId === sessionId && r.agentId === 'main' && last?.accountId === accountId && last.upstreamStatus === 200;
+    const answered = r.keyId === keyId && r.sessionId === sessionId && r.agentId === 'main' && last?.accountId === accountId && last.upstreamStatus === 200;
     return answered ? [attemptEnd(last)] : [];
   });
   return ends.length === 0 ? null : iso(Math.max(...ends));
@@ -1199,7 +1199,7 @@ const studioSlowed = slowedFiguresOf(accountById.get('studio')!, poolById.get('w
  */
 const STRETCH_MARK: Pick<Session, 'mark'> = { mark: { at: iso(STRETCH_ROUND.at), on: STRETCH_ROUND.accountId, window: 'five_hour' } };
 SLOWED_PINS.forEach((pin, k) => {
-  // The rows run newest first, and the main agent's newest turn is the pin's last use.
+  // The rows run newest first, and the main agent's newest turn leaves the pin's last use at its answer's end.
   const rows = REQUESTS.filter((r) => r.kind !== 'probe' && r.keyId === 'notebook' && r.sessionId === pin.sessionId);
   const main = rows.filter((r) => r.agentId === 'main');
   const effort = effortAt(k);
@@ -1214,9 +1214,11 @@ SLOWED_PINS.forEach((pin, k) => {
       effort: agentId === 'main' ? effort : effortAt(k + j),
       ended: false,
       lastInputTokens: promptOf(newest.usage),
-      lastUsedAt: servingAttempt(newest)!.startedAt,
+      lastUsedAt: iso(pinStampOf(newest, true)),
       lifecycle: null,
       model,
+      // The end of a turn's answer stamps the last use alone, so the refresh stays at the turn's selection.
+      refreshedAt: servingAttempt(newest)!.startedAt,
     };
   });
   SESSIONS.push({

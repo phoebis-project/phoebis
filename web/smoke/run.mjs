@@ -29761,7 +29761,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     // serves it, decayed from the pin's last use to the clock over its pool's burn average: the fleet session's
     // usage-based seat's $0.36 an hour (`FLEET_BURN`), folded at 14:25:30, 270 s on contract's 1,800 s, is
     // 0.36 * e^-0.15 = $0.31, and studio's slowed session's 5-hour window share on hover (`SLOWED_PINS`' 0.0125),
-    // folded at 14:05:00, 1,500 s on work's 900 s, is 0.0125 * e^-1.667 = 0.236%.
+    // folded at 14:05:07, 1,493 s on work's 900 s, is 0.0125 * e^-1.659 = 0.238%.
     const costOf = (s) => {
       const td = cellOf(s, 'Cost');
       const badges = [...(td?.querySelectorAll('.badge') ?? [])].map((b) => ({ cls: b.className, text: b.textContent?.trim() ?? '', title: b.getAttribute('title') }));
@@ -29785,7 +29785,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
         JSON.stringify({ badges: native.unledgered.badges, main: native.unledgered.main, sub: native.unledgered.sub, title: native.unledgered.title }) === JSON.stringify({ badges: [], main: '-', sub: [], title: 'No ledgered request yet' }) &&
         native.fleet.sub.at(-1) === '$0.31/h' &&
         /\/h$/.test(native.slowed.sub.at(-1) ?? '') &&
-        native.slowed.subTitles.at(-1) === '0.236% of the 5-hour window',
+        native.slowed.subTitles.at(-1) === '0.238% of the 5-hour window',
       missing: [JSON.stringify(dollars), JSON.stringify(native)],
     });
   }
@@ -29793,7 +29793,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     // The burn line under the Cost figure reads the pin's rate in the Unit setting's unit, each position switched on
     // the top bar, as the route serves it decayed from the pin's last use to the clock. Studio's slowed notebook
     // session is a plan pin (`SLOWED_PINS`' first entry, its share 0.0125 and its dollars 0.31 an hour, folded at
-    // 14:05:00, so 1,500 s on work's 900 s average leave e^-1.667 of each, a share of 0.236% and $0.06): its Pro-week
+    // 14:05:07, so 1,493 s on work's 900 s average leave e^-1.659 of each, a share of 0.238% and $0.06): its Pro-week
     // figure in the Ultra week, its dollars, a dash and its dollars under Native, All in dollars, Billed dollars and
     // Dollar equivalent, with its share of the 5-hour window on hover wherever a figure draws. The fleet session's
     // usage-based seat is a billed pin (`FLEET_BURN`, 0.36 an hour, folded at 14:25:30, so 270 s on contract's 1,800 s
@@ -29813,7 +29813,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
     await chooseUnit(page, 'native');
     localStorage.removeItem('phoebis.unit');
     const client = subjects.client;
-    const share = '0.236% of the 5-hour window';
+    const share = '0.238% of the 5-hour window';
     const sonnet45 = client?.model === 'claude-sonnet-4-5' && client.burnUnit === 'window_share' && client.burn === null && client.burnUsd > 0;
     const clientDollars = sonnet45 ? { text: `${fmtUsd(client.burnUsd)}/h`, title: null } : 'a Sonnet 4.5 plan pin with dollars and no share';
     const want = {
