@@ -68,8 +68,6 @@ pub(crate) struct Snapshot {
     /// The rows held for a save, taken under the lock this snapshot was read under: a save that lands releases them,
     /// and one that fails puts them back in front of the ones held since.
     pub rows_after_save: Vec<RowAfterSave>,
-    /// The agent rows whose body this save seals (true) or clears (false).
-    bodies: Vec<((SessionRowKey, String), bool)>,
     /// The engine's revision under the lock that the batch was read under.
     revision: u64,
 }
@@ -328,16 +326,6 @@ impl Inner {
                     crate::warming::persist::agent_row(row, agent, warming, now),
                 ) {
                     (Ok(agent_row), Ok(warming_row)) => {
-                        let sealed = match warming_row.body_write {
-                            BodyWrite::Keep => None,
-                            BodyWrite::Clear => Some(false),
-                            BodyWrite::Seal(_) => Some(true),
-                        };
-                        if let Some(sealed) = sealed {
-                            snapshot
-                                .bodies
-                                .push(((row.clone(), agent_id.clone()), sealed));
-                        }
                         snapshot.batch.agents.push(agent_row);
                         snapshot.batch.warming_agents.push(warming_row);
                     }
@@ -377,20 +365,26 @@ impl Inner {
     /// seal leaves only with its row's entry, since a recipe set after the snapshot is a body this save did not carry.
     pub(crate) fn acknowledge(&mut self, snapshot: &Snapshot) {
         let saved = snapshot.revision;
-        for (agent, sealed) in &snapshot.bodies {
+        for row in &snapshot.batch.warming_agents {
+            let sealed = match row.body_write {
+                BodyWrite::Keep => continue,
+                BodyWrite::Clear => false,
+                BodyWrite::Seal(_) => true,
+            };
+            let agent = (row.session.clone(), row.agent_id.clone());
             let unchanged = self
                 .dirty
                 .agents
-                .get(agent)
+                .get(&agent)
                 .is_some_and(|revision| *revision <= saved);
-            let (row, agent_id) = agent;
-            let key = session_key_of(row);
+            let key = session_key_of(&row.session);
             if self
                 .sessions
-                .held_by(&key, row.key_generation)
-                .is_some_and(|session| session.agents.contains_key(agent_id))
+                .held_by(&key, row.session.key_generation)
+                .is_some_and(|session| session.agents.contains_key(&row.agent_id))
             {
-                self.warming.settle_body(&key, agent_id, *sealed, unchanged);
+                self.warming
+                    .settle_body(&key, &row.agent_id, sealed, unchanged);
             }
         }
         let dirty = &mut self.dirty;

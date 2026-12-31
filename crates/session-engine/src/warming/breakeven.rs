@@ -109,7 +109,7 @@ struct SpeedRows {
 impl SpeedRows {
     fn of(table: RateTable) -> SpeedRows {
         SpeedRows {
-            tightest: tightest(table.rows.values().filter_map(BreakEvenFactors::of)),
+            tightest: tightest(&table),
             table,
             shipped: OnceLock::new(),
         }
@@ -211,21 +211,23 @@ fn shipped_in_force(now: i64) -> &'static PriceTable {
 /// not leave a parked session probed until the session expires.
 pub(crate) fn shipped_tightest(fast: bool, now: i64) -> BreakEvenFactors {
     let table = shipped_in_force(now);
-    let rows = if fast {
+    tightest(&if fast {
         table.fast_rate_table()
     } else {
         table.rate_table()
-    }
-    .rows;
-    tightest(rows.values().filter_map(BreakEvenFactors::of))
+    })
 }
 
-/// The smallest break-even any row gives at each TTL, as one set of factors in the ratio's own unit: a row
+/// The smallest break-even any row of `table` gives at each TTL, as one set of factors in the ratio's own unit: a row
 /// tightest on five minutes need not be tightest on an hour, and an unpriced model's ceiling stays under both.
 /// No priced row at all gives a zero read, whose break-even is `None`.
-fn tightest(rows: impl Iterator<Item = BreakEvenFactors>) -> BreakEvenFactors {
+fn tightest(table: &RateTable) -> BreakEvenFactors {
     let excess = |write: f64, read: f64| (write - read) / read;
-    rows.filter(|row| row.read > 0.0)
+    table
+        .rows
+        .values()
+        .filter_map(BreakEvenFactors::of)
+        .filter(|row| row.read > 0.0)
         .map(|row| {
             (
                 excess(row.write_5m, row.read),

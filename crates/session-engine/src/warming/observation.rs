@@ -405,33 +405,6 @@ impl Kept {
     }
 }
 
-impl UnansweredProbe {
-    fn link(&self) -> ChainLink<'_> {
-        ChainLink {
-            at: self.charge.at,
-            model: &self.model,
-            fast: self.fast,
-            account: self.charge.account.as_deref(),
-            read: self.charge.usage.read,
-            covered: self.covered,
-            expires: self.expires,
-        }
-    }
-}
-
-/// What `chain_expires` reads of one probe, borrowed off it so the per-tick lapse sweep clones no probe to read its
-/// chain.
-#[derive(Clone, Copy)]
-struct ChainLink<'a> {
-    at: i64,
-    model: &'a str,
-    fast: bool,
-    account: Option<&'a str>,
-    read: u64,
-    covered: bool,
-    expires: i64,
-}
-
 /// What ending an observation does with the probes the recipe leaves unanswered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Unanswered {
@@ -724,33 +697,32 @@ impl WarmingState {
     /// starts a chain of its own. The read is tested beside `covered`, since the landing marks a cold complete rewrite
     /// covered too. The chain also runs through the lineage's unanswered probes where the caller hands them in beside
     /// the kept ones, as a compaction's completion, a lapse and the sweep do, since the recipe a failed turn re-arms
-    /// keeps probing the entry its kept probes paid for. `chain` arrives sorted by `at`, so a caller that judges every
-    /// probe of it sorts it once.
-    fn chain_expires(chain: &[ChainLink], probe: ChainLink) -> i64 {
+    /// keeps probing the entry its kept probes paid for. `chain` arrives sorted by `charge.at`, so a caller that judges
+    /// every probe of it sorts it once.
+    fn chain_expires(chain: &[&UnansweredProbe], probe: &UnansweredProbe) -> i64 {
         chain
             .iter()
             .filter(|other| {
-                other.at > probe.at
+                other.charge.at > probe.charge.at
                     && other.model == probe.model
                     && other.fast == probe.fast
-                    && other.account == probe.account
+                    && other.charge.account == probe.charge.account
             })
-            .take_while(|other| other.read > 0 && other.covered)
+            .take_while(|other| other.charge.usage.read > 0 && other.covered)
             .map(|other| other.expires)
             .fold(probe.expires, i64::max)
     }
 
     /// The chain end (`chain_expires`) of each of `kept`, in their order, over the chain they make with `unanswered`.
     fn chain_ends(kept: &[Kept], unanswered: &[UnansweredProbe]) -> Vec<i64> {
-        let mut chain: Vec<ChainLink> = kept
+        let mut chain: Vec<&UnansweredProbe> = kept
             .iter()
             .map(|kept| &kept.probe)
             .chain(unanswered)
-            .map(UnansweredProbe::link)
             .collect();
-        chain.sort_by_key(|link| link.at);
+        chain.sort_by_key(|probe| probe.charge.at);
         kept.iter()
-            .map(|kept| Self::chain_expires(&chain, kept.probe.link()))
+            .map(|kept| Self::chain_expires(&chain, &kept.probe))
             .collect()
     }
 

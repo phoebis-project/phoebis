@@ -2943,10 +2943,7 @@ pub(crate) fn projections_of(
         BurnRead::Achieved => 1.0,
         BurnRead::Demand => state.slow_down_speed(pool, account_id, now),
     };
-    let burn = match read {
-        BurnRead::Achieved => state.burn_shares(account_id, &keep, tier, now, average_ms),
-        BurnRead::Demand => state.demand_shares(account_id, &keep, tier, now, average_ms, speed),
-    };
+    let burn = state.demand_shares(account_id, &keep, tier, now, average_ms, speed);
     // The readings and horizons first, so the band's segments are cut over each window's own horizon. A window with
     // no burn projects its prediction.
     let mut projections = BTreeMap::new();
@@ -4707,7 +4704,8 @@ fn fired<'a>(
 /// decision shows the account's pace whichever rule answered.
 fn rule_line(rec: &mut Recorder, rule: MigrateReason, verdict: &'static str, mut facts: Vec<Fact>) {
     if rule == MigrateReason::Shed {
-        facts.extend_from_slice(&rec.shed_facts);
+        // A decision writes one shed line, so the facts move onto it.
+        facts.append(&mut rec.shed_facts);
     }
     rec.step(rule.step(), verdict, facts);
 }
@@ -6061,19 +6059,6 @@ fn shed_round(
     let unit = burn_unit(ctx.state, ctx.snapshot, account_id, now, fallback_ms);
     let in_pool = in_pool(ctx.snapshot, pool);
     let average_ms = burn_average_ms(pool);
-    // A window-share round orders by the walk's own figure, filled in below, so it lists its pins unpriced.
-    let pins: Vec<(PinRow, Option<f64>)> = ctx
-        .state
-        .pins_on(account_id, &in_pool)
-        .into_iter()
-        .map(|p| {
-            let burn = match unit {
-                BurnUnit::Usd => ctx.state.burn_usd(p, now, average_ms),
-                BurnUnit::WindowShare => None,
-            };
-            (p.clone(), burn)
-        })
-        .collect();
     let is_pin = |p: &PinRow, key: &PinKey| p.key_parts() == key.parts();
     let current_key = current.key();
     let is_current = |p: &PinRow| is_pin(p, &current_key);
@@ -6086,14 +6071,13 @@ fn shed_round(
     };
     // The only place a left-out pin's skip word is written, so the record and the strip read one spelling.
     let mut left_out: Vec<(PinRow, RoundSkip)> = Vec::new();
-    let mut walked = Vec::new();
-    for (p, burn) in pins {
-        match left_out_as(&p, unit, &current_key, current_fast) {
-            Some(word) => left_out.push((p, word)),
-            None => walked.push((p, burn)),
+    let mut walked: Vec<PinRow> = Vec::new();
+    for p in ctx.state.pins_on(account_id, &in_pool) {
+        match left_out_as(p, unit, &current_key, current_fast) {
+            Some(word) => left_out.push((p.clone(), word)),
+            None => walked.push(p.clone()),
         }
     }
-    let pins = walked;
     // A stable sort, so each cause keeps the pins' own order inside it.
     left_out.sort_by_key(|(_, word)| *word);
 
@@ -6111,17 +6095,16 @@ fn shed_round(
         read: MoveRead,
         destination: Option<(String, Option<i64>)>,
     }
-    let pins: Vec<(PinRow, Option<f64>, Option<f64>)> = pins
+    let pins: Vec<(PinRow, Option<f64>, Option<f64>)> = walked
         .into_iter()
-        .map(|(p, burn)| {
+        .map(|p| {
             let share = round_share(ctx.state, tier, trigger, average_ms, now, &p);
             // A window-share round orders its pins by the figure the walk prices, so on a span the band crosses the
             // record lists the rows in the order of the figures it shows. A `usd` round keeps the dollar burn at
             // `now`, which counts the fast and classifier usage the account pays for beside the row's copy.
-            let burn = if unit == BurnUnit::WindowShare {
-                share
-            } else {
-                burn
+            let burn = match unit {
+                BurnUnit::Usd => ctx.state.burn_usd(&p, now, average_ms),
+                BurnUnit::WindowShare => share,
             };
             (p, burn, share)
         })
@@ -6768,9 +6751,9 @@ fn keep_only<'a>(
     Fact::int(label, dropped)
 }
 
-/// The candidate of `account_id` where the account may take a fresh placement: it is among the candidates placement
-/// chooses among (`allowed`, the selection set before step 6's own partitions) and `draws_allowance` passes it for
-/// `request` judged in `window`. `None` for any other account.
+/// The candidate of `account_id` where the account may take a fresh placement: it is among `allowed` (the selection set
+/// before step 6's own partitions, or the eligible set for a classifier call's direction) and `draws_allowance` passes
+/// it for `request` judged in `window`. `None` for any other account.
 fn admits<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -6796,6 +6779,15 @@ fn admits<'a>(
 /// The candidate of `set` for `account_id`, `None` for an account the set does not hold.
 fn candidate_in<'a>(set: &[&'a Candidate], account_id: &str) -> Option<&'a Candidate> {
     set.iter().copied().find(|c| c.account_id == account_id)
+}
+
+/// The entry that `walk` matched with the candidate of its account in `allowed`, where a rung lands the request.
+fn landing_of<'w, 'v, 'a>(
+    walk: &'w RungWalk<'v>,
+    allowed: &[&'a Candidate],
+) -> Option<(&'w Visited<'v>, &'a Candidate)> {
+    let visited = &walk.visited[walk.matched?];
+    Some((visited, candidate_in(allowed, &visited.entry.account_id)?))
 }
 
 /// What keeps placement off an affinity entry, `None` for one it may land on: `lane` (written on another lane than
@@ -6951,19 +6943,8 @@ fn judged_candidate<'a>(
     }
     let turn = turn?;
     let serves = |account_id: &str, incarnation: u64| {
-        candidate_in(eligible, account_id)
+        admits(state, snapshot, pool, eligible, window, account_id, request)
             .filter(|c| c.incarnation == incarnation)
-            .filter(|c| {
-                draws_allowance(
-                    state,
-                    snapshot,
-                    pool,
-                    &c.account_id,
-                    window,
-                    Draw::of(request),
-                    request.now,
-                )
-            })
     };
     turn.end
         .as_ref()
@@ -7064,11 +7045,7 @@ fn placement_of<'a>(
             entry_refusal(ctx.snapshot, request, e, &admitted)
         });
     record_lookups(rec, &content, now, true);
-    let matched = content.matched.and_then(|i| {
-        let visited = &content.visited[i];
-        Some((visited, candidate_in(allowed, &visited.entry.account_id)?))
-    });
-    if let Some((visited, candidate)) = matched {
+    if let Some((visited, candidate)) = landing_of(&content, allowed) {
         rec.step("rung:content", "match", rung_facts(visited));
         rec.step("rung:with_main", "not_run", Vec::new());
         rec.step("rung:static", "not_run", Vec::new());
@@ -7190,11 +7167,7 @@ fn placement_of<'a>(
                 })
         });
     record_lookups(rec, &walk, now, false);
-    let matched = walk.matched.and_then(|i| {
-        let visited = &walk.visited[i];
-        Some((visited, candidate_in(allowed, &visited.entry.account_id)?))
-    });
-    let Some((visited, candidate)) = matched else {
+    let Some((visited, candidate)) = landing_of(&walk, allowed) else {
         none(rec, "rung:static", "no_entry");
         return None;
     };

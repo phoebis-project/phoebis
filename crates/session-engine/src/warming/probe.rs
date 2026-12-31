@@ -8,9 +8,9 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{header, Request};
-use phoebis_ledger::{Band, PriceTable, Speed};
+use phoebis_ledger::{funding_of, Band, Funding, PriceTable};
 use phoebis_relay::{ProbeObstacle, RelayOutcome};
-use phoebis_routing::{seconds_ms, BurnUnit, Holder};
+use phoebis_routing::{seconds_ms, Holder};
 use serde_json::Value;
 
 use crate::engine::{Engine, Inner};
@@ -309,20 +309,25 @@ pub(crate) async fn run_job(
     let table = revisions.in_force(at);
     let mut record = probe_record(&job, &exchange, table, at);
     // A fast answer draws usage credits whatever the account's funding. The answer's speed decides rather than the
-    // recipe's: a fast recipe answered at standard speed spent the plan, as its request row files it.
+    // recipe's: a fast recipe answered at standard speed spent the plan, as its request row files it. An exchange
+    // that names no serving account has no kind, which `funding_of` reads as the plan.
     let funding = record.charge.funding;
-    let on_plan = record.charge.usage.speed != Speed::Fast
-        && funding.kind.is_some_and(|kind| {
-            BurnUnit::of(kind, funding.usage_based, funding.in_overage) == BurnUnit::WindowShare
-        });
+    let on_plan = funding.kind.is_some()
+        && funding_of(
+            funding.kind,
+            funding.usage_based,
+            Some(funding.in_overage),
+            record.charge.usage.speed,
+        ) == Funding::Plan;
     let snapshot = engine.parts.router.snapshot();
     let account = record.charge.account.as_deref().unwrap_or_default();
     // The tier the router prices the account by, as its snapshot holds it, the read the kept-warm credit makes, so
     // the probe's row, its cost and its credit carry one tier. None for a free organization, a usage-based seat and
     // a plan the cost model does not price.
-    record.charge.tier = on_plan
-        .then(|| snapshot.priced_tier(account).map(String::from))
-        .flatten();
+    record.charge.tier = snapshot
+        .priced_tier(account)
+        .filter(|_| on_plan)
+        .map(String::from);
     // Behind the fenced half the flag is clear, and a later probe of the same agent may hold it, so the guard gives the
     // worker back alone.
     guard.answer_applied = engine.apply_probe(&job, exchange, &record, now);
