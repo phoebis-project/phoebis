@@ -29,7 +29,7 @@ pub(crate) fn is_free_classifier(classifier: Option<&str>) -> bool {
 /// its shares and the instant that picks the revision and the threshold. `band_at` is the instant the peak band is
 /// read at, an attempt's completion or a rollup row's hour start (whose `at` is the instant of the part of the row it
 /// prices: the hour's last millisecond, or for an earlier side of a boundary hour the last millisecond before the
-/// side's entry), else `at`.
+/// side's entry).
 #[derive(Clone, Copy, Debug)]
 pub struct RowKey<'a> {
     pub model: &'a str,
@@ -42,7 +42,7 @@ pub struct RowKey<'a> {
     /// The row is a free classifier call, as `is_free_classifier` reads its word.
     pub classifier: bool,
     pub at: i64,
-    pub band_at: Option<i64>,
+    pub band_at: i64,
     /// The read's instant, which selects the revision whose anchor row divides the Pro-week figure. The queries, the
     /// rollup's readers and the routes fill it from the clock they price at.
     pub now: i64,
@@ -114,7 +114,7 @@ impl<'a> AttemptFacts<'a> {
             entrypoint: self.client.and_then(entrypoint_of_client),
             classifier: is_free_classifier(self.classifier),
             at: self.received_at,
-            band_at: Some(self.completed_at),
+            band_at: self.completed_at,
             now,
         }
     }
@@ -185,7 +185,6 @@ pub fn price_row(
             share_reason: Some(SHARE_REASON_CLIENT_CLASSIFIER),
         };
     }
-    let band_at = key.band_at.unwrap_or(key.at);
     // The account tier under the row's regime alone decides whether shares exist, so on a sized tier a window the
     // model cannot price stays `None` inside the map, which the readers tell apart from a tier with no window to share.
     let shares = sized.map(|tier| {
@@ -196,7 +195,7 @@ pub fn price_row(
             key.model,
             counts,
             key.at,
-            band_at,
+            key.band_at,
         )
     });
     // On the unit's own tier under one revision at `at` and `now`, the 7-day share divides the same units by the same
@@ -219,7 +218,7 @@ pub fn price_row(
 
 /// A plan key's Pro-week figure over `counts`, as `price_row` answers it off the unit's tier. Zero by rule for a free
 /// classifier call, which reads no weight, else the cost model's share of the anchor tier's 7-day window under the
-/// key's regime at the key's instants, its band read at `band_at`, else at `at`.
+/// key's regime at the key's instants, its band read at `band_at`.
 pub(crate) fn price_equivalent_at(
     costs: &PlanTables,
     key: &RowKey<'_>,
@@ -234,7 +233,7 @@ pub(crate) fn price_equivalent_at(
         key.model,
         counts,
         key.at,
-        key.band_at.unwrap_or(key.at),
+        key.band_at,
         key.now,
     )
 }
@@ -293,7 +292,7 @@ mod tests {
             entrypoint: None,
             classifier: false,
             at: JANUARY_2026,
-            band_at: None,
+            band_at: JANUARY_2026,
             now: FEBRUARY_2026,
         }
     }
@@ -726,7 +725,7 @@ mod tests {
         assert!(close(out_of_band.equivalent, 0.04), "{out_of_band:?}");
         for band_at in [JANUARY_IN_BAND, FEBRUARY_IN_BAND] {
             let key = RowKey {
-                band_at: Some(band_at),
+                band_at,
                 ..plan_row()
             };
             let priced = price(&key, input(1));
@@ -754,7 +753,7 @@ mod tests {
             price(
                 &RowKey {
                     at,
-                    band_at: Some(band_at),
+                    band_at,
                     ..plan_row()
                 },
                 counts,

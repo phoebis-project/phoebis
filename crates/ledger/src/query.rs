@@ -5673,9 +5673,8 @@ impl BurnSums {
     }
 
     /// A priced row's share of each tier's windows under the cost revision in force at the key's `at` and the regime
-    /// its entrypoint names, its band read at the key's `band_at`, else its `at`. `tier_shares` divides as `share_at`
-    /// does, in the Pro-week figure's order, so under one revision the anchor tier's entry reads that figure to the
-    /// last digit.
+    /// its entrypoint names, its band read at the key's `band_at`. `tier_shares` divides as `share_at` does, in the
+    /// Pro-week figure's order, so under one revision the anchor tier's entry reads that figure to the last digit.
     fn add_tiers(&mut self, tables: &PlanTables, key: &RowKey<'_>, usage: PinUsage) {
         let costs = tables.revisions.in_force(key.at);
         // Neither a billed row nor a free classifier call spends a plan window, so each adds a zero ahead of any
@@ -5694,7 +5693,7 @@ impl BurnSums {
             key.entrypoint,
             key.model,
             usage,
-            key.band_at.unwrap_or(key.at),
+            key.band_at,
             self.tiers.keys().map(String::as_str),
             [
                 Some(SEVEN_DAY),
@@ -5717,8 +5716,8 @@ impl BurnSums {
 /// The row's funding decides its unit, so the kind the registry holds for the account now has no say and a deleted
 /// or recreated account moves no dollar into a share. `price_request` answers the row's read-time dollars, a billed
 /// row's in `usd` and a plan row's in `plan_usd`, and, where `shares` holds and the row recorded a tier, the shares of
-/// that tier's windows (each banded at the key's `band_at`, else its `at`). A plan row with no tier recorded prices no
-/// share and still its figures. A free classifier call spends no window, so it leaves out a window its tier does not
+/// that tier's windows (each banded at the key's `band_at`). A plan row with no tier recorded prices no share and
+/// still its figures. A free classifier call spends no window, so it leaves out a window its tier does not
 /// size, and on a tier the revision does not size it leaves every window as the bucket's other rows set it. A fast row
 /// and one in overage add their dollars and a zero share where the tables size the tier: fast mode spends usage
 /// credits and overage is billed in dollars, neither draws a plan window, and the zero still tells a reader the

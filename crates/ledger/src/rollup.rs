@@ -624,7 +624,7 @@ impl<'a> StoredWords<'a> {
             entrypoint: entrypoint_of_client(self.client),
             classifier: is_free_classifier(Some(self.classifier)),
             at,
-            band_at: Some(band_at),
+            band_at,
             now,
         }
     }
