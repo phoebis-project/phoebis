@@ -26,8 +26,7 @@ use utoipa::ToSchema;
 use crate::accounts::{check_slug, within, within_text_bound, ACTOR};
 use crate::analytics::ledger_failure;
 use crate::openapi::{
-    not_an_object_refusal, wrong_member_refusal, ConditionView, ErrorBody, RegistryUnavailable,
-    StorageFailure,
+    not_an_object_refusal, wrong_member_refusal, ErrorBody, RegistryUnavailable, StorageFailure,
 };
 use crate::routes::{
     failure, fence_token, found, parse_object, present, reload_or_no_content, reload_or_refuse,
@@ -74,7 +73,8 @@ pub(crate) struct GuardrailInput {
     /// One to sixteen, every one of which must hold for the guardrail to match. A refusal names a condition by its
     /// index in this list.
     #[serde(default)]
-    conditions: Option<Vec<ConditionView>>,
+    #[schema(value_type = Option<Vec<crate::openapi::ConditionView>>)]
+    conditions: Option<Vec<ConditionWords>>,
     /// On a create alone, the id of a preset from `GET /admin/guardrails/presets`. Its current version, or the one
     /// `preset_version` names, supplies `name`, `mode` and `conditions` where the body leaves them out, and the
     /// guardrail carries the preset's id and that version whatever the body changed.
@@ -147,7 +147,8 @@ pub(crate) struct Guardrail {
     #[schema(example = "block")]
     pub action: String,
     /// In the order they were written, the order a refusal and the dry run name them by.
-    pub conditions: Vec<ConditionView>,
+    #[schema(value_type = Vec<crate::openapi::ConditionView>)]
+    pub conditions: Vec<Condition>,
     /// The preset the guardrail was created from, null for one created without.
     pub preset: Option<GuardrailPresetState>,
     /// In position order.
@@ -199,7 +200,8 @@ pub(crate) struct GuardrailPresetView {
     #[schema(example = "observe")]
     pub suggested_mode: String,
     /// In the order a guardrail created from the preset holds them.
-    pub conditions: Vec<ConditionView>,
+    #[schema(value_type = Vec<crate::openapi::ConditionView>)]
+    pub conditions: Vec<Condition>,
 }
 
 /// The presets this build ships, each at its current version, ordered by id.
@@ -224,7 +226,8 @@ pub(crate) struct GuardrailTestInput {
     guardrail: Option<String>,
     /// An unsaved definition, refused as a create refuses its conditions.
     #[serde(default)]
-    conditions: Option<Vec<ConditionView>>,
+    #[schema(value_type = Option<Vec<crate::openapi::ConditionView>>)]
+    conditions: Option<Vec<ConditionWords>>,
     /// The pool whose requests are sampled, across every key of the pool.
     #[serde(default)]
     pool_id: Option<String>,
@@ -402,7 +405,7 @@ pub(crate) fn guardrail_json(row: &GuardrailRow, index: &AttachmentIndex) -> Gua
         enabled: row.enabled,
         mode: row.mode.as_str().to_string(),
         action: row.action.as_str().to_string(),
-        conditions: row.conditions.iter().map(ConditionView::from).collect(),
+        conditions: row.conditions.clone(),
         preset: preset_state(row),
         pools: index.views_for(&row.id, SubjectKind::Pool),
         keys: index.views_for(&row.id, SubjectKind::Key),
@@ -440,7 +443,7 @@ fn preset_view(preset: &Preset) -> GuardrailPresetView {
         description: preset.description.to_string(),
         measured_on: preset.measured_on.to_string(),
         suggested_mode: preset.suggested_mode.as_str().to_string(),
-        conditions: preset.conditions.iter().map(ConditionView::from).collect(),
+        conditions: preset.conditions.clone(),
     }
 }
 
@@ -456,18 +459,17 @@ fn shipped_version(id: &str, version: u32) -> Result<&'static Preset, Response> 
 
 /// `Condition::from_words` over the list, the refusal `conditions[{i}]: {reason}` or `conditions holds 1 to 16
 /// entries`. The count is checked first, so a list of the wrong length names its length before any of its conditions.
-fn parse_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
-    if views.is_empty() || views.len() > MAX_CONDITIONS {
+fn parse_conditions(list: &[ConditionWords]) -> Result<Vec<Condition>, Response> {
+    if list.is_empty() || list.len() > MAX_CONDITIONS {
         return Err(failure(
             StatusCode::BAD_REQUEST,
             &CompileError::Count.to_string(),
         ));
     }
-    views
-        .iter()
+    list.iter()
         .enumerate()
-        .map(|(i, view)| {
-            Condition::from_words(&ConditionWords::from(view)).map_err(|reason| {
+        .map(|(i, words)| {
+            Condition::from_words(words).map_err(|reason| {
                 failure(
                     StatusCode::BAD_REQUEST,
                     &format!("conditions[{i}]: {reason}"),
@@ -480,8 +482,8 @@ fn parse_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response>
 /// `parse_conditions`, then `CompiledGuardrail::compile`, which checks and compiles each condition, the refusal
 /// `conditions[{i}]: {reason}`. The compiled form is dropped, so a row never holds a pattern the router's build could
 /// not compile.
-pub(crate) fn validate_conditions(views: &[ConditionView]) -> Result<Vec<Condition>, Response> {
-    let conditions = parse_conditions(views)?;
+pub(crate) fn validate_conditions(list: &[ConditionWords]) -> Result<Vec<Condition>, Response> {
+    let conditions = parse_conditions(list)?;
     CompiledGuardrail::compile(
         "",
         GuardrailMode::Observe,
@@ -715,8 +717,8 @@ pub(crate) async fn create(
                 // The table's own tests check and compile every shipped version, so the preset's conditions stand
                 // as they are.
                 (None, Some(preset)) => row.conditions = preset.conditions.clone(),
-                (views, _) => {
-                    row.conditions = validate_conditions(views.as_deref().unwrap_or_default())?
+                (list, _) => {
+                    row.conditions = validate_conditions(list.as_deref().unwrap_or_default())?
                 }
             }
             distinct_subjects(&input)?;
@@ -785,7 +787,7 @@ pub(crate) async fn test(
     /// The definition the test evaluates: a saved guardrail's id or an unsaved list.
     enum Definition {
         Saved(String),
-        Unsaved(Vec<ConditionView>),
+        Unsaved(Vec<ConditionWords>),
     }
     let definition = match (input.guardrail, input.conditions) {
         (Some(_), Some(_)) => {
@@ -801,7 +803,7 @@ pub(crate) async fn test(
             ))
         }
         (Some(id), None) => Definition::Saved(id),
-        (None, Some(views)) => Definition::Unsaved(views),
+        (None, Some(list)) => Definition::Unsaved(list),
     };
     let subject = match (input.pool_id, input.key_id) {
         (Some(_), Some(_)) => {
@@ -828,7 +830,7 @@ pub(crate) async fn test(
                     let row = found(state.store.guardrail(&id), "no such guardrail")?;
                     (row.id, row.conditions)
                 }
-                Definition::Unsaved(views) => ("test".to_string(), parse_conditions(&views)?),
+                Definition::Unsaved(list) => ("test".to_string(), parse_conditions(&list)?),
             };
             // A saved row written under rules this build tightened can fail to compile, and its sentence names the
             // condition to edit.

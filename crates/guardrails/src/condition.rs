@@ -284,17 +284,6 @@ impl Condition {
         })
     }
 
-    pub fn words(&self) -> ConditionWords {
-        ConditionWords {
-            subject: self.subject.as_str().to_string(),
-            operator: self.operator.as_str().to_string(),
-            value: self.value.clone(),
-            name: self.name.clone(),
-            path: self.path.clone(),
-            selector: self.selector.map(|selector| selector.as_str().to_string()),
-        }
-    }
-
     /// Every validation rule but the compile: the member rules in the order name, path, selector, then the
     /// operator's row, then the value. The probe comes back in the one shape the subject admits, the header name
     /// lowercased, the path parsed, the number parsed.
@@ -743,7 +732,7 @@ mod tests {
     }
 
     #[test]
-    fn from_words_and_words_round_trip_a_subject_an_operator_and_a_selector() {
+    fn from_words_and_serde_round_trip_a_subject_an_operator_and_a_selector() {
         // The subject and the selector are words of two parts, so serde's snake_case spelling meets `parse` and
         // `as_str` at the underscore.
         let subject = Subject::parse("request_class").expect("a subject word parses");
@@ -785,8 +774,21 @@ mod tests {
             selector: Some("last_assistant".to_string()),
         };
         let condition = Condition::from_words(&written).expect("known words parse");
-        assert_eq!(condition.words(), written);
-        let bare = words("kind", "equals");
-        assert_eq!(Condition::from_words(&bare).unwrap().words(), bare);
+        assert_eq!(
+            serde_json::to_value(&condition).unwrap(),
+            json!({
+                "subject": "request_class",
+                "operator": "present",
+                "value": "v",
+                "name": "n",
+                "path": "p",
+                "selector": "last_assistant",
+            })
+        );
+        let bare = Condition::from_words(&words("kind", "equals")).unwrap();
+        assert_eq!(
+            serde_json::to_value(&bare).unwrap(),
+            json!({"subject": "kind", "operator": "equals"})
+        );
     }
 }

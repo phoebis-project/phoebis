@@ -7,7 +7,6 @@ use axum::body::Bytes;
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use phoebis_guardrails::{Condition, ConditionWords};
 use phoebis_store::{FeatureOverride, KeyFeatureAccounts, PoolFeatureAccounts};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -451,7 +450,9 @@ impl From<&KeyFeatureAccounts> for KeyFeatureAccountsView {
 /// One condition of a guardrail, every member a string, so an unknown word is refused with its reason. `name` is the
 /// `header` subject's, `path` the `body` subject's, `selector` the `message` subject's, and `value` the `equals`,
 /// `gt`, `lt` and `matches` operators'.
-#[derive(Clone, Serialize, Deserialize, ToSchema)]
+// Declared for the document alone, since the routes read and answer the guardrails crate's own types.
+#[expect(dead_code)]
+#[derive(ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct ConditionView {
     /// `agent_type`, `body`, `client`, `header`, `kind`, `message`, `model`, `request_class`, or `user_agent`.
@@ -476,33 +477,6 @@ pub(crate) struct ConditionView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schema(nullable = false, example = "last_user")]
     pub selector: Option<String>,
-}
-
-impl From<&ConditionView> for ConditionWords {
-    fn from(view: &ConditionView) -> ConditionWords {
-        ConditionWords {
-            subject: view.subject.clone(),
-            operator: view.operator.clone(),
-            value: view.value.clone(),
-            name: view.name.clone(),
-            path: view.path.clone(),
-            selector: view.selector.clone(),
-        }
-    }
-}
-
-impl From<&Condition> for ConditionView {
-    fn from(condition: &Condition) -> ConditionView {
-        let words = condition.words();
-        ConditionView {
-            subject: words.subject,
-            operator: words.operator,
-            value: words.value,
-            name: words.name,
-            path: words.path,
-            selector: words.selector,
-        }
-    }
 }
 
 // Declared for the document alone, since the route answers the session engine's own type.

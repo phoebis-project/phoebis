@@ -37,20 +37,9 @@ fn summary() -> &'static Preset {
     Preset::current(presets(), SUMMARY).expect("the table ships the first preset")
 }
 
-/// The conditions as the API writes them: `Condition::words`, with a member the condition lacks left out rather than
-/// written as null.
+/// The conditions as the API writes them, with a member the condition lacks left out rather than written as null.
 fn views(conditions: &[Condition]) -> Value {
-    conditions
-        .iter()
-        .map(|condition| {
-            let mut words = serde_json::to_value(condition.words()).unwrap();
-            words
-                .as_object_mut()
-                .unwrap()
-                .retain(|_, value| !value.is_null());
-            words
-        })
-        .collect()
+    serde_json::to_value(conditions).unwrap()
 }
 
 /// A row stamped with `preset` at `version` as a build that shipped them would write it, holding the first preset's
