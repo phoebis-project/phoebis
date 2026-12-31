@@ -3848,31 +3848,29 @@ fn fit_key(kind: &str, window: &str) -> Option<&'static str> {
     })
 }
 
+/// The facts of `kind` over the plan windows that `figures` holds, in `unit`.
+fn per_window<'a>(
+    kind: &'static str,
+    figures: &'a BTreeMap<String, f64>,
+    unit: &'static str,
+) -> impl Iterator<Item = Fact> + 'a {
+    figures.iter().filter_map(move |(window, figure)| {
+        fit_key(kind, window).map(|key| Fact::number(key, *figure).unit(unit))
+    })
+}
+
 /// The `fit` walk step over the candidates read, its verdict the order taken (`fits`, `rewrite_only`, `least_bad`)
 /// or `none` when no order holds a candidate. One row per candidate, each fact about its account, with `runway_ms`
 /// absent for an unbounded runway: one no burn bounds, or one past its window's reset on every window.
 pub(crate) fn fit_step(reads: &[(String, FitRead)], verdict: &'static str) -> WalkStep {
     let mut facts = Vec::new();
     for (account_id, read) in reads {
-        let mut row = Vec::new();
-        for (window, projection) in &read.projection {
-            if let Some(key) = fit_key("projection", window) {
-                row.push(Fact::number(key, *projection).unit("percent"));
-            }
-        }
+        let mut row: Vec<Fact> = per_window("projection", &read.projection, "percent").collect();
         if let Some(runway_ms) = read.runway_ms {
             row.push(Fact::int("runway_ms", runway_ms).unit("ms"));
         }
-        for (window, rewrite) in &read.rewrite {
-            if let Some(key) = fit_key("rewrite", window) {
-                row.push(Fact::number(key, *rewrite).unit("percent"));
-            }
-        }
-        for (window, reserved) in &read.reserved {
-            if let Some(key) = fit_key("reserved", window) {
-                row.push(Fact::number(key, *reserved).unit("percent"));
-            }
-        }
+        row.extend(per_window("rewrite", &read.rewrite, "percent"));
+        row.extend(per_window("reserved", &read.reserved, "percent"));
         if let Some(binding) = &read.binding {
             row.push(Fact::text("binding", binding.clone()));
         }
@@ -3899,29 +3897,14 @@ fn reserve_step(reservation: &Reservation) -> (WalkStep, ReservationFacts) {
         .map(|(window, share)| (window.clone(), share * 3_600.0))
         .collect();
     let mut facts = vec![account_fact(account_id)];
-    for (window, share) in &reservation.rewrite {
-        if let Some(key) = fit_key("reserved", window) {
-            facts.push(Fact::number(key, *share).unit("percent").about(account_id));
-        }
-    }
-    for (window, share) in &burn {
-        if let Some(key) = fit_key("burn", window) {
-            facts.push(
-                Fact::number(key, *share)
-                    .unit("percent_per_hour")
-                    .about(account_id),
-            );
-        }
-    }
-    facts.push(
-        Fact::int("expires_at", reservation.expires_at)
-            .unit("time")
-            .about(account_id),
-    );
-    facts.push(
-        Fact::count("attempt", u64::from(reservation.attempt))
-            .unit("count")
-            .about(account_id),
+    facts.extend(
+        per_window("reserved", &reservation.rewrite, "percent")
+            .chain(per_window("burn", &burn, "percent_per_hour"))
+            .chain([
+                Fact::int("expires_at", reservation.expires_at).unit("time"),
+                Fact::count("attempt", u64::from(reservation.attempt)).unit("count"),
+            ])
+            .map(|fact| fact.about(account_id)),
     );
     (
         WalkStep {
