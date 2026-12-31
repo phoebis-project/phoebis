@@ -131,17 +131,14 @@ impl PersistedAnchor {
     }
 
     fn restore(self, marked: Option<String>) -> PrefixAnchor {
-        match self {
-            PersistedAnchor::Anchor(_, last, before_last) => PrefixAnchor {
-                last,
-                before_last,
-                marked,
-            },
-            PersistedAnchor::Tail(_, last) => PrefixAnchor {
-                last,
-                before_last: None,
-                marked,
-            },
+        let (last, before_last) = match self {
+            PersistedAnchor::Anchor(_, last, before_last) => (last, before_last),
+            PersistedAnchor::Tail(_, last) => (last, None),
+        };
+        PrefixAnchor {
+            last,
+            before_last,
+            marked,
         }
     }
 }
