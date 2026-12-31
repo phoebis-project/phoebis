@@ -4060,8 +4060,9 @@ impl SideCounts {
     }
 }
 
-/// The requests one statement of attempts binds, well under SQLite's limit on bound parameters.
-const SIDE_CHUNK: usize = 500;
+/// The requests one statement of `earlier_sides` or `iterations_of` binds, well under SQLite's limit on bound
+/// parameters.
+pub(crate) const SIDE_CHUNK: usize = 500;
 
 /// The earlier sides of the hour that starts at `hour` (seconds), one per instant of `instants` (milliseconds,
 /// ascending, as `boundary_instants` answers them), folded from the hour's request rows and their attempts as
@@ -6326,10 +6327,7 @@ fn read_session_attempts(
         .iter()
         .map(|(_, (request_id, _))| request_id.clone())
         .collect();
-    let mut turns = HashMap::new();
-    for chunk in ids.chunks(SIDE_CHUNK) {
-        turns.extend(iterations_of(conn, chunk)?);
-    }
+    let mut turns = iterations_of(conn, &ids)?;
     Ok(rows
         .into_iter()
         .map(|(mut attempt, key)| {
@@ -6464,13 +6462,10 @@ pub(crate) fn session_requests_of(
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let served: Vec<String> = rows
         .iter()
-        .filter(|(request, attempt)| request.serving.is_some() && attempt.is_some())
+        .filter(|(_, attempt)| attempt.is_some())
         .map(|(request, _)| request.id.clone())
         .collect();
-    let mut turns = HashMap::new();
-    for chunk in served.chunks(SIDE_CHUNK) {
-        turns.extend(iterations_of(conn, chunk)?);
-    }
+    let mut turns = iterations_of(conn, &served)?;
     let mut requests = Vec::new();
     for (mut request, attempt) in rows {
         if let (Some(serving), Some(attempt)) = (request.serving.as_mut(), attempt) {

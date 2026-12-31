@@ -20,7 +20,7 @@ use rusqlite::{
 };
 
 use crate::pricing::PriceRevisions;
-use crate::query::{bind_all, clamped_count, request_by_id, RequestWithAttempts};
+use crate::query::{bind_all, clamped_count, request_by_id, RequestWithAttempts, SIDE_CHUNK};
 use crate::record::{
     AttemptRecord, BodyRecord, CacheMapWrite, DecisionRow, EventRecord, ExtraUsageSampleRecord,
     GuardrailMatchRecord, InputTransformation, IterationRecord, QuotaSampleRecord, RequestRecord,
@@ -1410,36 +1410,42 @@ fn row_to_iteration(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Ite
 }
 
 /// The advisor turns of the attempts of the requests `ids`, each attempt's turns under its `(request_id, attempt)` in
-/// their order in the answer's list, through one statement over the ids.
+/// their order in the answer's list, through one statement per `SIDE_CHUNK` ids.
 pub(crate) fn iterations_of(
     conn: &Connection,
     ids: &[String],
 ) -> Result<HashMap<(String, u32), Vec<IterationRecord>>, LedgerError> {
-    let mut args: Vec<rusqlite::types::Value> = Vec::with_capacity(ids.len());
-    let marks = bind_all(ids, &mut args);
-    let sql = format!(
-        "SELECT request_id, attempt, {} FROM attempt_iterations WHERE request_id IN ({marks}) \
-         ORDER BY request_id, attempt, place",
-        iteration_columns!()
-    );
-    on_statement(conn, &sql, ids.len() == 1, |stmt| {
-        let rows = stmt.query_map(params_from_iter(&args), |r| {
-            Ok((
-                (r.get::<_, String>(0)?, r.get::<_, u32>(1)?),
-                row_to_iteration(r, 2)?,
-            ))
+    let mut turns = HashMap::new();
+    for chunk in ids.chunks(SIDE_CHUNK) {
+        let mut args: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len());
+        let marks = bind_all(chunk, &mut args);
+        let sql = format!(
+            "SELECT request_id, attempt, {} FROM attempt_iterations WHERE request_id IN ({marks}) \
+             ORDER BY request_id, attempt, place",
+            iteration_columns!()
+        );
+        let filed = on_statement(conn, &sql, chunk.len() == 1, |stmt| {
+            let rows = stmt.query_map(params_from_iter(&args), |r| {
+                Ok((
+                    (r.get::<_, String>(0)?, r.get::<_, u32>(1)?),
+                    row_to_iteration(r, 2)?,
+                ))
+            })?;
+            let mut filed: HashMap<(String, u32), Vec<IterationRecord>> = HashMap::new();
+            for row in rows {
+                let (attempt, iteration) = row?;
+                filed.entry(attempt).or_default().push(iteration);
+            }
+            Ok(filed)
         })?;
-        let mut filed: HashMap<(String, u32), Vec<IterationRecord>> = HashMap::new();
-        for row in rows {
-            let (attempt, iteration) = row?;
-            filed.entry(attempt).or_default().push(iteration);
-        }
-        Ok(filed)
-    })
+        // A request with several attempts can stand in two chunks, and its turns replace themselves there.
+        turns.extend(filed);
+    }
+    Ok(turns)
 }
 
 /// Each of `requests` with its attempts in attempt order and each attempt's advisor turns, the requests' own order
-/// kept, through one statement per table over the page's ids rather than one per request.
+/// kept, through one statement for the attempts and the chunks of `iterations_of` rather than statements per request.
 pub(crate) fn with_attempts(
     conn: &Connection,
     requests: Vec<RequestRecord>,
