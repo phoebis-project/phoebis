@@ -45,7 +45,7 @@ const RESERVED_IDS: [&str; 2] = ["presets", "test"];
 /// `mode` defaults to the preset's suggested mode or `observe`, `enabled` to `true`, `action` to `block` and
 /// `description` to empty. On an edit any subset but `id` and `preset`. An absent `pools` or `keys` leaves those
 /// attachments as they are, and an empty list detaches every one. An unknown field in the body is refused.
-#[derive(Deserialize, Default, ToSchema)]
+#[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct GuardrailInput {
     /// `[a-z0-9][a-z0-9-]{0,63}`, neither `presets` nor `test`.
