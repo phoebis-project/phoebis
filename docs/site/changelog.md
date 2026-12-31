@@ -17,6 +17,10 @@ the first release, 0.1.0.
 - The routing log ([Routing log](console.md#routing-log)) holds the registry's changes and the settled credential
   refreshes of the last seconds ahead of a clean stop, such as the pause of an account right before a restart. The
   releases up to 0.5.6 read the registry for the log every five seconds and lose what it gained behind the last read.
+- A walk of the ledger ahead of the listeners ([Upgrades and renewals](operations.md#upgrades)) reads each retained
+  request once. The first start of a build with a new fold rule, or a start behind an edited price list that moves a
+  prompt-length threshold, therefore opens the listeners after a time that grows with the count of the requests. In the
+  releases up to 0.5.6 that time grows with the square of the count.
 
 ## 0.5.6
 

@@ -742,10 +742,11 @@ pub(crate) fn first_difference(
     })
 }
 
-/// A page of the walk: the requests received at or after `?1`, past `(?2, ?3)`, at most `?4` of them in
-/// `(received_at, id)` order.
+/// A page of the walk: the requests past `(?1, ?2)`, at most `?3` of them in `(received_at, id)` order. `?1` and `?2`
+/// are the instant and the id of the walk's cursor, or the walk's floor and an empty id where no cursor stands at or
+/// past the floor. Each request at the floor passes then, since its id sorts behind the empty text.
 const WALK_PAGE: &str =
-    "WHERE received_at >= ?1 AND (received_at, id) > (?2, ?3) ORDER BY received_at, id LIMIT ?4";
+    "WHERE received_at >= ?1 AND (received_at, id) > (?1, ?2) ORDER BY received_at, id LIMIT ?3";
 
 /// The next page of requests received at or after `from`, past `after`, in `(received_at, id)` order.
 fn requests_after(
@@ -756,13 +757,12 @@ fn requests_after(
 ) -> Result<Vec<LandedRequest>, LedgerError> {
     static STATEMENT: LazyLock<String> =
         LazyLock::new(|| format!("SELECT {REQUEST_COLUMNS}, landed_at FROM requests {WALK_PAGE}"));
-    let (after_at, after_id) = after.map_or((i64::MIN, ""), |a| (a.received_at, a.id.as_str()));
+    let (at, id) = after
+        .filter(|after| after.received_at >= from)
+        .map_or((from, ""), |after| (after.received_at, after.id.as_str()));
     let (requests, stamps): (Vec<RequestRecord>, Vec<Option<i64>>) = conn
         .prepare_cached(&STATEMENT)?
-        .query_map(
-            params![from, after_at, after_id, page as i64],
-            row_to_landed_request,
-        )?
+        .query_map(params![at, id, page as i64], row_to_landed_request)?
         .collect::<rusqlite::Result<_>>()?;
     Ok(with_attempts(conn, requests)?
         .into_iter()
@@ -878,6 +878,7 @@ mod tests {
         TRANSFORMATIONS_REPORTED,
     };
     use phoebis_store::AccountKind;
+    use rusqlite::StatementStatus;
 
     const HAIKU: &str = "claude-haiku-5-5";
     const DAY: i64 = 86_400_000;
@@ -1000,6 +1001,43 @@ mod tests {
                 ("r2", vec![(1, "a"), (2, "b")]),
                 ("r3", vec![(1, "c")]),
             ]
+        );
+    }
+
+    /// The start opens no listener ahead of a walk's end, so a page costs the same however many requests lie between
+    /// the walk's floor and its cursor.
+    #[test]
+    fn the_last_page_of_a_walk_seeks_at_its_cursor() {
+        let (db, _dir) = crate::db::open_temp();
+        let prices = list(None);
+        for minute in 0..100 {
+            let id = format!("r{minute:02}");
+            land(&db, &haiku(&id, NEW_YEAR + minute * 60_000, 10), &prices);
+        }
+        let statement = format!("SELECT {REQUEST_COLUMNS}, landed_at FROM requests {WALK_PAGE}");
+        let steps = db
+            .read_blocking(|c| {
+                let mut steps = Vec::new();
+                let mut after = None;
+                loop {
+                    let page = requests_after(c, NEW_YEAR, after.as_ref(), 2)?;
+                    let Some((last, _, _)) = page.last() else {
+                        return Ok(steps);
+                    };
+                    after = Some(After::of(last));
+                    let walked = c.prepare_cached(&statement)?;
+                    steps.push(walked.reset_status(StatementStatus::VmStep));
+                }
+            })
+            .unwrap();
+        let (first, last) = (steps[0], steps[49]);
+        assert!(
+            first > 0,
+            "the first page's statement is not the cached one"
+        );
+        assert!(
+            last < 2 * first,
+            "{last} steps behind a first page of {first}"
         );
     }
 
