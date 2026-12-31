@@ -402,6 +402,18 @@ test('a create that is out keeps its dialog, so no second create goes out before
   assert.deepEqual(secrets, ['secret-of-first'], "the first key's secret is handed on once");
 });
 
+test('Create key opens no key dialog over a pool save that is out', async () => {
+  const pool = pools[0];
+  api.updatePool = () => new Promise(() => {});
+  const container = await mountPage();
+  const dialog = await openDialog(container, pool);
+  const button = (label) => [...dialog.querySelectorAll('button')].find((b) => b.textContent?.trim() === label);
+  assert.equal(button('Create key')?.disabled, false, 'the button is free ahead of the save');
+  act(() => button('Save pool')?.click());
+  act(() => button('Create key')?.click());
+  assert.equal(container.querySelectorAll('dialog[open]').length, 1, 'the pool dialog stands alone');
+});
+
 test('an idle window set above the break-even reads a note under its field and its cost from the set value, while 0 and the other two ceilings read the cap', async () => {
   const pool = pools.find((p) => p.id === 'jobs');
   assert.ok(pool && pool.keepalive.maxIdleSeconds > pool.keepaliveResolved.breakEvenSeconds.max, 'the mock holds a pool whose idle window is set above its whole break-even');

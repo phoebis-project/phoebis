@@ -202,6 +202,9 @@ the first release, 0.1.0.
   be closed while the write is out, and the answer lands in the dialog opened next. A save that lands there closes that
   dialog and loses the edit in it, and a second key created meanwhile replaces the one display of the first key's
   secret.
+- "Create key" in the dialog of a [pool](console.md#pools) is disabled while a save of the pool is out. In the releases
+  up to 0.5.6 it opens the key dialog there, and where the pool was renamed, the answer to the save clears what was
+  typed in that dialog.
 - The console tells a screen reader more of what it draws. A toast, such as "Label saved", enters a status region that
   stands on the page before it, so a screen reader announces it, also where a save closes its dialog. A text or number
   input, a select and a switch in a labeled field are described by the field's hint, and the rule list of a key or a
