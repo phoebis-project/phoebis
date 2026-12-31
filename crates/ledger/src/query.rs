@@ -138,14 +138,6 @@ pub struct RequestFilter {
     pub user_agent: Patterns,
     /// A pattern under the wildcard grammar over the row's `client`; a row with none matches `-`.
     pub client: Patterns,
-    /// Patterns under the wildcard grammar over the row's `client` folded as the rollup folds it, as the series read
-    /// them: a row matches when any pattern matches. Read by `refusal_categories`, the request log reading the
-    /// singular `client`.
-    pub clients: Patterns,
-    /// Patterns under the wildcard grammar over the agent's first product token, as the series read them: a row
-    /// matches when any pattern matches. Read by `refusal_categories`, the request log reading the singular
-    /// `user_agent` raw.
-    pub user_agents: Patterns,
     pub agent_types: Vec<String>,
     pub turn_origins: Vec<String>,
     /// `fast`, `standard`: the serving attempt's `speed`, else `fast` for a request that asked for it and
@@ -898,19 +890,25 @@ pub struct Refusals {
 /// row's client and agent folded as the rollups fold them, so both figures narrow as the series do.
 pub fn refusal_categories(
     conn: &Connection,
-    filter: &RequestFilter,
+    filter: &RollupFilter,
     live: &LiveKeys,
     from: i64,
     to: i64,
 ) -> Result<Refusals, LedgerError> {
     let (start, end) = request_bounds(from, to);
-    let filter = RequestFilter {
+    let request_filter = RequestFilter {
+        keys: filter.keys.clone(),
+        pools: filter.pools.clone(),
+        accounts: filter.accounts.clone(),
+        models: filter.models.clone(),
+        kinds: filter.kinds.clone(),
+        include_probes: filter.include_probes,
         from: Some(start),
         // `received_at` holds whole milliseconds, so `<=` one short of `end` reads the same rows as `< end`.
         to: Some(end - 1),
-        ..filter.clone()
+        ..Default::default()
     };
-    let (args, mut clauses) = filter_clauses(&filter, live);
+    let (args, mut clauses) = filter_clauses(&request_filter, live);
     clauses
         .push("(requests.stop_reason = 'refusal' OR requests.fallback_digest IS NOT NULL)".into());
     // SQL does not express the fold, so the patterns match each raw pair in memory, grouped first so a pair repeated

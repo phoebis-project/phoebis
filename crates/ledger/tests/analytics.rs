@@ -1325,7 +1325,7 @@ fn the_refusal_count_reads_each_served_refusal_in_range_by_model_and_category_an
     plant_fallback(&db, "f-late", 3_621_000, "a", None, None);
     plant_fallback(&db, "f-b", 9_500, "b", None, None);
     let count = |accounts: &[&str]| {
-        let filter = RequestFilter {
+        let filter = RollupFilter {
             accounts: accounts.iter().map(|a| a.to_string()).collect(),
             ..Default::default()
         };
@@ -1415,7 +1415,7 @@ fn the_refusal_count_reads_the_whole_hours_a_range_touches_up_to_the_hour_ceilin
         .read_blocking(|c| {
             refusal_categories(
                 c,
-                &RequestFilter::default(),
+                &RollupFilter::default(),
                 &LiveKeys::default(),
                 WINDOW_FROM,
                 WINDOW_TO,
@@ -1502,7 +1502,7 @@ fn plant_callers(db: &LedgerDb) {
 fn count_under(db: &LedgerDb, clients: &[&str], user_agents: &[&str]) -> Refusals {
     let words =
         |list: &[&str]| Patterns::new(list.iter().map(|w| w.to_string()).collect()).unwrap();
-    let filter = RequestFilter {
+    let filter = RollupFilter {
         clients: words(clients),
         user_agents: words(user_agents),
         ..Default::default()

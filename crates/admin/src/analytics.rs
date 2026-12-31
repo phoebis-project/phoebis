@@ -14,7 +14,7 @@ use phoebis_ledger::{
     names_one_account, parse_range, read_account_rollups_at, read_reconciliations, rewrite_series,
     series_paged, session_burn_series, term_end_of, transformations_reported_from,
     AccountRollupRow, FundingFilter, GroupBy, GroupRow, HourlyWindowSample, LedgerError, LiveKeys,
-    Patterns, RequestFilter, RollupFilter, SeriesFilter, TermEnd,
+    Patterns, RollupFilter, SeriesFilter, TermEnd,
 };
 use phoebis_routing::{
     account_window_id, term, window_deadline, BurnUnit, UtilizationSample, FIVE_HOUR, SEVEN_DAY,
@@ -1262,20 +1262,9 @@ pub(crate) async fn refusal_categories(
     };
     // The groups partition the series' rows, a row no pattern matches falling under `other`, so they narrow no count:
     // the route holds them to the bound and reads nothing more of them, as `placements` does.
-    let rollup = match filter_of(filter_params!(q)) {
+    let filter = match filter_of(filter_params!(q)) {
         Ok(filter) => filter,
         Err(refusal) => return refusal,
-    };
-    let filter = RequestFilter {
-        keys: rollup.keys,
-        pools: rollup.pools,
-        accounts: rollup.accounts,
-        models: rollup.models,
-        kinds: rollup.kinds,
-        user_agents: rollup.user_agents,
-        clients: rollup.clients,
-        include_probes: rollup.include_probes,
-        ..Default::default()
     };
     let live = LiveKeys::from_snapshot(&state.router.snapshot());
     let refusals = match state

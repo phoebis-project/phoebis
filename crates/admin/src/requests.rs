@@ -1092,8 +1092,6 @@ pub(crate) async fn list(
         outcomes: list_param(q.outcomes.as_deref()),
         user_agent,
         client,
-        clients: Patterns::default(),
-        user_agents: Patterns::default(),
         agent_types: list_param(q.agent_types.as_deref()),
         turn_origins: list_param(q.turn_origins.as_deref()),
         speeds: list_param(q.speeds.as_deref()),
