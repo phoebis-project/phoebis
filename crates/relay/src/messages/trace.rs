@@ -111,10 +111,6 @@ pub(crate) struct Completion {
 }
 
 impl Trace {
-    pub(crate) fn bus_attached(&self) -> bool {
-        self.bus.is_some()
-    }
-
     pub(super) fn waited(&self, holds: &[HoldFacts]) {
         *self.held.lock().expect("hold lock poisoned") = cohort_hold(holds);
     }

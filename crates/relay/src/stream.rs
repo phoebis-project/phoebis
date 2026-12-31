@@ -828,7 +828,7 @@ pub(crate) struct Relayed {
     pub idle_timeout: Duration,
     /// Body bytes already read, which go out ahead of anything the reader still produces.
     pub prefix: Bytes,
-    pub publish: Option<Publish>,
+    pub publish: Publish,
     pub reader: BodyReader<Conn>,
 }
 
@@ -865,9 +865,7 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                     Ok(piece) => piece,
                     Err(error) => break 'body down.failed(error).await,
                 };
-                if let Some(publish) = publish.as_mut() {
-                    publish.prefix(&piece, &mut waiting).await;
-                }
+                publish.prefix(&piece, &mut waiting).await;
                 if let Some(end) = down.send(Ok(piece)).await {
                     break 'body end;
                 }
@@ -899,7 +897,7 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                 // Published before the piece goes out, so a late rate-limit error is acted on no later than the
                 // client sees it. That holds while the router's mailbox has room; a full one makes the cooldown
                 // wait until after the body's end, behind the client's answer.
-                publish_piece(&mut publish, &piece, &mut waiting).await;
+                publish.chunk(&piece, &mut waiting).await;
                 if piece.is_empty() {
                     continue;
                 }
@@ -913,7 +911,7 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                         let tail = Bytes::from(tail);
                         // The tail is the rest of the decoded body, so the chunks a consumer joins are the
                         // whole of what the caller received.
-                        publish_piece(&mut publish, &tail, &mut waiting).await;
+                        publish.chunk(&tail, &mut waiting).await;
                         if let Some(end) = down.send(Ok(tail)).await {
                             break 'body end;
                         }
@@ -943,10 +941,7 @@ pub(crate) fn relay_body(relayed: Relayed, tracker: &TaskTracker) -> Body {
                 }
             }
         }
-        let usage_sent = match publish {
-            Some(publish) => publish.finish(&end, &mut waiting).await,
-            None => false,
-        };
+        let usage_sent = publish.finish(&end, &mut waiting).await;
         // A committed usage releases the request's booking itself. Any other end names the cause of the end report
         // the guards send when they drop below: a body that ran to its end without a usage is an answer the
         // upstream refused, a cut or a stall is the transport's, and a caller or an account that left is a cancel.
@@ -1069,13 +1064,6 @@ impl Downstream {
         let text = error.to_string();
         let _ = self.send(Err(error)).await;
         BodyEnd::Failed { cut, text }
-    }
-}
-
-/// Hands a forwarded piece, the decoded text the caller is sent, to the bus.
-async fn publish_piece(publish: &mut Option<Publish>, piece: &Bytes, waiting: &mut Waiting) {
-    if let Some(publish) = publish.as_mut() {
-        publish.chunk(piece, waiting).await;
     }
 }
 

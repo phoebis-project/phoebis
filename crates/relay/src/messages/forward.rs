@@ -157,51 +157,41 @@ impl Relay {
         // The body completes on its own path, a client that leaves mid-body included, so the handler's guard stands
         // down here, before the body takes its copy of the trace.
         trace.disarm_completion();
-        // Without a bus every emit and the completion are no-ops; a hook with no bus still needs the parse run
-        // for it, a committed 200 needs it too, since the served-model check reads the answer, and so does a
-        // renewal, which carries the usage the parse assembles.
-        let publish = (trace.bus_attached()
-            || on_message_id.is_some()
-            || on_whole.is_some()
-            || head.status == 200
-            || renewal.is_some())
-        .then(|| {
-            Publish {
-                trace: trace.detached(),
-                clock: self.clock.clone(),
-                outcome: outcome.clone(),
-                incarnation,
-                catalog: self.catalog.clone(),
-                credits: self.credits.clone(),
-                read: match parser {
-                    Some(parser) => BodyRead::Events(parser),
-                    // A committed JSON answer is inspected for its usage block, and a rejection for its error type.
-                    // Nothing reads the copy of another answer.
-                    None if head.status == 200 => BodyRead::Json {
-                        body: Vec::new(),
-                        bound: self.limits.max_request_bytes,
-                    },
-                    None if head.status >= 400 => BodyRead::Rejection(Vec::new()),
-                    None => BodyRead::Unread,
+        let publish = Publish {
+            trace: trace.detached(),
+            clock: self.clock.clone(),
+            outcome: outcome.clone(),
+            incarnation,
+            catalog: self.catalog.clone(),
+            credits: self.credits.clone(),
+            read: match parser {
+                Some(parser) => BodyRead::Events(parser),
+                // A committed JSON answer is inspected for its usage block, and a rejection for its error type.
+                // Nothing reads the copy of another answer.
+                None if head.status == 200 => BodyRead::Json {
+                    body: Vec::new(),
+                    bound: self.limits.max_request_bytes,
                 },
-                held,
-                on_error,
-                usage: Usage::default(),
-                response: ResponseFacts::default(),
-                index: 0,
-                bytes: 0,
-                first_content_at: None,
-                saw_tool_use: false,
-                stream_error: None,
-                saw_stop: false,
-                status: head.status,
-                message_id: None,
-                on_message_id,
-                on_whole,
-                renewal,
-                affinity,
-            }
-        });
+                None if head.status >= 400 => BodyRead::Rejection(Vec::new()),
+                None => BodyRead::Unread,
+            },
+            held,
+            on_error,
+            usage: Usage::default(),
+            response: ResponseFacts::default(),
+            index: 0,
+            bytes: 0,
+            first_content_at: None,
+            saw_tool_use: false,
+            stream_error: None,
+            saw_stop: false,
+            status: head.status,
+            message_id: None,
+            on_message_id,
+            on_whole,
+            renewal,
+            affinity,
+        };
         let body = relay_body(
             Relayed {
                 cancel,

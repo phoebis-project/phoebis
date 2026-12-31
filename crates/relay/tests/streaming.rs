@@ -2376,8 +2376,8 @@ async fn a_forwarded_coded_rejection_drained_whole_reaches_the_client_decoded() 
 
 #[tokio::test]
 async fn a_forwarded_coded_rejection_past_the_bound_reaches_the_client_decoded_prefix_and_rest() {
-    // A non-portable request's 429 past the bound, decoded for the client as it is forwarded: no bus, no pin, no
-    // hook and no conversation report read its body, so no copy of it is decoded beside the forward.
+    // A non-portable request's 429 past the bound, decoded for the client as it is forwarded: the bus copy reads the
+    // pieces that the forward decoded, so no copy of the body is decoded beside the forward.
     let mut state: u32 = 0x9e37_79b9;
     let noise: String = (0..160 * 1024)
         .map(|_| {
