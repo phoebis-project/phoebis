@@ -31,7 +31,7 @@ pub(crate) enum SettlementOutcome {
 }
 
 phoebis_store::text_enum! {
-    plain
+    plain deserialize
     /// Every state an agent's recipe can be in, as the Go engine named them plus the router's own gates.
     /// A reason is a permanent counter key, so nothing mints one at runtime.
     #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -110,14 +110,5 @@ phoebis_store::text_enum! {
 impl serde::Serialize for Reason {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(self.as_str())
-    }
-}
-
-/// A stored word reads back as its cause, and a word this build does not know refuses the payload.
-impl<'de> serde::Deserialize<'de> for Reason {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Reason, D::Error> {
-        let word = String::deserialize(deserializer)?;
-        Reason::parse(&word)
-            .ok_or_else(|| serde::de::Error::custom(format!("unknown reason {word}")))
     }
 }

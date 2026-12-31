@@ -14,50 +14,35 @@ pub use phoebis_routing::MAIN_AGENT;
 
 pub type SessionKey = (String, String);
 
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize, serde::Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum AgentState {
-    Busy,
-    Idle,
-    Parked,
-    Released,
-    Unknown,
-}
-
-impl AgentState {
-    pub fn parse(s: &str) -> Option<AgentState> {
-        Some(match s {
-            "busy" => AgentState::Busy,
-            "idle" => AgentState::Idle,
-            "parked" => AgentState::Parked,
-            "released" => AgentState::Released,
-            "unknown" => AgentState::Unknown,
-            _ => return None,
-        })
+phoebis_store::text_enum! {
+    plain
+    #[derive(
+        Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize,
+        serde::Deserialize,
+    )]
+    #[serde(rename_all = "snake_case")]
+    pub enum AgentState {
+        Busy => "busy",
+        Idle => "idle",
+        Parked => "parked",
+        Released => "released",
+        Unknown => "unknown",
     }
 }
 
-/// What a parked agent waits on: a background task of its own, a scheduled wakeup, or both.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ParkKind {
-    Background,
-    Both,
-    Scheduled,
+phoebis_store::text_enum! {
+    plain
+    /// What a parked agent waits on: a background task of its own, a scheduled wakeup, or both.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum ParkKind {
+        Background => "background",
+        Both => "both",
+        Scheduled => "scheduled",
+    }
 }
 
 impl ParkKind {
-    pub fn parse(s: &str) -> Option<ParkKind> {
-        Some(match s {
-            "background" => ParkKind::Background,
-            "both" => ParkKind::Both,
-            "scheduled" => ParkKind::Scheduled,
-            _ => return None,
-        })
-    }
-
     pub(crate) fn background(self) -> bool {
         matches!(self, ParkKind::Background | ParkKind::Both)
     }

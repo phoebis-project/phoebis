@@ -11,27 +11,17 @@ use crate::warming::causes::Reason;
 use crate::warming::guard::Guard;
 use crate::warming::state::WarmingState;
 
-/// The Sessions row's one word for an agent's recipe, read off the engine's reason beside its pause bit.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum RecipeState {
-    Ended,
-    Held,
-    NotRetained,
-    Paused,
-    Retained,
-}
-
-impl RecipeState {
-    /// The word serde writes, for a label that is not serialized through serde.
-    pub fn as_str(self) -> &'static str {
-        match self {
-            RecipeState::Ended => "ended",
-            RecipeState::Held => "held",
-            RecipeState::NotRetained => "not_retained",
-            RecipeState::Paused => "paused",
-            RecipeState::Retained => "retained",
-        }
+phoebis_store::text_enum! {
+    plain
+    /// The Sessions row's one word for an agent's recipe, read off the engine's reason beside its pause bit.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+    #[serde(rename_all = "snake_case")]
+    pub enum RecipeState {
+        Ended => "ended",
+        Held => "held",
+        NotRetained => "not_retained",
+        Paused => "paused",
+        Retained => "retained",
     }
 }
 
@@ -297,13 +287,7 @@ mod tests {
             both(Reason::Expired),
             (RecipeState::Ended, RecipeState::Ended)
         );
-        for state in [
-            RecipeState::Ended,
-            RecipeState::Held,
-            RecipeState::NotRetained,
-            RecipeState::Paused,
-            RecipeState::Retained,
-        ] {
+        for state in RecipeState::ALL {
             assert_eq!(
                 serde_json::to_value(state).unwrap(),
                 serde_json::json!(state.as_str())
