@@ -14244,9 +14244,9 @@ async function sessionBadgeTones(theme) {
   } else if (read.forks.some((kept) => !kept)) say(`${read.forks.filter((kept) => !kept).length} of ${read.forks.length} fork badges lack srow__fork`);
 }
 
-/** The mock's switch that fails every sessions read, as a store that refuses the list, and the message it answers. */
+/** The mock's switch that fails each sessions read, as a router without its routing task, and the message it sends. */
 const SESSIONS_FAIL_SWITCH = 'phoebis.mockSessionsFail';
-const SESSIONS_FAIL_MESSAGE = 'store busy';
+const SESSIONS_FAIL_MESSAGE = 'the router is not available';
 
 /**
  * The Sessions view under the mock's sessions failure switch: the notice under the bar names the sessions with the

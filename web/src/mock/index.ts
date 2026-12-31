@@ -102,7 +102,7 @@ const PAIRING_NOT_FOUND = 'pairing session not found';
 const POLL_UNREAD = 'the poll has not read this account yet';
 const POOL_STALE = 'the pool changed while it was being edited, so reload and try again';
 const POOL_TAKEN = 'a pool with this id exists';
-const STORE_BUSY = 'store busy';
+const SHAPE_REFUSED = 'body holds a member this route does not take, or a value of another type';
 
 /** Strictly later than the stamp it replaces, as the route's fence stamps, so a save inside one millisecond still
  * moves it and an edit read before it cannot pass. */
@@ -138,6 +138,10 @@ const KEEPALIVE_RANGES: [NumericKeepaliveKey, string, number, number][] = [
   ['scheduledHorizonSeconds', 'scheduled_horizon_seconds', 60, 604_800],
 ];
 
+/** The routes' refusal of a free text past 256 bytes, or null for one inside the bound or left out. */
+const textRefusal = (field: string, value: string | null | undefined): string | null =>
+  value != null && new TextEncoder().encode(value).length > 256 ? `${field} is at most 256 bytes` : null;
+
 /**
  * The rule list's refusals in the routes' order and wording. A list the body leaves out is the routes' "keep
  * what is stored", never a refusal; a list that is present is judged the way the form's own editor judges it.
@@ -146,12 +150,12 @@ const rulesRefusal = (rules: ModelRule[] | undefined): string | null =>
   rules === undefined ? null : modelRulesRefusal(rules);
 
 /**
- * The key routes read the list, then the mode, so a body wrong in both is refused for the list. An absent field is the
- * stored one, or the default on a create.
+ * The key routes read the label, the notes, the list, then the mode, so a body wrong in more than one is refused for
+ * the first. An absent field is the stored one, or the default on a create.
  */
-const keyRulesRefusal = (input: Partial<Pick<KeyInput, 'modelRules' | 'modelRulesMode'>>): string | null => {
+const keyFieldRefusal = (input: Pick<KeyInput, 'modelRules' | 'modelRulesMode' | 'name' | 'notes'>): string | null => {
   const mode = input.modelRulesMode;
-  return rulesRefusal(input.modelRules) ?? (mode === undefined || mode === 'extend' || mode === 'replace' ? null : 'model_rules_mode is extend or replace');
+  return textRefusal('label', input.name) ?? textRefusal('notes', input.notes) ?? rulesRefusal(input.modelRules) ?? (mode === undefined || mode === 'extend' || mode === 'replace' ? null : 'model_rules_mode is extend or replace');
 };
 
 /**
@@ -159,7 +163,7 @@ const keyRulesRefusal = (input: Partial<Pick<KeyInput, 'modelRules' | 'modelRule
  * pool routes' sentence first.
  */
 const KEY_INPUT_MEMBERS: ReadonlySet<string> = new Set(['bodyCaptureHours', 'companionPermissions', 'enabled', 'expiresAt', 'featureAccounts', 'guardrails', 'longContextTwins', 'modelRules', 'modelRulesMode', 'name', 'notes', 'poolId']);
-const unknownKeyMember = (input: object): string | null => (Object.keys(input).some((k) => !KEY_INPUT_MEMBERS.has(k)) ? 'body must be a JSON object' : null);
+const unknownKeyMember = (input: object): string | null => (Object.keys(input).some((k) => !KEY_INPUT_MEMBERS.has(k)) ? SHAPE_REFUSED : null);
 
 /**
  * The ceilings', shedding, failover, slow-down and return-to-plan refusals, in the order and words of the pool routes.
@@ -221,13 +225,15 @@ const memberRefusal = (members: PoolInput['members']): string | null => {
 };
 
 /**
- * The affinity floor, the rule list, the keepalive policy's and the engine's refusals, first one first, as the pool
- * routes answer them.
+ * The label's bound, the affinity floor, the rule list, the keepalive policy's and the engine's refusals, first one
+ * first, as the pool routes answer them.
  */
 const poolRefusal = (input: PoolInput): string | null => {
   // The route reads the threshold as an unsigned whole number while it parses the body, before any other check.
   const tokens = input.minSharedPrefixTokens;
-  if (tokens !== undefined && !(Number.isSafeInteger(tokens) && tokens >= 0)) return 'body must be a JSON object';
+  if (tokens !== undefined && !(Number.isSafeInteger(tokens) && tokens >= 0)) return SHAPE_REFUSED;
+  const label = textRefusal('label', input.name);
+  if (label) return label;
   const affinity = input.affinityTtlSeconds;
   if (affinity !== 0 && affinity < 60) return 'affinity_ttl_seconds is 0 or at least 60';
   const rules = rulesRefusal(input.modelRules);
@@ -309,7 +315,7 @@ const emptyStore = (): boolean => switchSet(EMPTY_STORE_KEY);
 const HELD_WRITER_KEY = 'phoebis.mockHeldWriter';
 const heldWriter = (): boolean => switchSet(HELD_WRITER_KEY);
 
-/** Set to stand in for a sessions read the store refuses: the list answers a `503` and draws nothing. */
+/** Set to stand in for a router whose routing task is gone: the sessions list answers the route's `503`. */
 const SESSIONS_FAIL_KEY = 'phoebis.mockSessionsFail';
 const sessionsFail = (): boolean => switchSet(SESSIONS_FAIL_KEY);
 
@@ -435,16 +441,19 @@ const EMPTY_KEEPALIVE_OVERVIEW: KeepaliveOverview = {
   probes24h: { failed: 0, held: 0, ok: 0, skipped: 0 },
 };
 
-function fromCallbackUrl(url: string): { code: string; state: string } | null {
-  let params: URLSearchParams;
+/**
+ * A pasted callback as the route reads it, or null for a text that is no URL: the code and the state of its query, and
+ * whether its scheme, host, port and path are the registered redirect's.
+ */
+function callbackOf(url: string): { code: string | null; redirected: boolean; state: string | null } | null {
+  let parsed: URL;
   try {
-    params = new URL(url).searchParams;
+    parsed = new URL(url);
   } catch {
     return null;
   }
-  const code = params.get('code');
-  const state = params.get('state');
-  return code && state ? { code, state } : null;
+  const registered = new URL(PAIRING_REDIRECT_URI);
+  return { code: parsed.searchParams.get('code'), redirected: parsed.origin === registered.origin && parsed.pathname === registered.pathname, state: parsed.searchParams.get('state') };
 }
 
 /**
@@ -840,9 +849,9 @@ export class MockApi implements Api {
 
   /** The route's checks of a guardrail's own members, in its order: the name, the description, the mode. */
   private guardrailFieldRefusal(input: Partial<GuardrailInput>): string | null {
-    const bytes = (text: string) => new TextEncoder().encode(text).length;
     if (input.name !== undefined) {
-      if (bytes(input.name) > 256) return 'name is at most 256 bytes';
+      const bound = textRefusal('name', input.name);
+      if (bound) return bound;
       if (input.name === '') return 'name is required';
       // The route refuses each phrase the client reads specially in an error's message, matched in any case and
       // answered as its list spells it.
@@ -850,7 +859,8 @@ export class MockApi implements Api {
       const phrase = ['model:', 'OAuth token has been revoked', 'prompt is too long'].find((p) => lowered.includes(p.toLowerCase()));
       if (phrase !== undefined) return `name must not contain "${phrase}"`;
     }
-    if (input.description !== undefined && bytes(input.description) > 256) return 'description is at most 256 bytes';
+    const bound = textRefusal('description', input.description);
+    if (bound) return bound;
     if (input.mode !== undefined && !GUARDRAIL_MODE_VALUES.some((m) => m === input.mode)) return 'mode is observe or enforce';
     return null;
   }
@@ -980,15 +990,17 @@ export class MockApi implements Api {
   }
 
   async completePairing(pairingId: string, input: PairingInput): Promise<PairingPreview> {
-    const submitted = 'url' in input ? fromCallbackUrl(input.url) : input;
-    if (!submitted) throw new Error('That URL carries no authorization code and state. Paste the whole address the browser landed on, or the code on its own.');
-    // The router refuses a callback whose state does not belong to the pairing the id names.
     const pairing = this.pairings.get(pairingId);
-    if (!pairing || pairing.state !== submitted.state) throw new Error('Pairing expired. Start again.');
+    if (!pairing) throw new Error('Pairing expired. Start again.');
+    // The route compares a pasted URL's redirect ahead of its state, and reads the code last.
+    const callback = 'url' in input ? callbackOf(input.url) : { ...input, redirected: true };
+    if (callback && !callback.redirected) throw new ApiError(400, 'callback does not match the registered redirect', null);
+    if (callback && callback.state !== pairing.state) throw new ApiError(400, 'state does not match the pairing session', null);
+    if (!callback?.code) throw new Error('That URL carries no authorization code and state. Paste the whole address the browser landed on, or the code on its own.');
     // Every subscription here is the operator's own, so its organization is the personal one the profile names, and a
     // login no row has paired yet is the operator's next alias.
     const existing = this.accounts.find((a) => a.id === pairing.accountId);
-    return latency({ email: existing?.email ?? 'operator+new@example.com', organization: 'Personal', state: submitted.state }, 500);
+    return latency({ email: existing?.email ?? 'operator+new@example.com', organization: 'Personal', state: pairing.state }, 500);
   }
 
   async confirmPairing(pairingId: string): Promise<PairingConfirmed> {
@@ -1039,6 +1051,8 @@ export class MockApi implements Api {
   }
 
   async createAccount(input: AccountInput): Promise<Account> {
+    const refusal = textRefusal('label', input.label);
+    if (refusal) throw new ApiError(400, refusal, null);
     const account = this.newAccountRow(input, input.kind === 'oauth' ? 'unpaired' : 'ready', null);
     this.accounts = [...this.accounts, account];
     return latency(this.withPool(account), 300);
@@ -1105,7 +1119,7 @@ export class MockApi implements Api {
     const id = slug(input.name);
     if (this.keys.some((k) => k.id === id)) throw new ApiError(409, KEY_TAKEN, null);
     if (!this.pools.some((p) => p.id === input.poolId)) throw new ApiError(404, 'pool not found', null);
-    const refusal = keyRulesRefusal(input);
+    const refusal = keyFieldRefusal(input);
     if (refusal) throw new ApiError(400, refusal, null);
     // A new key starts at inherit for each word the body leaves out.
     const featureAccounts = { ...INHERITED_FEATURE_ACCOUNTS, ...input.featureAccounts };
@@ -1594,7 +1608,7 @@ export class MockApi implements Api {
   }
 
   listSessions() {
-    if (sessionsFail()) return Promise.reject(new ApiError(503, STORE_BUSY, null));
+    if (sessionsFail()) return Promise.reject(new ApiError(503, 'the router is not available', null));
     const { accounts, keys, pools, sessions } = this.registry();
     const listed = sessionsListedAt(NOW, sessions, this.settings.sessions.nonCompanionIdleSeconds, writtenBy(mockClock.now()), ledger().routingEvents);
     // The router reads a pin's runway at the answer against the registry as it stands, so a write of a pool's ceilings
@@ -1611,7 +1625,7 @@ export class MockApi implements Api {
   }
 
   login(secret: string, stayLoggedIn = false): Promise<SessionInfo> {
-    if (secret !== 'admin') return Promise.reject(new ApiError(401, 'that secret does not match', null));
+    if (secret !== 'admin') return Promise.reject(new ApiError(401, 'secret does not match', null));
     this.session = { ...MOCK_SESSION, persistent: stayLoggedIn };
     seedSession(stayLoggedIn);
     return latency(this.session, 200);
@@ -1648,6 +1662,8 @@ export class MockApi implements Api {
   }
 
   async renameAccount(accountId: string, label: string, revision?: number) {
+    const refusal = textRefusal('label', label);
+    if (refusal) throw new ApiError(400, refusal, null);
     const a = this.account(accountId);
     if (revision !== undefined && revision !== a.revision) {
       return Promise.reject(new ApiError(409, ACCOUNT_STALE, 'stale_edit'));
@@ -1687,6 +1703,8 @@ export class MockApi implements Api {
 
   async startPairing(start: PairingStart): Promise<PairingSession> {
     const accountId = 'accountId' in start ? start.accountId : start.id;
+    const refusal = 'id' in start ? textRefusal('label', start.label) : null;
+    if (refusal) throw new ApiError(400, refusal, null);
     // A new account's id is refused while a row holds it, as the route refuses it before the session starts.
     if ('id' in start && this.accounts.some((a) => a.id === start.id)) throw new ApiError(409, ACCOUNT_TAKEN, null);
     const state = this.token(24);
@@ -1799,9 +1817,9 @@ export class MockApi implements Api {
   }
 
   /**
-   * The refusals in the route's order: the unknown member, then after the mock's key lookup the pool 404, the rules
-   * refusal, a feature word's id that does not go with its mode, the doubled guardrail, the stale stamp, a feature
-   * account that cannot be selected, the bound refusal, the unknown guardrail.
+   * The refusals in the route's order: the unknown member, then after the mock's key lookup the pool 404, a text past
+   * its bound, the rules refusal, a feature word's id that does not go with its mode, the doubled guardrail, the stale
+   * stamp, a feature account that cannot be selected, the bound refusal, the unknown guardrail.
    */
   async updateKey(id: string, input: KeyInput, revision?: number): Promise<ApiKey> {
     const shape = unknownKeyMember(input);
@@ -1810,10 +1828,10 @@ export class MockApi implements Api {
     if (idx < 0) return Promise.reject(new Error(`Unknown key ${id}`));
     const { expiresAt: expiry, guardrails: ownIds, ...rest } = input;
     const current = this.keys[idx];
-    // The route reads the pool before the rule list and the guardrail list, and before it compares the edit's stamp, so
-    // an edit onto a missing pool answers 404 ahead of their refusals.
+    // The route reads the pool before the key's texts, the rule list and the guardrail list, and before it compares the
+    // edit's stamp, so an edit onto a missing pool answers 404 ahead of their refusals.
     if (!this.pools.some((p) => p.id === rest.poolId)) return Promise.reject(new ApiError(404, 'pool not found', null));
-    const refusal = keyRulesRefusal(input);
+    const refusal = keyFieldRefusal(input);
     if (refusal) return Promise.reject(new ApiError(400, refusal, null));
     const twice = repeatedId(ownIds);
     if (twice !== null) return Promise.reject(new ApiError(400, `guardrails lists ${twice} twice`, null));

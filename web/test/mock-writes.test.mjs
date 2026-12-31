@@ -37,6 +37,7 @@ const poolInputOf = ({ guardrails: _, ...p }) => ({ ...p, members: p.members.map
 const storyPool = async (api) => poolInputOf((await api.listPools()).find((p) => p.id === 'all'));
 const keyInput = { bodyCaptureHours: null, enabled: true, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'fresh', notes: null, poolId: 'all' };
 
+const SHAPE_REFUSED = 'body holds a member this route does not take, or a value of another type';
 const refusedAs = (status, message) => (e) => e instanceof d.ApiError && e.status === status && e.message === message && e.code === null;
 
 test('a key or a pool whose id is taken is refused with the route\'s 409', async () => {
@@ -327,7 +328,7 @@ test("a stale key edit onto a pool that does not exist answers the route's 404, 
   assert.deepEqual(await storyKey(api, 'laptop'), key, 'a refused edit stores nothing');
 });
 
-test("a key edit onto a pool that does not exist answers the route's 404 ahead of the rules and the doubled-guardrail refusals", async () => {
+test("a key edit onto a pool that does not exist answers the route's 404 ahead of the rules, the doubled-guardrail and the notes' bound refusals", async () => {
   const api = await signedIn();
   const before = await api.listKeys();
   const laptop = before.find((k) => k.id === 'laptop');
@@ -335,6 +336,7 @@ test("a key edit onto a pool that does not exist answers the route's 404 ahead o
   const refusals = [
     [{ guardrails: ['fresh', 'fresh'] }, 'guardrails lists fresh twice'],
     [{ modelRulesMode: 'merge' }, 'model_rules_mode is extend or replace'],
+    [{ notes: 'x'.repeat(257) }, 'notes is at most 256 bytes'],
   ];
   for (const [patch, message] of refusals) {
     await assert.rejects(() => api.updateKey('laptop', { ...edit, ...patch, poolId: 'ghost' }, laptop.revision), refusedAs(404, 'pool not found'), `${message} onto a missing pool`);
@@ -349,7 +351,7 @@ test("a key edit or creation carrying a member outside the input's set answers t
   const before = await api.listKeys();
   const laptop = before.find((k) => k.id === 'laptop');
   const edit = { ...keyInput, expiresAt: undefined, name: laptop.name };
-  const shape = refusedAs(400, 'body must be a JSON object');
+  const shape = refusedAs(400, SHAPE_REFUSED);
   await assert.rejects(() => api.updateKey('laptop', { ...edit, color: 'red' }), shape, 'a member of no input');
   assert.deepEqual(await api.listKeys(), before, 'a refused edit stores nothing');
   await assert.rejects(() => api.createKey({ ...keyInput, color: 'red' }), shape, 'a member of no input on a create');
@@ -489,8 +491,8 @@ test('a pool write with an unknown spelling or a budget the route refuses is ref
     [{ subagentPlacement: 'alone' }, 'subagent_placement must be by_cohort, by_strategy, or with_main'],
     [{ sessionPlacement: 'by_luck' }, 'session_placement must be by_strategy or by_warm_prefix'],
     // The route reads the threshold as an unsigned whole number, so any other value fails the body's parse.
-    [{ minSharedPrefixTokens: -1 }, 'body must be a JSON object'],
-    [{ minSharedPrefixTokens: 1.5 }, 'body must be a JSON object'],
+    [{ minSharedPrefixTokens: -1 }, SHAPE_REFUSED],
+    [{ minSharedPrefixTokens: 1.5 }, SHAPE_REFUSED],
     [{ members: [{ accountId: 'overflow', budgetDailyUsd: 0, budgetMonthlyUsd: null, priority: 0 }] }, 'budget_daily_usd is above 0'],
     [{ members: [{ accountId: 'overflow', budgetDailyUsd: null, budgetMonthlyUsd: -5, priority: 0 }] }, 'budget_monthly_usd is above 0'],
   ];
@@ -1073,15 +1075,50 @@ test('the catalog union names each model once and a failed fetch contributes not
   assert.deepEqual(await api.listCatalogOf([]), []);
 });
 
-test('an unknown id is refused with the route\'s own 404 text, which the console shows as the toast body', async () => {
+test("an unknown id is refused with the route's own 404 text, which the console shows as the toast body, and a label or notes past 256 bytes with its 400, and no refused write stores anything", async () => {
   const api = await signedIn();
   await assert.rejects(() => api.renameAccount('nobody', 'x'), refusedAs(404, 'account not found'));
   await assert.rejects(() => api.rotateKey('nothing'), refusedAs(404, 'key not found'));
+  const stored = async () => [await api.listAccounts(), await api.listKeys(), await api.listPools()];
+  const before = await stored();
+  const { revision } = before[0].find((a) => a.id === 'primary');
+  // The route counts bytes, and each of these characters is two, so a count of characters lets the longer text land.
+  const [bound, past] = ['\u00e9'.repeat(128), `${'\u00e9'.repeat(128)}x`];
+  const all = await storyPool(api);
+  const edit = { ...keyInput, expiresAt: undefined, name: 'laptop' };
+  const refused = [
+    ['label', () => api.createAccount({ id: 'fresh', kind: 'oauth', label: past, secret: null })],
+    // Ahead of the taken id's 409 and of the stale stamp's.
+    ['label', () => api.startPairing({ id: 'primary', label: past })],
+    ['label', () => api.renameAccount('primary', past, revision + 1)],
+    ['label', () => api.createKey({ ...keyInput, name: past })],
+    ['notes', () => api.createKey({ ...keyInput, notes: past })],
+    ['label', () => api.updateKey('laptop', { ...edit, name: past })],
+    ['notes', () => api.updateKey('laptop', { ...edit, notes: past })],
+    ['label', () => api.createPool({ ...all, members: [], name: past })],
+    ['label', () => api.updatePool('all', { ...all, name: past })],
+  ];
+  for (const [i, [field, write]] of refused.entries()) await assert.rejects(write, refusedAs(400, `${field} is at most 256 bytes`), `write ${i + 1}`);
+  assert.deepEqual(await stored(), before, 'a refused write stores nothing');
+  assert.equal((await api.renameAccount('primary', bound, revision)).label, bound, 'a label of 256 bytes lands');
 });
 
-test("the rotate of a revoked key is refused with the route's 409 and its words", async () => {
+test("the rotate of a revoked key, a callback off the registered redirect, one of another state, a wrong secret and a sessions list with the routing task gone are each refused with the route's status and words", async () => {
   const api = await signedIn();
   await assert.rejects(() => api.rotateKey('ci'), refusedAs(409, 'a revoked key cannot be rotated'));
+  const { id } = await api.startPairing({ accountId: 'spare' });
+  // The first callback's state is wrong too, and the route compares the redirect first.
+  await assert.rejects(() => api.completePairing(id, { url: 'http://localhost:54546/callback?code=code&state=other' }), refusedAs(400, 'callback does not match the registered redirect'));
+  await assert.rejects(() => api.completePairing(id, { url: 'http://localhost:54545/callback?code=code&state=other' }), refusedAs(400, 'state does not match the pairing session'));
+  await assert.rejects(() => api.login('guess'), refusedAs(401, 'secret does not match'));
+  // The switch lives in the browser's storage, so the case lends the mock a stand-in.
+  const stored = new Map([['phoebis.mockSessionsFail', '1']]);
+  globalThis.localStorage = { getItem: (key) => stored.get(key) ?? null };
+  try {
+    await assert.rejects(() => api.listSessions(), refusedAs(503, 'the router is not available'));
+  } finally {
+    delete globalThis.localStorage;
+  }
 });
 
 test('every subscription row carries a usage block and no API-key row does', async () => {
