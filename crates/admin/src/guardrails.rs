@@ -29,8 +29,8 @@ use crate::openapi::{
     not_an_object_refusal, wrong_member_refusal, ErrorBody, RegistryUnavailable, StorageFailure,
 };
 use crate::routes::{
-    failure, fence_token, found, parse_object, present, reload_or_no_content, reload_or_refuse,
-    stale_edit, store_failure, CreatedId,
+    answer_write, failure, fence_token, found, parse_object, present, reload_or_refuse, stale_edit,
+    store_failure, CreatedId,
 };
 use crate::{on_store, on_store_answer, AdminState};
 
@@ -1091,16 +1091,16 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    match on_store(&state, move |state| {
-        state.store.delete_guardrail(&id, ACTOR)?;
-        Ok(state.start_reload())
+    answer_write(&state, move |state| {
+        state
+            .store
+            .delete_guardrail(&id, ACTOR)
+            .map_err(|error| match error {
+                StoreError::GuardrailNotFound(_) => {
+                    failure(StatusCode::NOT_FOUND, "guardrail not found")
+                }
+                error => store_failure(error),
+            })
     })
     .await
-    {
-        Ok(reload) => reload_or_no_content(reload).await,
-        Err(StoreError::GuardrailNotFound(_)) => {
-            failure(StatusCode::NOT_FOUND, "guardrail not found")
-        }
-        Err(error) => store_failure(error),
-    }
 }

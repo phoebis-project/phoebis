@@ -25,8 +25,8 @@ use crate::openapi::{
     KeyFeatureAccountView, KeyFeatureAccountsView, RegistryUnavailable, StorageFailure,
 };
 use crate::routes::{
-    api_key, double_option, failure, feature_account_refusal, fence_token, parse_object, pool,
-    present, reload_or_no_content, reload_or_refuse, session_cutoff, stale_edit, store_failure,
+    answer_write, api_key, double_option, failure, feature_account_refusal, fence_token,
+    parse_object, pool, present, reload_or_refuse, session_cutoff, stale_edit, store_failure,
     CreatedId,
 };
 use crate::rules::{parse_mode, parse_rules, RuleInput};
@@ -753,16 +753,13 @@ async fn answer_key_write<F>(state: &Arc<AdminState>, write: F) -> Response
 where
     F: FnOnce(&AdminState) -> Result<(), StoreError> + Send + 'static,
 {
-    let written = on_store(state, move |state| {
-        write(state)?;
-        Ok(state.start_reload())
+    answer_write(state, move |state| {
+        write(state).map_err(|error| match error {
+            StoreError::KeyNotFound(_) => failure(StatusCode::NOT_FOUND, "key not found"),
+            error => store_failure(error),
+        })
     })
-    .await;
-    match written {
-        Ok(reload) => reload_or_no_content(reload).await,
-        Err(StoreError::KeyNotFound(_)) => failure(StatusCode::NOT_FOUND, "key not found"),
-        Err(error) => store_failure(error),
-    }
+    .await
 }
 
 /// One key's answer after a write: its guardrails, the shared totals and the sessions on its retired secret. The

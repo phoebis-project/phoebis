@@ -27,9 +27,9 @@ use crate::openapi::{
     RegistryUnavailable, RouterUnavailable, StorageFailure,
 };
 use crate::routes::{
-    double_option, failure, feature_account_refusal, fence_token, parse_object, pool, present,
-    reload_or_no_content, reload_or_refuse, router_unavailable, stale_edit, store_failure,
-    AdminQuery, CreatedId, WRONG_MEMBER,
+    answer_write, double_option, failure, feature_account_refusal, fence_token, parse_object, pool,
+    present, reload_or_refuse, router_unavailable, stale_edit, store_failure, AdminQuery,
+    CreatedId, WRONG_MEMBER,
 };
 use crate::rules::{parse_rules, RuleInput};
 use crate::sessions::{agent_line, BurnPricing, SessionMark};
@@ -813,17 +813,17 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    match on_store(&state, move |state| {
-        state.store.delete_pool(&id, ACTOR)?;
-        Ok(state.start_reload())
+    answer_write(&state, move |state| {
+        state
+            .store
+            .delete_pool(&id, ACTOR)
+            .map_err(|error| match error {
+                StoreError::PoolInUse(_) => failure(StatusCode::CONFLICT, "pool still has keys"),
+                StoreError::PoolNotFound(_) => failure(StatusCode::NOT_FOUND, "pool not found"),
+                error => store_failure(error),
+            })
     })
     .await
-    {
-        Ok(reload) => reload_or_no_content(reload).await,
-        Err(StoreError::PoolInUse(_)) => failure(StatusCode::CONFLICT, "pool still has keys"),
-        Err(StoreError::PoolNotFound(_)) => failure(StatusCode::NOT_FOUND, "pool not found"),
-        Err(error) => store_failure(error),
-    }
 }
 
 /// Replace the pool's members.

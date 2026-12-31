@@ -23,8 +23,8 @@ use crate::openapi::{
     StorageFailure,
 };
 use crate::routes::{
-    account, account_answer, account_write_failure, double_option, failure, fence_revision,
-    parse_object, present, reload_or_no_content, reload_or_refuse, router_unavailable, stale_edit,
+    account, account_answer, account_write_failure, answer_write, double_option, failure,
+    fence_revision, parse_object, present, reload_or_refuse, router_unavailable, stale_edit,
     store_failure, AdminQuery, CreatedId,
 };
 use crate::{on_store, on_store_answer, AdminState};
@@ -441,18 +441,17 @@ pub(crate) async fn remove(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let written = on_store(&state, move |state| {
-        state.store.delete_account(&id, ACTOR)?;
+    answer_write(&state, move |state| {
+        state
+            .store
+            .delete_account(&id, ACTOR)
+            .map_err(account_write_failure)?;
         state.forget_account(&id, (state.clock)());
         // At the removal alone: a disconnected account keeps its id, and its sockets serve its next sign-in.
         state.catalog.forget_connections(&id);
-        Ok(state.start_reload())
+        Ok(())
     })
-    .await;
-    match written {
-        Ok(reload) => reload_or_no_content(reload).await,
-        Err(error) => account_write_failure(error),
-    }
+    .await
 }
 
 /// `GET /admin/accounts/{id}/catalog`'s query.
@@ -593,7 +592,7 @@ pub(crate) async fn clear_funding(
     State(state): State<Arc<AdminState>>,
     Path(id): Path<String>,
 ) -> Response {
-    let written = on_store_answer(&state, move |state| {
+    answer_write(&state, move |state| {
         let row = account(state, &id)?;
         if row.state != AccountState::FundingRequired {
             return Err(failure(
@@ -604,14 +603,9 @@ pub(crate) async fn clear_funding(
         state
             .store
             .set_state(&id, AccountState::Ready, StateCause::Operator)
-            .map_err(store_failure)?;
-        Ok(state.start_reload())
+            .map_err(store_failure)
     })
-    .await;
-    match written {
-        Ok(reload) => reload_or_no_content(reload).await,
-        Err(refusal) => refusal,
-    }
+    .await
 }
 
 /// `GET /admin/accounts/{id}/quota`'s query.

@@ -408,19 +408,14 @@ async fn resume(State(state): State<Arc<AdminState>>, Path(id): Path<String>) ->
 
 /// Selection reads `enabled` off the snapshot, so a pause that is only in the store still takes traffic.
 async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Response {
-    let written = on_store_answer(state, move |state| {
+    answer_write(state, move |state| {
         account(state, &id)?;
         state
             .store
             .set_enabled(&id, enabled, accounts::ACTOR)
-            .map_err(account_write_failure)?;
-        Ok(state.start_reload())
+            .map_err(account_write_failure)
     })
-    .await;
-    match written {
-        Ok(reload) => reload_or_no_content(reload).await,
-        Err(refusal) => refusal,
-    }
+    .await
 }
 
 /// Disconnect the account's credential.
@@ -440,7 +435,7 @@ async fn set_enabled(state: &Arc<AdminState>, id: String, enabled: bool) -> Resp
 // Disconnects the slot: the lifecycle bump deletes both credential kinds, and everything still holding
 // the old identity's state goes with them.
 async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>) -> Response {
-    let written = on_store_answer(&state, move |state| {
+    answer_write(&state, move |state| {
         let row = account(state, &id)?;
         state
             .store
@@ -457,13 +452,9 @@ async fn disconnect(State(state): State<Arc<AdminState>>, Path(id): Path<String>
                 .set_state(&id, AccountState::Unpaired, StateCause::Operator)
                 .map_err(store_failure)?;
         }
-        Ok(state.start_reload())
+        Ok(())
     })
-    .await;
-    match written {
-        Ok(reload) => reload_or_no_content(reload).await,
-        Err(refusal) => refusal,
-    }
+    .await
 }
 
 /// The poll's standing on an account, from the `status` the usage service holds for it, and the sentence that answers
@@ -3541,10 +3532,20 @@ pub(crate) async fn reload_or_refuse(
     }
 }
 
-/// The 204 a registry write answers once the snapshot reloads, or the reload's refusal.
-pub(crate) async fn reload_or_no_content(
-    reload: tokio::task::JoinHandle<Result<(), ReloadError>>,
-) -> Response {
+/// Runs a registry write with its reload and answers the 204, or the refusal of either.
+pub(crate) async fn answer_write<F>(state: &Arc<AdminState>, write: F) -> Response
+where
+    F: FnOnce(&AdminState) -> Result<(), Response> + Send + 'static,
+{
+    let written = on_store_answer(state, move |state| {
+        write(state)?;
+        Ok(state.start_reload())
+    })
+    .await;
+    let reload = match written {
+        Ok(reload) => reload,
+        Err(refusal) => return refusal,
+    };
     match reload_or_refuse(reload).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(refusal) => refusal,
