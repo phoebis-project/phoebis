@@ -268,6 +268,12 @@ the first release, 0.1.0.
 - The amounts of extra usage on [Quota](console.md#quota) and [Accounts](console.md#accounts) print in the currency
   that the account's usage answer names, such as `€12.34 / €50.00`, and in dollars where it names none. In the releases
   up to 0.5.6 they carry a dollar sign whatever the currency.
+- The [Settings](console.md#settings) page advises `CLAUDE_CODE_PROMPT_CACHE_TTL=5m` for Fable 5.2 and Fable 5.1
+  sessions in a pool of API-key accounts with cache warming on, where a five-minute entry costs less than a one-hour
+  entry for up to about 2.2 idle hours. It says to leave the variable unset in a pool of plan-funded accounts and
+  without warming, and that the variable has no effect under a pool's cache TTL policy. In the releases up to 0.5.6 it
+  advises the variable for each pool with warming on, also for one of plan-funded accounts, where a five-minute entry
+  takes 15 probes an hour against 1.11 for a one-hour entry ([The four fields](keepalive.md#the-four-fields)).
 
 ## 0.5.6
 

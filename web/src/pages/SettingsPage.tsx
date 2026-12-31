@@ -80,7 +80,7 @@ const ENV_TERMS: Record<SnippetName, { body: string; term: string }> = {
 /** The prompt cache's entry comes last and is listed under every setup, since no block holds its line. */
 const PROMPT_CACHE_TERM = {
   term: 'CLAUDE_CODE_PROMPT_CACHE_TTL=5m',
-  body: 'Worth setting for Fable 5.2 and Fable 5.1 sessions in a pool with cache warming on: at a 0.025x read price a five-minute entry kept warm by probes stays cheaper than a one-hour entry. Leave it unset without warming.',
+  body: "Worth setting for Fable 5.2 and Fable 5.1 sessions in a pool of API-key accounts with cache warming on: at a 0.025x read price a five-minute entry kept warm by probes costs less than a one-hour entry for up to about 2.2 idle hours. Leave it unset in a pool of plan-funded accounts, where a write costs the same at either TTL, and without warming. Under a pool's cache TTL policy it has no effect.",
 };
 
 /**
