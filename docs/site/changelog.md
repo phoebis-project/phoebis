@@ -118,6 +118,11 @@ the first release, 0.1.0.
   for those 7 days. While that account cannot serve, the client gets that account's refusal, such as `429`
   `accounts_exhausted`, where those releases place the request on another account. The companion's session read ([The
   companion routes](relay.md#the-companion-routes)) shows the lost pin as `lapsed`, where those releases show none.
+- An OAuth account without a priced tier, such as one whose tier the profile has not named, takes no fresh session
+  while its 5-hour or 7-day window is spent and another account that can take the session holds allowance
+  ([Selection](routing.md#selection)). The same holds for the landing of a failover. The account's row in the decision
+  record reads `spent`, as that of a spent account with a priced tier does. The releases up to 0.5.6 read such an
+  account as `fits`, so a session can land there ahead of an account with allowance.
 
 ## 0.5.6
 

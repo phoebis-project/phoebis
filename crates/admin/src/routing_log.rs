@@ -457,8 +457,8 @@ pub(crate) struct DecisionRecord {
     /// or `spent`) and `binding` (the request's fit where a move's gate or the `no_fit` partition read it, the runway
     /// null when unbounded, on a placement a `least_bad` row's runway to 1.0 and its window, and an `at_ceiling`,
     /// `ending`, `fable_reserved` or `spent` row's null runway and window, where a member that holds no allowance reads
-    /// `spent` in place of `least_bad` or `ending`, and a member that a line closed reads the word of its partition,
-    /// `at_ceiling`, `fable_reserved` or `spent`),
+    /// `spent`, and a member that a line closed reads the word of its partition, `at_ceiling`, `fable_reserved` or
+    /// `spent`),
     /// `burn` (the pins' burn by plan window, share per hour), `factor` (the member's slow-down factor as the last
     /// pinned selection on it read it, null with no read or on a pool whose slow-down is off).
     #[schema(value_type = Vec<Object>)]

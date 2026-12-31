@@ -451,7 +451,7 @@ of a lower priority with the longer runway takes the landing, and an API-key acc
 on the third rung. Where the walk holds an account, the decision record names the rung in the partitions line's `ladder`
 fact (`fits`, `rewrite_only`, `least_bad`, `ending` or `every`), and an account that reads `least_bad` states its runway
 to 1 on its row. An account that holds no allowance, which stands on the last rung, reads `spent` on its row in place of
-`least_bad` or `ending` and states no runway. An account that a steering line let through takes none of the first four
+the word of its own fit and states no runway. An account that a steering line let through takes none of the first four
 rungs either: it stands on the last rung and reads the line's word on its row with no runway. On a request sent fast, an
 account whose plan window is spent reads and ranks as `least_bad` or `ending`. An account winding down toward its
 subscription end (see **Subscription end**, below) is passed over while an account stands on a rung above it, and on the

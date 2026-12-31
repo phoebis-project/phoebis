@@ -312,10 +312,10 @@ pub struct CandidateFacts {
     pub runway_ms: Option<i64>,
     /// The request's fit on the member, filled where a move's gate read it or, for a placement, where the `no_fit`
     /// partition or a line's partition read it: `at_ceiling`, `ending`, `fable_reserved`, `fits`, `least_bad`,
-    /// `rewrite_only` or `spent`. On a placement, `spent` in place of `least_bad` or `ending` for a member that holds
-    /// no allowance, which stands on the last rung and states no runway and no window. A line's partition writes the
-    /// line's word for a member that it passes over, or `spent` where the member holds no allowance, with no runway and
-    /// no window. A move's gate writes its own verdict.
+    /// `rewrite_only` or `spent`. On a placement, `spent` for a member that holds no allowance, which stands on the
+    /// last rung and states no runway and no window. A line's partition writes the line's word for a member that it
+    /// passes over, or `spent` where the member holds no allowance, with no runway and no window. A move's gate writes
+    /// its own verdict.
     pub fit: Option<&'static str>,
     /// The window that binds `runway_ms`, `None` where none binds it, as on a `spent` row.
     pub binding: Option<String>,

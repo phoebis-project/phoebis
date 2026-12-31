@@ -1651,12 +1651,12 @@ impl<'a> Walk<'a, '_> {
         // ordered, read with the moving pin already, so they stay as the gate left them with the gate's reads. Every
         // other landing reads each candidate with the fresh figures, where one inside the wind-down never fits, and
         // walks one ladder whose rung is the `ladder` fact: the fitting candidates, else the `rewrite_only` ones with
-        // the longest runway to the ceiling, else the `least_bad` ones holding allowance with the longest runway to
-        // 1.0, else the ones inside their wind-down holding allowance, else the whole set. `longest` reads across
-        // priorities, so a lower priority with the longer runway takes the landing. A `least_bad` or winding-down
-        // member with no allowance left stands on the last rung alone, where the whole set stands rather than an
-        // exhaustion on the router's own estimate. The partition keeps the read of each candidate that fits, which
-        // breaks the strategy's tie for a failed-over request.
+        // the longest runway to the ceiling, else the `least_bad` ones with the longest runway to 1.0, else the ones
+        // inside their wind-down, else the whole set. `longest` reads across priorities, so a lower priority with the
+        // longer runway takes the landing. Each rung ahead of the last takes only a member with allowance. One with
+        // none left stands on the last rung, where the whole set stands rather than an exhaustion on the router's own
+        // estimate. The partition keeps the read of each candidate on the first rung, which breaks the strategy's tie
+        // for a failed-over request.
         let mut ladder = None;
         // A token count touches no cache, so it creates no pin: a pin it left on an account at its cap would carry the
         // agent's next message past the cap, since a renewal never reads it. A request that follows a bound row, live
@@ -1702,22 +1702,22 @@ impl<'a> Walk<'a, '_> {
                     Judge::Placement,
                     pin_step.own_key.as_ref(),
                 );
-                // The ladder refuses a `least_bad` or winding-down member with no allowance its rung, so its row reads
-                // `spent` with no runway toward the rung it was refused. A `least_bad` row states the runway to 1.0,
-                // the one its rung ranks by. A member that a line's partition let through takes no rung at all, and its
-                // row reads the partition's word for it.
+                // Each rung ahead of the last takes only a member with allowance, so the row of one without it reads
+                // `spent` with no runway toward the rung it was refused. The verdict alone does not tell, since a
+                // member without a priced tier reads `fits` with a spent window too. A `least_bad` row states the
+                // runway to 1.0, the one its rung ranks by. A member that a line's partition let through takes no rung
+                // at all, and its row reads the partition's word for it.
                 let closed = read_of(&closed_words, &c.account_id);
-                let no_allowance = matches!(read.verdict, FitWord::LeastBad | FitWord::Ending)
-                    && !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
-                        draw == Draw::Credits
-                            || (holds_allowance(
-                                ctx.state,
-                                ctx.snapshot,
-                                &c.account_id,
-                                window,
-                                request.now,
-                            ) && eligible.closed_of(&c.account_id).is_none())
-                    });
+                let no_allowance = !read_of(&allowances, &c.account_id).unwrap_or_else(|| {
+                    draw == Draw::Credits
+                        || (holds_allowance(
+                            ctx.state,
+                            ctx.snapshot,
+                            &c.account_id,
+                            window,
+                            request.now,
+                        ) && eligible.closed_of(&c.account_id).is_none())
+                });
                 let (fit, runway_ms, binding) = if let Some(word) = closed {
                     (word, None, None)
                 } else if no_allowance {
@@ -1734,14 +1734,14 @@ impl<'a> Walk<'a, '_> {
                 }
                 verdicts.push((&c.account_id, read.verdict));
                 match read.verdict {
-                    _ if closed.is_some() => {}
+                    _ if closed.is_some() || no_allowance => {}
                     FitWord::Fits => {
                         fitting.push(c);
                         reads.push((c.account_id.clone(), read));
                     }
                     FitWord::RewriteOnly => rewrite_only.push((c, read)),
-                    FitWord::LeastBad if !no_allowance => least_bad.push((c, read)),
-                    FitWord::Ending if !no_allowance => ending.push(c),
+                    FitWord::LeastBad => least_bad.push((c, read)),
+                    FitWord::Ending => ending.push(c),
                     _ => {}
                 }
             }

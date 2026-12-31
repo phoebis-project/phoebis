@@ -23891,6 +23891,33 @@ fn a_member_inside_its_wind_down_with_allowance_takes_the_landing_over_a_spent_w
 }
 
 #[test]
+fn a_spent_account_without_a_tier_loses_a_fresh_session_to_a_least_bad_sibling() {
+    // a has no term, so no tier prices it and its fit reads `fits` whatever its windows hold.
+    let s = snapshot_with_terms(
+        Pool {
+            members: vec![("a", 0), ("b", 1)],
+            ..Pool::default()
+        },
+        tier_terms(&["b"]),
+    );
+    let mut st = RoutingState::from_load(RoutingLoad::default());
+    // b's 5-hour window stands past its 0.95 ceiling and under 1.0.
+    st.record_sample("a", sample(1.0, 0.1, 1_000), 0);
+    st.record_sample("b", sample(0.96, 0.1, 1_000), 0);
+    let d = decide(
+        &mut st,
+        &s,
+        &request(&s, Some("s1"), "claude-sonnet-5", true, &[], 1_000),
+        &mut rng(),
+    );
+    assert_eq!(picked(&d.result), "b");
+    assert_eq!(
+        (candidate(&d.record, "a").fit, candidate(&d.record, "b").fit),
+        (Some("spent"), Some("least_bad"))
+    );
+}
+
+#[test]
 fn with_no_member_holding_allowance_the_landing_stands_on_the_whole_set() {
     let mut terms = tier_terms(&["a", "b"]);
     // b ends two hours out, inside its three hours of wind-down, and holds no allowance either, so it stays off the
