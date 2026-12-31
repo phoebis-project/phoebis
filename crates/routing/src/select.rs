@@ -2200,7 +2200,7 @@ fn spent_fence(
     if goes_on {
         return None;
     }
-    let spent = spent_obstacle(state, snapshot, account_id, window, request.now);
+    let spent = closed_obstacle(state, snapshot, account_id, window, None, request.now);
     // The record names the refusing account as step 6's partition names an account it passes over for the same
     // reading. No selection reads the mark.
     if let Some(member) = rec.candidate_mut(account_id) {
@@ -2302,21 +2302,6 @@ fn spent_until<'a>(
         .into_iter()
         .filter_map(|(reset, name)| reset.map(|reset| (reset, name)))
         .max_by_key(|(reset, _)| *reset)
-}
-
-/// The spent obstacle `spent_until` dates, which `spent_fence` answers for a bound request and step 6's partition keeps
-/// through `closed_obstacle` for an account it passes over, so the two name one deadline and one window.
-fn spent_obstacle(
-    state: &RoutingState,
-    snapshot: &RegistrySnapshot,
-    account_id: &str,
-    window: &str,
-    now: i64,
-) -> Option<Obstacle> {
-    spent_until(state, snapshot, account_id, window, now).map(|(until, name)| Obstacle::Spent {
-        until,
-        window: name.to_string(),
-    })
 }
 
 /// The moment the account can serve the request again once every spent window and the closing windows of the line
