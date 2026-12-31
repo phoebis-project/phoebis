@@ -2562,9 +2562,6 @@ struct Recorder {
     pin_written: Option<PinWritten>,
     hold_place: Option<&'static str>,
     shed_round: Option<ShedRoundRecord>,
-    /// The 5-hour window's round limit, index `i` for `candidates[i]`, beside the projection the member's facts carry,
-    /// so the renewal fact tests that projection against its round's limit.
-    horizon_bounds: Vec<Option<f64>>,
     /// The mark step 1's heal check or step 4's move cleared, for the outcome and the task's event.
     mark_cleared: Option<MarkClearedFacts>,
     pick: Option<Pick>,
@@ -8109,6 +8106,7 @@ fn window_facts(
         ahead,
         projection: projection.map(|p| p.at_horizon),
         horizon: projection.map(|p| p.horizon),
+        limit: projection.map(|p| p.limit),
         demand: None,
         reserved,
     }
@@ -8179,8 +8177,7 @@ fn closed_facts(closed: Closed) -> ClosedFacts {
 /// A member's standing as step 2 reads it, eligible or not: the readings the rules and the pick below weigh. The
 /// tier is the one step 2 can know, with no member kept on extra usage yet. The partition corrects it. `own` is the
 /// request's pin key where its Pace figures are the placement's own, as `choose` reads them, and `None` otherwise.
-/// `closed` is the member's close as the selection read it (`close_of`). Beside the facts, the round's limit on the
-/// 5-hour window where they carry its projection.
+/// `closed` is the member's close as the selection read it (`close_of`).
 #[allow(clippy::too_many_arguments)]
 fn candidate_facts(
     state: &RoutingState,
@@ -8193,13 +8190,12 @@ fn candidate_facts(
     obstacle: Option<&Obstacle>,
     closed: Option<Closed>,
     own: Option<&PinKey>,
-) -> (CandidateFacts, Option<f64>) {
+) -> CandidateFacts {
     let (now, id) = (request.now, candidate.account_id.as_str());
     let account = snapshot.account(id);
     let kind = account.map(|a| a.kind);
     let sample = state.sample(id);
     let mut windows = BTreeMap::new();
-    let mut limit = None;
     let mut burn = BTreeMap::new();
     // A usage-based seat draws no plan window, so its facts list none, its spend window drawn below.
     if kind != Some(AccountKind::ApiKey) && !snapshot.usage_based(id) {
@@ -8213,9 +8209,6 @@ fn candidate_facts(
             BurnRead::Achieved,
             None,
         );
-        limit = projections
-            .get(FIVE_HOUR)
-            .map(|projection| projection.limit);
         if let Some(tier) = snapshot.priced_tier(id) {
             burn = state
                 .burn_shares(
@@ -8268,6 +8261,7 @@ fn candidate_facts(
                 ahead: None,
                 projection: None,
                 horizon: None,
+                limit: None,
                 demand: None,
                 reserved: 0.0,
             },
@@ -8315,7 +8309,7 @@ fn candidate_facts(
             ended: term::ended(t, now),
         }
     });
-    let facts = CandidateFacts {
+    CandidateFacts {
         account_id: id.to_string(),
         incarnation: candidate.incarnation,
         kind: kind_name(kind),
@@ -8382,8 +8376,7 @@ fn candidate_facts(
         factor: state
             .slow_down_in_force(pool, id, now)
             .map(|entry| entry.factor),
-    };
-    (facts, limit)
+    }
 }
 
 /// A subscription member's demand on the 5-hour window, share per hour, from the entry standing at step 2: the achieved
@@ -8446,7 +8439,6 @@ fn finish(
         pin_written,
         hold_place,
         shed_round,
-        horizon_bounds,
         mark_cleared,
         pick,
         renewal,
@@ -8578,7 +8570,6 @@ fn finish(
         hold_place,
         pick: pick.as_ref(),
         directed,
-        horizon_bounds: &horizon_bounds,
     };
     let (by, fact) = read.by_and_fact();
     let (score, runner_up) = read.scores();
@@ -8630,7 +8621,6 @@ struct Readings<'r> {
     hold_place: Option<&'static str>,
     pick: Option<&'r Pick>,
     directed: Option<&'static str>,
-    horizon_bounds: &'r [Option<f64>],
 }
 
 fn summary_fact(key: &'static str, value: FactValue, unit: &'static str) -> SummaryFact {
@@ -8815,14 +8805,9 @@ impl Readings<'_> {
             // The 5-hour window, the one window the round tests, named by its utilization where its projection reads
             // over its round's limit: the comparison of the trigger's projection test, strict. A window that reads
             // spent can stand in the row though no round fires on it, and its utilization says so.
-            let limit = self
-                .candidates
-                .iter()
-                .position(|c| c.account_id == member.account_id)
-                .and_then(|i| self.horizon_bounds.get(i).copied().flatten());
             if let Some(window) = member.windows.get(FIVE_HOUR).filter(|w| {
                 w.projection
-                    .zip(limit)
+                    .zip(w.limit)
                     .is_some_and(|(projection, limit)| projection > limit)
             }) {
                 return vec![summary_fact(

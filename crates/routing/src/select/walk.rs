@@ -776,7 +776,7 @@ impl<'a> Walk<'a, '_> {
                 request.now,
                 request.fallback_ms,
             );
-            let (facts, limit) = candidate_facts(
+            let facts = candidate_facts(
                 state,
                 snapshot,
                 pool,
@@ -789,7 +789,6 @@ impl<'a> Walk<'a, '_> {
                 placing_own,
             );
             rec.candidates.push(facts);
-            rec.horizon_bounds.push(limit);
             standing.push(
                 Fact::text(
                     "standing",

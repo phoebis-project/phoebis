@@ -371,6 +371,10 @@ pub struct WindowFacts {
     /// The projection at the window's horizon and the horizon, filled for a plan window of a subscription member.
     pub projection: Option<f64>,
     pub horizon: Option<i64>,
+    /// The round's limit that `projection` is tested against. Off the stored record, since only the renewal's summary
+    /// fact reads it.
+    #[serde(skip)]
+    pub limit: Option<f64>,
     /// The demand on the 5-hour window of a subscription member, share per hour: the pins' burn over the account's
     /// speed, the bookings' undivided. `None` on every other window.
     pub demand: Option<f64>,
@@ -1223,6 +1227,7 @@ mod tests {
                         ahead: Some(-0.1),
                         projection: None,
                         horizon: None,
+                        limit: None,
                         demand: None,
                         reserved: 0.0,
                     },
