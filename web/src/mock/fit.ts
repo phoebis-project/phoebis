@@ -115,7 +115,8 @@ export interface Runway {
 }
 
 /** One plan window's reading for a request with `rewrite` and `burns` on it: whether the rewrite lands under the
- *  window's ceiling, the runway to the ceiling, the runway to 1.0, and whether the window holds no allowance. */
+ *  window's ceiling, the runway to the ceiling or to a move's line under it, the runway to 1.0, and whether the window
+ *  holds no allowance. */
 interface WindowFit {
   lands: boolean;
   runwayMs: number | null;
@@ -183,6 +184,13 @@ function piecesOf(burns: readonly WindowBurn[], { at, horizon, window }: WindowS
   return pieces;
 }
 
+/** The share that `burns` add to the window over the span, as the router's `Banded::increase` sums its pieces. */
+export function increaseOf(burns: readonly WindowBurn[], span: WindowSpan): number {
+  const pieces = piecesOf(burns, span);
+  const endOf = (i: number) => pieces[i + 1]?.from ?? span.horizon;
+  return pieces.reduce((sum, { from, rate }, i) => sum + (rate * (endOf(i) - from)) / HOUR, 0);
+}
+
 /**
  * The milliseconds from the first piece's start until the pieces add up to `room`, null where the last one burns
  * nothing, as the router's `Banded::time_to` solves them. Like the router it rounds once, on the time ahead of the
@@ -208,17 +216,25 @@ export const ownRateOf = (window: string, demand: number | null, burn: number | 
 /**
  * Each runway is the time until the prediction with the rewrite, rising at the sum of `burns` as the peak band weighs
  * them up to the horizon of `span`, reaches its line: zero where it stands there already and unbounded with no burn, as
- * the router's `time_to` reads it.
+ * the router's `time_to` reads it. A move's runway reads to a `line` under the ceiling, while its rewrite is tested
+ * against the ceiling itself.
  */
-export function windowFitOf(reading: { reserved: number | null; utilization: number }, ceiling: number, rewrite: number, burns: readonly WindowBurn[], span: WindowSpan): WindowFit {
+export function windowFitOf(
+  reading: { reserved: number | null; utilization: number },
+  ceiling: number,
+  rewrite: number,
+  burns: readonly WindowBurn[],
+  span: WindowSpan,
+  line = ceiling,
+): WindowFit {
   const predicted = predictedOf(reading);
   const pieces = piecesOf(burns, span);
-  const runwayTo = (line: number) => (predicted + rewrite >= line ? 0 : timeTo(pieces, line - predicted - rewrite));
-  return { lands: predicted + rewrite < ceiling, runwayMs: runwayTo(ceiling), spent: reading.utilization >= 1, wallRunwayMs: runwayTo(1) };
+  const runwayTo = (end: number) => (predicted + rewrite >= end ? 0 : timeTo(pieces, end - predicted - rewrite));
+  return { lands: predicted + rewrite < ceiling, runwayMs: runwayTo(line), spent: reading.utilization >= 1, wallRunwayMs: runwayTo(1) };
 }
 
 /**
- * A window's two runways off the fit that `windowFitOf` read over the same span, to the ceiling and to 1.0, each short
+ * A window's two runways off the fit that `windowFitOf` read over the same span, to its line and to 1.0, each short
  * where it ends before the span's horizon, past its reset where it ends after the window's `reset`, as the router's
  * `passes_reset` reads it, and none where it is unbounded.
  */

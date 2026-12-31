@@ -2728,9 +2728,11 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
   test(`a candidate row states the runway over the windows whose runway ends by their reset, to the ceiling on a fitting row and to 1.0 on a least-bad one, and none where each one passes it, at ${at}`, async () => {
     const records = await decisionsOf(await story);
     // On the shed move of 11:08:30, at the pin's burn of 0.0142 and 0.0016 an hour and its rewrite of 0.00264 and
-    // 0.00031, primary's 5-hour runway, (0.75 - 0.49 - 0.00264) / (0.085 + 0.0142), 2.594 h, ends past the reset at
-    // 11:44. Its 7-day runway, (0.78 - 0.70 - 0.00031) / (0.006 + 0.0016), 10.48553 h, ends past the window's horizon
-    // five hours out and ahead of its reset 81 h out, so the row states that one.
+    // 0.00031, a runway reads to the ceiling less half of what the pin burns up to the window's horizon. Primary's
+    // 5-hour window resets at 11:44, 0.5917 h out, so its runway, (0.75 - 0.0042 - 0.49 - 0.00264) / (0.085 + 0.0142),
+    // 2.55 h, ends past the reset. The 7-day window's horizon lies five hours out, where half of 0.0016 an hour takes
+    // 0.004. Its runway, (0.78 - 0.004 - 0.70 - 0.00031) / (0.006 + 0.0016), 9.95921 h, ends past the horizon and ahead
+    // of the reset 81 h out, so the row states that one.
     // On the placement of 13:41:15, a fresh session's 41,000 tokens rewrite 0.00123 and 0.00014. Nightly's 5-hour
     // runway, (0.75 - 0.40 - 0.00123) / (0.019 + 0.01), 12.03 h, ends past the reset at 18:11, and its 7-day runway,
     // (0.78 - 0.34 - 0.00014) / 0.0012, 366.6 h, past the reset 43 h out, so the row states none.
@@ -2741,7 +2743,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
     assert.deepEqual(
       [rowOf(records, 'req_868264bc-611/1', 'primary'), rowOf(records, 'req_7a3f0c26-d81/1', 'nightly'), rowOf(records, 'req_9d4c1a73-e58/1', 'nightly')],
       [
-        ['fits', 37_747_895, 'seven_day'],
+        ['fits', 35_853_158, 'seven_day'],
         ['fits', null, null],
         ['least_bad', null, null],
       ],

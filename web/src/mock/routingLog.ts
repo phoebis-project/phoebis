@@ -15,7 +15,7 @@ import { compareRows, movedFrom } from '@/lib/routingLog';
 import { WINDOW_KEY, hoursOfKey } from '@/lib/windows';
 import { ACCOUNTS, LEGACY_FIVE_HOUR_SPENT_AT, LEGACY_LAPSED_AT, SHARED_WINDOWS, SUNSET_WEEK_RESETS_IN, accountById, lastReadingOf, rankTier } from './accounts';
 import { promptOf } from './catalog';
-import { LADDER, LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, horizonOf, isLineWord, lineBinds, ownRateOf, predictedOf, rungOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
+import { LADDER, LINES, PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableLineOf, figureHeld, horizonOf, increaseOf, isLineWord, lineBinds, ownRateOf, predictedOf, rungOf, runwaysOf, shownOf, stretchProjectionOf, windowFitOf, type LineStanding, type LineWord, type Runway } from './fit';
 import { GUARDRAILS } from './guardrails';
 import { leadOf, paceOf } from './lead';
 import { RECIPES, SESSIONS, burnRegimeOf } from './operations';
@@ -33,6 +33,9 @@ const RULES = ['spent', 'overage', 'return_to_plan', 'drain', 'shed'] as const;
 const FIVE_HOURS = 5 * HOUR;
 /** How long a booking lives before the purge expires it, the router's `IN_FLIGHT_RECLAIM_MS`. */
 const RESERVATION_MS = HOUR;
+/** The share of a moved pin's own burn up to a window's horizon that a move's fit holds under the ceiling, as the
+ *  router's. */
+const SHED_FIT_BAND = 0.5;
 /** The share of a round's burn sum that its marks leave on the account's unmarked priced pins, as the router's. */
 const SHED_MARK_SHARE = 0.1;
 
@@ -676,15 +679,17 @@ function runwayTiesOf<T>(ties: T[], read: (c: T) => boolean, runway: (c: T) => n
 /**
  * The router's fit of a pin on a candidate, over the plan windows the model draws: each window's runway is the time
  * until the prediction with the pin's rewrite, rising at the account's burn (its demand on the 5-hour window) and the
- * pin's, reaches the window's own ceiling, zero where the rewrite alone does and unbounded with no burn. The peak band
- * weighs the account's burn under the regime of its pins in the pool (`burnRegimeOf`) and the pin's under the regime of
- * `client`, the request's. `fits` reaches the horizon on every window, `rewrite_only` lands the rewrite but falls short
- * on one, and `least_bad` is the rest, as is a window a move cannot read. An account inside the pool's wind-down before
- * its end reads `ending`, and an API-key account fits while its worst bucket has room. The runway to 1.0 reads every
- * window with a projection, whether the rewrite lands there or not. Each runway the ranks read binds on the shortest
- * window short of its horizon, else the shortest of all, a window past its reset included, and a row and the fit table
- * state the same pick over the windows whose runway ends by their reset, none where each one passes it. An API key
- * whose full bucket refuses the request at this instant reads zero to 1.0 on no window, the pair its row states too.
+ * pin's, reaches the window's own ceiling, zero where the rewrite alone does and unbounded with no burn. A move's
+ * runway reads to a line under the ceiling, lower by `SHED_FIT_BAND` of what the pin burns up to the horizon, since a
+ * pin's burn can read low. The peak band weighs the account's burn under the regime of its pins in the pool
+ * (`burnRegimeOf`) and the pin's under the regime of `client`, the request's. `fits` reaches the horizon on every
+ * window, `rewrite_only` lands the rewrite but falls short on one, and `least_bad` is the rest, as is a window a move
+ * cannot read. An account inside the pool's wind-down before its end reads `ending`, and an API-key account fits while
+ * its worst bucket has room. The runway to 1.0 reads every window with a projection, whether the rewrite lands there or
+ * not. Each runway the ranks read binds on the shortest window short of its horizon, else the shortest of all, a window
+ * past its reset included, and a row and the fit table state the same pick over the windows whose runway ends by their
+ * reset, none where each one passes it. An API key whose full bucket refuses the request at this instant reads zero to
+ * 1.0 on no window, the pair its row states too.
  */
 function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCeiling' | 'id' | 'weeklyCeiling' | 'windDownMinutes'>, model: string, client: string | null, tokens: number, pinBurn: Record<string, number>, move: boolean): FitRead {
   const read = (facts: WalkFact[], verdict: string, bounded: Runway[] = [], walls: Runway[] = [], shown = shownOf(bounded)): FitRead => ({
@@ -718,12 +723,12 @@ function fitOf(c: RecordCandidate, at: number, pool: Pick<PoolSeed, 'fiveHourCei
     projections.push(fact(`projection_${w}`, x.projection, 'percent'));
     rewrites.push(fact(`rewrite_${w}`, rewrite[w] ?? 0, 'percent'));
     reserved.push(fact(`reserved_${w}`, x.reserved, 'percent'));
-    const burns = [
-      { rate: ownRateOf(w, x.demand, c.burn[w]), regime: burnRegime },
-      { rate: pinBurn[w] ?? 0, regime: pinRegime },
-    ];
+    const pin = { rate: pinBurn[w] ?? 0, regime: pinRegime };
+    const burns = [{ rate: ownRateOf(w, x.demand, c.burn[w]), regime: burnRegime }, pin];
     const span = { at, horizon: Date.parse(x.horizon), window: w };
-    const window = windowFitOf(x, ceilingOn(pool, w), rewrite[w] ?? 0, burns, span);
+    const limit = ceilingOn(pool, w);
+    const line = move ? limit - SHED_FIT_BAND * increaseOf([pin], span) : limit;
+    const window = windowFitOf(x, limit, rewrite[w] ?? 0, burns, span, line);
     lands = lands && window.lands;
     const { ceiling, wall } = runwaysOf(window, span, x.reset);
     if (wall !== null) walls.push(wall);
