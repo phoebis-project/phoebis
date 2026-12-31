@@ -3636,7 +3636,7 @@ const NOT_AN_OBJECT: &str = "body must be a JSON object";
 
 /// The answer to an object that the route's struct refuses. It names no member and no value, since the parser's text
 /// can quote a value, and these bodies hold secrets.
-pub(crate) const WRONG_MEMBER: &str =
+const WRONG_MEMBER: &str =
     "body holds a member this route does not take, or a value of another type";
 
 /// A JSON array deserializes into a struct whose members all default, so a route would answer `id is required` to

@@ -29,7 +29,7 @@ use crate::openapi::{
 use crate::routes::{
     answer_write, double_option, failure, feature_account_refusal, fence_token, parse_object, pool,
     present, reload_or_refuse, router_unavailable, stale_edit, store_failure, AdminQuery,
-    CreatedId, WRONG_MEMBER,
+    CreatedId,
 };
 use crate::rules::{parse_rules, RuleInput};
 use crate::sessions::{agent_line, BurnPricing, SessionMark};
@@ -856,10 +856,7 @@ pub(crate) async fn set_members(
             "body must carry a members list",
         ));
     }
-    // Read from the bytes, where the derive refuses a repeated member that the object keeps at its last occurrence.
-    let Ok(input) = serde_json::from_slice::<MembersInput>(&body) else {
-        return Err(failure(StatusCode::BAD_REQUEST, WRONG_MEMBER));
-    };
+    let input: MembersInput = parse_object(&body)?;
     let (row, reload) = on_store_answer(&state, move |state| {
         let mut row = pool(state, &id)?;
         let writes = member_writes(&input.members)?;
