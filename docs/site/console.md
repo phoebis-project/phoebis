@@ -242,8 +242,9 @@ dash, and a billed request's dollars under each of the three but Dollar equivale
 a subscription request reads its figure in the chosen week alone, with the hint the Requests view's column describes,
 the dollar equivalent and the price list and cost model in force on hover, a client classifier call its zero figure with
 "Free on the plan: a client classifier call takes no window share" leading its hover, and a billed request its dollars.
-The column header's hover names what each kind of request reads under the position. Where the table runs wider than its
-card it scrolls inside it.
+A billed request with usage on a model that the price list lacks reads a dash in place of its dollars, as the Cost
+column of [Requests](#requests) describes. The column header's hover names what each kind of request reads under the
+position. Where the table runs wider than its card it scrolls inside it.
 
 "Sessions" ("Sessions, their agents and the engine that keeps their caches warm", with "Open") reads the active pins as
 `active pins across {n} accounts`. Its grid counts the live sessions as the [Sessions](#sessions) view's summary line
@@ -1176,16 +1177,17 @@ link that opens the [routing log](#routing-log) on the request a quarter hour ei
 - Usage: Server tool calls and Estimated cost in the top bar's unit: a subscription request's figure in the chosen week
   under Native as one chip with the dollar equivalent after it and the hint's plan and its shares as chips on a row of
   their own under it, its dollar equivalent with `equivalent` under All in dollars and Dollar equivalent and a dash
-  under Billed dollars, and a billed request's dollars, or a dash under Dollar equivalent. Its hover names why a dollar
-  figure or a dash stands, as the Cost cell's hover does, then the hint, the serving account's tier (`Account tier
-  {tier}`) and the price list and cost model in force when the request arrived (`Priced at the API prices of {date} and
-  the cost model of {date}`, each date with its time where the entry carries one). A client classifier call's row reads
-  its zero figure under Native and `$0.00` with `equivalent` under All in dollars and Dollar equivalent, each with the
-  hover "Free on the plan: a client classifier call takes no window share", and a dash under Billed dollars with the
-  hover "Nothing billed: a subscription request". The token bar over the table draws the request's tokens by kind, and
-  its legend lists each of the six kinds with its count. The legend's Thinking and Output rows and their two bar
-  segments carry one hover, "Output is {whole} tokens in all, {thinking} of them thinking.", since the thinking is a
-  share of the output and the Output row leaves that share out.
+  under Billed dollars, and a billed request's dollars, or a dash under Dollar equivalent and, as the Cost column above
+  describes, for usage on a model that the price list lacks. Its hover names why a dollar figure or a dash stands, as
+  the Cost cell's hover does, then the hint, the serving account's tier (`Account tier {tier}`) and the price list and
+  cost model in force when the request arrived (`Priced at the API prices of {date} and the cost model of {date}`, each
+  date with its time where the entry carries one). A client classifier call's row reads its zero figure under Native and
+  `$0.00` with `equivalent` under All in dollars and Dollar equivalent, each with the hover "Free on the plan: a client
+  classifier call takes no window share", and a dash under Billed dollars with the hover "Nothing billed: a subscription
+  request". The token bar over the table draws the request's tokens by kind, and its legend lists each of the six kinds
+  with its count. The legend's Thinking and Output rows and their two bar segments carry one hover, "Output is {whole}
+  tokens in all, {thinking} of them thinking.", since the thinking is a share of the output and the Output row leaves
+  that share out.
 - Request: Session, Agent, Client with the request class badge and the fork line where the session branched from another
   conversation, User agent (such as `claude-cli/2.1.310 (external, cli)`), Key, Pool and Kind.
 - Attempts: one row per attempt in its order, with its account, its outcome and status in the words and tones of the
