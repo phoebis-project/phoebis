@@ -5,6 +5,7 @@
 //! that the start reads, so a configuration file can be read by anyone who may read the deployment.
 
 use std::fmt;
+use std::marker::PhantomData;
 use std::net::SocketAddr;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
@@ -17,7 +18,7 @@ use serde::Deserialize;
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub admin: AdminConfig,
-    #[serde(default, deserialize_with = "present_features")]
+    #[serde(default, deserialize_with = "present")]
     pub features: Option<FeaturesConfig>,
     /// The process-wide byte cap of the cache warming, read once at start. Whether probes run, and their tuning, are
     /// per-pool registry settings.
@@ -42,7 +43,7 @@ pub struct Config {
 pub struct AdminConfig {
     pub listen: SocketAddr,
     pub secret_env: String,
-    #[serde(default, deserialize_with = "present_tls")]
+    #[serde(default, deserialize_with = "present")]
     pub tls: Option<ListenerTls>,
 }
 
@@ -52,45 +53,54 @@ pub struct FeaturesConfig {
     pub listen: SocketAddr,
 }
 
-/// The line for a `features` key with nothing beneath it, or a word in its place. Serde puts the key's path in front
-/// of it.
-const FEATURES_SHAPE: &str = "must be a mapping with listen";
+impl Block for FeaturesConfig {
+    const SHAPE: &'static str = "a mapping with listen";
 
-/// A present `features` key must hold the block. Serde's own `Option` reads the key with nothing beneath it as an
-/// absent key, and the router would then start without the features its operator asked for and say nothing.
-fn present_features<'de, D: serde::Deserializer<'de>>(
+    fn read<'de, M: serde::de::MapAccess<'de>>(map: M) -> Result<Self, M::Error> {
+        FeaturesConfig::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+    }
+}
+
+/// A block of the file that must be a mapping where its key is present.
+trait Block: Sized {
+    const SHAPE: &'static str;
+    fn read<'de, M: serde::de::MapAccess<'de>>(map: M) -> Result<Self, M::Error>;
+}
+
+/// The line for a block of another shape. Serde puts the key's path in front of it.
+fn refusal<T: Block, E: serde::de::Error>() -> E {
+    E::custom(format_args!("must be {}", T::SHAPE))
+}
+
+/// A present key must hold its block. Serde's own `Option` reads a YAML null, the key written with nothing beneath it,
+/// as an absent key. The router would then start without the features its operator asked for, or serve plain HTTP on an
+/// address whose operator meant to name a pair, and say nothing.
+fn present<'de, T: Block, D: serde::Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<FeaturesConfig>, D::Error> {
-    struct Shape;
+) -> Result<Option<T>, D::Error> {
+    struct Shape<T>(PhantomData<T>);
 
-    impl<'de> serde::de::Visitor<'de> for Shape {
-        type Value = FeaturesConfig;
+    impl<'de, T: Block> serde::de::Visitor<'de> for Shape<T> {
+        type Value = T;
 
         fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            f.write_str("a mapping with listen")
+            f.write_str(T::SHAPE)
         }
 
-        fn visit_str<E: serde::de::Error>(self, _word: &str) -> Result<FeaturesConfig, E> {
-            Err(E::custom(FEATURES_SHAPE))
+        fn visit_str<E: serde::de::Error>(self, _word: &str) -> Result<T, E> {
+            Err(refusal::<T, E>())
         }
 
-        fn visit_unit<E: serde::de::Error>(self) -> Result<FeaturesConfig, E> {
-            Err(E::custom(FEATURES_SHAPE))
+        fn visit_unit<E: serde::de::Error>(self) -> Result<T, E> {
+            Err(refusal::<T, E>())
         }
 
-        fn visit_none<E: serde::de::Error>(self) -> Result<FeaturesConfig, E> {
-            Err(E::custom(FEATURES_SHAPE))
-        }
-
-        fn visit_map<M: serde::de::MapAccess<'de>>(
-            self,
-            map: M,
-        ) -> Result<FeaturesConfig, M::Error> {
-            FeaturesConfig::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+        fn visit_map<M: serde::de::MapAccess<'de>>(self, map: M) -> Result<T, M::Error> {
+            T::read(map)
         }
     }
 
-    deserializer.deserialize_any(Shape).map(Some)
+    deserializer.deserialize_any(Shape(PhantomData)).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
@@ -116,7 +126,7 @@ pub struct ProxyConfig {
     /// rejection of the placeholder proves it necessary.
     #[serde(default)]
     pub sign_cch_placeholder: bool,
-    #[serde(default, deserialize_with = "present_tls")]
+    #[serde(default, deserialize_with = "present")]
     pub tls: Option<ListenerTls>,
     /// How the edited body leaves toward the upstream: `auto` mirrors the client, `on` always gzip, `off` never.
     #[serde(
@@ -161,70 +171,30 @@ pub struct ListenerTls {
     pub key_file: PathBuf,
 }
 
-/// The line for a string or a null in the key's place, a stray key, a missing key or a repeated one; serde puts the
-/// key's path in front of it. A hand-written visitor rather than a derive, so a word earns this line and not serde's
-/// "invalid type" one, which names no key.
-const TLS_SHAPES: &str = "must be a mapping with cert_file and key_file";
+impl Block for ListenerTls {
+    const SHAPE: &'static str = "a mapping with cert_file and key_file";
 
-impl<'de> Deserialize<'de> for ListenerTls {
-    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Shapes;
-
-        impl<'de> serde::de::Visitor<'de> for Shapes {
-            type Value = ListenerTls;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("a mapping with cert_file and key_file")
-            }
-
-            fn visit_str<E: serde::de::Error>(self, _word: &str) -> Result<ListenerTls, E> {
-                Err(E::custom(TLS_SHAPES))
-            }
-
-            fn visit_unit<E: serde::de::Error>(self) -> Result<ListenerTls, E> {
-                Err(E::custom(TLS_SHAPES))
-            }
-
-            fn visit_none<E: serde::de::Error>(self) -> Result<ListenerTls, E> {
-                Err(E::custom(TLS_SHAPES))
-            }
-
-            fn visit_map<M: serde::de::MapAccess<'de>>(
-                self,
-                mut map: M,
-            ) -> Result<ListenerTls, M::Error> {
-                let (mut cert_file, mut key_file) = (None, None);
-                while let Some(key) = map.next_key::<String>()? {
-                    let slot = match key.as_str() {
-                        "cert_file" => &mut cert_file,
-                        "key_file" => &mut key_file,
-                        _ => return Err(serde::de::Error::custom(TLS_SHAPES)),
-                    };
-                    if slot.replace(map.next_value::<PathBuf>()?).is_some() {
-                        return Err(serde::de::Error::custom(TLS_SHAPES));
-                    }
-                }
-                match (cert_file, key_file) {
-                    (Some(cert_file), Some(key_file)) => Ok(ListenerTls {
-                        cert_file,
-                        key_file,
-                    }),
-                    _ => Err(serde::de::Error::custom(TLS_SHAPES)),
-                }
+    /// By hand rather than through a derive, so a stray key, a missing key or a repeated one earns the shape's line.
+    fn read<'de, M: serde::de::MapAccess<'de>>(mut map: M) -> Result<Self, M::Error> {
+        let (mut cert_file, mut key_file) = (None, None);
+        while let Some(key) = map.next_key::<String>()? {
+            let slot = match key.as_str() {
+                "cert_file" => &mut cert_file,
+                "key_file" => &mut key_file,
+                _ => return Err(refusal::<Self, _>()),
+            };
+            if slot.replace(map.next_value::<PathBuf>()?).is_some() {
+                return Err(refusal::<Self, _>());
             }
         }
-
-        deserializer.deserialize_any(Shapes)
+        match (cert_file, key_file) {
+            (Some(cert_file), Some(key_file)) => Ok(ListenerTls {
+                cert_file,
+                key_file,
+            }),
+            _ => Err(refusal::<Self, _>()),
+        }
     }
-}
-
-/// A present `tls` key must hold the pair. Serde's own `Option` reads a YAML null, the key written with nothing
-/// beneath it, as an absent key, and the listener would then serve plain HTTP on an address whose operator meant to
-/// name a pair; only a missing key means plain HTTP.
-fn present_tls<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<ListenerTls>, D::Error> {
-    ListenerTls::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Deserialize)]
@@ -945,7 +915,8 @@ mod tests {
         let error = load_unresolved(&admin).unwrap_err();
         let chain = chain(&error);
         assert!(
-            chain.contains("admin.tls") && chain.contains(TLS_SHAPES),
+            chain.contains("admin.tls")
+                && chain.contains("must be a mapping with cert_file and key_file"),
             "admin-empty: {chain}"
         );
     }
