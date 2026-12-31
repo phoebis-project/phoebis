@@ -2038,7 +2038,6 @@ pub(crate) fn standing_line_window(
 /// that refuses the request or that steers while `closed_to` names no line for another account of `eligible`, and
 /// for a request of `Portability::Hold` a line that refuses it under `migrate_when_spent` alone. `None` for a request
 /// that draws credits and where no line closes `candidate`.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn line_zeroes(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
@@ -2047,8 +2046,8 @@ pub(crate) fn line_zeroes(
     candidate: &str,
     eligible: &[Candidate],
     judge: Judge,
-    now: i64,
 ) -> Option<&'static str> {
+    let now = request.now;
     let window = window_for(&request.canonical_model);
     let draw = Draw::of(request);
     let closed = closed_to(state, snapshot, pool, candidate, window, draw, now)?;
@@ -3504,7 +3503,6 @@ pub(crate) fn fit_of(
     figures: Figures<'_>,
     candidate: &str,
     planned: &[Reservation],
-    now: i64,
     judge: Judge,
     own: Option<&PinKey>,
 ) -> FitRead {
@@ -3515,7 +3513,7 @@ pub(crate) fn fit_of(
         figures,
         candidate,
         planned,
-        now,
+        request.now,
         judge,
         own,
         false,
@@ -4070,7 +4068,6 @@ fn move_fits<'a>(
     planned: &[Reservation],
     keep: &dyn Fn(&Candidate) -> bool,
 ) -> (Vec<&'a Candidate>, Vec<(String, FitRead)>) {
-    let now = request.now;
     let set: Vec<&'a Candidate> = eligible
         .iter()
         .copied()
@@ -4087,7 +4084,7 @@ fn move_fits<'a>(
                 &c.account_id,
                 window,
                 Draw::of(request),
-                now,
+                request.now,
             )
         })
         .collect();
@@ -4103,7 +4100,6 @@ fn move_fits<'a>(
                     Figures::Pin(pin),
                     &c.account_id,
                     planned,
-                    now,
                     Judge::Move,
                     None,
                 ),
@@ -4628,18 +4624,7 @@ fn move_of<'a>(
             .is_none_or(|at| !round_in_dwell(pool, at, now))
         {
             let ctx = ReadContext::new(state, snapshot, affinity);
-            let round = shed_round(
-                ctx,
-                pool,
-                request,
-                eligible,
-                current,
-                cold,
-                fast,
-                now,
-                fallback_ms,
-                &trigger,
-            );
+            let round = shed_round(ctx, pool, request, eligible, current, cold, fast, &trigger);
             facts.push(Fact::text("round", "ran"));
             facts.push(Fact::number("target", round.facts.target).unit("percent_per_hour"));
             facts.push(Fact::list(
@@ -5645,20 +5630,9 @@ pub(crate) fn granted_runway(
     request: &SelectRequest,
     figures: Figures<'_>,
     candidate: &str,
-    now: i64,
     judge: Judge,
 ) -> (Option<i64>, Option<String>) {
-    let read = fit_of(
-        ctx,
-        pool,
-        request,
-        figures,
-        candidate,
-        &[],
-        now,
-        judge,
-        None,
-    );
+    let read = fit_of(ctx, pool, request, figures, candidate, &[], judge, None);
     let runway_ms = match read.verdict {
         FitWord::Fits | FitWord::RewriteOnly => read.runway_ms,
         _ => Some(0),
@@ -5711,9 +5685,9 @@ pub(crate) fn move_read(
     ctx: ReadContext<'_>,
     req: &SelectRequest,
     pin: &PinRow,
-    now: i64,
     destination: Option<&str>,
 ) -> MoveRead {
+    let now = req.now;
     let model = req.canonical_model.as_str();
     let share = |usage: PinUsage| {
         ctx.state.share().equivalent(
@@ -5787,7 +5761,6 @@ pub(crate) fn move_read(
 /// and `eligible` the set of the pin's own model and lane. `planned` holds the reservations the round planned for its
 /// earlier marks, which the fit counts on their destinations. Answers the account with the pin's runway on it, or
 /// `None` when nothing fits.
-#[allow(clippy::too_many_arguments)]
 fn destination_of(
     ctx: ReadContext<'_>,
     pool: &PoolRow,
@@ -5795,9 +5768,9 @@ fn destination_of(
     eligible: &[&Candidate],
     pin: &PinRow,
     planned: &[Reservation],
-    now: i64,
     fallback_ms: i64,
 ) -> Option<(String, Option<i64>)> {
+    let now = request.now;
     let window = window_for(&pin.model);
     let (set, reads) = move_fits(ctx, pool, request, pin, eligible, window, planned, &|c| {
         !keeps_off(pin, &c.account_id, pool, now) && under_cap(ctx.state, pool, &c.account_id)
@@ -5860,7 +5833,6 @@ fn rung_destination<'a>(
 }
 
 /// `destination_of`'s destination for `pin` with the `move_read` at it, or with none where it finds none.
-#[allow(clippy::too_many_arguments)]
 fn move_at(
     ctx: ReadContext<'_>,
     pool: &PoolRow,
@@ -5868,17 +5840,10 @@ fn move_at(
     eligible: &[&Candidate],
     pin: &PinRow,
     planned: &[Reservation],
-    now: i64,
     fallback_ms: i64,
 ) -> (Option<(String, Option<i64>)>, MoveRead) {
-    let found = destination_of(ctx, pool, req, eligible, pin, planned, now, fallback_ms);
-    let read = move_read(
-        ctx,
-        req,
-        pin,
-        now,
-        found.as_ref().map(|(id, _)| id.as_str()),
-    );
+    let found = destination_of(ctx, pool, req, eligible, pin, planned, fallback_ms);
+    let read = move_read(ctx, req, pin, found.as_ref().map(|(id, _)| id.as_str()));
     (found, read)
 }
 
@@ -5942,10 +5907,10 @@ pub(crate) fn standing_move_read(
     let (destination, read) = match pool {
         Some(pool) => {
             let eligible: Vec<&Candidate> = eligible.iter().collect();
-            move_at(ctx, pool, &request, &eligible, pin, &[], now, fallback_ms)
+            move_at(ctx, pool, &request, &eligible, pin, &[], fallback_ms)
         }
         // A pin whose pool left the registry has no siblings to plan a move among.
-        None => (None, move_read(ctx, &request, pin, now, None)),
+        None => (None, move_read(ctx, &request, pin, None)),
     };
     let movable = destination.is_some() && !pin.account_bound();
     MoveRead {
@@ -6131,10 +6096,9 @@ fn shed_round(
     current: &PinRow,
     current_cold: bool,
     current_fast: bool,
-    now: i64,
-    fallback_ms: i64,
     trigger: &Trigger,
 ) -> Round {
+    let (now, fallback_ms) = (request.now, request.fallback_ms);
     let account_id = &current.account_id;
     let unit = burn_unit(ctx.state, ctx.snapshot, account_id, now, fallback_ms);
     let in_pool = in_pool(ctx.snapshot, pool);
@@ -6259,8 +6223,7 @@ fn shed_round(
             };
             let req = pin_request(request, &row, current_row);
             let eligible = eligible_of(&row);
-            let (destination, read) =
-                move_at(ctx, pool, &req, eligible, &row, &[], now, fallback_ms);
+            let (destination, read) = move_at(ctx, pool, &req, eligible, &row, &[], fallback_ms);
             RoundPin {
                 row,
                 burn,
@@ -6363,7 +6326,7 @@ fn shed_round(
             (walked.destination.clone(), walked.read)
         } else {
             let eligible = eligible_of(p);
-            move_at(ctx, pool, &req, eligible, p, planned, now, fallback_ms)
+            move_at(ctx, pool, &req, eligible, p, planned, fallback_ms)
         };
         let mut read = PinRead {
             moved: Some(moved),
@@ -6918,7 +6881,6 @@ fn blocked(
     own: Option<&PinKey>,
     verdict: Option<FitWord>,
 ) -> Option<&'static str> {
-    let now = request.now;
     if !under_cap(ctx.state, pool, account_id) {
         Some("at_cap")
     } else if verdict.unwrap_or_else(|| {
@@ -6929,7 +6891,6 @@ fn blocked(
             figures,
             account_id,
             &[],
-            now,
             Judge::Placement,
             own,
         )
@@ -9497,7 +9458,6 @@ mod banded_tests {
             Figures::Fresh(&[]),
             "b",
             &[booking(Some("desk")), booking(None)],
-            T,
             Judge::Placement,
             None,
         );

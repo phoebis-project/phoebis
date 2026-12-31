@@ -1724,7 +1724,6 @@ impl<'a> Walk<'a, '_> {
                     figures,
                     &c.account_id,
                     &[],
-                    request.now,
                     Judge::Placement,
                     pin_step.own_key.as_ref(),
                 );

@@ -3852,10 +3852,10 @@ fn session_runways(
         state,
     };
     let read = |request: &SelectRequest, candidate: &str| match line_zeroes(
-        state, snapshot, pool, request, candidate, &eligible, judge, now,
+        state, snapshot, pool, request, candidate, &eligible, judge,
     ) {
         Some(window) => (Some(0), Some(window.to_string())),
-        None => granted_runway(ctx, pool, request, figures, candidate, now, judge),
+        None => granted_runway(ctx, pool, request, figures, candidate, judge),
     };
     let binding = |window: &str| {
         let tier = snapshot.priced_tier(account_id).unwrap_or_default();
