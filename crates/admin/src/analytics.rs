@@ -773,34 +773,20 @@ pub(crate) async fn accounts(
     type Hour = (AccountRollupRow, IndexMap<String, Option<WindowSample>>);
     let snapshot = state.router.snapshot();
     let mut by_account: BTreeMap<String, (AccountRollupRow, BTreeMap<i64, Hour>)> = BTreeMap::new();
-    let empty = |account_id: &str| {
-        (
-            AccountRollupRow {
-                account_id: account_id.to_string(),
-                ..Default::default()
-            },
-            BTreeMap::new(),
-        )
-    };
     for row in rows {
-        let entry = by_account
-            .entry(row.account_id.clone())
-            .or_insert_with(|| empty(&row.account_id));
+        let entry = by_account.entry(row.account_id.clone()).or_default();
         entry.0.add(&row);
         let hour = row.hour;
         entry.1.insert(hour, (row, base_windows()));
     }
     for s in samples {
-        let (sum, hours) = by_account
-            .entry(s.account_id.clone())
-            .or_insert_with(|| empty(&s.account_id));
+        let (sum, hours) = by_account.entry(s.account_id.clone()).or_default();
         // An hour with samples and no attempt is listed with zero counts and its samples' peaks, so the cards draw the
         // polled level of an hour in which the router sent the account nothing.
         let (hour, windows) = hours.entry(s.hour).or_insert_with(|| {
             (
                 AccountRollupRow {
                     hour: s.hour,
-                    account_id: s.account_id.clone(),
                     ..Default::default()
                 },
                 base_windows(),
