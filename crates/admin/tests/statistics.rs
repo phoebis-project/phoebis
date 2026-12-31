@@ -4,7 +4,7 @@ use common::{get, json, login, patch, post, wait_json};
 use phoebis_ledger::{
     AttemptRecord, BodyRecord, EventRecord, IterationRecord, Record, RequestRecord,
 };
-use phoebis_store::AccountKind;
+use phoebis_store::{AccountKind, AccountState, StateCause};
 
 const HOUR: i64 = 3_600_000;
 
@@ -2896,6 +2896,10 @@ async fn a_keys_filter_past_a_thousand_selectors_lists_the_named_keys_requests()
 async fn the_dashboard_reads_the_day_and_the_pins_and_the_account_list_the_newest_sample() {
     let parts = common::admin_parts_full().await;
     let now = common::NOW;
+    parts
+        .store
+        .set_state("business", AccountState::Ready, StateCause::Paired)
+        .unwrap();
     for i in 0..30 {
         let id = format!("d{i}");
         parts

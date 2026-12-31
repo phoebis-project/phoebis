@@ -2427,8 +2427,9 @@ pub(crate) struct Account {
     pub subscription: Option<AccountSubscription>,
     /// The account's quota windows: the router's reported sample first and the ledger's samples of the last day for
     /// the rest, the ledger's alone for an `api_key` account. A ledger sample of a shared window the account's window
-    /// set lacks is left out. Empty for an account with no reading, and for an `oauth` account in the `disconnected` or
-    /// `reauth_required` state or flagged `plan_ended_at`, whose last reading the view no longer answers.
+    /// set lacks is left out. Empty for an account with no reading, and for an `oauth` account in the `disconnected`,
+    /// `reauth_required` or `unpaired` state or flagged `plan_ended_at`: the readings still held are its last ones, or
+    /// for an `unpaired` one those of an earlier account under its id.
     pub windows: Vec<AccountWindow>,
     /// The account's slow-down entry in force as the router reads it, null on an api_key account, an untiered account
     /// or one with no 5-hour reading, an account in no pool, a pool with the slow-down off, and an account no pinned
@@ -2931,15 +2932,12 @@ fn account_view(
                 ends_at,
             }
         });
-    // The token manager hands out no token for an `oauth` account in either state, and a flagged account's poll is
-    // paused and its routing reads it as past its end, so neither the poll nor a request reads the account until it
-    // pairs again, or for a flagged one until a pairing or a profile read finds a plan: what the router and the ledger
-    // still hold is its last reading, which both paths below would draw as live.
-    let windows_withheld = row.kind == AccountKind::Oauth
-        && (matches!(
-            row.state,
-            AccountState::Disconnected | AccountState::ReauthRequired
-        ) || term.plan_ended_at.is_some());
+    // The token manager hands out no token for a `disconnected` or `reauth_required` `oauth` account, an `unpaired` one
+    // has never paired, and a flagged account's poll is paused and its routing reads it as past its end. So neither the
+    // poll nor a request reads the account until it pairs, or for a flagged one until a pairing or a profile read finds
+    // a plan: what the router and the ledger still hold is its last reading, or for an `unpaired` one the ledger's
+    // samples of an earlier account under its id, which the two paths below would draw as live.
+    let windows_withheld = row.kind == AccountKind::Oauth && !asked(row, extras);
     // The router holds a reading the moment the poll or a head reports it, while the ledger's row waits on the writer,
     // so a refresh's reading shows as soon as the refresh answers. The ledger's rows fill each plan window the router
     // holds no reading of, and every window of an api_key account.

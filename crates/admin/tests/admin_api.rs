@@ -5736,6 +5736,22 @@ async fn a_disconnected_oauth_account_answers_no_window_whatever_the_router_and_
 }
 
 #[tokio::test]
+async fn an_unpaired_oauth_account_answers_no_window_of_an_earlier_holder() {
+    let (h, cookie, _) = business_with_both_windows_paths().await;
+    h.store
+        .set_state(
+            "business",
+            phoebis_store::AccountState::Unpaired,
+            phoebis_store::StateCause::Operator,
+        )
+        .unwrap();
+    for after in business_as_read_and_listed(&h, &cookie).await {
+        assert_eq!(after["state"], "unpaired", "{after}");
+        assert_eq!(after["windows"], serde_json::json!([]), "{after}");
+    }
+}
+
+#[tokio::test]
 async fn a_reauth_required_oauth_account_answers_no_window_whatever_the_router_and_the_ledger_hold()
 {
     let (h, cookie, before) = business_with_both_windows_paths().await;
@@ -8279,6 +8295,14 @@ async fn an_account_window_carries_its_projection_horizon_and_burn_and_null_wher
         201
     );
     for account in ["business", "outside"] {
+        parts
+            .store
+            .set_state(
+                account,
+                phoebis_store::AccountState::Ready,
+                phoebis_store::StateCause::Paired,
+            )
+            .unwrap();
         read_windows(
             &parts,
             account,

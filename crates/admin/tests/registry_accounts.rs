@@ -1198,10 +1198,14 @@ async fn the_account_view_carries_its_profile_windows_pool_totals_and_models() {
     use phoebis_ledger::{
         AttemptRecord, ExtraUsageSampleRecord, QuotaSampleRecord, Record, RequestRecord,
     };
-    use phoebis_store::SubscriptionRow;
+    use phoebis_store::{AccountState, StateCause, SubscriptionRow};
     let parts = common::admin_parts_full().await;
     let cookie = login(&parts.app, "admin-secret").await;
     let now = common::NOW;
+    parts
+        .store
+        .set_state("business", AccountState::Ready, StateCause::Paired)
+        .unwrap();
     parts.store.set_profile(
         "business",
         r#"{"account":{"uuid":"u","email":"business@example.invalid","display_name":"Biz","has_claude_max":true},"organization":{"uuid":"o","name":"Biz Org","organization_type":"claude_max","billing_type":"stripe_subscription","rate_limit_tier":"default_claude_max_5x","has_extra_usage_enabled":true,"subscription_created_at":"2026-03-14T10:00:00Z","claude_code_trial_ends_at":"2026-10-02T00:00:00+00:00"}}"#,
@@ -1544,9 +1548,14 @@ async fn the_account_lifetime_walks_the_older_rows_once_an_hour_and_a_row_landed
 async fn a_five_hour_ledger_sample_on_an_account_whose_set_lacks_the_window_draws_no_row() {
     use phoebis_ledger::QuotaSampleRecord;
     use phoebis_routing::{UtilizationSample, WindowReading, WindowSource, SEVEN_DAY};
+    use phoebis_store::{AccountState, StateCause};
     let parts = common::admin_parts_full().await;
     let cookie = login(&parts.app, "admin-secret").await;
     let now = common::NOW;
+    parts
+        .store
+        .set_state("business", AccountState::Ready, StateCause::Paired)
+        .unwrap();
     // The router's sample is the poll that carried the week alone, so the account's set is `seven_day`.
     parts
         .router
@@ -1623,8 +1632,14 @@ async fn a_five_hour_ledger_sample_on_an_account_whose_set_lacks_the_window_draw
 /// The reset of the five-hour sample the lead cases seed: an hour on, so four of the window's five hours have run.
 const FIVE_HOUR_RESET: i64 = common::NOW + 3_600_000;
 
-/// Seeds one five-hour sample of `business` at `utilization`, resetting at `FIVE_HOUR_RESET`.
+/// Seeds one five-hour sample of `business` at `utilization`, resetting at `FIVE_HOUR_RESET`, on the account in the
+/// state `ready`, since an `unpaired` one answers no window.
 fn seed_five_hour(parts: &common::Full, utilization: Option<f64>) {
+    use phoebis_store::{AccountState, StateCause};
+    parts
+        .store
+        .set_state("business", AccountState::Ready, StateCause::Paired)
+        .unwrap();
     parts
         .db
         .insert_samples(

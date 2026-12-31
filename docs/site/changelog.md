@@ -175,6 +175,9 @@ the first release, 0.1.0.
   `Print the answer as JSON on stdout`. The releases up to 0.5.6 promise the route's answer verbatim there and nothing
   on stderr but errors, which does not hold for `phoebis status`: it prints one object of its own over several reads and
   names a failed read in it under `errors`. The output of both commands stays as it is.
+- `GET /admin/accounts` lists no window for an `unpaired` OAuth account ([Account states](pairing.md#account-states))
+  until it pairs, where the releases up to 0.5.6 list the samples that an earlier account under its id left in the last
+  day.
 
 ## 0.5.6
 
