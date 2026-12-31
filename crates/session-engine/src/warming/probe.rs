@@ -139,15 +139,6 @@ pub(crate) struct ProbeRecord {
     pub(crate) outcome: ProbeOutcome,
 }
 
-/// How an upstream `Retry-After` bears on a rung's wait.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum RetryWait {
-    /// No header: the ladder's step.
-    Step,
-    /// The quota `429`'s header: it replaces the step only where it is longer.
-    AtLeast(i64),
-}
-
 /// The `Retry-After` seconds a quota 429 or a `ledger_behind` 503 carries, `None` for a missing header or one that does
 /// not parse.
 fn retry_after_secs(headers: &axum::http::HeaderMap) -> Option<u64> {
@@ -621,7 +612,7 @@ impl WarmingState {
                 agent_id,
                 Reason::NoProbeCacheEvidence,
                 now,
-                RetryWait::Step,
+                None,
             ));
             return changes;
         }
@@ -658,14 +649,7 @@ impl WarmingState {
             .due_at()
             .is_some_and(|due| due <= now)
         {
-            changes.append(self.retry(
-                sessions,
-                key,
-                agent_id,
-                Reason::SlowProbe,
-                now,
-                RetryWait::Step,
-            ));
+            changes.append(self.retry(sessions, key, agent_id, Reason::SlowProbe, now, None));
         }
         changes
     }
@@ -744,7 +728,7 @@ impl WarmingState {
                     agent_id,
                     Reason::RetryableProbeError,
                     now,
-                    RetryWait::Step,
+                    None,
                 )
             }
             (true, Some(ProbeObstacle::ReauthRequired)) => {
@@ -801,13 +785,12 @@ impl WarmingState {
             warming.retry_at = Some(now.saturating_add(wait_ms));
             return self.set_reason(sessions, key, agent_id, Reason::LedgerBehind);
         }
-        let (reason, wait) = match status {
-            _ if outcome == ProbeOutcome::RateLimited => (
-                Reason::ProbeQuotaExhausted,
-                retry_after_ms.map_or(RetryWait::Step, RetryWait::AtLeast),
-            ),
-            _ if exhausted => (Reason::ProbePoolExhausted, RetryWait::Step),
-            500..=599 => (Reason::RetryableProbeError, RetryWait::Step),
+        let (reason, at_least_ms) = match status {
+            _ if outcome == ProbeOutcome::RateLimited => {
+                (Reason::ProbeQuotaExhausted, retry_after_ms)
+            }
+            _ if exhausted => (Reason::ProbePoolExhausted, None),
+            500..=599 => (Reason::RetryableProbeError, None),
             // Under these codes the relay's 403 refuses the probe's own request shape, not the credential.
             _ if matches!(error_code, Some("client_contract") | Some("client_drift")) => {
                 return self.pause(sessions, key, agent_id, Reason::UnsupportedProbe);
@@ -818,15 +801,15 @@ impl WarmingState {
             400..=499 => {
                 return self.pause(sessions, key, agent_id, Reason::UnsupportedProbe);
             }
-            _ => (Reason::ProbeTransportError, RetryWait::Step),
+            _ => (Reason::ProbeTransportError, None),
         };
-        self.retry(sessions, key, agent_id, reason, now, wait)
+        self.retry(sessions, key, agent_id, reason, now, at_least_ms)
     }
 
-    /// The ladder: `retry_ms` doubled per consecutive error up to `retry_max_ms`, `wait` resolving the header against
-    /// the step, the wait capped at `retry_max_ms`. The entry's TTL bounds the ladder: a rung due at or past the
-    /// entry's expiry is not scheduled, and the failure that would plan it pauses under `ProbeRetryLimit`, since
-    /// `Engine::step` lapses the entry at that instant before it reads a due probe.
+    /// The ladder: `retry_ms` doubled per consecutive error up to `retry_max_ms`. `at_least_ms`, the wait of a quota
+    /// 429's header, replaces the step where it is longer, capped at `retry_max_ms` too. The entry's TTL bounds the
+    /// ladder: a rung due at or past the entry's expiry is not scheduled, and the failure that would plan it pauses
+    /// under `ProbeRetryLimit`, since `Engine::step` lapses the entry at that instant before it reads a due probe.
     pub(crate) fn retry(
         &mut self,
         sessions: &SessionsState,
@@ -834,17 +817,15 @@ impl WarmingState {
         agent_id: &str,
         reason: Reason,
         now: i64,
-        wait: RetryWait,
+        at_least_ms: Option<i64>,
     ) -> Changes {
         let warming = warming_mut(&mut self.agents, key, agent_id).expect(AGENT_HELD);
         warming.failures += 1;
         let exponent = (warming.failures - 1).min(4);
         let step = (warming.timing.retry_ms << exponent).min(warming.timing.retry_max_ms);
-        let delay = match wait {
-            RetryWait::Step => step,
-            RetryWait::AtLeast(ms) => ms.max(step),
-        }
-        .min(warming.timing.retry_max_ms);
+        let delay = step
+            .max(at_least_ms.unwrap_or(0))
+            .min(warming.timing.retry_max_ms);
         if warming
             .expires
             .is_some_and(|expires| now + delay >= expires)
