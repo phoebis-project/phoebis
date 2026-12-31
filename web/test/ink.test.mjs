@@ -16,7 +16,6 @@ const INK3_ALLOWED = new Set([
   '.input::placeholder',
   '.meter-spark__line',
   '.pct-label',
-  ".refresh-control[data-state='paused'] .refresh-control__part",
   '.refresh-control__part:disabled',
   '.search > svg',
   '.select > svg',

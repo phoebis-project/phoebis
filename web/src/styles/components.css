@@ -1030,7 +1030,10 @@ textarea.input {
   background: var(--accent-soft);
 }
 
-.refresh-control[data-state='paused'] .refresh-control__part,
+.refresh-control[data-state='paused'] .refresh-control__part {
+  color: var(--ink-2);
+}
+
 .refresh-control__part:disabled {
   color: var(--ink-3);
 }
@@ -2697,10 +2700,6 @@ textarea.input {
 
 /* Attempt trail */
 /* The trail's steps take their size from `.trail__step, .requests__attempts > .badge` in pages.css. */
-.badge__extra {
-  opacity: 0.8;
-}
-
 .trail-count {
   cursor: default;
   white-space: nowrap;
