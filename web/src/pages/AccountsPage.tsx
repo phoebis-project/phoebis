@@ -44,6 +44,8 @@ const STATUS_OPTIONS = { status: ACCOUNT_STATUSES.map((s) => ({ label: STATUS_LA
 /** A save the router refused, as the editor's callout draws it. `stale` marks a row that moved under the editor. */
 type EditorRefusal = { message: string; stale: boolean };
 const END_HINT = "The date the plan's billing settings show as its end. An annual plan is marked canceled in its final month only. The time is in this browser's zone.";
+/** Where an API-key account takes a new key: the console pairs subscription accounts alone. */
+const KEY_ROUTE = 'PATCH /admin/accounts/{id}';
 /**
  * With auto reload off, how often the page reads the list while a pairing's first reading is in flight, and for how
  * long.
@@ -587,7 +589,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
             onClick={() =>
               act(
                 'Disconnect account',
-                `Deletes ${account.label}'s credential. Pool memberships and request history stay, and re-pairing stores the credential again.`,
+                `Deletes ${account.label}'s credential. Pool memberships and request history stay, and ${isOauth ? 're-pairing stores the credential again' : `a new key through ${KEY_ROUTE} stores a credential again`}.`,
                 'Disconnect',
                 () => api.disconnectAccount(account.id),
                 'Disconnected',
@@ -607,7 +609,8 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
         <div className="callout callout--critical">
           <IconWarning size={16} />
           <div>
-            <b>Routing is off for this account.</b> The refresh token was rejected ({account.credential.lastError}). Re-pair to restore it.
+            <b>Routing is off for this account.</b>{' '}
+            {isOauth ? `The refresh token was rejected (${account.credential.lastError}). Re-pair to restore it.` : `The upstream rejected the key (${account.credential.lastError}). Store a new one through ${KEY_ROUTE} to restore it.`}
           </div>
         </div>
       )}
@@ -791,7 +794,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
                       { label: 'Last error', value: account.credential.lastError ?? <span className="muted">none</span>, mono: Boolean(account.credential.lastError) },
                     ]
                   : [
-                      { label: 'Secret', value: 'stored encrypted at rest', mono: false },
+                      { label: 'Secret', value: account.status === 'unpaired' ? `none, store one through ${KEY_ROUTE}` : 'stored encrypted at rest', mono: false },
                       { label: 'Last error', value: account.credential.lastError ?? <span className="muted">none</span>, mono: Boolean(account.credential.lastError) },
                     ]
               }

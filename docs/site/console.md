@@ -451,7 +451,9 @@ The detail opens on the account's label with "Edit label", its email and its bad
 the last refresh's outcome is uncertain, `cooldown ends {ago}`, "Overage active" and "Routing paused", with `Overage
 since {ago}` under them while a sample reports the overage's start. An account whose refresh token was rejected
 carries the callout "Routing is off for this account. The refresh token was rejected ({error}). Re-pair to restore
-it." The actions, with the dialog each opens:
+it.", and an API-key account whose key was rejected carries "Routing is off for this account. The upstream rejected the
+key ({error}). Store a new one through PATCH /admin/accounts/{id} to restore it." The actions, with the dialog each
+opens:
 
 | Button | Dialog | What it does |
 | --- | --- | --- |
@@ -461,7 +463,7 @@ it." The actions, with the dialog each opens:
 | "Resume", on a paused account | none | Resumes the account at once and reads "Resumed". |
 | "Catalog" | `Catalog of {label}` | Opens the account's model list, described below. |
 | "Clear funding flag", while funding is required | "Clear funding flag" | "Overage becomes eligible again on the next request. If the provider still refuses to fund it, the flag comes back with the new reason." |
-| "Disconnect" | "Disconnect account" | `Deletes {label}'s credential. Pool memberships and request history stay, and re-pairing stores the credential again.` |
+| "Disconnect" | "Disconnect account" | `Deletes {label}'s credential. Pool memberships and request history stay, and re-pairing stores the credential again.` On an API-key account the last clause reads `and a new key through PATCH /admin/accounts/{id} stores a credential again.` |
 | "Delete account" | "Delete account" | `Removes {label} from its pool and deletes it. Request history stays in the ledger.`, below the account's uses where it has any. |
 
 Delete account's dialog reads the pool and key lists as it opens and names, above its sentence, where the account is in
@@ -544,10 +546,11 @@ completed window yet".
 Clear button per row, or "Nothing cooling down", and Clear asks "Clear cooldown": "The account becomes eligible
 immediately. If the account is still rate limited, the next request re-enters cooldown." "Pool" links the pool with
 `priority {n}`, or reads "Not a member of a pool." "Credential" lists Access token, Refresh token, Last refresh and Last
-error for a subscription account, and Secret ("stored encrypted at rest") and Last error for an API-key account.
-"Requests" reads Last 24h, Last 7d and Lifetime, with a "Routing log" link that opens the log on the account's rows over
-the last hour. Lifetime counts its rows older than the week from a read made once an hour, so a request older than a
-week that lands late joins the figure within the hour.
+error for a subscription account, and Secret ("stored encrypted at rest", or "none, store one through PATCH
+/admin/accounts/{id}" on an account that is not paired) and Last error for an API-key account. "Requests" reads Last
+24h, Last 7d and Lifetime, with a "Routing log" link that opens the log on the account's rows over the last hour.
+Lifetime counts its rows older than the week from a read made once an hour, so a request older than a week that lands
+late joins the figure within the hour.
 
 "Catalog" opens `Catalog of {label}`: `As of {ago}` with "Refresh", and the models as Model, Name, Released, Input
 tokens, Output tokens and Effort levels, or "The upstream lists no models." A failed read draws its failure, and a
