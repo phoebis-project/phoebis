@@ -1441,55 +1441,56 @@ read and wrote nothing, stay out of its base. Where no request could read one, t
 in the legend and the hover of Hit ratio and cached share, and in Cache by model. Write cost vs read cost and Cache by
 model's Read cost and Write cost read in the top bar's unit. Under Native they read the subscription requests' figure in
 the chosen week under every grouping, the card's subtitle naming the billed requests' dollars and each Cache by model
-cell carrying them on a line under it, and the card draws the billed dollars while no subscription request is in range.
-Under the three dollar positions they read the position's dollars. A null diagnostics member on a request that named a
-message is recorded as "No divergence", and the per-group table lists Pending after Not requested. Pending: the
-upstream's comparison was still running when the answer went out. An answered request whose answer named no reason
-counts under Not requested where its body carried no diagnostics member and under No reason returned where it carried
-one. In the hours the router stored before it filed these two words such a request counts under no reason, so those
-hours' bars add up to less than their requests. A bar draws apart the requests under its reason that read 90 % or more
-of their prompt from the cache, and the per-group table shows the same split. A bar's share is of the sum of the card's
-reasons, the requests that the card counts, which the card's subtitle names. Every count in Misses by reason but the
-expired column links to the Requests view on those requests with the page's filters carried over, and a count the
-Requests view cannot list exactly stays plain with the reason on hover. The Dropped thinking blocks card counts the
-requests whose answer listed a thinking block the upstream dropped or let pass, one bar per kind with its count as a
-link to those requests in the Requests view, a request counted once under each kind its answer lists. A bar's share is
-of the requests whose answer reported its dropped blocks, which the subtitle names. Over a range that reaches back past
-the first whole hour of that count, the hour after the one in which the router first kept it, the card draws its counts
-and no share. Under the bars it reads two plain figures, the moved requests whose answer listed a block dropped for the
-account (the reasons `end_user_binding_mismatch` and `organization_binding_mismatch`) and the answers that listed
-nothing, and it counts no block. Cache follows every filter of the bar, and Placements by rung the Account, Key, Model,
-Pool, Client and User agent filters.
+cell carrying them on a line under it, and the card draws the billed dollars while no subscription request that an
+account served is in range. Under the three dollar positions they read the position's dollars. A null diagnostics member
+on a request that named a message is recorded as "No divergence", and the per-group table lists Pending after Not
+requested. Pending: the upstream's comparison was still running when the answer went out. An answered request whose
+answer named no reason counts under Not requested where its body carried no diagnostics member and under No reason
+returned where it carried one. In the hours the router stored before it filed these two words such a request counts
+under no reason, so those hours' bars add up to less than their requests. A bar draws apart the requests under its
+reason that read 90 % or more of their prompt from the cache, and the per-group table shows the same split. A bar's
+share is of the sum of the card's reasons, the requests that the card counts, which the card's subtitle names. Every
+count in Misses by reason but the expired column links to the Requests view on those requests with the page's filters
+carried over, and a count the Requests view cannot list exactly stays plain with the reason on hover. The Dropped
+thinking blocks card counts the requests whose answer listed a thinking block the upstream dropped or let pass, one bar
+per kind with its count as a link to those requests in the Requests view, a request counted once under each kind its
+answer lists. A bar's share is of the requests whose answer reported its dropped blocks, which the subtitle names. Over
+a range that reaches back past the first whole hour of that count, the hour after the one in which the router first kept
+it, the card draws its counts and no share. Under the bars it reads two plain figures, the moved requests whose answer
+listed a block dropped for the account (the reasons `end_user_binding_mismatch` and `organization_binding_mismatch`) and
+the answers that listed nothing, and it counts no block. Cache follows every filter of the bar, and Placements by rung
+the Account, Key, Model, Pool, Client and User agent filters.
 
 Cost reads in the top bar's unit. Under Native the tiles read Cost, the subscription requests' figure in the chosen week
-over the billed requests' dollars, a side with no requests and no dollars left out, and Cost per request and Cost per 1k
-output tokens the same two ways. Where one account is named in the Accounts filter, the Cost tile's hover carries the
-hint the Requests view's Cost column describes, and each row's Cost cell does under the account grouping, or under any
-grouping while one account is named, since every row is then that account's, while a figure that sums several accounts
-carries none. Cost by the chosen group stacks the figure per bucket with "Billed by {group}" beside it in dollars, the
-Cost split draws a ring per side, the subscription requests' by token kind with its figure in the chosen week in the
-center (each token kind's figure in full on hover) and the billed requests' in dollars with the fee of their web
-searches as a part of its own, and the table reads Requests, Cost, Per request and Per 1k output, each with the billed
-dollars on a line under the figure. A subscription side the route could not price, as when a request ran on a model
-without a weight in the cost model, reads a dash, its bucket on the Cost by chart a gap, and the Cost split draws no
-ring for it. The Cost tile's dash carries the Dashboard's hover, and the Cost by chart names the groups it draws that
-read unpriced on a line under its subtitle, `{group} unpriced in {m} buckets, drawn as gaps` for one group (`research
-unpriced in 1 bucket, drawn as a gap`), the groups' labels joined by middle dots for up to three, and `{n} groups
-unpriced in {m} buckets, drawn as gaps` past three. Under the Max and Ultra weeks the figures wait on the settings, so
-the section draws its placeholders until they answer. Where that read fails, the tiles draw the read's error and the
-cards their error state. Under All in dollars, Billed dollars and Dollar equivalent Cost draws the tiles Estimated cost,
-Billed dollars or Dollar equivalent, Cost per request and Cost per 1k output tokens, then Cost by the chosen group as a
-chart and a table (Requests, Cost, Input, Cache read, Cache write 5m, Cache write 1h, Thinking, Output, Web search, Per
-request, Per 1k output) and the Cost split as one ring in dollars (Input, Cache read, Cache write 5m, Cache write 1h,
-Thinking, Output, Web search). The Output column and the Output slice leave the thinking share out, which the Thinking
-column and slice show. The Web search column holds the fee of a group's web searches and the Web search slice the fee
-over the range, a part of the cost that is no token kind. The figures per request of the subscription side, those of
-Dollar equivalent among them, leave out a request that no account served, which spent nothing. Every position draws Fast
-mode spend. A billed keepalive probe's dollars count in the cost and the billed dollars, while its request and its
-tokens follow the Include probes toggle, and under All in dollars and Billed dollars with the toggle off the tab's head
-says so, in a session view as well: "A billed probe's dollars count whatever the Include probes toggle says". The prices
-behind the dollars are on [Pricing](statistics.md#pricing), and the cost model behind the subscription figures on [Plan
-meter](statistics.md#plan-meter). Cost follows every filter of the bar.
+over the billed requests' dollars, a side with no requests and no dollars left out, as is a subscription side whose
+requests no account served, and Cost per request and Cost per 1k output tokens the same two ways. Where one account is
+named in the Accounts filter, the Cost tile's hover carries the hint the Requests view's Cost column describes, and each
+row's Cost cell does under the account grouping, or under any grouping while one account is named, since every row is
+then that account's, while a figure that sums several accounts carries none. Cost by the chosen group stacks the figure
+per bucket with "Billed by {group}" beside it in dollars, the Cost split draws a ring per side, the subscription
+requests' by token kind with its figure in the chosen week in the center (each token kind's figure in full on hover) and
+the billed requests' in dollars with the fee of their web searches as a part of its own, and the table reads Requests,
+Cost, Per request and Per 1k output, each with the billed dollars on a line under the figure. A subscription side the
+route could not price, as when a request ran on a model without a weight in the cost model, reads a dash, its bucket on
+the Cost by chart a gap, and the Cost split draws no ring for it. The Cost tile's dash carries the Dashboard's hover,
+and the Cost by chart names the groups it draws that read unpriced on a line under its subtitle, `{group} unpriced in
+{m} buckets, drawn as gaps` for one group (`research unpriced in 1 bucket, drawn as a gap`), the groups' labels joined
+by middle dots for up to three, and `{n} groups unpriced in {m} buckets, drawn as gaps` past three. Under the Max and
+Ultra weeks the figures wait on the settings, so the section draws its placeholders until they answer. Where that read
+fails, the tiles draw the read's error and the cards their error state. Under All in dollars, Billed dollars and Dollar
+equivalent Cost draws the tiles Estimated cost, Billed dollars or Dollar equivalent, Cost per request and Cost per 1k
+output tokens, then Cost by the chosen group as a chart and a table (Requests, Cost, Input, Cache read, Cache write 5m,
+Cache write 1h, Thinking, Output, Web search, Per request, Per 1k output) and the Cost split as one ring in dollars
+(Input, Cache read, Cache write 5m, Cache write 1h, Thinking, Output, Web search). The Output column and the Output
+slice leave the thinking share out, which the Thinking column and slice show. The Web search column holds the fee of a
+group's web searches and the Web search slice the fee over the range, a part of the cost that is no token kind. The
+figures per request of the subscription side, those of Dollar equivalent among them, leave out a request that no account
+served, which spent nothing. Every position draws Fast mode spend. A billed keepalive probe's dollars count in the cost
+and the billed dollars, while its request and its tokens follow the Include probes toggle, and under All in dollars and
+Billed dollars with the toggle off the tab's head says so, in a session view as well: "A billed probe's dollars count
+whatever the Include probes toggle says". The prices behind the dollars are on [Pricing](statistics.md#pricing), and the
+cost model behind the subscription figures on [Plan meter](statistics.md#plan-meter). Cost follows every filter of the
+bar.
 
 ![The Analytics view: the Cache warming tab](assets/analytics-cache-warming-light.png#only-light)
 ![The Analytics view: the Cache warming tab](assets/analytics-cache-warming-dark.png#only-dark)

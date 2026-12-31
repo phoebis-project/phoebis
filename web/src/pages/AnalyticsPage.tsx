@@ -771,7 +771,7 @@ export function AnalyticsPage() {
   const fundedByPoolAnswer = fundedByPool.current;
   const fundedPools = useMemo(() => new Map((fundedByPoolAnswer ?? []).map((g) => [g.key, g])), [fundedByPoolAnswer]);
   // Native draws the cache card's bars in the plan rows' figure with the billed dollars in its subtitle, and a range
-  // with no plan row draws the billed rows' dollars, its one side.
+  // with no plan row that an account served draws the billed rows' dollars, its one side.
   const cacheSides = sidesOf(costTotals);
   const cacheEquivalent = unit === 'native' && cacheSides.equivalent !== undefined;
   const cacheScale = cacheEquivalent ? scale : null;
