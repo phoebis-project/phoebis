@@ -353,7 +353,7 @@ pub async fn run_until(
         let ledger = ledger.clone();
         Arc::new(move |counts: bool| Accounting {
             behind: if counts {
-                ledger.admission().behind
+                ledger.admission()
             } else {
                 ledger.behind()
             },

@@ -111,7 +111,7 @@ pub use session_totals::{
     SpendFigures, SpendMoney,
 };
 pub use task::{
-    spawn, Admission, Ledger, LedgerConfig, LedgerGone, LedgerStats, Replayed, UnpricedModel,
+    spawn, Ledger, LedgerConfig, LedgerGone, LedgerStats, Replayed, UnpricedModel,
     BATCH_RETRY_DELAYS, BATCH_RETRY_HOLD, CHANNEL_DEPTH, LEDGER_BEHIND_DEPTH,
 };
 pub use usage::{key_usage_windows, usage_router, KeyUsageWindow, ModelUsage, UsageTokens};

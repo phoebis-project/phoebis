@@ -138,12 +138,6 @@ pub struct LedgerStats {
     pub mirror_lagged: AtomicU64,
 }
 
-/// What the relay's ledger check reads: counted here, since every `behind` answer is one `ledger_behind` refusal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Admission {
-    pub behind: bool,
-}
-
 #[derive(Debug, thiserror::Error)]
 #[error("the ledger task has stopped")]
 pub struct LedgerGone;
@@ -331,9 +325,9 @@ impl Ledger {
         self.queued() >= LEDGER_BEHIND_DEPTH
     }
 
-    /// `behind` for the relay's ledger check, which reads it once per request: every `behind` answer is one
-    /// `ledger_behind` refusal and counts in `behind_refusals`. A refusal of another kind reads `behind` instead.
-    pub fn admission(&self) -> Admission {
+    /// `behind` for the relay's ledger check, which reads it once per request: every `true` is one `ledger_behind`
+    /// refusal and counts in `behind_refusals`. A refusal of another kind reads `behind` instead.
+    pub fn admission(&self) -> bool {
         let behind = self.behind();
         if behind {
             self.handles
@@ -341,7 +335,7 @@ impl Ledger {
                 .behind_refusals
                 .fetch_add(1, Ordering::Relaxed);
         }
-        Admission { behind }
+        behind
     }
 
     /// Registers a task the ledger owns beyond the writer, so `shutdown` aborts it before the channel closes:
