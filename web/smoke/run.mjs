@@ -29641,8 +29641,8 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
   }
   {
     // Last used: the row's last turn with its instant on hover. The laptop session `c64358b5` (`sessionSpec[7]`) had
-    // its pin used 21 seconds back, while its newest inference request in the request seed lies about five hours back,
-    // so the cell reads that request's age.
+    // its pin used 21 seconds back, while its newest inference request in the request seed lies 3 minutes 30 seconds
+    // back, so the cell reads that request's age.
     const turned = live('c64358b5-b04f-4047-baf2-5e86716ea490');
     const td = cellOf(turned, 'Last used');
     const read = { text: td?.firstChild?.textContent?.trim() ?? null, title: td?.getAttribute('title') ?? null };
