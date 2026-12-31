@@ -943,7 +943,7 @@ pub(crate) fn verdict_with_probe_end(
 /// background command or a subagent is probed for `parked_ms` from its start, or up to its deadline where that comes
 /// first. A park on a scheduled wakeup is probed up to the wake while the wake is at most `horizon_ms` away. A busy
 /// subagent is probed until `last_request`, which `last_request_at` reads, is `parked_ms` old.
-pub(crate) fn probes_until(
+fn probes_until(
     agent: &Agent,
     last_request: i64,
     attended: bool,

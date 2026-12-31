@@ -320,7 +320,7 @@ mod tests {
     use crate::sessions::state::{AgentState, HeldPark, Park, ParkKind};
     use crate::warming::config::KeepaliveTiming;
     use crate::warming::observation::Observation;
-    use crate::warming::probe::{idle_ends_at, probes_until};
+    use crate::warming::probe::verdict_with_probe_end;
     use crate::warming::recipe::make_recipe;
     use crate::warming::savings::{AttemptFunding, RowClient};
 
@@ -901,9 +901,9 @@ revisions:
     }
 
     /// The gate's answer at `now` for `agent` of a session that `attended` says is attended or not, holding a standard
-    /// recipe on `o`, handed the instant that `probes_until` reads for it under an idle window of 30 minutes, a parked
-    /// limit of 2 hours and a horizon of 1 hour, in a pool under `never` whose `o` reads its 7-day window spent until
-    /// `reset`.
+    /// recipe on `o`, handed the instant that `verdict_with_probe_end` answers for it under an idle window of 30
+    /// minutes, a parked limit of 2 hours and a horizon of 1 hour, in a pool under `never` whose `o` reads its 7-day
+    /// window spent until `reset`.
     fn gate_parked_in(agent: &Agent, attended: bool, reset: i64, now: i64) -> Result<Holder, Gate> {
         let ceilings = Ceilings {
             idle_ms: 30 * MINUTE,
@@ -912,7 +912,8 @@ revisions:
             break_even_ms: 2 * HOUR,
             idle_share: 0.0,
         };
-        let idle_end = idle_ends_at(agent, attended, None, &ceilings, now);
+        let (_, probe_end) =
+            verdict_with_probe_end(agent, agent.last_activity, attended, None, &ceilings, now);
         let view = spent_on(
             pool_view_under(false, OveragePolicy::Never),
             "o",
@@ -923,14 +924,7 @@ revisions:
             &view,
             agent,
             &mut holding(Some(holder("o", 1))),
-            probes_until(
-                agent,
-                agent.last_activity,
-                attended,
-                idle_end,
-                &ceilings,
-                now,
-            ),
+            probe_end,
             now,
         )
     }
