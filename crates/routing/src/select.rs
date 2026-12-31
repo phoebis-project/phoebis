@@ -6801,20 +6801,20 @@ fn keep_only<'a>(
     Fact::int(label, dropped)
 }
 
-/// Whether `account_id` may take a fresh placement: it is among the candidates placement chooses among
-/// (`allowed`, the selection set before step 6's own partitions) and `draws_allowance` passes it for `request`
-/// judged in `window`.
-fn admits(
+/// The candidate of `account_id` where the account may take a fresh placement: it is among the candidates placement
+/// chooses among (`allowed`, the selection set before step 6's own partitions) and `draws_allowance` passes it for
+/// `request` judged in `window`. `None` for any other account.
+fn admits<'a>(
     state: &RoutingState,
     snapshot: &RegistrySnapshot,
     pool: &PoolRow,
-    allowed: &[&Candidate],
+    allowed: &[&'a Candidate],
     window: &str,
     account_id: &str,
     request: &SelectRequest,
-) -> bool {
-    candidate_in(allowed, account_id).is_some()
-        && draws_allowance(
+) -> Option<&'a Candidate> {
+    candidate_in(allowed, account_id).filter(|_| {
+        draws_allowance(
             state,
             snapshot,
             pool,
@@ -6823,6 +6823,7 @@ fn admits(
             Draw::of(request),
             request.now,
         )
+    })
 }
 
 /// The candidate of `set` for `account_id`, `None` for an account the set does not hold.
@@ -7098,10 +7099,11 @@ fn placement_of<'a>(
             entry_refusal(ctx.snapshot, request, e, &admitted)
         });
     record_lookups(rec, &content, now, true);
-    let matched = content.matched.map(|i| &content.visited[i]);
-    if let Some((visited, candidate)) =
-        matched.and_then(|v| candidate_in(allowed, &v.entry.account_id).map(|c| (v, c)))
-    {
+    let matched = content.matched.and_then(|i| {
+        let visited = &content.visited[i];
+        Some((visited, candidate_in(allowed, &visited.entry.account_id)?))
+    });
+    if let Some((visited, candidate)) = matched {
         rec.step("rung:content", "match", rung_facts(visited));
         rec.step("rung:with_main", "not_run", Vec::new());
         rec.step("rung:static", "not_run", Vec::new());
@@ -7114,15 +7116,7 @@ fn placement_of<'a>(
             },
         ));
     }
-    none(
-        rec,
-        "rung:content",
-        if matched.is_some() {
-            "not_admitted"
-        } else {
-            "no_entry"
-        },
-    );
+    none(rec, "rung:content", "no_entry");
 
     let is_subagent = request.agent_id != MAIN_AGENT;
     if !is_subagent {
@@ -7146,36 +7140,31 @@ fn placement_of<'a>(
         if let Some(member) = rec.candidate_mut(&pin.account_id) {
             member.prefix.with_main = true;
         }
-        let refusal = if now - pin.last_used_at > affinity_ttl_ms(pool) {
-            Some("pin_idle")
-        } else if !admits(
-            ctx.state,
-            ctx.snapshot,
-            pool,
-            allowed,
-            window,
-            &pin.account_id,
-            request,
-        ) {
-            Some("not_admitted")
+        let placed = if now - pin.last_used_at > affinity_ttl_ms(pool) {
+            Err("pin_idle")
         } else {
-            None
+            admits(
+                ctx.state,
+                ctx.snapshot,
+                pool,
+                allowed,
+                window,
+                &pin.account_id,
+                request,
+            )
+            .ok_or("not_admitted")
         };
-        let placed = match refusal {
-            None => candidate_in(allowed, &pin.account_id),
-            Some(_) => None,
-        };
-        let Some(candidate) = placed else {
-            rec.step(
-                "rung:with_main",
-                "none",
-                vec![
-                    Fact::text("reason", refusal.unwrap_or("not_admitted")),
-                    account_fact(&pin.account_id),
-                ],
-            );
-            rec.step("rung:static", "not_run", Vec::new());
-            return None;
+        let candidate = match placed {
+            Ok(candidate) => candidate,
+            Err(reason) => {
+                rec.step(
+                    "rung:with_main",
+                    "none",
+                    vec![Fact::text("reason", reason), account_fact(&pin.account_id)],
+                );
+                rec.step("rung:static", "not_run", Vec::new());
+                return None;
+            }
         };
         rec.step(
             "rung:with_main",
@@ -7220,28 +7209,28 @@ fn placement_of<'a>(
             entry_refusal(ctx.snapshot, request, e, &admitted)
                 .or_else(|| (!size_gate(e)).then_some("size_gate"))
                 .or_else(|| {
-                    let judge = || {
-                        blocked(
-                            ctx,
-                            pool,
-                            request,
-                            figures,
-                            &e.account_id,
-                            own,
-                            read_of(verdicts, &e.account_id),
-                        )
-                    };
-                    index_of(&e.account_id)
-                        .map_or_else(judge, |i| *blocked_at[i].get_or_init(judge))
+                    index_of(&e.account_id).and_then(|i| {
+                        *blocked_at[i].get_or_init(|| {
+                            blocked(
+                                ctx,
+                                pool,
+                                request,
+                                figures,
+                                &e.account_id,
+                                own,
+                                read_of(verdicts, &e.account_id),
+                            )
+                        })
+                    })
                 })
         });
     record_lookups(rec, &walk, now, false);
-    let Some(visited) = walk.matched.map(|i| &walk.visited[i]) else {
+    let matched = walk.matched.and_then(|i| {
+        let visited = &walk.visited[i];
+        Some((visited, candidate_in(allowed, &visited.entry.account_id)?))
+    });
+    let Some((visited, candidate)) = matched else {
         none(rec, "rung:static", "no_entry");
-        return None;
-    };
-    let Some(candidate) = candidate_in(allowed, &visited.entry.account_id) else {
-        none(rec, "rung:static", "not_admitted");
         return None;
     };
     rec.step("rung:static", "match", rung_facts(visited));
@@ -7314,27 +7303,22 @@ fn any_agent_pin<'a>(
     rec: &mut Recorder,
 ) -> Option<&'a Candidate> {
     let session_id = request.session_id.as_str();
-    let account_id = state
+    let found = state
         .session_pins(&request.key_id, session_id, &request.canonical_model)
-        .find(|p| {
-            request.now - p.last_used_at <= idle_ms
-                && admits(
-                    state,
-                    snapshot,
-                    pool,
-                    allowed,
-                    window,
-                    &p.account_id,
-                    request,
-                )
-        })?
-        .account_id
-        .clone();
-    let found = candidate_in(allowed, &account_id);
-    if found.is_some() {
-        rec.hold_place = Some("session_pin");
-    }
-    found
+        .filter(|p| request.now - p.last_used_at <= idle_ms)
+        .find_map(|p| {
+            admits(
+                state,
+                snapshot,
+                pool,
+                allowed,
+                window,
+                &p.account_id,
+                request,
+            )
+        })?;
+    rec.hold_place = Some("session_pin");
+    Some(found)
 }
 
 /// The cohort-aware hold's second override: a subagent still held after the first waits where its own cohort
@@ -7361,14 +7345,13 @@ fn subagent_cohort<'a>(
                 e.prefix_tokens > 0
                     && entry_refusal(ctx.snapshot, request, e, &|id| {
                         admits(ctx.state, ctx.snapshot, pool, allowed, window, id, request)
+                            .is_some()
                     })
                     .is_none()
             })?;
-    let found = candidate_in(allowed, &entry.account_id);
-    if found.is_some() {
-        rec.hold_place = Some("cohort");
-    }
-    found
+    let found = candidate_in(allowed, &entry.account_id)?;
+    rec.hold_place = Some("cohort");
+    Some(found)
 }
 
 const WEEK_HOURS: f64 = (WEEK_MS / HOUR_MS) as f64;
