@@ -24235,24 +24235,29 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
   const lastDay = () => ({ from: new Date(Date.now() - 24 * 3_600_000).toISOString(), to: new Date().toISOString() });
   // A read with no week position of its own reads the anchor tier's entry, the route's unit.
   const anchorOf = (map) => map[anchorTier(SERVED_COSTS)] ?? null;
+  const drewPlan = (p) => p.unpriced || (anchorOf(p.equivalentByTier) ?? 0) > 0;
+  // The groups that burn the most tokens, which draw a line each. The rest folds into one line.
+  const keptOf = (points) => {
+    const burnt = new Map();
+    for (const p of points) burnt.set(p.group, (burnt.get(p.group) ?? 0) + p.cachedTokens + p.uncachedTokens);
+    return [...burnt.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, MAX_BURN_LINES).map(([group]) => group);
+  };
   {
     // Under native and the Ultra week the one plan card draws each subscription account a plan paid for, named by its
-    // account, its legend figure in the week's short form with its full form on its own hover and its highest hour on
-    // the entry's, a dash for an account whose range priced nothing, and no API-key account. The story's secondary
-    // serves Sonnet 4.5, which the cost model has no weight for, so its buckets are gaps and the model unlisted entry
-    // lists, with no estimated entry beside it.
+    // account, or in the line of the rest where it is past the seventh. A line's legend figure reads in the week's
+    // short form with its full form on its own hover and its highest hour on the entry's, a dash for an account whose
+    // range priced nothing, and no API-key account draws. The story's secondary serves Sonnet 4.5, which the cost model
+    // has no weight for, so its buckets are gaps and the model unlisted entry lists, with no estimated entry beside it.
     const answer = await api.getAnalyticsBurn(lastDay(), 'account');
-    // The chart keeps the accounts that burn the most tokens, and the rest folds into a line the plan card leaves out.
-    const burnt = new Map();
-    for (const p of answer.points) burnt.set(p.group, (burnt.get(p.group) ?? 0) + p.cachedTokens + p.uncachedTokens);
-    const kept = [...burnt.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, MAX_BURN_LINES).map(([group]) => group);
-    const planned = [...new Set(answer.points.filter((p) => kept.includes(p.group) && p.unit === 'window_share' && (p.unpriced || (anchorOf(p.equivalentByTier) ?? 0) > 0)).map((p) => p.group))].sort();
+    const kept = keptOf(answer.points);
+    const paid = [...new Set(answer.points.filter((p) => p.unit === 'window_share' && drewPlan(p)).map((p) => p.group))];
+    const planned = [...paid.filter((group) => kept.includes(group)), ...(paid.some((group) => !kept.includes(group)) ? ['Other (plan)'] : [])].sort();
     const items = legendItems(PLAN);
     const entries = items.filter((li) => planned.includes(labelOf(li))).map((li) => ({ account: labelOf(li), entry: li.getAttribute('title'), title: li.querySelector('.legend__value [title]')?.getAttribute('title') ?? null, value: valueOf(li) }));
     const wrong = entries.filter((e) => (e.value === '-' ? e.title !== null : !/^\d[\d.e-]*% Ultra week$/.test(e.value) || !/^(\d[\d.e-]*% of an Ultra week|0%)$/.test(e.title ?? '')) || (e.entry !== null && !/^Highest hour (\d[\d.e-]*% of an Ultra week|0%)$/.test(e.entry)));
     const unlisted = items.filter((li) => labelOf(li) === 'model unlisted');
     results.push({
-      name: "/analytics under native the plan card draws each subscription account a plan paid for, its legend figure in the Ultra week with the full form on its hover and its highest hour on the entry's, and lists the model unlisted entry for the Sonnet 4.5 buckets",
+      name: "/analytics under native the plan card draws each subscription account a plan paid for, the ones past the seventh in one line, its legend figure in the Ultra week with the full form on its hover and its highest hour on the entry's, and lists the model unlisted entry for the Sonnet 4.5 buckets",
       ok:
         planned.length > 0 &&
         JSON.stringify([...lineLabels(PLAN)].sort()) === JSON.stringify(planned) &&
@@ -24275,18 +24280,23 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
   }
   {
     // Under the session grouping the legend cuts a session id, so a plan line's entry leads its hover with the whole id
-    // and then its highest hour. The page's own burn read names the whole ids.
+    // and then its highest hour. The rest has no id, so its hover holds its highest hour alone. The page's own burn
+    // read names the whole ids.
     const asked = recordedCalls('getAnalyticsBurn');
     const page = await mount('/analytics?by=session#burn');
     asked.restore();
-    const sessions = new Set((asked.calls.at(-1)?.answer?.points ?? []).map((p) => p.group));
+    const points = asked.calls.at(-1)?.answer?.points ?? [];
+    const sessions = new Set(points.map((p) => p.group));
+    const kept = keptOf(points);
+    const folded = points.some((p) => !kept.includes(p.group) && drewPlan(p));
     const planCard = [...page.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === PLAN);
     const entries = [...(planCard?.querySelectorAll('.legend li') ?? [])].filter((li) => !MUTED.includes(labelOf(li)) && valueOf(li) !== 'tier unknown').map((li) => ({ label: labelOf(li), title: li.getAttribute('title') ?? '' }));
     page.unmount();
-    const wrong = entries.filter((e) => !sessions.has(e.title.split('. Highest hour ')[0]));
+    const rest = entries.filter((e) => e.label === 'Other');
+    const wrong = entries.filter((e) => (e.label === 'Other' ? !/^Highest hour \d[\d.e-]*% of an Ultra week$/.test(e.title) : !sessions.has(e.title.split('. Highest hour ')[0])));
     results.push({
-      name: "/analytics under the session grouping a plan line's entry leads its hover with the whole session id, then its highest hour",
-      ok: entries.some((e) => e.title.includes('. Highest hour ')) && wrong.length === 0,
+      name: "/analytics under the session grouping a plan line's entry leads its hover with the whole session id, then its highest hour, and the rest's holds its highest hour alone",
+      ok: entries.some((e) => e.title.includes('. Highest hour ')) && rest.length === (folded ? 1 : 0) && wrong.length === 0,
       missing: [`${sessions.size} sessions in the answer`, ...entries.map((e) => `${e.label} (${e.title})`)],
     });
   }

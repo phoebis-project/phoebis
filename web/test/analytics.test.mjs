@@ -197,8 +197,15 @@ test('the burn fold keeps the groups that burn the most tokens and sums the rest
   assert.deepEqual(lines.map((l) => l.key), ['s8', 's7', 's6', 's5', 's4', 's3', 's2', 'other']);
   assert.equal(lines.at(-1).label, 'Other');
   assert.deepEqual([rows[0].cached.at(-1), rows[0].usd.at(-1)], [60 + 120, 1.2], 'the two smallest sessions, summed');
-  assert.equal(rows[0].equivalent.at(-1), null, 'a folded rest draws no plan figure');
+  assert.equal(rows[0].equivalent.at(-1), null, 'a rest of sessions with no plan figure has none');
   assert.deepEqual(d.foldBurn([point(0, '-', { cachedTokens: 60 })], 'key', 60, NONE).lines.map((l) => l.label), ['unattributed']);
+});
+
+test("the plan cards' rest carries the sum of the figures it folds", () => {
+  const kept = [900, 800, 700, 600, 500, 400, 300].map((uncachedTokens) => point(0, `s${uncachedTokens}`, { figure: 0.01, uncachedTokens }));
+  const folded = [point(0, 's200', { figure: 0.002, uncachedTokens: 200 }), point(0, 's100', { figure: 0.001, uncachedTokens: 100 })];
+  const { lines, rows } = d.foldBurn([...kept, ...folded], 'session', 3_600, NONE);
+  assert.deepEqual([lines[7].label, rows[0].equivalent[7], lines[7].perHour], ['Other', 0.003, 0.003]);
 });
 
 test('a burn line under the classifier grouping names the reserved id none, as the breakdown labels it, and unattributed under any other', () => {
@@ -224,7 +231,7 @@ test('under the account grouping the rest folds into one other per unit, so no d
   assert.equal(new Set(lines.map((l) => l.key)).size, lines.length, 'each line keeps a key of its own');
   assert.deepEqual([rows[0].cached[7], rows[0].cached[8], rows[0].cached[9]], [120, 90, 60], 'each rest carries its own unit\'s accounts');
   assert.deepEqual([rows[0].usd[7], rows[0].usd[8], rows[0].usd[9]], [0, 0, 0.6], 'the dollar side keeps the API-key account\'s dollars');
-  assert.equal(rows[0].equivalent[7], null, 'a folded rest draws no figure');
+  assert.ok(Math.abs(rows[0].equivalent[7] - 0.12) < 1e-12, 'the plan rest reads a figure of 0.2% over one minute as 12% an hour');
   const oneUnit = d.foldBurn([...kept, point(0, 'small-key', { cachedTokens: 60, unit: 'usd', usd: 0.6 }), point(0, 'tiny-key', { cachedTokens: 30, unit: 'usd', usd: 0.3 })], 'account', 60, sized);
   assert.deepEqual(oneUnit.lines.slice(7).map((l) => l.label), ['Other (dollars)'], 'a rest of one unit folds into that unit alone');
 });

@@ -262,6 +262,9 @@ the first release, 0.1.0.
   /admin/analytics/series` answer the count of those requests in each group as `unserved_requests`, a part of
   `plan_requests`, which keeps its value. In the releases up to 0.5.6 the figures divide by those requests too and so
   read too low, and such a range or group draws a subscription side at zero.
+- On the Burn tab of [Analytics](console.md#analytics) the cards "5-hour per hour", "Fable week per hour" and "Plan per
+  hour" draw the groups past the seventh by tokens as one line, Other, with the sum of their figures. In the releases
+  up to 0.5.6 the first two cards leave those groups out, and so does "Plan per hour" under Native.
 
 ## 0.5.6
 

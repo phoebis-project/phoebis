@@ -128,11 +128,10 @@ export interface BurnLine {
    */
   unit: BurnLineUnit;
   /** Whether a bucket of the line holds the model's gap the card handed in: on the 5-hour and the Fable card traffic no
-   *  tier priced, on the week card traffic the route flagged as priced on no weight, whatever the tiers hold. False on
-   *  a folded rest. */
+   *  tier priced, on the week card traffic the route flagged as priced on no weight, whatever the tiers hold. */
   unpriced: boolean;
   /** Whether a bucket of the line holds the tier's gap the card handed in: traffic a cost revision priced with no
-   *  capacity for the chosen tier on the card's window. False on a folded rest. */
+   *  capacity for the chosen tier on the card's window. */
   unsized: boolean;
   usdPerMinute: number;
 }
@@ -145,8 +144,8 @@ export interface BurnRow {
   at: number;
   cached: number[];
   /**
-   * The figure per hour the card handed in under the chosen tier. Null where the slot holds a gap, on a line that never
-   * priced traffic and on a folded rest. An idle slot reads zero on a line that priced.
+   * The figure per hour the card handed in under the chosen tier. Null where the slot holds a gap and on a line that
+   * never priced traffic. An idle slot reads zero on a line that priced.
    */
   equivalent: (number | null)[];
   /** The bucket covers less than its width, so its rate rests on that part alone. */
@@ -169,7 +168,7 @@ export interface BurnRow {
    */
   tokens: number[];
   uncached: number[];
-  /** Whether the slot holds a bucket with the tier's gap, so its tooltip names that cause. False on a folded rest. */
+  /** Whether the slot holds a bucket with the tier's gap, so its tooltip names that cause. */
   unsized: boolean[];
   usd: number[];
 }
@@ -676,10 +675,9 @@ const coveredEnd = (rangeEndMs: number, readAt: number, wholeHours: boolean): nu
 /**
  * The burn route's points, each with the figure a plan card hands in, as chart lines and rows. The request-class
  * grouping folds into its two legend entries, and every other grouping keeps the groups with the most tokens and sums
- * the rest as other, which draws no line of the card's share, so its figure stays empty while its dollars and plan
- * dollars sum. Under the account grouping the rest folds once per unit, since a subscription account's plan share and
- * an API-key account's dollars chart on different axes. Where each group holds one account's rows (that grouping, or
- * `account`, the one account the Accounts filter names) a line's unit is its account's. `sized` names the accounts
+ * the rest as other. Under the account grouping the rest folds once per unit, since a subscription account's plan share
+ * and an API-key account's dollars chart on different axes. Where each group holds one account's rows (that grouping,
+ * or `account`, the one account the Accounts filter names) a line's unit is its account's. `sized` names the accounts
  * whose plan the router prices on a tier the cost model sizes (`pricedTier`, so a free plan and a usage-based seat are
  * out). Each slot carries the card's figure per hour under the chosen tier, which adds across accounts, the cause of a
  * gap it holds, and the plan side's list dollars per hour.
@@ -724,14 +722,12 @@ export function foldBurn(
     const at = Date.parse(p.at);
     const sums = byAt.get(at) ?? Array.from({ length: slots }, (): Sum => ({ cached: 0, equivalent: { sum: null, unpriced: false, unsized: false }, planUsd: 0, tokens: 0, uncached: 0, usd: 0 }));
     byAt.set(at, sums);
-    const slot = slotOf(p.group);
-    const s = sums[slot];
+    const s = sums[slotOf(p.group)];
     s.cached += p.cachedTokens;
     s.planUsd += p.planUsd;
     s.tokens += p.tokens;
     s.uncached += p.uncachedTokens;
     s.usd += p.usd;
-    if (slot >= kept.length) continue;
     if (p.figure !== null) s.equivalent.sum = (s.equivalent.sum ?? 0) + p.figure;
     if (p.gap === 'unpriced') s.equivalent.unpriced = true;
     if (p.gap === 'unsized') s.equivalent.unsized = true;
@@ -789,8 +785,8 @@ export function foldBurn(
       planUsdPeak: planPeaks.length ? Math.max(...planPeaks) : null,
       planUsdPerHour: mean((r) => r.planUsd[i]),
       tokensPerMinute: mean((r) => r.cached[i] + r.uncached[i]),
-      unpriced: rest === null && rows.some((_, k) => fold(k).unpriced),
-      unsized: rest === null && rows.some((_, k) => fold(k).unsized),
+      unpriced: rows.some((_, k) => fold(k).unpriced),
+      unsized: rows.some((_, k) => fold(k).unsized),
       usdPerMinute: mean((r) => r.usd[i]),
     };
     if (rest === null) return { ...figuresOf, key: kept[i], label: burnLabelOf(groupBy, kept[i]), other: false, unit: unitOf(kept[i]) };

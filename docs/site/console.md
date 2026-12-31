@@ -1377,45 +1377,45 @@ set. Burn counts the probes whatever Include probes says, and Member budgets fol
 card "Plan per hour" ("The subscription traffic per hour as a share of the chosen week") draws one line per group, named
 as the breakdown names it, the requests with no classifier call listed as `none` under the classifier grouping, each the
 group's subscription traffic per hour in the chosen week, the legend's figure in full on hover and its highest hour on
-the entry's hover, led by the whole session id under the session grouping. Beside it the card "5-hour per hour" ("The
-subscription traffic per hour as a share of the chosen tier's 5-hour window, the peak band's factor applied by the
-hour") draws the same lines from the burn route's 5-hour figure for the chosen tier under every grouping and bucket
-size. The card "Fable week per hour" ("The subscription traffic per hour as a share of the chosen tier's Fable week")
-draws the subscription traffic of the models that draw the Fable week, and of those alone, from the burn route's
-Fable-week figure for the chosen tier. A busy bucket with no such traffic reads zero, and a group whose traffic over the
-whole range ran on no such model draws no line and no legend entry. The two cards' tooltips carry no account's hint.
-Under the Ultra week the 5-hour card's note reads "The Ultra tier's 5-hour capacity row is assumed, and an approved
-account carries no 5-hour window." On each of the three cards a busy bucket with no figure under the chosen tier stays a
-gap, and an idle bucket reads zero. The gap draws under a "model unlisted" entry, with the hover "A bucket whose traffic
-ran on a model without a weight in the cost model prices no share and draws no point", or under a "tier unsized" entry,
-with the hover "A bucket priced under a cost revision that holds no capacity for the chosen tier on this card's window
-draws no point". "Plan per hour" files the gap under "model unlisted" where the router flags the bucket as holding a
-plan row whose model has no weight on the 7-day window, and under "tier unsized" otherwise. The other two cards file it
-under "tier unsized" where the bucket holds a figure for another tier, a zero among them, and under "model unlisted"
-where it holds one for no tier. A card draws its unpriced sentence in place of its chart, such as `Unpriced: the cost
-model holds no 5-hour capacity for the Ultra week`, where its range holds a "tier unsized" gap and no bucket with a
-figure under the chosen tier. The three plan cards read the figure the router answers for the chosen tier, which it
-scales row by row under each row's own cost revision and band before it sums, so a bucket that spans a revision's start
-holds each side at its own revision. Where one account is named, under the account grouping or with one account in the
-Accounts filter, a bucket's tooltip adds the hint the Requests view's Cost column describes under the account's line,
-with no band word, since a bucket holds no one request's completion. Under that grouping or filter a subscription
-account charts as a plan line where the router sizes its tier or the range holds a priced bucket of it, so an account
-whose range ran on unpriced models alone keeps its line with its gaps, and an account the router prices no tier for (a
-free plan, no tier on file or one the cost model does not hold) whose range holds no priced bucket reads "tier unknown",
-while a usage-based seat draws no line on the card. An account the registry no longer holds charts by the funding of its
-rows: its plan traffic draws under its id on the three plan cards and its billed traffic on Spend per minute, and a
-group none of whose rows in the range holds a token draws on no card. The three plan cards' notes carry a "Cost
-reference" link that opens the dialog on Tiers and peak band. Under the Unit setting "Plan per hour" charts the plan
-side, the chosen week's share per hour under Native and each group's `plan_usd` per hour under All in dollars and Dollar
-equivalent, where its subtitle reads "The subscription traffic per hour in dollars at the API price list", and "Spend
-per minute" charts the billed side, `usd` per minute, under Native, All in dollars and Billed dollars, a usage-based
-seat's whole spend and a subscription account's fast-mode and overage answers among it. A card whose side has no figure
-in a position, "Plan per hour" under Billed dollars and "Spend per minute" under Dollar equivalent, keeps its place in
-the grid and draws one sentence in place of its chart, so the two cards together read `usd` plus `plan_usd` under All in
-dollars, `usd` under Billed dollars and `plan_usd` under Dollar equivalent. The four cards sit two to a row where the
-grid fits two columns or more. The section closes on Member budgets, Pool, Account, Spent, Budget and Period ends, one
-row per budget a member carries, a member at its budget marked and one the ledger has not reported on reading "not
-reported".
+the entry's hover, led by the whole session id under the session grouping. The groups past the seventh by tokens draw as
+one line, Other, with the sum of their figures. Beside it the card "5-hour per hour" ("The subscription traffic per hour
+as a share of the chosen tier's 5-hour window, the peak band's factor applied by the hour") draws the same lines from
+the burn route's 5-hour figure for the chosen tier under every grouping and bucket size. The card "Fable week per hour"
+("The subscription traffic per hour as a share of the chosen tier's Fable week") draws the subscription traffic of the
+models that draw the Fable week, and of those alone, from the burn route's Fable-week figure for the chosen tier. A busy
+bucket with no such traffic reads zero, and a group whose traffic over the whole range ran on no such model draws no
+line and no legend entry. The two cards' tooltips carry no account's hint. Under the Ultra week the 5-hour card's note
+reads "The Ultra tier's 5-hour capacity row is assumed, and an approved account carries no 5-hour window." On each of
+the three cards a busy bucket with no figure under the chosen tier stays a gap, and an idle bucket reads zero. The gap
+draws under a "model unlisted" entry, with the hover "A bucket whose traffic ran on a model without a weight in the cost
+model prices no share and draws no point", or under a "tier unsized" entry, with the hover "A bucket priced under a cost
+revision that holds no capacity for the chosen tier on this card's window draws no point". "Plan per hour" files the gap
+under "model unlisted" where the router flags the bucket as holding a plan row whose model has no weight on the 7-day
+window, and under "tier unsized" otherwise. The other two cards file it under "tier unsized" where the bucket holds a
+figure for another tier, a zero among them, and under "model unlisted" where it holds one for no tier. A card draws its
+unpriced sentence in place of its chart, such as `Unpriced: the cost model holds no 5-hour capacity for the Ultra week`,
+where its range holds a "tier unsized" gap and no bucket with a figure under the chosen tier. The three plan cards read
+the figure the router answers for the chosen tier, which it scales row by row under each row's own cost revision and
+band before it sums, so a bucket that spans a revision's start holds each side at its own revision. Where one account is
+named, under the account grouping or with one account in the Accounts filter, a bucket's tooltip adds the hint the
+Requests view's Cost column describes under the account's line, with no band word, since a bucket holds no one request's
+completion. Under that grouping or filter a subscription account charts as a plan line where the router sizes its tier
+or the range holds a priced bucket of it, so an account whose range ran on unpriced models alone keeps its line with its
+gaps, and an account the router prices no tier for (a free plan, no tier on file or one the cost model does not hold)
+whose range holds no priced bucket reads "tier unknown", while a usage-based seat draws no line on the card. An account
+the registry no longer holds charts by the funding of its rows: its plan traffic draws under its id on the three plan
+cards and its billed traffic on Spend per minute, and a group none of whose rows in the range holds a token draws on no
+card. The three plan cards' notes carry a "Cost reference" link that opens the dialog on Tiers and peak band. Under the
+Unit setting "Plan per hour" charts the plan side, the chosen week's share per hour under Native and each group's
+`plan_usd` per hour under All in dollars and Dollar equivalent, where its subtitle reads "The subscription traffic per
+hour in dollars at the API price list", and "Spend per minute" charts the billed side, `usd` per minute, under Native,
+All in dollars and Billed dollars, a usage-based seat's whole spend and a subscription account's fast-mode and overage
+answers among it. A card whose side has no figure in a position, "Plan per hour" under Billed dollars and "Spend per
+minute" under Dollar equivalent, keeps its place in the grid and draws one sentence in place of its chart, so the two
+cards together read `usd` plus `plan_usd` under All in dollars, `usd` under Billed dollars and `plan_usd` under Dollar
+equivalent. The four cards sit two to a row where the grid fits two columns or more. The section closes on Member
+budgets, Pool, Account, Spent, Budget and Period ends, one row per budget a member carries, a member at its budget
+marked and one the ledger has not reported on reading "not reported".
 
 ![The Analytics view: the Burn tab's plan chart](assets/analytics-burn-light.png#only-light)
 ![The Analytics view: the Burn tab's plan chart](assets/analytics-burn-dark.png#only-dark)

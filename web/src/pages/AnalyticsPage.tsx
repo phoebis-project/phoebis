@@ -2730,7 +2730,7 @@ function BurnCharts({
   };
   // A line draws while a plan paid for its traffic, a group of billed rows alone reading zero, and where each group
   // holds one account's rows only a line in the plan's unit draws: one the router sizes or whose points carry a figure.
-  const plannedOf = (cardLines: BurnLine[]) => cardLines.map((l, i) => ({ i, l })).filter(({ l }) => !l.other && (!shared || l.unit === 'window_share') && (l.unpriced || l.unsized || (l.perHour !== null && l.perHour > 0)));
+  const plannedOf = (cardLines: BurnLine[]) => cardLines.map((l, i) => ({ i, l })).filter(({ l }) => (!shared || l.unit === 'window_share') && (l.unpriced || l.unsized || (l.perHour !== null && l.perHour > 0)));
   const unknownOf = (cardLines: BurnLine[]) => (shared ? cardLines.filter((l) => !l.other && l.unit === 'unknown') : []);
   // The range holds subscription traffic where Plan per hour under Native draws a line or a tier unknown entry.
   const subscribed = plannedOf(lines).length > 0 || unknownOf(lines).length > 0;
