@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, type SessionInfo } from '@/api';
 import { ApiError, quietly, SessionNotKept, setHooks } from '@/api/http';
-import { Button, Field, Input } from '@/components/ui/primitives';
+import { Button, dropRepeatedEnter, Field, Input } from '@/components/ui/primitives';
 import { Mark } from '@/components/ui/Mark';
 import { messageOf } from '@/lib/format';
 import { restForLogin } from '@/lib/pollRest';
@@ -217,6 +217,7 @@ function LoginForm({ autoFocus, children, notice, onLoggedIn }: { autoFocus?: bo
   return (
     <form
       className="login__card card card--padded"
+      onKeyDown={dropRepeatedEnter}
       onSubmit={(e) => {
         e.preventDefault();
         void submit();

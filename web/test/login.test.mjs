@@ -23,12 +23,8 @@ afterEach(() => {
 // React tracks a field's value through the prototype's setter, so a case sets it there and fires a keystroke's event.
 const setValue = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
 
-test('a second click on Log in while the login is out sends no second login', () => {
-  let logins = 0;
-  api.login = () => {
-    logins += 1;
-    return new Promise(() => {});
-  };
+/** The login screen with `admin` typed into its secret field. */
+function screen() {
   const container = document.body.appendChild(document.createElement('div'));
   const root = createRoot(container);
   roots.push(root);
@@ -38,9 +34,32 @@ test('a second click on Log in while the login is out sends no second login', ()
     setValue.call(secret, 'admin');
     secret.dispatchEvent(new window.Event('input', { bubbles: true }));
   });
+  return container;
+}
+
+test('a second click on Log in while the login is out sends no second login', () => {
+  let logins = 0;
+  api.login = () => {
+    logins += 1;
+    return new Promise(() => {});
+  };
+  const container = screen();
   const submit = container.querySelector('button[type="submit"]');
   act(() => submit?.click());
   assert.equal(logins, 1, 'the first click sends the login');
   act(() => submit?.click());
   assert.equal(logins, 1, 'the second click sends none');
+});
+
+test('a repeated Enter in the secret field submits nothing', () => {
+  const secret = screen().querySelector('input[type="password"]');
+  // jsdom submits no form on a key, so the case reads whether the default action that submits it in a browser stands.
+  const submits = (repeat) => {
+    let kept;
+    act(() => {
+      kept = secret.dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter', repeat }));
+    });
+    return kept;
+  };
+  assert.deepEqual({ held: submits(true), pressed: submits(false) }, { held: false, pressed: true });
 });
