@@ -41,6 +41,7 @@ export PHOEBIS_SKIP_UI_BUILD=1
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 PHOEBIS_UI_EXPECT=bundle cargo test --workspace --locked
+python3 -I scripts/third-party-licenses.py x86_64-unknown-linux-musl > /dev/null
 scripts/tests/capture-tooling.sh
 scripts/tests/release-workflow.sh
 python3 -I scripts/build-fixtures.py --self-test
@@ -629,8 +630,8 @@ site's build.
 
 Beside the commands of [The tests](#the-tests), the `rust` job runs the router's four cases that need root in a step of
 their own. Each hands a file to another uid, so the workspace's run leaves it out as ignored. A developer can run the
-four without root in a user namespace. That needs `newuidmap` (Debian's package `uidmap`) and a range for the user in
-`/etc/subuid` and in `/etc/subgid`:
+four without root in a user namespace. That needs `newuidmap` (Debian's package `uidmap`), a range for the user in
+`/etc/subuid` and in `/etc/subgid`, and a user namespace that the host grants to a user without privileges:
 
 ```sh
 PHOEBIS_SKIP_UI_BUILD=1 unshare --map-root-user --map-auto \
