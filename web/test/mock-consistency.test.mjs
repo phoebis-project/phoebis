@@ -324,14 +324,16 @@ test('a window lands under its ceiling and stands on it', async () => {
   const d = await import('./dist/api.js');
   // A reading at 0.5 with 0.25 reserved predicts 0.75, under a ceiling of 0.875 at a burn of 0.125 an hour. A rewrite
   // of 0.0625 lands at 0.8125: (0.875 - 0.8125) / 0.125 is half an hour to the ceiling, 1,800,000 ms, and
-  // (1 - 0.8125) / 0.125 an hour and a half to 1.0, 5,400,000 ms. A rewrite of 0.125 reaches 0.875, the ceiling itself,
-  // so it does not land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to 1.0.
-  // The burn is the interactive clients', whose 5-hour window the peak band does not weigh, so its close at 18:00 cuts
-  // neither runway.
+  // (1 - 0.8125) / 0.125 an hour and a half to 1.0, 5,400,000 ms. With a move's line at 0.8 the same rewrite lands
+  // under the ceiling still, and 0.8125 leaves no runway to the line. A rewrite of 0.125 reaches 0.875, the ceiling
+  // itself, so it does not land and has no runway to the ceiling, with (1 - 0.875) / 0.125, an hour or 3,600,000 ms, to
+  // 1.0. The burn is the interactive clients', whose 5-hour window the peak band does not weigh, so its close at 18:00
+  // cuts neither runway.
   const reading = { reserved: 0.25, utilization: 0.5 };
   const burns = [{ rate: 0.125, regime: 'interactive' }];
   const span = { at: Date.parse('2026-09-16T17:30:00Z'), horizon: Date.parse('2026-09-16T18:30:00Z'), window: 'five_hour' };
   assert.deepEqual(d.windowFitOf(reading, 0.875, 0.0625, burns, span), { lands: true, runwayMs: 1_800_000, spent: false, wallRunwayMs: 5_400_000 });
+  assert.deepEqual(d.windowFitOf(reading, 0.875, 0.0625, burns, span, 0.8), { lands: true, runwayMs: 0, spent: false, wallRunwayMs: 5_400_000 });
   assert.deepEqual(d.windowFitOf(reading, 0.875, 0.125, burns, span), { lands: false, runwayMs: 0, spent: false, wallRunwayMs: 3_600_000 });
 });
 
@@ -4795,15 +4797,17 @@ test("a member's base entry cuts the prior at the band's close and leaves the bu
 // 0.7 of that behind it, and the window resets at 18:39. The account reads 0.887 at 17:40, so 20 min and 39 min take it
 // to 0.887 + 0.0643 * 20 / 60 + 0.0643 * 0.7 * 39 / 60, 0.93769. The record of 17:15 reads 0.86, so 45 min and 39 min
 // take it to 0.86 + 0.0643 * 45 / 60 + 0.0643 * 0.7 * 39 / 60, 0.93748. That rise of 0.0774815 over 84 min takes the
-// 0.14 left to 1.0 in 9,106,690 ms, at 19:46:46.690.
+// 0.14 left to 1.0 in 9,106,690 ms, at 19:46:46.690. Primary's burn is the CLI's, whose 5-hour window the band leaves
+// alone, so 0.224 an hour takes it to 0.62 + 0.224 * 134 / 60, 1.12, at its reset, where the base regime reads 0.993.
 const bandCrossed = (loading = loading.then(() => storyAt('2026-09-16T17:40:00Z')));
 
 test('a projection whose horizon crosses the close of the band runs at both rates, at 2026-09-16T17:40:00Z', async () => {
   const s = await bandCrossed;
-  const account = s.accounts.find((a) => a.id === 'studio').windows.find((w) => w.id === '5h');
+  const projectionOf = (id) => s.accounts.find((a) => a.id === id).windows.find((w) => w.id === '5h').projection;
   const record = await s.api.getDecision('req_9f2e7c5a-c49', 2);
   const candidate = record?.candidates.find((c) => c.accountId === 'studio')?.windows.five_hour;
-  assert.deepEqual([account.projection, candidate?.projection], [0.938, 0.937]);
+  assert.deepEqual([projectionOf('studio'), candidate?.projection], [0.938, 0.937]);
+  assert.equal(projectionOf('primary'), 1.12, 'primary, whose burn the band leaves alone');
   const wall = record?.walk.find((w) => w.step === 'move:shed')?.facts.find((f) => f.key === 'wall_five_hour')?.value;
   assert.equal(wall, Date.parse('2026-09-16T19:46:46.690Z'), 'the wall on the shed line');
 });
