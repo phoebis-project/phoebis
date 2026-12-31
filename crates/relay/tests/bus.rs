@@ -49,13 +49,6 @@ fn marker(h: &Harness, key_id: &str, key_generation: i64, account: &str) -> phoe
     }
 }
 
-fn ev(event: &str, data: &str) -> SseEvent {
-    SseEvent {
-        event: event.into(),
-        data: data.into(),
-    }
-}
-
 fn stream_events() -> Vec<SseEvent> {
     vec![
         ev("ping", r#"{"type":"ping"}"#),

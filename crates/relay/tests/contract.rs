@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, Request};
 use common::*;
-use fake_upstream::{wait_for_async, FakeUpstream, Respond, Rule};
+use fake_upstream::{wait_for_async, FakeUpstream, Rule};
 use http_body_util::BodyExt;
 use phoebis_bus::{
     Bus, Classifier, Delivery, Event, Outcome, RequestComplete, RequestObserved, Subscriber,
@@ -370,15 +370,6 @@ async fn completion_after_abort(
             _ => None,
         })
         .expect("the guard completed the request")
-}
-
-fn json_429_retry_after(seconds: &str) -> Respond {
-    Respond::Json {
-        status: 429,
-        headers: vec![("retry-after".into(), seconds.into())],
-        body: br#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
-            .to_vec(),
-    }
 }
 
 #[tokio::test]

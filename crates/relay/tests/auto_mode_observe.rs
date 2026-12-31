@@ -20,13 +20,6 @@ const TOOL_USE_START: &str = r#"{"type":"content_block_start","index":0,"content
 const DELTA_NOT_FLAGGED: &str = r#"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null,"safeguard_results":[{"type":"dangerous_tool_use","status":{"type":"available","tool_uses":{"toolu_01":{"type":"evaluated","outcome":"not_flagged"}}}}]},"usage":{"output_tokens":52}}"#;
 const MESSAGE_STOP: &str = r#"{"type":"message_stop"}"#;
 
-fn ev(event: &str, data: &str) -> SseEvent {
-    SseEvent {
-        event: event.into(),
-        data: data.into(),
-    }
-}
-
 /// A tool call streamed with no `input_json_delta`, closed by `delta`.
 fn tool_call_stream(delta: &str) -> Vec<SseEvent> {
     vec![

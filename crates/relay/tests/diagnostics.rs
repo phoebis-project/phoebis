@@ -2062,16 +2062,6 @@ fn signed_over_itself(body: &[u8]) -> bool {
     cch_digits(&phoebis_cch::sign(body).unwrap()) == cch_digits(body)
 }
 
-/// An OAuth 429 whose `Retry-After` is the only deadline it names, short enough to be waited out in place.
-fn json_429_retry_after(seconds: &str) -> Respond {
-    Respond::Json {
-        status: 429,
-        headers: vec![("retry-after".into(), seconds.into())],
-        body: br#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
-            .to_vec(),
-    }
-}
-
 /// `turn` with the completion the relay published for it on `sub`.
 async fn completed_turn(
     h: &Harness,

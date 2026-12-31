@@ -15,8 +15,8 @@ use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event, Outcome};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_routing::{
-    DecisionRecord, FactValue, Generations, HoldOutcome, HoldReason, Report, RouterConfig,
-    RouterEvent, SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
+    DecisionRecord, FactValue, Generations, HoldReason, Report, RouterConfig, RouterEvent,
+    SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
 };
 use phoebis_store::{CooldownRow, CooldownScope, Failover, SlowDown, SubscriptionRow};
 use tokio::sync::broadcast;
@@ -28,13 +28,6 @@ const C: &str = "sk-ant-oat01-CCCC";
 const MODEL: &str = "claude-sonnet-4-5";
 /// How long a request that should be held is watched for not landing.
 const HELD_FOR: Duration = Duration::from_millis(300);
-
-fn ev(event: &str, data: &str) -> SseEvent {
-    SseEvent {
-        event: event.into(),
-        data: data.into(),
-    }
-}
 
 fn message_start() -> SseEvent {
     ev(
@@ -129,38 +122,6 @@ async fn reading(
         .expect("the relay reads the body rather than refusing it");
     }
     (task, tx)
-}
-
-/// What the bus carried for `request_id`: its observation and its completion.
-async fn observed_and_completed(
-    sub: &mut phoebis_bus::Subscriber,
-    request_id: &str,
-) -> (phoebis_bus::RequestObserved, phoebis_bus::RequestComplete) {
-    let mut events = Vec::new();
-    wait_for(Duration::from_secs(5), || {
-        while let Ok(e) = sub.events.try_recv() {
-            events.push(e);
-        }
-        let observed = events.iter().find_map(|e| match e {
-            Event::RequestObserved(o) if o.request_id == request_id => Some(o.clone()),
-            _ => None,
-        })?;
-        let complete = events.iter().find_map(|e| match e {
-            Event::RequestComplete(c) if c.request_id == request_id => Some(c.clone()),
-            _ => None,
-        })?;
-        Some((observed, complete))
-    })
-    .await
-}
-
-fn json_429_retry_after(seconds: &str) -> Respond {
-    Respond::Json {
-        status: 429,
-        headers: vec![("retry-after".into(), seconds.into())],
-        body: br#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
-            .to_vec(),
-    }
 }
 
 #[tokio::test]
@@ -2181,24 +2142,6 @@ async fn slowed_harness(up: &FakeUpstream) -> Harness {
     }
     h.clock.store(NOW + 20_000, Ordering::SeqCst);
     h
-}
-
-/// The next held decision's hold, as its record names it.
-async fn next_hold(events: &mut broadcast::Receiver<RouterEvent>) -> HoldOutcome {
-    loop {
-        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
-            .await
-            .expect("the hold's decision arrives")
-            .expect("not lagged");
-        if let RouterEvent::Decision {
-            summary, record, ..
-        } = event
-        {
-            if summary.kind == "held" {
-                return record.outcome.hold.clone().expect("a held outcome");
-            }
-        }
-    }
 }
 
 /// The waits a request's outcome names, each with its reason, as the completion writes them.

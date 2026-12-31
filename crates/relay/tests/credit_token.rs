@@ -10,7 +10,7 @@ use axum::body::Body;
 use axum::http::Request;
 use bytes::Bytes;
 use common::*;
-use fake_upstream::{FakeUpstream, RecordedRequest, Respond, SseEvent};
+use fake_upstream::{FakeUpstream, RecordedRequest, Respond};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
@@ -26,13 +26,6 @@ const MESSAGES: &str = "/v1/messages";
 const TOKEN: &str = "cred-abc";
 /// Past the `retry-after: 1` cooldown and its margin, well inside the hour an entry stands.
 const PAST_THE_COOLDOWN_MS: i64 = 2_000;
-
-fn ev(event: &str, data: &str) -> SseEvent {
-    SseEvent {
-        event: event.into(),
-        data: data.into(),
-    }
-}
 
 const MESSAGE_START: &str =
     r#"{"type":"message_start","message":{"id":"msg_refused","usage":{"input_tokens":1}}}"#;

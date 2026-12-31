@@ -4,19 +4,7 @@
 mod common;
 
 use common::*;
-use fake_upstream::{FakeUpstream, Respond, Rule};
-
-fn ok_rule() -> Rule {
-    Rule {
-        path_prefix: "/v1/messages".into(),
-        respond: Respond::Json {
-            status: 200,
-            headers: vec![],
-            body: br#"{"id":"msg_1","type":"message","content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#
-                .to_vec(),
-        },
-    }
-}
+use fake_upstream::FakeUpstream;
 
 #[tokio::test]
 async fn a_second_top_level_model_is_refused_before_admission() {

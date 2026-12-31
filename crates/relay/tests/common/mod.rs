@@ -11,9 +11,9 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::Request;
-use fake_upstream::{parse_head, FakeUpstream, Respond, Rule};
+use fake_upstream::{parse_head, FakeUpstream, Respond, Rule, SseEvent};
 use http_body_util::BodyExt;
-use phoebis_bus::Bus;
+use phoebis_bus::{Bus, Event};
 use phoebis_oauth::Clock;
 use phoebis_profile::{
     claude_code_2_1_352_linux_x64,
@@ -24,13 +24,14 @@ use phoebis_relay::{
     ShutdownMark, UpstreamGzip,
 };
 use phoebis_routing::{
-    lane_key, resolve, spawn, ClientClass, DecisionRecord, DecisionSummary, Portability,
-    RefusalFacts, Report, RouterConfig, RouterEvent, RouterHandle, SelectRequest, SelectResult,
+    lane_key, resolve, spawn, ClientClass, DecisionRecord, DecisionSummary, HoldOutcome,
+    Portability, RefusalFacts, Report, RouterConfig, RouterEvent, RouterHandle, SelectRequest,
+    SelectResult, SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR,
 };
 use phoebis_store::{
     AccountKind, AccountRow, AccountUpdate, ApiKeyRow, CompanionPermissions, Failover, Identity,
     KeyFeatureAccounts, MemberWrite, ModelRule, NewBundle, OveragePolicy, PoolFeatureAccounts,
-    PoolRow, RulesMode, Secret, StorageKey, Store, StoreError, Strategy,
+    PoolRow, RulesMode, Secret, StorageKey, Store, StoreError, Strategy, SubscriptionRow,
 };
 use tokio::sync::broadcast;
 use tower::ServiceExt;
@@ -439,6 +440,78 @@ pub async fn harness_with_router_config(
         None,
     )
     .await
+}
+
+/// The rate-limit tier the priced harness puts every account on, which its pricer keys on.
+pub const TIER: &str = "default_claude_max_20x";
+
+/// A ten-millionth of either window per token of input or cache write on `TIER`, so a body of `n` tokens books
+/// `n / 10_000_000` and a usage of `n` input tokens charges the same.
+pub fn tenth_per_million() -> SharePricer {
+    SharePricer::new(|_, _, tier, _, usage, _| {
+        (tier == TIER).then(|| (usage.input + usage.write_5m) as f64 / 10_000_000.0)
+    })
+}
+
+/// `harness_with_router_config` over `accounts` on `TIER`, each reading 0.5 on its 5-hour window a second before the
+/// harness clock, so a booking and a charge at the clock move the prediction the test reads.
+pub async fn priced_harness(up: &FakeUpstream, accounts: &[TestAccount]) -> Harness {
+    let h = harness_with_router_config(
+        up,
+        accounts,
+        PoolSpec::default(),
+        RouterConfig {
+            share: tenth_per_million(),
+            ..RouterConfig::default()
+        },
+    )
+    .await;
+    for account in accounts {
+        h.store
+            .set_profile(
+                account.id,
+                "{}",
+                &SubscriptionRow {
+                    tier: Some(TIER.into()),
+                    ..SubscriptionRow::default()
+                },
+            )
+            .unwrap();
+    }
+    h.router.reload().await.unwrap();
+    for account in accounts {
+        h.router
+            .report(Report::Sample {
+                account_id: account.id.into(),
+                sample: UtilizationSample::default().with(
+                    FIVE_HOUR,
+                    WindowReading {
+                        utilization: 0.5,
+                        reset: None,
+                        observed_at: NOW - 1_000,
+                        source: WindowSource::Poll,
+                        plan: None,
+                        tier: None,
+                    },
+                ),
+                incarnation: 1,
+                source_request_id: None,
+            })
+            .await;
+    }
+    h
+}
+
+/// The 5-hour prediction of `account`, as the router answers it now.
+pub async fn five_hour(h: &Harness, account: &str) -> f64 {
+    h.router
+        .samples()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|(id, _)| id == account)
+        .and_then(|(_, sample)| sample.windows.get(FIVE_HOUR).map(|r| r.utilization))
+        .expect("a reading")
 }
 
 /// A harness whose pool is restricted to one model, for the tests that check a routing refusal against a
@@ -1873,6 +1946,16 @@ pub fn json_429_unified(reset_secs: i64, claim: &str) -> Respond {
     }
 }
 
+/// An OAuth 429 with no unified headers: the upstream's `Retry-After` is the only deadline it names.
+pub fn json_429_retry_after(seconds: &str) -> Respond {
+    Respond::Json {
+        status: 429,
+        headers: vec![("retry-after".into(), seconds.into())],
+        body: br#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
+            .to_vec(),
+    }
+}
+
 /// A fast request's 429 for the fast lane's own limit: `retry-after` when given, and the six `anthropic-fast-*`
 /// headers when the resets are given, the input family's reset first.
 pub fn json_429_fast_rate_limit(
@@ -2008,6 +2091,43 @@ pub fn ok_with_id(id: &str) -> Respond {
     }
 }
 
+pub fn ok_rule() -> Rule {
+    Rule {
+        path_prefix: "/v1/messages".into(),
+        respond: Respond::Json {
+            status: 200,
+            headers: vec![],
+            body: br#"{"id":"msg_1","type":"message","content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#
+                .to_vec(),
+        },
+    }
+}
+
+pub fn ev(event: &str, data: &str) -> SseEvent {
+    SseEvent {
+        event: event.into(),
+        data: data.into(),
+    }
+}
+
+/// A committed stream of `input_tokens` the fake holds after its first event until the test releases it, so the
+/// request is in flight while the test reads the router.
+pub fn held_stream(input_tokens: u64) -> Respond {
+    Respond::SseGated {
+        status: 200,
+        headers: vec![],
+        events: vec![
+            ev(
+                "message_start",
+                &format!(
+                    r#"{{"type":"message_start","message":{{"id":"msg_1","usage":{{"input_tokens":{input_tokens}}}}}}}"#
+                ),
+            ),
+            ev("message_stop", r#"{"type":"message_stop"}"#),
+        ],
+    }
+}
+
 /// Waits for the bus to publish a completion and hands back every event seen up to and including it.
 pub async fn drain_until_complete(sub: &mut phoebis_bus::Subscriber) -> Vec<phoebis_bus::Event> {
     let give_up = std::time::Instant::now() + Duration::from_secs(2);
@@ -2028,6 +2148,29 @@ pub async fn drain_until_complete(sub: &mut phoebis_bus::Subscriber) -> Vec<phoe
         );
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
+}
+
+/// What the bus carried for `request_id`: its observation and its completion.
+pub async fn observed_and_completed(
+    sub: &mut phoebis_bus::Subscriber,
+    request_id: &str,
+) -> (phoebis_bus::RequestObserved, phoebis_bus::RequestComplete) {
+    let mut events = Vec::new();
+    wait_for(Duration::from_secs(5), || {
+        while let Ok(e) = sub.events.try_recv() {
+            events.push(e);
+        }
+        let observed = events.iter().find_map(|e| match e {
+            Event::RequestObserved(o) if o.request_id == request_id => Some(o.clone()),
+            _ => None,
+        })?;
+        let complete = events.iter().find_map(|e| match e {
+            Event::RequestComplete(c) if c.request_id == request_id => Some(c.clone()),
+            _ => None,
+        })?;
+        Some((observed, complete))
+    })
+    .await
 }
 
 /// The router's events up to and including the first one `last` accepts, under a five-second bound.
@@ -2083,6 +2226,24 @@ pub async fn recorded_refusal(
         {
             if record.request.request_id == request_id {
                 return summary.refusal.clone();
+            }
+        }
+    }
+}
+
+/// The next held decision's hold, as its record names it.
+pub async fn next_hold(events: &mut broadcast::Receiver<RouterEvent>) -> HoldOutcome {
+    loop {
+        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
+            .await
+            .expect("the hold's decision arrives")
+            .expect("not lagged");
+        if let RouterEvent::Decision {
+            summary, record, ..
+        } = event
+        {
+            if summary.kind == "held" {
+                return record.outcome.hold.clone().expect("a held outcome");
             }
         }
     }

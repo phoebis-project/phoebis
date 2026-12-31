@@ -7,12 +7,12 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use common::*;
-use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
+use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
 use phoebis_bus::{Bus, Delivery, Event};
 use phoebis_routing::{
-    DecisionRecord, DecisionSummary, Generations, HoldOutcome, HoldReason, Report, RouterConfig,
-    RouterEvent, SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
+    DecisionRecord, DecisionSummary, Generations, HoldReason, Report, RouterConfig, RouterEvent,
+    SharePricer, UtilizationSample, WindowReading, WindowSource, FIVE_HOUR, SEVEN_DAY,
 };
 use phoebis_store::{CooldownRow, CooldownScope, Failover, PinKey, SlowDown, SubscriptionRow};
 use tokio::sync::broadcast;
@@ -27,16 +27,6 @@ fn messages(respond: Respond) -> Vec<Rule> {
         path_prefix: "/v1/messages".into(),
         respond,
     }]
-}
-
-/// An OAuth 429 with no unified headers: the upstream's `Retry-After` is the only deadline it names.
-fn json_429_retry_after(seconds: &str) -> Respond {
-    Respond::Json {
-        status: 429,
-        headers: vec![("retry-after".into(), seconds.into())],
-        body: br#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
-            .to_vec(),
-    }
 }
 
 fn json_200_with_usage() -> Respond {
@@ -1078,103 +1068,6 @@ async fn a_throttle_the_request_deadline_would_outlast_fails_over_at_once_and_on
     up.shutdown().await;
 }
 
-/// The rate-limit tier the priced harness puts every account on, which its pricer keys on.
-const TIER: &str = "default_claude_max_20x";
-
-/// A ten-millionth of either window per token of input or cache write on `TIER`, so a body of `n` tokens books
-/// `n / 10_000_000` and a usage of `n` input tokens charges the same.
-fn tenth_per_million() -> SharePricer {
-    SharePricer::new(|_, _, tier, _, usage, _| {
-        (tier == TIER).then(|| (usage.input + usage.write_5m) as f64 / 10_000_000.0)
-    })
-}
-
-/// `harness_with_router_config` over `accounts` on `TIER`, each reading 0.5 on its 5-hour window a second before the
-/// harness clock, so a booking and a charge at the clock move the prediction the test reads.
-async fn priced_harness(up: &FakeUpstream, accounts: &[TestAccount]) -> Harness {
-    let h = harness_with_router_config(
-        up,
-        accounts,
-        PoolSpec::default(),
-        RouterConfig {
-            share: tenth_per_million(),
-            ..RouterConfig::default()
-        },
-    )
-    .await;
-    for account in accounts {
-        h.store
-            .set_profile(
-                account.id,
-                "{}",
-                &SubscriptionRow {
-                    tier: Some(TIER.into()),
-                    ..SubscriptionRow::default()
-                },
-            )
-            .unwrap();
-    }
-    h.router.reload().await.unwrap();
-    for account in accounts {
-        h.router
-            .report(Report::Sample {
-                account_id: account.id.into(),
-                sample: UtilizationSample::default().with(
-                    FIVE_HOUR,
-                    WindowReading {
-                        utilization: 0.5,
-                        reset: None,
-                        observed_at: NOW - 1_000,
-                        source: WindowSource::Poll,
-                        plan: None,
-                        tier: None,
-                    },
-                ),
-                incarnation: 1,
-                source_request_id: None,
-            })
-            .await;
-    }
-    h
-}
-
-/// The 5-hour prediction of `account`, as the router answers it now.
-async fn five_hour(h: &Harness, account: &str) -> f64 {
-    h.router
-        .samples()
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|(id, _)| id == account)
-        .and_then(|(_, sample)| sample.windows.get(FIVE_HOUR).map(|r| r.utilization))
-        .expect("a reading")
-}
-
-fn ev(event: &str, data: &str) -> SseEvent {
-    SseEvent {
-        event: event.into(),
-        data: data.into(),
-    }
-}
-
-/// A committed stream of `input_tokens` the fake holds after its first event until the test releases it, so the
-/// request is in flight while the test reads the router.
-fn held_stream(input_tokens: u64) -> Respond {
-    Respond::SseGated {
-        status: 200,
-        headers: vec![],
-        events: vec![
-            ev(
-                "message_start",
-                &format!(
-                    r#"{{"type":"message_start","message":{{"id":"msg_1","usage":{{"input_tokens":{input_tokens}}}}}}}"#
-                ),
-            ),
-            ev("message_stop", r#"{"type":"message_stop"}"#),
-        ],
-    }
-}
-
 #[tokio::test]
 async fn a_retry_in_place_sends_no_ended_between_its_attempts_and_one_usage_for_the_request() {
     let up = FakeUpstream::start(messages(json_200())).await;
@@ -1321,24 +1214,6 @@ async fn five_hour_at(h: &Harness, account: &str, utilization: f64, reset: i64, 
             source_request_id: None,
         })
         .await;
-}
-
-/// The next held decision's hold, as its record names it.
-async fn next_hold(events: &mut broadcast::Receiver<RouterEvent>) -> HoldOutcome {
-    loop {
-        let event = tokio::time::timeout(Duration::from_secs(5), events.recv())
-            .await
-            .expect("the hold's decision arrives")
-            .expect("not lagged");
-        if let RouterEvent::Decision {
-            summary, record, ..
-        } = event
-        {
-            if summary.kind == "held" {
-                return record.outcome.hold.clone().expect("a held outcome");
-            }
-        }
-    }
 }
 
 /// The next decision that placed or renewed a request rather than holding it, its record whole.

@@ -8,27 +8,11 @@ use axum::body::Body;
 use axum::http::Request;
 use bytes::Bytes;
 use common::*;
-use fake_upstream::{FakeUpstream, Respond, Rule, SseEvent};
+use fake_upstream::{FakeUpstream, Respond, Rule};
 use futures::stream;
-use phoebis_routing::{
-    Report, RouterConfig, RouterEvent, SharePricer, UtilizationSample, WindowReading, WindowSource,
-    FIVE_HOUR,
-};
-use phoebis_store::SubscriptionRow;
+use phoebis_routing::RouterEvent;
 use tokio::sync::broadcast;
 use tower::ServiceExt;
-
-fn ok_rule() -> Rule {
-    Rule {
-        path_prefix: "/v1/messages".into(),
-        respond: Respond::Json {
-            status: 200,
-            headers: vec![],
-            body: br#"{"id":"msg_1","type":"message","content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#
-                .to_vec(),
-        },
-    }
-}
 
 #[tokio::test]
 async fn a_body_stream_that_errors_mid_read_is_answered_as_incomplete_not_too_large() {
@@ -63,78 +47,6 @@ async fn a_body_stream_that_errors_mid_read_is_answered_as_incomplete_not_too_la
     up.shutdown().await;
 }
 
-/// The rate-limit tier the priced harness puts every account on, which its pricer keys on.
-const TIER: &str = "default_claude_max_20x";
-
-/// A ten-millionth of either window per token of input or cache write on `TIER`, so a body of `n` tokens books
-/// `n / 10_000_000` and a usage of `n` input tokens charges the same.
-fn tenth_per_million() -> SharePricer {
-    SharePricer::new(|_, _, tier, _, usage, _| {
-        (tier == TIER).then(|| (usage.input + usage.write_5m) as f64 / 10_000_000.0)
-    })
-}
-
-/// `harness_with_router_config` over `accounts` on `TIER`, each reading 0.5 on its 5-hour window a second before the
-/// harness clock, so a booking and a charge at the clock move the prediction the test reads.
-async fn priced_harness(up: &FakeUpstream, accounts: &[TestAccount]) -> Harness {
-    let h = harness_with_router_config(
-        up,
-        accounts,
-        PoolSpec::default(),
-        RouterConfig {
-            share: tenth_per_million(),
-            ..RouterConfig::default()
-        },
-    )
-    .await;
-    for account in accounts {
-        h.store
-            .set_profile(
-                account.id,
-                "{}",
-                &SubscriptionRow {
-                    tier: Some(TIER.into()),
-                    ..SubscriptionRow::default()
-                },
-            )
-            .unwrap();
-    }
-    h.router.reload().await.unwrap();
-    for account in accounts {
-        h.router
-            .report(Report::Sample {
-                account_id: account.id.into(),
-                sample: UtilizationSample::default().with(
-                    FIVE_HOUR,
-                    WindowReading {
-                        utilization: 0.5,
-                        reset: None,
-                        observed_at: NOW - 1_000,
-                        source: WindowSource::Poll,
-                        plan: None,
-                        tier: None,
-                    },
-                ),
-                incarnation: 1,
-                source_request_id: None,
-            })
-            .await;
-    }
-    h
-}
-
-/// The 5-hour prediction of `account`, as the router answers it now.
-async fn five_hour(h: &Harness, account: &str) -> f64 {
-    h.router
-        .samples()
-        .await
-        .unwrap()
-        .into_iter()
-        .find(|(id, _)| id == account)
-        .and_then(|(_, sample)| sample.windows.get(FIVE_HOUR).map(|r| r.utilization))
-        .expect("a reading")
-}
-
 /// The expiries among the router's events up to and including the first one, as `(request, attempt, cause)`,
 /// under a five-second bound.
 async fn expiries_until_the_first(
@@ -154,13 +66,6 @@ async fn expiries_until_the_first(
         {
             return vec![(request_id, attempt, cause)];
         }
-    }
-}
-
-fn ev(event: &str, data: &str) -> SseEvent {
-    SseEvent {
-        event: event.into(),
-        data: data.into(),
     }
 }
 

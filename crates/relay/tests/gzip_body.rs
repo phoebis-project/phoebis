@@ -12,7 +12,7 @@ use bytes::Bytes;
 use common::*;
 use fake_upstream::{FakeUpstream, Respond, Rule};
 use http_body_util::BodyExt;
-use phoebis_bus::{Bus, Delivery, Event};
+use phoebis_bus::{Bus, Delivery};
 use phoebis_profile::fixtures::{body, inference_head, BodyFixture, FixtureKind};
 use phoebis_relay::{Limits, UpstreamGzip};
 use phoebis_store::AccountKind;
@@ -105,15 +105,6 @@ fn messages(respond: Respond) -> Vec<Rule> {
     }]
 }
 
-fn json_429_retry_after(seconds: &str) -> Respond {
-    Respond::Json {
-        status: 429,
-        headers: vec![("retry-after".into(), seconds.into())],
-        body: br#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
-            .to_vec(),
-    }
-}
-
 /// Every value of the lines named `name`, so a test sees a duplicate as well as a missing line.
 fn lines<'a>(r: &'a fake_upstream::RecordedRequest, name: &str) -> Vec<&'a str> {
     r.headers
@@ -151,28 +142,6 @@ async fn drain(resp: axum::http::Response<Body>) -> Vec<u8> {
         .unwrap()
         .to_bytes()
         .to_vec()
-}
-
-async fn observed_and_completed(
-    sub: &mut phoebis_bus::Subscriber,
-    request_id: &str,
-) -> (phoebis_bus::RequestObserved, phoebis_bus::RequestComplete) {
-    let mut events = Vec::new();
-    wait_for(Duration::from_secs(5), || {
-        while let Ok(e) = sub.events.try_recv() {
-            events.push(e);
-        }
-        let observed = events.iter().find_map(|e| match e {
-            Event::RequestObserved(o) if o.request_id == request_id => Some(o.clone()),
-            _ => None,
-        })?;
-        let complete = events.iter().find_map(|e| match e {
-            Event::RequestComplete(c) if c.request_id == request_id => Some(c.clone()),
-            _ => None,
-        })?;
-        Some((observed, complete))
-    })
-    .await
 }
 
 #[tokio::test]

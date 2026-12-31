@@ -10,13 +10,6 @@ const A: &str = "sk-ant-oat01-AAAA";
 const B: &str = "sk-ant-oat01-BBBB";
 const C: &str = "sk-ant-oat01-CCCC";
 
-fn ev(event: &str, data: &str) -> SseEvent {
-    SseEvent {
-        event: event.into(),
-        data: data.into(),
-    }
-}
-
 fn rate_limit_error() -> SseEvent {
     ev(
         "error",

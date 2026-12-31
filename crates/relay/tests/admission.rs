@@ -29,18 +29,6 @@ const B: &str = "sk-ant-oat01-BBBB";
 /// A Claude Code caller's body, which an OAuth-only pool serves: the session rides in `metadata.user_id`.
 const BODY: &str = r#"{"model":"claude-sonnet-4-5","messages":[{"role":"user","content":"hi"}],"max_tokens":8,"metadata":{"user_id":"{\"account_uuid\":\"\",\"session_id\":\"s-1\"}"}}"#;
 
-fn ok_rule() -> Rule {
-    Rule {
-        path_prefix: "/v1/messages".into(),
-        respond: Respond::Json {
-            status: 200,
-            headers: vec![],
-            body: br#"{"id":"msg_1","type":"message","content":[],"usage":{"input_tokens":1,"output_tokens":1}}"#
-                .to_vec(),
-        },
-    }
-}
-
 /// Ahead of `ok_rule` in a test that serves both, since the count path matches that prefix too.
 fn count_rule() -> Rule {
     Rule {

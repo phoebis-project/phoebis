@@ -37,16 +37,6 @@ fn json(status: u16, body: &str) -> Respond {
     }
 }
 
-/// An OAuth 429 with no unified headers, past the retry-in-place bound, so it fails over.
-fn json_429_retry_after(seconds: &str) -> Respond {
-    Respond::Json {
-        status: 429,
-        headers: vec![("retry-after".into(), seconds.into())],
-        body: br#"{"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}"#
-            .to_vec(),
-    }
-}
-
 async fn drain(resp: axum::http::Response<axum::body::Body>) {
     tokio::time::timeout(Duration::from_secs(5), resp.into_body().collect())
         .await
@@ -324,6 +314,7 @@ async fn a_pin_renewed_by_an_earlier_200_survives_a_later_400() {
 #[tokio::test]
 async fn a_429_on_a_fresh_pin_takes_the_cooldown_path_as_before() {
     let up = FakeUpstream::start(vec![]).await;
+    // Past the retry-in-place bound, so the request fails over.
     up.add_credential_rule(A, "/v1/messages", json_429_retry_after("90"));
     up.add_credential_rule(B, "/v1/messages", json_200());
     let h = harness(
