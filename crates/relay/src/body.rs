@@ -1431,17 +1431,17 @@ mod tests {
         assert_eq!(body, sent);
     }
 
-    /// The digits a client writes after `cch=` over `body` as it serialized it, hashed from the bytes alone so a
+    /// The digits a client writes after `cch=` over `body` as it serialized it, placed from the bytes alone so a
     /// stamp `find_cch` cannot reach is hashed too.
     fn client_stamp(body: &[u8]) -> String {
         let at = find(body, b"cch=").expect("a stamped body") + 4;
-        let mut zeroed = body.to_vec();
-        zeroed[at..at + CCH_DIGITS].copy_from_slice(b"00000");
-        let view = phoebis_cch::normalize(&zeroed).expect("the body parses");
-        format!(
-            "{:05x}",
-            xxhash_rust::xxh64::xxh64(&view, phoebis_cch::SEED) & 0xF_FFFF
-        )
+        // The hash reads where the digits start and nothing of the line.
+        let location = phoebis_cch::CchLocation {
+            digits_start: at,
+            line: (at, at),
+        };
+        let digits = phoebis_cch::expected_digits(body, &location).expect("the body parses");
+        String::from_utf8(digits.to_vec()).unwrap()
     }
 
     fn carried_stamp(body: &[u8]) -> String {

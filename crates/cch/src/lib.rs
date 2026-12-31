@@ -10,7 +10,7 @@ use std::ops::ControlFlow;
 
 use xxhash_rust::xxh64::xxh64;
 
-pub const SEED: u64 = 0x4D65_9218_E32A_3268;
+const SEED: u64 = 0x4D65_9218_E32A_3268;
 const LEN: usize = 5;
 const FIELD: &str = "cch=";
 
@@ -144,10 +144,6 @@ fn is_first_field(body: &[u8], location: &CchLocation, line: &str) -> bool {
     // The walk stands on a byte behind a whole escape, so the prefix closed with a quote is a string a decoder reads.
     decode_token_prefix(body, location.line.0, location.digits_start)
         .is_some_and(|ahead| ahead.len() == first)
-}
-
-pub fn stamp(body: &[u8]) -> Stamp {
-    stamp_in(body, string_member_span(body, &LINE_PATH))
 }
 
 /// The stamp of the billing line at `text`, the span of the string at `system[0].text`. `Unreadable` where the first
@@ -445,7 +441,12 @@ impl<'a> TopLevelMembers<'a> {
         }
     }
 
-    /// `decoded_stamp_count` of the body.
+    /// How many billing stamps sit where `find_cch` looks, `system[0].text` of the top-level object, once every key
+    /// on the way and the line itself are decoded, each spelling of a repeated key counted. It exceeds what the raw
+    /// walk reaches exactly where one of those keys or the line is spelled with an escape, or where a second spelling
+    /// follows the one the raw walk reads: a stamp `restamp_if_present` never rewrites. The scanner reads as far as
+    /// the body is well formed and counts what it passed, as `string_member_span` finds a member ahead of a syntax
+    /// error.
     pub fn decoded_stamp_count(&self) -> usize {
         let mut count = 0;
         for mut s in self.values_named("system") {
@@ -940,16 +941,6 @@ fn each_object_element<'a>(
     })
 }
 
-/// How many billing stamps sit where `find_cch` looks, `system[0].text` of the top-level object, once every key
-/// on the way and the line itself are decoded, each spelling of a repeated key counted. It exceeds what the raw
-/// walk reaches exactly where one of those keys or the line is spelled with an escape, or where a second spelling
-/// follows the one the raw walk reads: a stamp `restamp_if_present` never rewrites. The scanner reads as far as
-/// the body is well formed and counts what it passed, as `string_member_span` finds a member ahead of a syntax
-/// error.
-pub fn decoded_stamp_count(body: &[u8]) -> usize {
-    TopLevelMembers::read(body).decoded_stamp_count()
-}
-
 /// Walks the object at `s` (its `{` not yet eaten), handing `member` each member's key as `keys` reads it with `s` at
 /// the value, which `member` reads. The object counts toward the depth bound while the walk stands inside it, and on
 /// every way out, an error included, the depth is back where it was.
@@ -1007,7 +998,7 @@ fn each_first_block_member<'a>(
 /// Whether a string token, quotes included, is a billing line claiming a hash once decoded. A token a strict
 /// decoder refuses for a lone surrogate escape is read through the same mapping the relay reads a body through, so
 /// an escaped header name or `cch=` beside one is decoded and counted. A token nothing can decode is read by its raw
-/// bytes, as `stamp` reads a line whose field the scan cannot read, so this count never falls below the raw walk's.
+/// bytes, as `stamp_in` reads a line whose field the scan cannot read, so this count never falls below the raw walk's.
 fn reads_as_a_stamp(token: &[u8]) -> bool {
     match decode_tolerant::<String>(token) {
         Some(line) => line.as_bytes().starts_with(&BILLING_BLOCK[1..]) && line.contains(FIELD),
@@ -1226,11 +1217,7 @@ fn excluded_member(key: &[u8], value_first: Option<&u8>) -> bool {
 }
 
 /// Builds the hash view without re-serializing: model string values are emptied and dispatch-only members are cut.
-pub fn normalize(body: &[u8]) -> Result<Vec<u8>, CchError> {
-    hash_view(body).map(|(view, _)| view)
-}
-
-/// `normalize`'s view and the edits that built it, sorted by their start.
+/// Answers the view and the edits that built it, sorted by their start.
 fn hash_view(body: &[u8]) -> Result<(Vec<u8>, Vec<Edit>), CchError> {
     serde_json::from_slice::<serde::de::IgnoredAny>(body)
         .map_err(|e| CchError::Json(e.column()))?;
@@ -2081,7 +2068,7 @@ mod tests {
         let body = |template: &str| template.replace("LINE", LINE).into_bytes();
 
         let plain = body(r#"{"system":[{"type":"text","text":"LINE"}],"model":"m"}"#);
-        assert_eq!(decoded_stamp_count(&plain), 1);
+        assert_eq!(TopLevelMembers::read(&plain).decoded_stamp_count(), 1);
         assert!(find_cch(&plain).is_some());
 
         for missed in [
@@ -2094,14 +2081,18 @@ mod tests {
             let missed = body(missed);
             let shown = String::from_utf8_lossy(&missed).into_owned();
             assert!(find_cch(&missed).is_none(), "{shown}");
-            assert_eq!(decoded_stamp_count(&missed), 1, "{shown}");
+            assert_eq!(
+                TopLevelMembers::read(&missed).decoded_stamp_count(),
+                1,
+                "{shown}"
+            );
         }
 
         let both =
             body(r#"{"system":[{"type":"text","text":"LINE","te\u0078t":"LINE"}],"model":"m"}"#);
         assert!(find_cch(&both).is_some());
         assert_eq!(
-            decoded_stamp_count(&both),
+            TopLevelMembers::read(&both).decoded_stamp_count(),
             2,
             "a second spelling after the one the raw walk reads"
         );
@@ -2114,7 +2105,7 @@ mod tests {
         ] {
             let elsewhere = body(elsewhere);
             assert_eq!(
-                decoded_stamp_count(&elsewhere),
+                TopLevelMembers::read(&elsewhere).decoded_stamp_count(),
                 0,
                 "{}",
                 String::from_utf8_lossy(&elsewhere)
@@ -2125,7 +2116,7 @@ mod tests {
         assert!(serde_json::from_slice::<serde_json::Value>(&surrogate).is_err());
         assert!(find_cch(&surrogate).is_some());
         assert_eq!(
-            decoded_stamp_count(&surrogate),
+            TopLevelMembers::read(&surrogate).decoded_stamp_count(),
             1,
             "a line a strict decoder refuses for a lone surrogate counts, as the raw walk counts it"
         );
@@ -2147,7 +2138,7 @@ mod tests {
             "the raw bytes spell no cch="
         );
         assert_eq!(
-            decoded_stamp_count(&escaped_cch),
+            TopLevelMembers::read(&escaped_cch).decoded_stamp_count(),
             1,
             "read through the lone surrogate mapping, the line decodes to a stamp"
         );
@@ -2158,11 +2149,14 @@ mod tests {
             "a strict decoder refuses the line"
         );
         assert!(find_cch(&escaped_colon).is_none());
-        assert_eq!(decoded_stamp_count(&escaped_colon), 1);
+        assert_eq!(
+            TopLevelMembers::read(&escaped_colon).decoded_stamp_count(),
+            1
+        );
 
         let plain = body("x-anthropic-billing-header: v=1 cch=01234;");
         assert!(find_cch(&plain).is_some());
-        assert_eq!(decoded_stamp_count(&plain), 1);
+        assert_eq!(TopLevelMembers::read(&plain).decoded_stamp_count(), 1);
     }
 
     /// `\u00cc` decodes to one character, and the last two hex digits of the escape spell the `cc` of a raw `cch=`
@@ -2176,11 +2170,14 @@ mod tests {
         let swallowed =
             body(r"x-anthropic-billing-header: cc_version=2.1.220.test; \u00cch=01234;");
         assert!(
-            matches!(stamp(&swallowed), Stamp::Unreadable),
+            matches!(
+                stamp_in(&swallowed, string_member_span(&swallowed, &LINE_PATH)),
+                Stamp::Unreadable
+            ),
             "the scan reads no field inside the escape, and the raw bytes hold the field's name"
         );
         assert_eq!(
-            decoded_stamp_count(&swallowed),
+            TopLevelMembers::read(&swallowed).decoded_stamp_count(),
             0,
             "the decoded line holds none"
         );
@@ -2206,7 +2203,10 @@ mod tests {
             1,
             "the raw line spells its second field with an escape"
         );
-        assert!(!matches!(stamp(body), Stamp::Placeholder(_)));
+        assert!(!matches!(
+            stamp_in(body, string_member_span(body, &LINE_PATH)),
+            Stamp::Placeholder(_)
+        ));
     }
 
     #[test]
@@ -2217,7 +2217,10 @@ mod tests {
             find_cch(body).is_some(),
             "the raw walk reads the placeholder"
         );
-        assert!(!matches!(stamp(body), Stamp::Placeholder(_)));
+        assert!(!matches!(
+            stamp_in(body, string_member_span(body, &LINE_PATH)),
+            Stamp::Placeholder(_)
+        ));
     }
 
     #[test]

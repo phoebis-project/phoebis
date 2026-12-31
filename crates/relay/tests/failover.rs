@@ -4002,7 +4002,10 @@ async fn a_billing_line_with_no_stamp_is_not_refused_for_its_version_suffix() {
     let reduced = String::from_utf8(body(BodyFixture::Oauth).to_vec())
         .unwrap()
         .replacen("cc_version=2.1.352.877", "cc_version=2.1.352.abc", 1);
-    assert_eq!(phoebis_cch::decoded_stamp_count(reduced.as_bytes()), 0);
+    assert_eq!(
+        phoebis_cch::TopLevelMembers::read(reduced.as_bytes()).decoded_stamp_count(),
+        0
+    );
     let resp = h
         .app
         .clone()

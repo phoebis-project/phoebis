@@ -204,12 +204,13 @@ fn first_party_with_an_escaped_stamp() -> Vec<u8> {
         .position(|w| w == b"cch=")
         .expect("a stamped body")
         + 4;
-    let mut zeroed = sent.clone();
-    zeroed[at..at + 5].copy_from_slice(b"00000");
-    let hash =
-        xxhash_rust::xxh64::xxh64(&phoebis_cch::normalize(&zeroed).unwrap(), phoebis_cch::SEED)
-            & 0xF_FFFF;
-    sent[at..at + 5].copy_from_slice(format!("{hash:05x}").as_bytes());
+    // The hash reads where the digits start and nothing of the line.
+    let location = phoebis_cch::CchLocation {
+        digits_start: at,
+        line: (at, at),
+    };
+    let digits = phoebis_cch::expected_digits(&sent, &location).unwrap();
+    sent[at..at + 5].copy_from_slice(&digits);
     sent
 }
 

@@ -60,4 +60,3 @@ tempfile = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }
 tokio-stream = { workspace = true }
 tower = { workspace = true }
-xxhash-rust = { workspace = true }
