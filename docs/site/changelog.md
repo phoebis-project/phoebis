@@ -11,9 +11,10 @@ the first release, 0.1.0.
   environment keeps that value, and the setting then does not apply.
 - A SIGTERM or an interrupt, such as Ctrl-C, that arrives inside the start waits for the start's end, and the router
   then drains and ends with exit status 0 ([Commands](installation.md#commands)), where the releases up to 0.5.6 end at
-  once by the signal's default action. A stop inside a long walk of the ledger
-  ([Upgrades and renewals](operations.md#upgrades)) waits for the walk too, and the service manager's kill bounds that
-  wait, 40 seconds behind the stop under the documented service unit and the example `compose.yaml`.
+  once by the signal's default action or, in the container, where the router is the first process, lose the signal and
+  serve until the kill. A stop inside a long walk of the ledger ([Upgrades and renewals](operations.md#upgrades)) waits
+  for the walk too, and the service manager's kill bounds that wait, 40 seconds behind the stop under the documented
+  service unit and the example `compose.yaml`.
 - The routing log ([Routing log](console.md#routing-log)) holds the registry's changes and the settled credential
   refreshes of the last seconds ahead of a clean stop, such as the pause of an account right before a restart. The
   releases up to 0.5.6 read the registry for the log every five seconds and lose what it gained behind the last read.
@@ -38,13 +39,13 @@ the first release, 0.1.0.
 - The metric `phoebis_tokens_total` counts the tokens of an advisor's turns under the advisor's own model
   ([Metrics](statistics.md#metrics)), where the releases up to 0.5.6 leave them out. A scrape rises by the advisor's
   tokens, so an alert or a dashboard on the counter's rate can move without more traffic. The metric
-  `phoebis_pricing_unknown_model_total` and `pricing_unknown_models` of `GET /admin/system` count a request once where
-  the price entry in force lacks its own model or the model of an advisor's turn with a token, where those releases look
-  at the request's own model alone.
+  `phoebis_pricing_unknown_model_total` and `pricing_unknown_models` of `GET /admin/system` count a request with token
+  usage once where the price entry in force lacks the request's own model or the model of an advisor's turn with a
+  token, where those releases look at the request's own model alone.
 - An account whose refresh token the token endpoint refused leaves the selection at the next request that selects it,
   also where the client that started the refresh had left
-  ([Cooldowns and failover](routing.md#cooldowns-and-failover)). The releases up to 0.5.6 try such an account first for
-  each new session, ahead of the failover to another one, until another write of the registry.
+  ([Cooldowns and failover](routing.md#cooldowns-and-failover)). Where that client had left, the releases up to 0.5.6
+  try the account first for each new session, ahead of the failover to another one, until another write of the registry.
 - A `200` of the usage or the profile endpoint whose body does not parse, for example because the upstream changed a
   member of it, writes the `warn` line `a poll of the usage endpoint failed` or `a poll of the profile endpoint failed`
   and a `poll_failed` event with the status 200 ([Account states](pairing.md#account-states)). The releases up to 0.5.6
@@ -118,11 +119,11 @@ the first release, 0.1.0.
   for those 7 days. While that account cannot serve, the client gets that account's refusal, such as `429`
   `accounts_exhausted`, where those releases place the request on another account. The companion's session read ([The
   companion routes](relay.md#the-companion-routes)) shows the lost pin as `lapsed`, where those releases show none.
-- An OAuth account without a priced tier, such as one whose tier the profile has not named, takes no fresh session
-  while its 5-hour or 7-day window is spent and another account that can take the session holds allowance
-  ([Selection](routing.md#selection)). The same holds for the landing of a failover. The account's row in the decision
-  record reads `spent`, as that of a spent account with a priced tier does. The releases up to 0.5.6 read such an
-  account as `fits`, so a session can land there ahead of an account with allowance.
+- An OAuth account without a priced tier, such as one whose tier the profile has not named, takes no fresh session of
+  the standard lane while its 5-hour or 7-day window is spent and another account that can take the session holds
+  allowance ([Selection](routing.md#selection)). The same holds for the landing of a failover. The account's row in the
+  decision record reads `spent`, as that of a spent account with a priced tier does. The releases up to 0.5.6 read such
+  an account as `fits`, so a session can land there ahead of an account with allowance.
 - The margin of a move, half the session's own burn over the time to the horizon ([Moves](routing.md#moves)), weighs
   that burn by the band of each hour up to the horizon ([Plan meter](statistics.md#plan-meter)). The releases up to
   0.5.6 take the rate of the instant for the whole time. Shortly before the peak band, a session outside the interactive
@@ -157,10 +158,12 @@ the first release, 0.1.0.
 - The admin API ([API reference](api-reference.md)) answers a JSON object that holds an unknown or a repeated member, or
   a value past its field's type, with `400 body holds a member this route does not take, or a value of another type`.
   This covers the edit of an account, the create, the edit and the test of a guardrail, the create and the edit of a
-  key, the use of a limit reset, and the create, the edit and the member list of a pool. The releases up to 0.5.6 answer
-  `400 body must be a JSON object` there, which stays the answer to a body that is no JSON or no object. The status
-  stays `400`, and a client that matches the old text takes the new one. The account create still answers such an object
-  with `400 body must carry id, kind, and label`.
+  key, the use of a limit reset, and the create and the edit of a pool. The member list of a pool answers the sentence
+  to an entry of the list with an unknown field, a repeated field or a value past its type and to a repeated `members`,
+  and it still ignores an unknown member beside `members`. In place of the sentence, the releases up to 0.5.6 answer
+  `400 body must be a JSON object`, which stays the answer to a body that is no JSON or no object. The status stays
+  `400`, and a client that matches the old text takes the new one. The account create still answers such an object with
+  `400 body must carry id, kind, and label`.
 - The log line `admin mutation` ([admin](installation.md#admin)) of a request without an admitted caller, such as one
   refused with `401` or `403`, stands at `debug`, except the line of an accepted login, which stays at `info`. The
   releases up to 0.5.6 write each of them at `info`. A log filter or an alert that counts lines with `status=401` or
