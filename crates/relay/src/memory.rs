@@ -405,6 +405,13 @@ impl SessionMemory {
         .await;
     }
 
+    /// Forgets the account's previous request id and keeps its message ids. Reads a missed key through `restore`
+    /// first, as `write_account` says.
+    pub async fn clear_request_id(&self, key: &MemoryKey, account_id: &str, now: i64) {
+        self.write_account(key, account_id, now, |account| account.request_id = None)
+            .await;
+    }
+
     /// Reads a missed key through `restore` first, as `write_account` says.
     pub async fn record_message_id(
         &self,

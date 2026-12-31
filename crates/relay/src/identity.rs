@@ -353,6 +353,24 @@ pub(crate) fn restores_prev_req(request_class: Option<&str>, headers: &HeaderMap
     }
 }
 
+/// What a whole answer does to the previous request id that the session memory keeps.
+pub(crate) enum PrevReqWrite {
+    /// A compaction's summary takes the transcript's place, so no answer stands ahead of the next turn.
+    Clear,
+    Leave,
+    Store,
+}
+
+/// The write of an answer to a request of `request_class`. The client's own builder names the last whole answer of its
+/// transcript, which only a conversation turn's answer joins.
+pub(crate) fn prev_req_write(request_class: Option<&str>) -> PrevReqWrite {
+    match request_class {
+        Some("main" | "subagent" | "workflow") => PrevReqWrite::Store,
+        Some("compaction") => PrevReqWrite::Clear,
+        _ => PrevReqWrite::Leave,
+    }
+}
+
 /// The client a request's user agent names, read off the agent's prefix once.
 pub(crate) struct Client {
     pub class: ClientClass,

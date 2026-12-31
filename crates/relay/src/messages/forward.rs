@@ -22,8 +22,8 @@ use crate::headers::starts_with_ignoring_case;
 use crate::hold::{Inspect, INSPECT_BUFFER};
 use crate::sse::SkippingParser;
 use crate::stream::{
-    relay_body, AffinityFacts, BodyRead, Checkin, HeldText, OnError, OnMessageId, Publish, Relayed,
-    Renewal, Waiting,
+    relay_body, AffinityFacts, BodyRead, Checkin, HeldText, OnError, OnMessageId, OnWhole, Publish,
+    Relayed, Renewal, Waiting,
 };
 
 /// Upstream response headers the relay keeps to itself: the connection and framing ones describe the upstream
@@ -109,6 +109,7 @@ impl Relay {
             incarnation,
             on_error,
             on_message_id,
+            on_whole,
             outcome,
             prefix,
             rate_limit_event,
@@ -157,6 +158,7 @@ impl Relay {
         // renewal, which carries the usage the parse assembles.
         let publish = (trace.bus_attached()
             || on_message_id.is_some()
+            || on_whole.is_some()
             || head.status == 200
             || renewal.is_some())
         .then(|| {
@@ -202,6 +204,7 @@ impl Relay {
                 status: head.status,
                 message_id: None,
                 on_message_id,
+                on_whole,
                 renewal,
                 affinity,
             }
@@ -301,6 +304,7 @@ pub(super) struct Forward<'a> {
     /// Set for a committed stream, which is watched for a rate-limit error arriving after the commit.
     pub(super) on_error: Option<OnError>,
     pub(super) on_message_id: Option<OnMessageId>,
+    pub(super) on_whole: Option<OnWhole>,
     pub(super) outcome: RelayOutcome,
     pub(super) prefix: Bytes,
     /// Set where a held 200's first event is a `rate_limit_error`: that answer is the upstream's rate limit as a

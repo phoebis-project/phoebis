@@ -34,11 +34,12 @@ use crate::dispatch::{until_canceled, Sent};
 use crate::errors::{FailureClass, ACCOUNT_CANCELED};
 use crate::exhaustion::exhaustion_failure;
 use crate::hold::{hold, Commit, Held, Inspect};
+use crate::identity::PrevReqWrite;
 use crate::memory::Injected;
 use crate::ratelimit::{retry_after, HeadReading};
 use crate::stream::{
-    drain_bounded, AffinityFacts, Checkin, Drained, OnError, OnMessageId, Renewal, Waiting,
-    MAX_BUFFERED_BODY,
+    drain_bounded, AffinityFacts, Checkin, Drained, OnError, OnMessageId, OnWhole, Renewal,
+    Waiting, MAX_BUFFERED_BODY,
 };
 use crate::CacheTtl;
 
@@ -186,7 +187,7 @@ impl Relay {
             ),
             Verdict::Commit => {
                 ctx.answers();
-                self.commit_reports(&ctx, &head, first_event.is_some(), arrived)
+                self.commit_reports(&ctx, &head, first_event.is_some())
                     .await;
                 // Sent where the answer ends, the only place its usage is known.
                 let renewal = self.renewal(&ctx);
@@ -208,6 +209,7 @@ impl Relay {
                     (_, reader) => {
                         let affinity = (head.status == 200).then(|| self.affinity(&ctx)).flatten();
                         let on_message_id = self.message_id_hook(&ctx);
+                        let on_whole = self.whole_answer_hook(&ctx, &head);
                         let (prefix, held, on_error) = match held {
                             None => (Bytes::new(), None, None),
                             Some(Held { bytes, inspect, .. }) => {
@@ -226,6 +228,7 @@ impl Relay {
                             incarnation: ctx.account.incarnation,
                             on_error,
                             on_message_id,
+                            on_whole,
                             outcome,
                             prefix: buffered.unwrap_or(prefix),
                             rate_limit_event: false,
@@ -281,6 +284,7 @@ impl Relay {
                     incarnation: ctx.account.incarnation,
                     on_error: None,
                     on_message_id: None,
+                    on_whole: None,
                     outcome,
                     prefix: held.bytes,
                     rate_limit_event,
@@ -335,6 +339,7 @@ impl Relay {
                 incarnation: ctx.account.incarnation,
                 on_error: None,
                 on_message_id: None,
+                on_whole: None,
                 outcome,
                 prefix: buffered.unwrap_or_default(),
                 rate_limit_event: false,
@@ -638,15 +643,8 @@ impl Relay {
         }
     }
 
-    /// The funding retry's report and the session memory's request id. `errored` is whether the held stream committed
-    /// on an error event.
-    async fn commit_reports(
-        &self,
-        ctx: &Responding<'_>,
-        head: &ResponseHead,
-        errored: bool,
-        arrived: i64,
-    ) {
+    /// The funding retry's report. `errored` is whether the held stream committed on an error event.
+    async fn commit_reports(&self, ctx: &Responding<'_>, head: &ResponseHead, errored: bool) {
         // A message request's success on a `funding_required` account is the retry that clears its mark. A
         // token count is admitted under the same rule, but a counting answer says nothing about the
         // balance, and neither does an error event the held stream committed on.
@@ -664,11 +662,6 @@ impl Relay {
                     detail: None,
                     dispatched_ordinal: ctx.funding_ordinal,
                 })
-                .await;
-        }
-        if let (Some(key), Some(id)) = (ctx.admitted.memory_key.as_ref(), head.get("request-id")) {
-            self.memory
-                .record_request_id(key, &ctx.account.id, id, arrived)
                 .await;
         }
     }
@@ -701,6 +694,30 @@ impl Relay {
                     }) as BoxFuture<'static, ()>
                 }) as OnMessageId
             })
+    }
+
+    /// The hook that writes the session memory's previous request id, `None` where the answer leaves it as it is. An
+    /// answer that ends short joins no transcript, so the write waits for the whole answer.
+    fn whole_answer_hook(&self, ctx: &Responding<'_>, head: &ResponseHead) -> Option<OnWhole> {
+        let key = ctx.admitted.memory_key.clone()?;
+        let request_id = match ctx.admitted.prev_req_write {
+            PrevReqWrite::Clear => None,
+            PrevReqWrite::Leave => return None,
+            PrevReqWrite::Store => Some(head.get("request-id")?.to_string()),
+        };
+        let memory = self.memory.clone();
+        let account_id = ctx.account.id.clone();
+        let clock = self.clock.clone();
+        Some(Box::new(move || {
+            Box::pin(async move {
+                // Stamped at fire time, as the message id's hook is.
+                let now = (clock)();
+                match request_id {
+                    Some(id) => memory.record_request_id(&key, &account_id, &id, now).await,
+                    None => memory.clear_request_id(&key, &account_id, now).await,
+                }
+            })
+        }))
     }
 
     /// The hook that records a rate-limit error behind the commit.

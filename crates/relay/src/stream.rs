@@ -72,6 +72,9 @@ pub(crate) type OnError = Box<dyn FnOnce(Bytes, &mut Waiting) + Send>;
 /// Records the answer's message id in the session memory, awaited on the body task before the next piece goes out.
 pub(crate) type OnMessageId = Box<dyn FnOnce(String) -> BoxFuture<'static, ()> + Send>;
 
+/// Runs once an answer has arrived whole, awaited on the body task ahead of the piece that ends it for the client.
+pub(crate) type OnWhole = Box<dyn FnOnce() -> BoxFuture<'static, ()> + Send>;
+
 /// The held bytes of a stream as the pre-commit hold read them: their text and the events the hold took from them,
 /// the committing one last. The bus copy publishes these rather than decoding and parsing the held bytes again.
 pub(crate) struct HeldText {
@@ -189,6 +192,9 @@ pub(crate) struct Publish {
     /// session reads the id before this body has finished, so the hand-off cannot wait for `finish`, and a
     /// flush must not overtake it.
     pub on_message_id: Option<OnMessageId>,
+    /// Runs once, where the answer has arrived whole: a stream that saw its stop and no error, or any other body of a
+    /// 2xx read to its end.
+    pub on_whole: Option<OnWhole>,
     /// The pin a committed answer renews, or a rejection releases, sent with the usage `finish` assembled.
     pub renewal: Option<Renewal>,
     /// The conversation report a committed answer sends, beside the renewal.
@@ -642,6 +648,13 @@ impl Publish {
             }
         }
         self.fire_pending_hook().await;
+        // Read off the end and the status, not off the copy, since a body past the read's bound is whole too.
+        if matches!(end, BodyEnd::Complete)
+            && (200..300).contains(&self.status)
+            && !matches!(self.read, BodyRead::Events(_))
+        {
+            self.fire_whole().await;
+        }
         // `incomplete` is a 200 whose message ended short: a cut, a stall, or a clean end before which a live
         // parser saw no stop and no error, which a success count would hide. A body read for no events proves nothing
         // and keeps the head's word. Any other status answered no message to cut short, so it stays `failed`, and a
@@ -753,14 +766,22 @@ impl Publish {
         self.message_id.get_or_insert(id);
     }
 
-    /// Awaited from `chunk` and `finish` once `phase_of` has had its turn, so an id from either path fires the
-    /// hook the same way. The hook is taken, so it fires once.
+    /// Awaited from `chunk`, `prefix` and `finish` once `phase_of` has had its turn, so an id and a stream's stop from
+    /// each path fire their hooks the same way. A hook is taken, so it fires once.
     async fn fire_pending_hook(&mut self) {
-        let Some(id) = self.message_id.as_ref() else {
-            return;
-        };
-        if let Some(hook) = self.on_message_id.take() {
-            hook(id.clone()).await;
+        if let Some(id) = self.message_id.as_ref() {
+            if let Some(hook) = self.on_message_id.take() {
+                hook(id.clone()).await;
+            }
+        }
+        if self.saw_stop && self.stream_error.is_none() {
+            self.fire_whole().await;
+        }
+    }
+
+    async fn fire_whole(&mut self) {
+        if let Some(hook) = self.on_whole.take() {
+            hook().await;
         }
     }
 }

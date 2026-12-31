@@ -62,6 +62,13 @@ fn ok_with_request_id(id: &str) -> Rule {
     }
 }
 
+/// Sends `request` and reads its answer to the end, as a client does, since the session memory takes the request id of
+/// a whole answer alone.
+async fn answered(app: &axum::Router, request: Request<Body>) {
+    let resp = app.clone().oneshot(request).await.unwrap();
+    resp.into_body().collect().await.unwrap();
+}
+
 fn cli_request(session: &str, agent: Option<&str>, parent: Option<&str>) -> Request<Body> {
     let mut req = request_for(KEY, "claude-sonnet-4-5", session);
     if let Some(agent) = agent {
@@ -325,10 +332,7 @@ async fn a_turn_that_ends_with_a_control_entry_gets_the_headers_prompt_id_and_no
 async fn cc_prev_req_names_the_previous_request_id_on_the_same_session_agent_and_account() {
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    app.clone()
-        .oneshot(cli_request("s-1", None, None))
-        .await
-        .unwrap();
+    answered(&app, cli_request("s-1", None, None)).await;
     up.set_rule_after(
         1,
         "/v1/messages",
@@ -568,10 +572,7 @@ async fn a_first_party_line_carrying_cc_turn_origin_keeps_its_order_when_a_field
     const PROMPT_ID: &str = "11111111-1111-4111-8111-111111111111";
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    app.clone()
-        .oneshot(cli_request(SESSION, None, None))
-        .await
-        .unwrap();
+    answered(&app, cli_request(SESSION, None, None)).await;
     let native = format!(
         r#"{{"model":"claude-sonnet-4-5","system":[{{"type":"text","text":"x-anthropic-billing-header: cc_version=2.1.269.517; cc_entrypoint=sdk-cli; cc_prompt_id={PROMPT_ID}; cc_turn_origin=human; cc_turn_index=3; cc_project=p;"}}],"metadata":{{"user_id":"{{\"account_uuid\":\"\",\"session_id\":\"s-1\"}}"}},"messages":[{{"role":"user","content":"hi"}}]}}"#
     );
@@ -908,7 +909,7 @@ async fn a_streamed_commits_request_id_and_a_json_commits_request_id_both_reach_
     assert_eq!(
         field(&third, "cc_prev_req"),
         Some("req_json_0002"),
-        "the most recently committed attempt's request id is the one carried forward"
+        "the request id of the last whole answer is the one carried forward"
     );
     up.shutdown().await;
 }
@@ -928,11 +929,7 @@ async fn the_previous_request_id_survives_a_restart_through_the_store() {
         default_limits(),
     )
     .await;
-    h.app
-        .clone()
-        .oneshot(cli_request("s-1", None, None))
-        .await
-        .unwrap();
+    answered(&h.app, cli_request("s-1", None, None)).await;
     // What the binary does at shutdown: the dirty entries reach the store before the process ends.
     h.relay.flush_memory().await;
     drop(h);
@@ -960,11 +957,7 @@ async fn the_previous_request_id_survives_a_restart_through_the_store() {
             body: b"{\"id\":\"msg_02\",\"type\":\"message\"}".to_vec(),
         },
     );
-    h.app
-        .clone()
-        .oneshot(tool_loop_request("s-1"))
-        .await
-        .unwrap();
+    answered(&h.app, tool_loop_request("s-1")).await;
     let second = billing_line(&up.requests()[1].body);
     assert_eq!(
         field(&second, "cc_prev_req"),
@@ -1004,6 +997,7 @@ async fn a_key_created_again_under_a_used_id_reads_none_of_the_previous_holders_
         .await
         .unwrap();
     assert_eq!(resp.status(), 200);
+    resp.into_body().collect().await.unwrap();
     let first_generation = h.store.api_key("desktop").unwrap().unwrap().created_at;
     h.store.delete_api_key("desktop", "test").unwrap();
     h.store
@@ -1087,11 +1081,11 @@ async fn a_restart_changes_no_prompt_id_since_the_memory_is_no_longer_its_source
         default_limits(),
     )
     .await;
-    h.app
-        .clone()
-        .oneshot(with_prompt_id(cli_request("s-1", None, None), PROMPT_ID))
-        .await
-        .unwrap();
+    answered(
+        &h.app,
+        with_prompt_id(cli_request("s-1", None, None), PROMPT_ID),
+    )
+    .await;
     h.relay.flush_memory().await;
     drop(h);
     drop(store);
@@ -1148,8 +1142,8 @@ async fn a_restart_changes_no_prompt_id_since_the_memory_is_no_longer_its_source
     up.shutdown().await;
 }
 
-/// A response that commits after its key was evicted and saved must not overwrite the saved record with the
-/// bare entry its own write would create.
+/// An answer that ends after its key was evicted and saved must not overwrite the saved record with the bare entry
+/// its own write would create.
 #[tokio::test]
 async fn a_commit_after_its_key_was_evicted_and_saved_keeps_the_sessions_turn() {
     const PROMPT_ID: &str = "6d5c4b3a-2918-4f7e-8d6c-5b4a39281706";
@@ -1208,8 +1202,8 @@ async fn a_commit_after_its_key_was_evicted_and_saved_keeps_the_sessions_turn() 
     assert_eq!(resp.status(), 200);
     resp.into_body().collect().await.unwrap();
     h.relay.flush_memory().await;
-    // The commit writes the request id itself, so the record's prompt id alone tells the saved record from the
-    // bare entry the commit would otherwise have built.
+    // The answer's end writes the request id itself, so the record's prompt id alone tells the saved record from the
+    // bare entry that the write would otherwise have built.
     let key = MemoryKey::for_session(
         "desktop",
         h.store.api_key("desktop").unwrap().unwrap().created_at,
@@ -1224,7 +1218,7 @@ async fn a_commit_after_its_key_was_evicted_and_saved_keeps_the_sessions_turn() 
     let saved: serde_json::Value = serde_json::from_str(&saved.payload).unwrap();
     assert_eq!(
         saved["prompt_id"], PROMPT_ID,
-        "the commit read the saved record back rather than replacing it with a bare entry"
+        "the write read the saved record back rather than replacing it with a bare entry"
     );
     up.set_rule_after(
         2,
@@ -1243,7 +1237,7 @@ async fn a_commit_after_its_key_was_evicted_and_saved_keeps_the_sessions_turn() 
     assert_eq!(
         field(&billing_line(&up.requests()[2].body), "cc_prev_req"),
         Some("req_up_0001"),
-        "the next request names the answer the commit recorded"
+        "the next request names the answer that the write recorded"
     );
     up.shutdown().await;
 }
@@ -1306,7 +1300,7 @@ async fn the_message_id_hook_reads_the_saved_record_back_before_it_writes() {
             ],
         },
     );
-    // The head comes back once the hold commits, so the commit-time restore has run and the eviction below lands
+    // The head comes back once the hold commits, so the request path's restores have run and the eviction below lands
     // before the hook fires.
     let held = h
         .app
@@ -1399,11 +1393,7 @@ async fn a_failover_leg_reads_the_saved_record_back_before_it_builds() {
         .set_pool_members("main", &[member("b", 0)], "test")
         .unwrap();
     h.router.reload().await.unwrap();
-    h.app
-        .clone()
-        .oneshot(cli_request("s-1", None, None))
-        .await
-        .unwrap();
+    answered(&h.app, cli_request("s-1", None, None)).await;
     h.relay.flush_memory().await;
     h.store
         .set_pool_members("main", &[member("a", 0), member("b", 1)], "test")
@@ -1684,17 +1674,85 @@ fn field_names(line: &str) -> Vec<&str> {
         .collect()
 }
 
+fn compaction_request(session: &str) -> Request<Body> {
+    let mut req = class_request(session, "compaction");
+    set_header(&mut req, "x-claude-code-compaction", "auto");
+    req
+}
+
+/// The `cc_prev_req` of a main turn as the upstream reads it, where `between` was sent and answered with `answer` right
+/// ahead of it, behind a first main turn answered whole under `req_up_0001`.
+async fn previous_id_behind(between: Request<Body>, answer: Respond) -> Option<String> {
+    const SECRET: &str = "sk-ant-oat01-PLACEHOLDER";
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(&up, &[oauth("acct", SECRET, 0)], PoolSpec::default()).await;
+    let main = || class_request("s-1", "main");
+    for (request, respond) in [
+        (main(), ok_with_request_id("req_up_0001").respond),
+        (between, answer),
+        (main(), ok_with_request_id("req_up_0003").respond),
+    ] {
+        up.push_credential_rule(SECRET, "/v1/messages", respond);
+        answered(&h.app, request).await;
+    }
+    let line = billing_line(&up.requests()[2].body);
+    up.shutdown().await;
+    field(&line, "cc_prev_req").map(String::from)
+}
+
+#[tokio::test]
+async fn an_auxiliary_answer_leaves_the_previous_request_id() {
+    let named = previous_id_behind(
+        class_request("s-1", "auxiliary"),
+        ok_with_request_id("req_up_0002").respond,
+    )
+    .await;
+    assert_eq!(named.as_deref(), Some("req_up_0001"));
+}
+
+#[tokio::test]
+async fn an_answer_that_is_not_whole_leaves_the_previous_request_id() {
+    let short = Respond::Sse {
+        status: 200,
+        headers: vec![("request-id".into(), "req_up_0002".into())],
+        events: vec![SseEvent {
+            event: "message_start".into(),
+            data: r#"{"type":"message_start","message":{"id":"msg_02","usage":{"input_tokens":1,"output_tokens":0}}}"#.into(),
+        }],
+        delay_between: std::time::Duration::ZERO,
+    };
+    for (case, answer) in [
+        (
+            "a 529",
+            json_with_headers(529, &[("request-id", "req_up_0002")]),
+        ),
+        ("a stream that ends ahead of message_stop", short),
+    ] {
+        let named = previous_id_behind(class_request("s-1", "main"), answer).await;
+        assert_eq!(named.as_deref(), Some("req_up_0001"), "{case}");
+    }
+}
+
+#[tokio::test]
+async fn a_compactions_answer_clears_the_previous_request_id() {
+    let named = previous_id_behind(
+        compaction_request("s-1"),
+        ok_with_request_id("req_up_0002").respond,
+    )
+    .await;
+    assert_eq!(named, None);
+}
+
 #[tokio::test]
 async fn a_compaction_request_gets_the_previous_id_too() {
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    app.clone()
-        .oneshot(class_request("s-1", "main"))
+    answered(&app, class_request("s-1", "main")).await;
+    let resp = app
+        .clone()
+        .oneshot(compaction_request("s-1"))
         .await
         .unwrap();
-    let mut compaction = class_request("s-1", "compaction");
-    set_header(&mut compaction, "x-claude-code-compaction", "auto");
-    let resp = app.clone().oneshot(compaction).await.unwrap();
     assert_eq!(resp.status(), 200);
     let line = billing_line(&up.requests()[1].body);
     assert_eq!(field(&line, "cc_prev_req"), Some("req_up_0001"));
@@ -1712,10 +1770,11 @@ async fn a_classifier_call_gets_cch_alone_though_the_memory_holds_a_previous_id_
     const PROMPT_ID: &str = "1f2e3d4c-5b6a-4798-8a7b-6c5d4e3f2a1b";
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    app.clone()
-        .oneshot(with_prompt_id(class_request("s-1", "main"), PROMPT_ID))
-        .await
-        .unwrap();
+    answered(
+        &app,
+        with_prompt_id(class_request("s-1", "main"), PROMPT_ID),
+    )
+    .await;
     let mut classifier = class_request("s-1", "auxiliary");
     classifier.headers_mut().append(
         "anthropic-beta",
@@ -1735,10 +1794,7 @@ async fn a_classifier_call_gets_cch_alone_though_the_memory_holds_a_previous_id_
 async fn a_subagent_summary_fork_with_the_agent_id_header_gets_its_cc_prev_req() {
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    app.clone()
-        .oneshot(subagent_class_request("s-1", "subagent", "sub-1"))
-        .await
-        .unwrap();
+    answered(&app, subagent_class_request("s-1", "subagent", "sub-1")).await;
     let resp = app
         .clone()
         .oneshot(subagent_class_request("s-1", "auxiliary", "sub-1"))
@@ -1766,10 +1822,7 @@ async fn a_main_thread_fork_with_the_prompt_id_header_gets_its_cc_prev_req_and_i
     const PROMPT_ID: &str = "4d3c2b1a-0f9e-48d7-9c6b-5a4f3e2d1c0b";
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    app.clone()
-        .oneshot(class_request("s-1", "main"))
-        .await
-        .unwrap();
+    answered(&app, class_request("s-1", "main")).await;
     let resp = app
         .clone()
         .oneshot(with_prompt_id(class_request("s-1", "auxiliary"), PROMPT_ID))
@@ -1787,10 +1840,11 @@ async fn a_side_reply_gets_cch_alone() {
     const PROMPT_ID: &str = "7b6a5f4e-3d2c-4b1a-8f9e-0d1c2b3a4f5e";
     let up = FakeUpstream::start(vec![ok_with_request_id("req_up_0001")]).await;
     let app = relay_with(AccountKind::Oauth, &up).await;
-    app.clone()
-        .oneshot(with_prompt_id(class_request("s-1", "main"), PROMPT_ID))
-        .await
-        .unwrap();
+    answered(
+        &app,
+        with_prompt_id(class_request("s-1", "main"), PROMPT_ID),
+    )
+    .await;
     let resp = app
         .clone()
         .oneshot(class_request("s-1", "side_reply"))

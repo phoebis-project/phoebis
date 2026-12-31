@@ -62,7 +62,7 @@ use crate::errors::{
     ROUTER_SHUTDOWN_CODE,
 };
 use crate::facts::{BodyFacts, ClientHints};
-use crate::identity::{identify, PendingReports, RequestIdentity};
+use crate::identity::{identify, prev_req_write, PendingReports, PrevReqWrite, RequestIdentity};
 use crate::memory::{MemoryKey, SessionMemory, MEMORY_CAP, MEMORY_IDLE_MS};
 use crate::observe::wants_stream;
 use crate::stream::TurnClass;
@@ -955,6 +955,7 @@ impl Relay {
             original,
             pool_id: pool.map(|p| p.id.clone()),
             portability,
+            prev_req_write: prev_req_write(hints.request_class.as_deref()),
             raw: &raw,
             restore,
             retry_in_place: Duration::from_secs(failover.retry_in_place_seconds),
@@ -1062,6 +1063,8 @@ struct Admitted<'a> {
     /// pool the snapshot did not hold.
     pool_id: Option<String>,
     portability: Portability,
+    /// Beside `class`, which reads the class `workflow` as `Other`.
+    prev_req_write: PrevReqWrite,
     raw: &'a Bytes,
     /// The first-party fields to restore, absent for anything but a `claude-cli/` inference request or a probe of one.
     restore: Option<RestoreContext>,

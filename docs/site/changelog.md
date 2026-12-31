@@ -72,6 +72,12 @@ the first release, 0.1.0.
   credits. The router cools no account for it and tries no other one
   ([Cooldowns and failover](routing.md#cooldowns-and-failover)). The releases up to 0.5.6 cool each OAuth account of the
   pool in turn and answer `429 accounts_exhausted`, to the pool's other sessions too until a cooldown ends.
+- The restored `cc_prev_req` names the last whole answer of a conversation turn, a request of the class `main`,
+  `subagent` or `workflow` ([The restoration](relay.md#the-restoration)). An answer that is cut short or ends with an
+  error leaves the stored id as it was, and so does an answer of another class, such as an auxiliary call. The whole
+  answer of a compaction clears the id that its account holds, so the next turn's line on that account carries no
+  `cc_prev_req`. The releases up to 0.5.6 name the last answer that the client got the head of, whatever its class and
+  its status.
 
 ## 0.5.6
 

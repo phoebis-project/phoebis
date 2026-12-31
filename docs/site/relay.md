@@ -141,9 +141,9 @@ account ([How a head is classified](#how-a-head-is-classified)). The item is lat
 draws an answer that does not refuse it again. A second refusal of the same item latches nothing, since the name then
 stood in the request's own text, and neither does a `400` whose body the router cannot decode or reads only in part. The
 latch is keyed on the account row, so an edit of the account in the console clears it, and a restart forgets it. The
-session memory behind `cc_prev_req` holds what the router last saw for a key, a session and an agent, in process and
-written behind to the registry, and is kept for `sessions.memory_retention_days`
-([sessions](installation.md#sessions)).
+session memory behind `cc_prev_req` keeps the request id of the last whole answer of a conversation turn, for a key, a
+session, an agent and an account, in process and written behind to the registry, and holds it for
+`sessions.memory_retention_days` ([sessions](installation.md#sessions)).
 
 ## The header edits
 
@@ -254,11 +254,17 @@ The previous request id comes from the router's session memory, keyed on the cli
 ([Clients](routing.md#clients)), and the memory survives a restart ([sessions](installation.md#sessions)). It is filled
 on the conversation classes (`compaction`, `main`, `subagent`, `workflow`) and on a class `auxiliary` request that
 carries an agent id or a prompt id, the conversation-shaped forks, never on a side query, since the client's own builder
-writes the field on its conversation sites alone. The prompt id comes from the `x-claude-code-prompt-id` header, which
-the client sets from the same id it writes into the line, so a request without the header gets no `cc_prompt_id`, as the
-native client writes none. The auto mode classifier requests are side queries, so the restoration writes no line field
-on them beyond the `cch` placeholder where the line lacks it, and the router records the ones that carry the classifier
-marker as the client's classifier calls, which take no share of a plan window on the account their judged turn ended on
+writes the field on its conversation sites alone. The memory takes the id from a whole answer of the class `main`,
+`subagent` or `workflow`: a stream that reaches `message_stop` with no `error` event, or another body under a status
+from 200 to 299 that arrives to its end. An answer that is cut short or ends with an error leaves the id as it was, and
+so does an answer of another class, such as `auxiliary`. The whole answer of a `compaction` clears the id that its
+account holds, so the next turn's line on that account carries no `cc_prev_req`.
+
+The prompt id comes from the `x-claude-code-prompt-id` header, which the client sets from the same id it writes into the
+line, so a request without the header gets no `cc_prompt_id`, as the native client writes none. The auto mode classifier
+requests are side queries, so the restoration writes no line field on them beyond the `cch` placeholder where the line
+lacks it, and the router records the ones that carry the classifier marker as the client's classifier calls, which take
+no share of a plan window on the account their judged turn ended on
 ([Auto mode behind the router](#auto-mode-behind-the-router)). Four things are not restored, because the router cannot:
 the `advanced-tool-use-2025-11-20` beta, since the client has to run its tool search (`ENABLE_TOOL_SEARCH=true` selects
 it), the global cache scope on the static system block, the header `x-claude-code-sandy-plover` of the first-party head,
