@@ -170,8 +170,7 @@ the first release, 0.1.0.
 - The router's log in a file or a pipe holds no color codes, so a search for `method=POST` finds the `admin mutation`
   lines ([admin](installation.md#admin)) of the `POST` requests. The releases up to 0.5.6 write the codes there too,
   around each field's name and its `=`, so the same search finds no line. A log filter or an alert that matches the
-  codes takes the plain text. On a terminal the log keeps its colors, also where `NO_COLOR` is set in the environment,
-  which turns them off in those releases.
+  codes takes the plain text. On a terminal the log keeps its colors.
 - The help of `--json` for `phoebis status` and `phoebis tls reload` ([Commands](installation.md#commands)) reads
   `Print the answer as JSON on stdout`. The releases up to 0.5.6 promise the route's answer verbatim there and nothing
   on stderr but errors, which does not hold for `phoebis status`: it prints one object of its own over several reads and
