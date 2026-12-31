@@ -1563,6 +1563,52 @@ mod tests {
         assert_eq!(rows(&interrupted), rows(&whole));
     }
 
+    /// The request cutoff moves on while a stopped pass waits for the next start, so it can pass the stored cursor. A
+    /// request received between the two is older than the retention and keeps its band, and one received after the
+    /// cutoff moves.
+    #[test]
+    fn a_pass_resumed_from_a_cursor_older_than_the_request_cutoff_starts_at_the_cutoff() {
+        let (db, _dir) = crate::db::open_temp();
+        let (source, target) = (list(Some(1_000)), list(Some(2_000)));
+        assert_eq!(
+            refold_bands(&db, &source, 7, 0, NEW_YEAR).unwrap(),
+            0,
+            "the first start writes the mark"
+        );
+        let (expired, retained) = (NEW_YEAR + 2 * DAY, NEW_YEAR + 9 * DAY);
+        land(&db, &haiku("expired", expired, 1_500), &source);
+        land(&db, &haiku("retained", retained, 1_500), &source);
+        db.write(|c| {
+            let tx = begin_write(c)?;
+            write_meta(
+                &tx,
+                PRICE_BANDS_REFOLD_KEY,
+                &Cursor {
+                    source: thresholds_of(&source),
+                    target: thresholds_of(&target),
+                    after: After {
+                        received_at: NEW_YEAR + DAY,
+                        id: "walked".into(),
+                    },
+                },
+            )?;
+            tx.commit()?;
+            Ok(())
+        })
+        .unwrap();
+        let moved = refold_bands(&db, &target, 7, 0, NEW_YEAR + 15 * DAY).unwrap();
+        assert_eq!(
+            (moved, bands(&db)),
+            (
+                1,
+                vec![
+                    (expired / 1_000, LONG_BAND.to_string(), 1, 1_500),
+                    (retained / 1_000, STANDARD_BAND.to_string(), 1, 1_500),
+                ]
+            )
+        );
+    }
+
     /// Requests received before the mark's `since` landed under the migration's `standard` and never used an older
     /// band, so a threshold correction after the upgrade leaves them where they are: the pass reads only requests
     /// received at or after `since`, and no token count over the table changes.
