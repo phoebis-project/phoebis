@@ -1062,28 +1062,14 @@ fn clear_in<T: FromSql + ToSql>(
     Ok(())
 }
 
-/// A JSON text column decoded as its row is read: a malformed value fails the read of its row, as an unknown word does.
-pub(crate) fn json_column<T: serde::de::DeserializeOwned>(
-    r: &rusqlite::Row<'_>,
-    idx: usize,
-) -> rusqlite::Result<T> {
-    json_text(&r.get::<_, String>(idx)?, idx)
-}
+/// A JSON text column, decoded as its row is read. A malformed value fails the read of its row, as an unknown word
+/// does.
+pub(crate) struct Json<T>(pub T);
 
-/// A nullable JSON text column decoded as its row is read, its fault naming its own column.
-pub(crate) fn optional_json_column<T: serde::de::DeserializeOwned>(
-    r: &rusqlite::Row<'_>,
-    idx: usize,
-) -> rusqlite::Result<Option<T>> {
-    r.get::<_, Option<String>>(idx)?
-        .map(|raw| json_text(&raw, idx))
-        .transpose()
-}
-
-fn json_text<T: serde::de::DeserializeOwned>(raw: &str, idx: usize) -> rusqlite::Result<T> {
-    serde_json::from_str(raw).map_err(|e| {
-        rusqlite::Error::FromSqlConversionFailure(idx, rusqlite::types::Type::Text, Box::new(e))
-    })
+impl<T: serde::de::DeserializeOwned> FromSql for Json<T> {
+    fn column_result(value: ValueRef<'_>) -> FromSqlResult<Json<T>> {
+        json_from_sql(value).map(Json)
+    }
 }
 
 fn json_from_sql<T: serde::de::DeserializeOwned>(value: ValueRef<'_>) -> FromSqlResult<T> {
@@ -2356,7 +2342,7 @@ fn row_to_pool(r: &rusqlite::Row<'_>) -> rusqlite::Result<PoolRow> {
         five_hour_ceiling: r.get("five_hour_ceiling")?,
         weekly_ceiling: r.get("weekly_ceiling")?,
         protect_fable_allowance: r.get("protect_fable_allowance")?,
-        model_rules: json_column(r, r.as_ref().column_index("model_rules_json")?)?,
+        model_rules: r.get::<_, Json<_>>("model_rules_json")?.0,
         keepalive_json: r.get("keepalive_json")?,
         body_capture_hours: r.get("body_capture_hours")?,
         created_at: r.get("created_at")?,
@@ -2416,7 +2402,7 @@ fn row_to_key(r: &rusqlite::Row<'_>) -> rusqlite::Result<ApiKeyRow> {
         enabled: r.get("enabled")?,
         revoked_at: r.get("revoked_at")?,
         expires_at: r.get("expires_at")?,
-        model_rules: json_column(r, r.as_ref().column_index("model_rules_json")?)?,
+        model_rules: r.get::<_, Json<_>>("model_rules_json")?.0,
         model_rules_mode: r.get("model_rules_mode")?,
         long_context_twins: r.get("long_context_twins")?,
         companion_permissions: r.get("companion_permissions_json")?,
@@ -2443,7 +2429,7 @@ fn row_to_guardrail(r: &rusqlite::Row<'_>) -> rusqlite::Result<GuardrailRow> {
         enabled: r.get(3)?,
         mode: GuardrailMode::parse(&mode).ok_or_else(|| unknown_word(4, &mode))?,
         action: GuardrailAction::parse(&action).ok_or_else(|| unknown_word(5, &action))?,
-        conditions: json_column(r, 6)?,
+        conditions: r.get::<_, Json<_>>("conditions_json")?.0,
         preset: r
             .get::<_, Option<String>>(7)?
             .zip(r.get::<_, Option<u32>>(8)?)

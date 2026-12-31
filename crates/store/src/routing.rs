@@ -8,7 +8,7 @@ use rusqlite::types::{FromSql, FromSqlError, FromSqlResult, ToSql, ToSqlOutput, 
 use rusqlite::{params, Connection, Transaction, TransactionBehavior};
 
 use crate::accounts::{set_organization_on, set_state_if_generations_on};
-use crate::registry::json_column;
+use crate::registry::Json;
 use crate::{AccountState, Clock, StateCause, Store, StoreError, LOCK_POISONED};
 
 /// The identity a pin is held under: one conversation of one agent under one key, per model.
@@ -652,7 +652,7 @@ impl Store {
                     burn_fast: burn_from(r, BURN_FAST_COLUMNS)?, burn_unmetered: burn_from(r, BURN_UNMETERED_COLUMNS)?,
                     burn_unmetered_model: r.get("burn_unmetered_model")?,
                     speed: r.get("speed")?,
-                    thinking_sums: json_column(r, r.as_ref().column_index("thinking_sums")?)?,
+                    thinking_sums: r.get::<_, Json<_>>("thinking_sums")?.0,
                     bind: bind_from(r)?,
                     compacted: r.get("compacted")?,
                     auxiliary_only: r.get("auxiliary_only")?,
@@ -686,7 +686,7 @@ impl Store {
                     entrypoint: none_if_empty(r.get("entrypoint")?),
                     auxiliary_only: r.get("auxiliary_only")?, effort: none_if_empty(r.get("effort")?),
                     ended: r.get("ended")?,
-                    thinking_sums: json_column(r, r.as_ref().column_index("thinking_sums")?)?,
+                    thinking_sums: r.get::<_, Json<_>>("thinking_sums")?.0,
                     bind: bind_from(r)?,
                     compacted: r.get("compacted")?,
                     parent_agent_id: r.get("parent_agent_id")?,

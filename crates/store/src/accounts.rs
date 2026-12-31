@@ -6,8 +6,7 @@ use std::sync::LazyLock;
 use rusqlite::{params, OptionalExtension, Row};
 
 use crate::registry::{
-    optional_json_column, organization_type_of, plan_of, usage_based_of, Cancellation,
-    SubscriptionTerm,
+    organization_type_of, plan_of, usage_based_of, Cancellation, Json, SubscriptionTerm,
 };
 use crate::{row_by_id, rows_of, AttemptOutcome, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
 
@@ -192,7 +191,9 @@ fn row_to_account(row: &Row<'_>) -> rusqlite::Result<AccountRow> {
         kind: row.get("kind")?,
         label: row.get("label")?,
         enabled: row.get("enabled")?,
-        identity: optional_json_column(row, 4)?,
+        identity: row
+            .get::<_, Option<Json<_>>>("identity_json")?
+            .map(|json| json.0),
         incarnation: row.get::<_, i64>("incarnation")? as u64,
         lifecycle_generation: row.get::<_, i64>("lifecycle_generation")? as u64,
         revision: row.get::<_, i64>("revision")? as u64,
@@ -260,7 +261,7 @@ pub(crate) fn write_profile_in(
     )?)
 }
 
-// The columns `row_to_account` reads, in its order.
+// The columns `row_to_account` reads.
 const ACCOUNT_SELECT: &str =
     "SELECT id, kind, label, enabled, identity_json, incarnation, lifecycle_generation, \
      revision, state, state_cause, state_detail FROM accounts";
