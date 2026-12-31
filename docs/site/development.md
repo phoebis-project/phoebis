@@ -685,9 +685,9 @@ A GitHub release publishes the container image and a static binary per Linux arc
 on a published release, on a manual dispatch, and on a pull request that touches the image's or the binary's inputs
 (`.cargo/config.toml`, `.dockerignore`, the workflow, `Cargo.lock`, `Cargo.toml`, `Cross.toml`, the Dockerfile,
 `LICENSE`, each crate's manifest under `crates/`, `deploy/compose.yaml`, `deploy/config.container.yaml`,
-`rust-toolchain.toml`, the manifest of `tests/fake_upstream`, and `web/.nvmrc`, `web/package-lock.json` and
-`web/package.json`). It runs on no push, so a change to another file gets its release build with the next dry run or
-release, and `Tests` covers it until then. To release:
+`rust-toolchain.toml`, `scripts/third-party-licenses.py`, the manifest of `tests/fake_upstream`, and `web/.nvmrc`,
+`web/package-lock.json` and `web/package.json`). It runs on no push, so a change to another file gets its release build
+with the next dry run or release, and `Tests` covers it until then. To release:
 
 1. Resolve the Dockerfile's three pinned digests again on the day of the release: the node stage's, the builder stage's
    and the runtime base's, each under the tag its comment names. `docker buildx imagetools inspect <tag>` prints the
@@ -738,8 +738,10 @@ release, and `Tests` covers it until then. To release:
    Then it builds a static binary for `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl` inside the `cross`
    tool's images (`cross` 0.2.5, the console embedded as built), runs each on its own platform (`--version`, a static
    link check, an embedded bundle, `init --non-interactive` and `check-config` in a temporary directory) and packs it
-   with the license as `phoebis-{VERSION}-{TARGET}.tar.gz`. The `cross` images install clang, cmake and libclang without
-   tzdata's time zone prompt, so the build runs through rather than waiting for an answer. Once every smoke passes it
+   with the license and `THIRD-PARTY-LICENSES.txt` as `phoebis-{VERSION}-{TARGET}.tar.gz`.
+   `scripts/third-party-licenses.py` writes that file after the build of each binary, and the image's builder stage runs
+   the script for the image. The `cross` images install clang, cmake and libclang without tzdata's time zone prompt, so
+   the build runs through rather than waiting for an answer. Once every smoke passes it
    checks that the archive of each target is among the downloaded ones, that the version's own tag is among the tags to
    write and that the pushed digests make a manifest list with amd64 and arm64, and it writes no tag where one of the
    checks fails. It writes no tag either where the version's tag holds another list in the registry, so a second run
@@ -753,6 +755,16 @@ release, and `Tests` covers it until then. To release:
    leaves the tags with no statement and no archive on the release. Last, it uploads the two archives with `SHA256SUMS`
    to the release. The Dockerfile pins the image's node stage, its builder stage and its runtime base by digest, each
    with its tag and the day it was resolved in the comment above its `FROM` line.
+
+`scripts/third-party-licenses.py <target>` prints the notices of the third-party code for one target. It reads the
+crates of the router's dependency graph with the license files of their sources, the table in the script, and the list
+of the console's packages that `npm run build` writes to `web/dist/third-party-licenses.txt`, so it runs from the top of
+the tree after that build. A crate or a package of the console that ships no license text needs an entry in the table,
+under its name. Without one the script prints no notices and ends with
+`{name} {version} has no license text, and the table has no entry for it`. The `rust` job of `Tests` runs the script for
+`x86_64-unknown-linux-musl`, so a pull request that adds such a package fails there. The table also holds the texts of
+what the toolchain links, such as musl and the packages of the standard library, so check them again with each new
+channel in `rust-toolchain.toml`.
 
 A failed smoke, of the image or of a binary, or a failed bundle check leaves untagged digests in the registry, no tag
 and no archive on the release. A failed guard builds nothing and pushes nothing, and on a release the published release

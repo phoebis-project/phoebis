@@ -48,11 +48,17 @@ RUN cd web && npm ci --no-audit --no-fund && npm run build
 # and that copy sets the owner and the mode.
 RUN PHOEBIS_SKIP_UI_BUILD=1 cargo build --release --locked --package phoebis-router \
  && install -d -o 65532 -g 65532 -m 0700 /var/lib/phoebis
+# The script reads the graph of the whole workspace offline, the test dependencies among it, and the build fetches the
+# packages of the router alone.
+RUN cargo fetch --locked \
+ && python3 -I scripts/third-party-licenses.py "$(rustc --print host-tuple)" \
+    > target/release/THIRD-PARTY-LICENSES.txt
 
 # gcr.io/distroless/cc-debian13:nonroot, resolved 2026-12-10
 FROM gcr.io/distroless/cc-debian13@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 COPY --from=builder /src/target/release/phoebis /usr/local/bin/phoebis
 COPY --from=builder /src/LICENSE /usr/share/doc/phoebis/LICENSE
+COPY --from=builder /src/target/release/THIRD-PARTY-LICENSES.txt /usr/share/doc/phoebis/THIRD-PARTY-LICENSES.txt
 COPY --from=builder --chown=65532:65532 --chmod=0700 /var/lib/phoebis /var/lib/phoebis
 WORKDIR /var/lib/phoebis
 ENV PHOEBIS_CONFIG=/etc/phoebis/config.yaml

@@ -9,7 +9,8 @@ on:
   # a workspace member outside crates/ adds its own line. The three web/ files stay in it, since the image runs npm ci
   # from the two package files under the node stage's Node and the binary job takes its Node from web/.nvmrc. The
   # license stays in it, since the image and each archive carry it and no step of Tests reads it. Cargo's configuration
-  # stays in it, since it changes the C code that both builds compile and no step of Tests builds the image.
+  # stays in it, since it changes the C code that both builds compile and no step of Tests builds the image. The script
+  # of the third-party notices stays in it, since both builds run it and ship its output, which Tests drops.
   pull_request:
     paths:
       - .cargo/config.toml
@@ -24,6 +25,7 @@ on:
       - deploy/compose.yaml
       - deploy/config.container.yaml
       - rust-toolchain.toml
+      - scripts/third-party-licenses.py
       - tests/fake_upstream/Cargo.toml
       - web/.nvmrc
       - web/package-lock.json
@@ -230,11 +232,18 @@ jobs:
       - run: rustup toolchain install && rustup target add "$TARGET"
       - run: cargo install cross --locked --version 0.2.5
       - run: cross build --release --locked --target "$TARGET" --package phoebis-router
+      # The script reads the graph of the whole workspace offline, the test dependencies among it, and the build fetches
+      # the packages of the router alone.
+      - run: |
+          cargo fetch --locked
+          python3 -I scripts/third-party-licenses.py "$TARGET" > "target/$TARGET/release/THIRD-PARTY-LICENSES.txt"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           if-no-files-found: error
           name: binary-${{ matrix.slug }}
-          path: target/${{ matrix.target }}/release/phoebis
+          path: |
+            target/${{ matrix.target }}/release/THIRD-PARTY-LICENSES.txt
+            target/${{ matrix.target }}/release/phoebis
           retention-days: 1
   binary-smoke:
     needs: [guard, binary]
@@ -273,7 +282,7 @@ jobs:
           ./phoebis init --non-interactive --config "$tmp/config.yaml" > "$tmp/secret.env"
           ./phoebis check-config --config "$tmp/config.yaml"
           asset="phoebis-$VERSION-$TARGET"
-          mkdir "$asset" && cp phoebis LICENSE "$asset/"
+          mkdir "$asset" && cp phoebis LICENSE THIRD-PARTY-LICENSES.txt "$asset/"
           tar -czf "$asset.tar.gz" "$asset"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:

@@ -182,6 +182,11 @@ the first release, 0.1.0.
   under a `400` or a `413` goes out again under the lifecycle backoff, from 1 second up to one try in 30 seconds ([The
   companion protocol](relay.md#the-companion-protocol)). The mod's releases up to 0.2.6 drop the registration and send
   another one at once behind the next report, round after round.
+- Each release archive and the container image hold the file `THIRD-PARTY-LICENSES.txt` with the notices of the
+  third-party code in the binary, the console's packages among them. In the archive it stands beside `LICENSE`
+  ([Download a release](installation.md#download-a-release)), and in the image at
+  `/usr/share/doc/phoebis/THIRD-PARTY-LICENSES.txt`. The admin listener serves the console's own list at
+  `/third-party-licenses.txt`, without a session. The releases up to 0.5.6 ship `LICENSE` alone.
 
 ## 0.5.6
 

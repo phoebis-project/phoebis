@@ -80,5 +80,7 @@ contributor. The [API reference](api-reference.md) is for the operator scripting
 ## License
 
 Phoebis Router is released under the MIT license. The text is in
-[`LICENSE`](https://github.com/phoebis-project/phoebis/blob/main/LICENSE) on GitHub and in the container image at
-`/usr/share/doc/phoebis/LICENSE`.
+[`LICENSE`](https://github.com/phoebis-project/phoebis/blob/main/LICENSE) on GitHub, in each release archive, and in the
+container image at `/usr/share/doc/phoebis/LICENSE`. The notices of the third-party code stand beside it in each archive
+and in the image, in the file `THIRD-PARTY-LICENSES.txt`. The admin listener serves the console's own list at
+`/third-party-licenses.txt`, without a session.

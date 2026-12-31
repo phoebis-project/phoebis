@@ -24,7 +24,8 @@ sudo install -m 0755 phoebis-<version>-x86_64-unknown-linux-musl/phoebis /usr/lo
 ```
 
 The archive is `phoebis-<version>-<target>.tar.gz` for the two targets `x86_64-unknown-linux-musl` and
-`aarch64-unknown-linux-musl`, and it holds `phoebis-<version>-<target>/phoebis` and `LICENSE`. `SHA256SUMS` is the one
+`aarch64-unknown-linux-musl`. Its directory `phoebis-<version>-<target>` holds three files: the binary `phoebis`,
+`LICENSE`, and `THIRD-PARTY-LICENSES.txt` with the notices of the binary's third-party code. `SHA256SUMS` is the one
 checksum file and lists both archives, so `--ignore-missing` checks the one you downloaded. A release gets its archives
 at the end of its workflow run. Once that run has ended, the one release that can lack an archive is a release whose run
 failed for a reason in its commit: it stays published with its tag, can carry some of its binaries or none, and its

@@ -34,6 +34,7 @@ export default defineConfig({
     // console's stays `index` for the `index-<hash>.js` name the release's binary smoke looks for. The warning limit
     // sits just above the API reference entry's chunk, the largest of the bundle, so that entry's growth shows again.
     chunkSizeWarningLimit: 4_000,
+    license: { fileName: 'third-party-licenses.txt' },
     rolldownOptions: {
       input: {
         index: fileURLToPath(new URL('./index.html', import.meta.url)),
