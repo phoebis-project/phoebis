@@ -4704,6 +4704,11 @@ test('a fast turn that ran out behind the cooldowns of its lane answers fast_lan
   assert.deepEqual([r?.errorCode, r?.status, r?.outcome], ['fast_lane_exhausted', 429, 'failed']);
 });
 
+// Catches a leg behind a 429 that takes the next member in the pool's order whatever the lines say: the Overflow
+// workspace answered the inference req_218b47e5-f6a with a 429, and the pool's first member, primary, stands at the
+// Fable line while secondary and nightly are open.
+test('the member a placement, a move or a hold names is one the partitions kept, at 2026-11-03T20:30:00Z', async () => assertKept(await chained));
+
 // Loaded at 21:30, the day draws the count req_17a650c0-3be at 19:24:58, behind nightly's spend cap raise at 18:30:12
 // and ahead of each head that the draws place on nightly behind it, so its selection reads nightly outside its
 // overage. Its record reads primary's windows at 0.15 and 0.71, under all's ceilings of 0.75 and 0.78, nightly's

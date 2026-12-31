@@ -721,6 +721,10 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
   const pool = [...lane.accountIds];
   const lanePool = poolById.get(lane.poolId);
   const members = (lanePool?.members ?? []).map((m) => m.accountId);
+  // Whether the lines leave the account that reads `windows` open to a request of `asked` on the lane that `sentFast`
+  // names. No line closes an account to a request that reads none.
+  const openFor = (windows: AttemptWindow[], asked: string, sentFast: boolean) =>
+    lanePool === undefined || !drawsPlanWindow(requestKind, sentFast, REQUEST_SAMPLE.classifier) || openOn(lanePool, weekWindowOf(asked), readingsByKey(windows));
   let cursor = atMs;
   for (let i = 0; i < attemptsWanted; i += 1) {
     const last = i === attemptsWanted - 1;
@@ -746,8 +750,7 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
     // The lines read each member by the windows that the attempt's record will read on it, so the attempt and its
     // record agree on the members that a line closes. The drawn account is the exception where the attempt lands on
     // another member, since the record then reads it by the walk back, as for a count (`countOrder`).
-    const recordReadings = (id: string) => readingsByKey(id === drawnId && upstreamStatus !== 429 ? drawnReadings : oauthWindows(id, cursor, () => SERVED_FACTOR));
-    const open = (id: string) => lanePool === undefined || !drawsPlanWindow(requestKind, fast, REQUEST_SAMPLE.classifier) || openOn(lanePool, weekWindowOf(model), recordReadings(id));
+    const open = (id: string) => openFor(id === drawnId && upstreamStatus !== 429 ? drawnReadings : oauthWindows(id, cursor, () => SERVED_FACTOR), model, fast);
     const takers = [drawnId, ...lane.accountIds].filter(untried);
     const pastLines = takers.length === 0 ? undefined : (takers.find(open) ?? members.find((id) => untried(id) && open(id)) ?? takers[0]);
     const handedTo = count ? countOrder(members.filter(untried), lane.poolId, cursor, model, drawnId, cursor >= NIGHTLY_CAP_RAISED, upstreamStatus === 429 ? null : drawnReadings)[0] : pastLines;
@@ -799,16 +802,22 @@ function buildAttempts(lane: Lane, atMs: number, finalStatus: number, attemptsWa
   // member the draw left, on no draw, in the order the reselect takes them: the pool's tiers, which its order follows
   // (the plan-funded subscriptions, nightly once in overage, the API key), and a token count's by the ladder's rung
   // ahead of the tiers and by its Pace score inside a tier, with no head of its own to read, since each leg answers a
-  // 429 or the refusal. They answer 429 too, but secondary, which serves Sonnet 4.5 alone: it refuses any other model,
-  // as the rejection story's account does, and its plan draws no usage credits for a fast request.
+  // 429 or the refusal. An inference that reads the lines passes over a member that a line closes at the leg's instant
+  // while another stands open, as the engine's partition does. The legs answer 429 too, but secondary, which serves
+  // Sonnet 4.5 alone: it refuses any other model, as the rejection story's account does, and its plan draws no usage
+  // credits for a fast request.
   const tail = attempts[attempts.length - 1];
   let added = 0;
   if (tail?.upstreamStatus === 429) {
     const sonnet45 = attempts.some((a) => a.accountId === UNPRICED_ACCOUNT);
     // A request secondary took is the Sonnet 4.5 turn it serves, which is no fast one.
     const stillFast = fast && !sonnet45;
-    for (const accountId of count ? countOrder(members, lane.poolId, cursor, model, '', cursor >= NIGHTLY_CAP_RAISED, null) : members) {
-      if (attempts.some((a) => a.accountId === accountId) || !servable(lanePool, accountId, cursor, model, stillFast) || (stillFast && accountId === UNPRICED_ACCOUNT)) continue;
+    const asked = modelOf(attempts, model);
+    const order = count ? countOrder(members, lane.poolId, cursor, model, '', cursor >= NIGHTLY_CAP_RAISED, null) : members;
+    for (;;) {
+      const untried = order.filter((id) => !attempts.some((a) => a.accountId === id) && servable(lanePool, id, cursor, model, stillFast) && !(stillFast && id === UNPRICED_ACCOUNT));
+      const accountId = untried.find((id) => openFor(oauthWindows(id, cursor, () => SERVED_FACTOR), asked, stillFast)) ?? untried[0];
+      if (accountId === undefined) break;
       const leg = onAccount(tail, accountId, cursor);
       const refuses = accountId === UNPRICED_ACCOUNT && !sonnet45;
       attempts.push({
