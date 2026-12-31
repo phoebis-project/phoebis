@@ -11,8 +11,7 @@ use phoebis_oauth::{Clock, LandedMark, UsageSnapshot};
 use phoebis_store::{
     AccountState, BindCauseKind, BindClass, BindingReason, Cancellation, CooldownRow,
     CooldownScope, LapsedAgentRow, OveragePolicy, PinBind, PinBurn, PinKey, PinRow, PoolRow,
-    RegistryLoad, RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow, StateCause, Store, StoreError,
-    ThinkingSum,
+    RekeyWrite, RoutingLoad, RoutingTx, ShedRoundRow, StateCause, Store, StoreError, ThinkingSum,
 };
 use tokio::sync::{broadcast, mpsc, oneshot, Notify};
 use tokio::time::Instant;
@@ -1487,10 +1486,10 @@ enum Command {
     Shutdown {
         reply: oneshot::Sender<()>,
     },
-    /// A finished registry load, sent back by the task that ran it; the loop applies the swap.
+    /// A finished registry load, sent back by the task that ran it; the loop applies the swap. Boxed, since the
+    /// mailbox holds every command at the largest variant's size.
     Swap {
-        loaded: Result<(RegistryLoad, crate::CompiledGuardrails, [u8; 32]), String>,
-        started_at: i64,
+        loaded: Result<Box<RegistrySnapshot>, String>,
     },
     Touch {
         key_id: String,
@@ -2520,6 +2519,16 @@ struct Task {
     writer_status: Arc<WriterShared>,
 }
 
+/// The registry as a routing snapshot at the revision 1, with its guardrails compiled.
+fn load_snapshot(store: &Store, now: i64) -> Result<RegistrySnapshot, StoreError> {
+    let registry = store.load_registry()?;
+    let guardrails = crate::CompiledGuardrails::build(&registry);
+    Ok(
+        RegistrySnapshot::from_load(registry, store.digest_key(), now, 1)
+            .with_guardrails(guardrails),
+    )
+}
+
 pub fn spawn(
     store: Arc<Store>,
     clock: Clock,
@@ -2528,13 +2537,7 @@ pub fn spawn(
     let now = clock();
     store.purge_cooldowns_before(now)?;
     store.purge_stale_windows()?;
-    let registry = store.load_registry()?;
-    // Built here as well as on each reload, else no guardrail would run between the start and the first reload.
-    let guardrails = crate::CompiledGuardrails::build(&registry);
-    let initial = Arc::new(
-        RegistrySnapshot::from_load(registry, store.digest_key(), now, 1)
-            .with_guardrails(guardrails),
-    );
+    let initial = Arc::new(load_snapshot(&store, now)?);
     let load = store.load_routing()?;
     let load_counts = LoadCounts::of(&load, &initial, now);
     let mut state = RoutingState::from_load(load);
@@ -4512,10 +4515,8 @@ impl Task {
                     self.start_load();
                 }
             }
-            Command::Swap { loaded, started_at } => {
-                let answer = loaded.map(|(load, guardrails, digest_key)| {
-                    self.swap(load, guardrails, digest_key, started_at)
-                });
+            Command::Swap { loaded } => {
+                let answer = loaded.map(|built| self.swap(built));
                 for waiter in self.load_waiters.take().into_iter().flatten() {
                     let _ = waiter.send(answer.clone());
                 }
@@ -6037,16 +6038,10 @@ impl Task {
         // The blocking load runs under a task that awaits it, so a panic in the load still sends its `Swap` and
         // no reload waits on an answer that never comes.
         tokio::spawn(async move {
-            let loaded = match tokio::task::spawn_blocking(move || {
-                store.load_registry().map(|load| {
-                    // Compiled here on the blocking thread, so no pattern compiles on the router task.
-                    let guardrails = crate::CompiledGuardrails::build(&load);
-                    (load, guardrails, store.digest_key())
-                })
-            })
-            .await
-            {
-                Ok(Ok(loaded)) => Ok(loaded),
+            // Built whole on the blocking thread, so no guardrail's pattern compiles on the router task.
+            let load = tokio::task::spawn_blocking(move || load_snapshot(&store, started_at));
+            let loaded = match load.await {
+                Ok(Ok(built)) => Ok(Box::new(built)),
                 Ok(Err(error)) => {
                     tracing::error!(
                         %error,
@@ -6059,25 +6054,17 @@ impl Task {
                     Err(error.to_string())
                 }
             };
-            let _ = tx.send(Command::Swap { loaded, started_at }).await;
+            let _ = tx.send(Command::Swap { loaded }).await;
         });
     }
 
-    /// The in-memory half of a reload: the load becomes the snapshot under the next revision, the streams of a
+    /// The in-memory half of a reload: `built` becomes the snapshot under the next revision, the streams of a
     /// departed holder end, and what the registry no longer holds is purged.
-    fn swap(
-        &mut self,
-        load: RegistryLoad,
-        guardrails: crate::CompiledGuardrails,
-        digest_key: [u8; 32],
-        loaded_at: i64,
-    ) {
+    fn swap(&mut self, mut built: Box<RegistrySnapshot>) {
         let previous = self.snapshot();
-        let mut built =
-            RegistrySnapshot::from_load(load, digest_key, loaded_at, previous.revision + 1)
-                .with_guardrails(guardrails);
+        built.revision = previous.revision + 1;
         built.carry_learned_organizations(&previous);
-        let next = Arc::new(built);
+        let next: Arc<RegistrySnapshot> = built.into();
         // A pause is not a reason to cancel: `enabled` governs routing and probes only, and an admitted request
         // finishes on its account. A disconnect or a deletion takes the credential away, so its streams end,
         // and so do those of a holder deleted and created again under its id since the previous snapshot.
@@ -7419,7 +7406,9 @@ pub fn sample_from_usage(
 mod tests {
     use std::sync::mpsc;
 
-    use phoebis_store::{AccountKind, AccountRow, ResolutionRow, StorageKey, WindowRow};
+    use phoebis_store::{
+        AccountKind, AccountRow, RegistryLoad, ResolutionRow, StorageKey, WindowRow,
+    };
 
     use super::*;
     use crate::select::FIVE_HOUR_MS;
