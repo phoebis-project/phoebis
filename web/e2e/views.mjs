@@ -11577,18 +11577,25 @@ async function accountsPressedFocus(theme) {
 }
 
 /**
- * Where the focus stands on the request log behind a press that leaves its control with nothing to do. Next is pressed
- * by Enter on the page ahead of the last one, under a filter whose list fills one page and a part of a second, and
- * keeps the focus on the last page. The bare log loads again after.
+ * Where the focus stands on the request log behind a press that leaves its control with nothing to do, and behind one
+ * that opens and one that closes the request details. Next is pressed by Enter on the page ahead of the last one, under
+ * a filter whose list fills one page and a part of a second, and keeps the focus on the last page. Enter on a row puts
+ * the focus on the drawer's title, and Escape from there gives it back to the row. The bare log loads again after.
  */
 async function requestsPressedFocus(theme) {
   const say = (what) => failures.push(`${theme} /requests focus: ${what}`);
   const next = page.getByRole('button', { name: 'Next page', exact: true });
+  const row = page.locator('.requests__table tbody tr').nth(1);
   const read = {};
   try {
     await loadAtOrigin('/requests?keys=laptop&rows=50', '.requests__table .sub.mono');
     const focus = await pressEnter(next);
     read.next = { focus, unavailable: await next.getAttribute('aria-disabled') };
+    await loadAtOrigin('/requests', '.requests__table .sub.mono');
+    read.opened = { focus: await pressEnter(row), title: (await page.locator('.drawer__title').textContent({ timeout: 5_000 }))?.trim() };
+    await page.keyboard.press('Escape');
+    await advance(1_000);
+    read.closed = (await row.evaluate((el) => el === document.activeElement)) ? 'the row' : await focusedControl();
   } catch (e) {
     say(`the walk stopped: ${e.message.split('\n')[0]}`);
   } finally {
@@ -11597,6 +11604,8 @@ async function requestsPressedFocus(theme) {
   measurements.push(`${theme} /requests focus behind a press ${JSON.stringify(read)}`);
   if (read.next !== undefined && read.next.unavailable !== 'true') say(`Next on the second page of laptop's list reads aria-disabled ${read.next.unavailable}, not true on the last page`);
   if (read.next !== undefined && read.next.focus !== 'Next page') say(`Next pressed onto the last page left the focus on ${read.next.focus}, not on itself`);
+  if (read.opened !== undefined && read.opened.focus !== read.opened.title) say(`Enter on a row left the focus on ${read.opened.focus}, not on the drawer's title ${read.opened.title}`);
+  if (read.closed !== undefined && read.closed !== 'the row') say(`Escape from the drawer left the focus on ${read.closed}, not on the row that opened it`);
 }
 
 /**

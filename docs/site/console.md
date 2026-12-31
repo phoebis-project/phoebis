@@ -1141,8 +1141,9 @@ past when the page took it has nothing new to read, so the dropdown reads Off an
 range ends at the moment it was made reads on, each read refreshing the rows inside it.
 
 Clicking a row, or pressing Enter or Space while the row has the focus, opens the "Request details" drawer, and doing
-the same on the open row closes it. The drawer holds the request's id and time, a "Routing log" link that opens the
-[routing log](#routing-log) on the request a quarter hour either side, and these sections:
+the same on the open row closes it. Enter or Space moves the focus to the drawer's title, a click leaves it where it is,
+and a close from inside the drawer returns it to the row. The drawer holds the request's id and time, a "Routing log"
+link that opens the [routing log](#routing-log) on the request a quarter hour either side, and these sections:
 
 - Outcome: Status, Outcome, Account, Model, Canonical model when it differs from the model the client spelled, TTFB,
   Duration, Error (the error code, which a stream cut after its head follows with the relay's words for the cut, such as

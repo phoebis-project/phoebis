@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { api } from '@/api';
 import { iso } from '@/api/decode';
@@ -35,7 +35,7 @@ import { keyOptions, notLoadedReason, REQUESTS_DIMENSIONS } from '@/lib/filterBa
 import { effectiveInterval, ENDED_RANGE, FOLLOW_OVERRUN, pollQuery, readEnd, rowsRefreshTitle, shownWords, spanEnded } from '@/lib/follow';
 import { bytesDropped, fmtAbsolute, fmtCompact, fmtDatedTime, fmtInt, fmtMs, fmtRelative, fmtTime, fmtUsd, fmtWeek, forkLabel, modelTitle, plural, shortAgent, shortId, shortModel, tokensTotal } from '@/lib/format';
 import { guardrailLabel, guardrailOptions } from '@/lib/guardrails';
-import { useAsync, useHashSection, useLoadedAt, useNow, useQueryFilters, useRangeTakenAt, useWeekReading } from '@/lib/hooks';
+import { useAsync, useHandOn, useHashSection, useLoadedAt, useNow, useQueryFilters, useRangeTakenAt, useWeekReading } from '@/lib/hooks';
 import { TRANSFORMATION_KEYS, transformationLabel, transformationOrder } from '@/lib/inputTransformations';
 import { costCellOf, costHeaderTitle, type CostTable, type CostUnit, costUnitOf, FREE_SHARE_TITLE, FUNDING_WORD, heldWords, NO_SHARE_TITLE, orderedTokens, requestCostUnit, requestHintArgs, requestOrder, revisionsTitle } from '@/lib/requests';
 import { requestsWiden } from '@/lib/requestsLink';
@@ -386,7 +386,24 @@ export function RequestsPage() {
   const shown = requestId ? new Set<ColumnId>(COMPACT) : visible;
   const fills = COLUMNS.some((c) => shown.has(c.id) && 'fill' in c && c.fill);
   const detailTo = (id: string) => ({ pathname: requestHref(id), search: location.search });
-  const closeDrawer = () => void navigate({ pathname: '/requests', search: location.search });
+  // Enter or Space on a row moves the focus into the drawer, and a click leaves it where it is.
+  const openedByKeyRef = useRef(false);
+  const selectedRow = useRef<HTMLTableRowElement>(null);
+  const handOn = useHandOn();
+  const closeDrawer = () => {
+    // Read ahead of the close, which takes the ref off the row.
+    const row = selectedRow.current;
+    handOn(() => row);
+    void navigate({ pathname: '/requests', search: location.search });
+  };
+  const toggleDetails = (id: string, byKey: boolean) => {
+    if (id === requestId) {
+      closeDrawer();
+      return;
+    }
+    openedByKeyRef.current = byKey;
+    void navigate(detailTo(id));
+  };
 
   return (
     <PopoverHost.Provider value={host}>
@@ -458,12 +475,14 @@ export function RequestsPage() {
                           alone. */}
                       {requests.loading && rows.length === 0
                         ? <SkeletonRows count={8} colSpan={shown.size + 1} />
-                        : rows.map((r) => (
+                        : // eslint-disable-next-line react-hooks/refs -- toggleRow calls nothing in the render, and the handlers it answers read the refs at a press
+                          rows.map((r) => (
                             <tr
                               key={r.id}
+                              ref={r.id === requestId ? selectedRow : undefined}
                               className={[r.id === requestId ? 'is-selected' : '', fresh.has(r.id) ? 'is-new' : ''].filter(Boolean).join(' ')}
                               tabIndex={0}
-                              {...toggleRow(() => void (r.id === requestId ? closeDrawer() : navigate(detailTo(r.id))))}
+                              {...toggleRow((byKey) => toggleDetails(r.id, byKey))}
                             >
                               {shown.has('time') && (
                                 <td className="num requests__time col-fill" title={fmtAbsolute(r.at)}>
@@ -576,7 +595,7 @@ export function RequestsPage() {
 
             {requestId && (
               <Descriptions>
-                <RequestDrawer context={context} request={selected} requestId={requestId} guardrails={guardrails.data} now={now} rows={filters.rows} settings={settings.data} unit={unit} onClose={closeDrawer} />
+                <RequestDrawer context={context} openedByKeyRef={openedByKeyRef} request={selected} requestId={requestId} guardrails={guardrails.data} now={now} rows={filters.rows} settings={settings.data} unit={unit} onClose={closeDrawer} />
               </Descriptions>
             )}
           </div>
@@ -603,7 +622,7 @@ export function RequestsPage() {
   );
 }
 
-function RequestDrawer({ context, guardrails, request, requestId, now, onClose, rows, settings, unit }: { context: CostContext; guardrails: Guardrail[] | null; now: number; onClose: () => void; request: RequestLog | null; requestId: string; rows: number; settings: Settings | null; unit: UnitPosition }) {
+function RequestDrawer({ context, guardrails, openedByKeyRef, request, requestId, now, onClose, rows, settings, unit }: { context: CostContext; guardrails: Guardrail[] | null; now: number; onClose: () => void; /** Whether a key opened the row, which the drawer reads and clears as it draws the request. */ openedByKeyRef: MutableRefObject<boolean>; request: RequestLog | null; requestId: string; rows: number; settings: Settings | null; unit: UnitPosition }) {
   // The drawer reads the request on every open, and draws the list's own row whenever the page holds it.
   const detail = useAsync(() => api.getRequest(requestId), [requestId]);
   // A load that is pending or has failed leaves the answer to the request before it in hand, so only an answer
@@ -620,6 +639,12 @@ function RequestDrawer({ context, guardrails, request, requestId, now, onClose, 
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!openedByKeyRef.current) return;
+    openedByKeyRef.current = false;
+    title.current?.focus();
+  }, [openedByKeyRef, requestId]);
   const serving = r ? servingAttempt(r) : null;
   const answer = serving ? answerChips(serving.response, serving.serviceTier) : [];
 
@@ -627,7 +652,7 @@ function RequestDrawer({ context, guardrails, request, requestId, now, onClose, 
     <aside className="drawer" aria-label="Request details">
       <header className="drawer__head">
         <div>
-          <h2 className="drawer__title mono" title={r?.id ?? requestId}>
+          <h2 ref={title} className="drawer__title mono" tabIndex={-1} title={r?.id ?? requestId}>
             {shortId(r?.id ?? requestId, HEAD_ID_CHARS)}
           </h2>
           {r && (

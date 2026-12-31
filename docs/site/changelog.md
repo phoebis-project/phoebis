@@ -213,8 +213,10 @@ the first release, 0.1.0.
 - A control of the console that its own press leaves with nothing to do, such as Next on the last page of a table, keeps
   the keyboard focus. A removed row of a condition, guardrail or rule list, a closed label or end editor of an account
   and Submit of the pairing dialog hand the focus to the place that follows them, such as "Edit label" behind a saved
-  label ([The shell](console.md#the-shell)). In the releases up to 0.5.6 the focus falls to the page behind each of
-  those presses.
+  label ([The shell](console.md#the-shell)). Enter or Space on a row of the [Requests](console.md#requests) view moves
+  the focus to the title of the "Request details" drawer, and a close from inside the drawer returns it to the row. In
+  the releases up to 0.5.6 the focus falls to the page behind each of those presses and behind the drawer's close
+  button, except that Enter or Space on a row leaves it on the row.
 
 ## 0.5.6
 
