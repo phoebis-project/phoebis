@@ -167,6 +167,11 @@ the first release, 0.1.0.
   `status=403` reads none of them under the default `RUST_LOG=info`, and it reads them again under
   `RUST_LOG=info,phoebis_admin::routes=debug`. A wrong secret still writes the `warn` line `admin secret refused` with
   the sender's address.
+- The router's log in a file or a pipe holds no color codes, so a search for `method=POST` finds the `admin mutation`
+  lines ([admin](installation.md#admin)) of the `POST` requests. The releases up to 0.5.6 write the codes there too,
+  around each field's name and its `=`, so the same search finds no line. A log filter or an alert that matches the
+  codes takes the plain text. On a terminal the log keeps its colors, also where `NO_COLOR` is set in the environment,
+  which turns them off in those releases.
 
 ## 0.5.6
 

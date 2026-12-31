@@ -1,6 +1,7 @@
 //! The running process: the store and the credential manager the listeners share, and the drain that ends them.
 
 use std::future::Future;
+use std::io::IsTerminal;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -1254,6 +1255,7 @@ fn init_tracing() {
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
     let log = tracing_subscriber::fmt()
         .with_env_filter(filter)
+        .with_ansi(std::io::stdout().is_terminal())
         // A closed terminal takes stdout and stderr. The report of a failed write goes to stderr through `eprintln!`,
         // which panics there and would cut the drain.
         .log_internal_errors(false);
