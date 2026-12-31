@@ -5425,10 +5425,12 @@ impl Task {
                             let observation = self.state.take_observation(&key)?;
                             let binding =
                                 observation.binding(prompt, input_transformations.as_ref())?;
-                            Some((
-                                (observation.left, observation.left_incarnation),
-                                (row.account_id.clone(), row.incarnation),
+                            Some(self.state.learn_binding(
+                                &key.model,
+                                (&observation.left, observation.left_incarnation),
+                                (&row.account_id, row.incarnation),
                                 binding,
+                                now,
                             ))
                         });
                         self.state.mark_renewed(&key);
@@ -5454,22 +5456,9 @@ impl Task {
                                 },
                             );
                         }
-                        self.write(vec![StateWrite::UpsertPin(row)]);
-                        if let Some((
-                            (left, left_incarnation),
-                            (served, served_incarnation),
-                            binding,
-                        )) = learned
-                        {
-                            let fact = self.state.learn_binding(
-                                &key.model,
-                                (&left, left_incarnation),
-                                (&served, served_incarnation),
-                                binding,
-                                now,
-                            );
-                            self.write(vec![StateWrite::ReplaceThinkingBinding(fact)]);
-                        }
+                        let mut writes = vec![StateWrite::UpsertPin(row)];
+                        writes.extend(learned.map(StateWrite::ReplaceThinkingBinding));
+                        self.write(writes);
                     } else if marked {
                         // A renewal of another epoch or of a lane the pin left writes no row, so the marked row is
                         // written alone.
