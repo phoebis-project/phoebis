@@ -294,15 +294,16 @@ than the row, so an account deleted and created again under the same id does not
 A request's cost is an estimate at list prices, computed from its token counts at the entry's cells per million tokens
 and from its web searches at the entry's cell per 1,000 searches when a page or a route reads it: an estimate rather
 than a bill, since tier and batch modifiers are not known here and subscription quota is the rate-limit windows, never
-this number. The shipped price table (`crates/ledger/api_prices.yaml`) is embedded in the binary. An entry of the table
-can hold `web_search`, the price of the web search tool in dollars per 1,000 searches. A request's cost then adds its
-count of web searches at that price, each cost split answers the fee as `web_search`, and an entry without the cell
-prices none. A web fetch has no price. A session's spend and its burn count the fee of the session's web searches too.
-`stats.api_prices_path` replaces its whole list with a file of the operator's own, Settings names each table's source
-and date on its About card, the file the router read or the shipped table, and the cost reference dialog the Sessions
-view opens draws the table ([The cost reference](console.md#the-cost-reference)). A request with usage on a model the
-entry in force does not price reads no cost estimate and is counted in `phoebis_pricing_unknown_model_total`, while a
-client classifier call the plan paid reads zero on any model.
+this number. The estimate and the spend budgets leave out the factor of 1.1 by which the provider raises the token
+prices for US-only inference. The shipped price table (`crates/ledger/api_prices.yaml`) is embedded in the binary. An
+entry of the table can hold `web_search`, the price of the web search tool in dollars per 1,000 searches. A request's
+cost then adds its count of web searches at that price, each cost split answers the fee as `web_search`, and an entry
+without the cell prices none. A web fetch has no price. A session's spend and its burn count the fee of the session's
+web searches too. `stats.api_prices_path` replaces its whole list with a file of the operator's own, Settings names each
+table's source and date on its About card, the file the router read or the shipped table, and the cost reference dialog
+the Sessions view opens draws the table ([The cost reference](console.md#the-cost-reference)). A request with usage on a
+model the entry in force does not price reads no cost estimate and is counted in `phoebis_pricing_unknown_model_total`,
+while a client classifier call the plan paid reads zero on any model.
 
 The file is a list of revisions under its one key, `revisions`: each entry carries an `effective` and the whole table in
 force from it, `models`. An `effective` is a date in `YYYY-MM-DD` form, in force from 00:00 UTC of that day, or an
@@ -629,12 +630,13 @@ transaction, so the writer waits behind one slice of rows, one body or one sessi
 whole pass, and the day's cut costs the WAL one slice at a time. A body above 32 MiB goes alone in a slice of its own,
 since a slice always takes its first body, at most `proxy.max_request_bytes` plus the 8 MiB response cap. Every
 five-minute poll's reading is kept for `stats.retention_days`, so an idle account adds 288 quota rows per window per
-day. The same pass cuts the registry's history at the requests' cutoff, in slices of 1,000 rows: its resolved credential
-refresh attempts and its change log. It keeps what is read whatever its age: an attempt whose outcome is still
-uncertain, each account's newest two resolved attempts, which the attention line reads, and its newest attempt, which
-the account view reads, and each key id's newest create and delete, which tell a re-created key from its predecessor. A
-budgeted member's hourly rows stay from its period's start on, so a retention shorter than the period never reopens an
-exhausted member.
+day. A request takes about 6 KB on the disk without captured bodies, and a placement in a long conversation adds its
+cache map, about 20 KB for 300 messages. The same pass cuts the registry's history at the requests' cutoff, in slices of
+1,000 rows: its resolved credential refresh attempts and its change log. It keeps what is read whatever its age: an
+attempt whose outcome is still uncertain, each account's newest two resolved attempts, which the attention line reads,
+and its newest attempt, which the account view reads, and each key id's newest create, which tells a re-created key from
+its predecessor. A budgeted member's hourly rows stay from its period's start on, so a retention shorter than the period
+never reopens an exhausted member.
 
 The analytics and the burn chart read the hourly rollups in pages of a day, each page its own read, so a 400-day range
 holds one day of rows in memory and a reader connection is free between pages. The dashboard reads its day in one
@@ -981,47 +983,50 @@ reads a ratio outside 0.8 to 1.25 between the rise the upstream's readings showe
 its own requests in it, and only where the rise and the priced share both reach 5%, since one reading step over a
 smaller priced share reads far off. The ledger reconciles each account's completed 5-hour, 7-day and Fable windows every
 hour, prices the plan-funded attempts inside them under each attempt's regime, and keeps the rows for 30 days, which the
-[Meter](console.md#meter) view lists. The condition reads only a window that ended inside the last eight days while the
-view keeps its rows for 30, so an account that serves nothing leaves the condition within eight days of its newest
-window's end. A window's rise is read between its first and last readings, a poll's or a head's, and the attempts priced
-are those completed between the two. A fall inside a window splits its run, except a head at most one percent under the
-poll before it, since the head truncates the percent the poll rounds, and the parts' rises and priced shares sum into
-the window's one row. A dip the next readings reverse past what the attempts between its ends predict, a climb that
-reaches 5% and exceeds 1.25 times their priced share, leaves the run as a fault of the readings, while a dip that never
-closes or whose climb the attempts predict is a free reset and keeps its split. A window whose reset slid, a later
-reading naming a later reset while its own still lay ahead, writes no row. A window whose first reading lies before the
-requests' retention cutoff, or within the hour after it, writes no row, since the read prices attempts that started up
-to an hour before that reading and the purge removes the requests before the cutoff. The subject is the account, and the
-item dates from the oldest off window's end. The detail names the off windows with their ratios, the cost model's source
-and the revision in force, since the fix is the cost model file. The dashboard's line reads it under the label "Meter
-drift against the table" as `acct-a: 5h charged 2.0x the table, 7d 1.3x, since 14:20`, and it opens the Meter view on
-the account.
+[Meter](console.md#meter) view lists. The priced share leaves the turns of an advisor out, since no measure shows that
+the upstream's meter charges them to the plan windows, so a ratio that such turns explain is no reason to edit the cost
+model. The condition reads only a window that ended inside the last eight days while the view keeps its rows for 30, so
+an account that serves nothing leaves the condition within eight days of its newest window's end. A window's rise is
+read between its first and last readings, a poll's or a head's, and the attempts priced are those completed between the
+two. A fall inside a window splits its run, except a head at most one percent under the poll before it, since the head
+truncates the percent the poll rounds, and the parts' rises and priced shares sum into the window's one row. A dip the
+next readings reverse past what the attempts between its ends predict, a climb that reaches 5% and exceeds 1.25 times
+their priced share, leaves the run as a fault of the readings, while a dip that never closes or whose climb the attempts
+predict is a free reset and keeps its split. A window whose reset slid, a later reading naming a later reset while its
+own still lay ahead, writes no row. A window whose first reading lies before the requests' retention cutoff, or within
+the hour after it, writes no row, since the read prices attempts that started up to an hour before that reading and the
+purge removes the requests before the cutoff. The subject is the account, and the item dates from the oldest off
+window's end. The detail names the off windows with their ratios, the cost model's source and the revision in force,
+since the fix is the cost model file. The dashboard's line reads it under the label "Meter drift against the table" as
+`acct-a: 5h charged 2.0x the table, 7d 1.3x, since 14:20`, and it opens the Meter view on the account.
 
 **`wall_reached`** holds while a window of the account read spent in the last 24 hours: a `window_spent` event of any
 source, the prediction's among them, so a wall the router predicted counts before a head or the poll reads it. A wall is
-announced once per reset cycle, since a newer head or poll of the same cycle within two points of 1.0 after it neither
-clears nor repeats it, and two points cover a head, which reads the share up to a point under the poll's whole percent,
-with one point of room. A head or a poll that names no reset, taken before the announced reset, is of the announced
-cycle, so within the two points it neither clears nor repeats the wall, and the cycle that holds a head or a poll within
-the two points runs from the instant the wall was announced, from the stored instant of a wall a restart restored, or
-from the reset's passing for a wall that goes on past its reset. The ledger folds the four routing conditions from its
-events once an hour and at start into one table, which the gauge and `GET /admin/attention` read, so a condition clears
-at the first fold whose trailing day holds none of its events. The subject is the account, and the item dates from the
-oldest wall of the day. The detail counts the walls, names their windows and the settings `shed_cap` and
-`five_hour_ceiling` where they list the 5-hour window and `weekly_ceiling` where they list a weekly one, with the values
-of the pool the account sits in at the read, so an item of weekly walls alone names `weekly_ceiling` alone. Where the
-newest wall is on the 5-hour window, the detail names one figure by the trigger of the newest shedding round on that
-window within five hours before the wall: after a projection round the projection error, one less the round's
-projection, which reads zero or less behind a round on a horizon at the wall, since such a round fires on a projection
-past the wall, after a slow-down round the time the wall arrived before the reset (0 at or after it), and neither with
-no round. A newest wall on a weekly window names neither, since rounds run on the 5-hour window alone, also where the
-ledger holds a weekly round of an earlier release. The ledger also keeps each account's longest early wall of the hour
-under a slow-down round, so the figure outlives the trailing day. The item opens the [routing
-log](console.md#routing-log) on the account's spent windows since the condition began. A holding wall's detail also
-carries `reset` (`clears`, `grant` and `label`) while the usage poll reads the account, a limit reset of the account is
-usable now and one of the windows it clears reads at its limit in the account's newest usage reading. The member is
-joined at each read and never folded, so it leaves at the read after the reset was used. The dashboard's line then adds
-`, a reset can clear it` and opens the account's card on the [Quota](console.md#quota) view in place of the routing log.
+announced once per reset cycle, since a newer head or poll of the same cycle within two points of 1.0 neither clears nor
+repeats a wall that a reading announced, and two points cover a head, which reads the share up to a point under the
+poll's whole percent, with one point of room. A head or a poll that names no reset, taken before the announced reset, is
+of the announced cycle, so within the two points it neither clears nor repeats such a wall, and the cycle that holds a
+head or a poll within the two points runs from the instant the wall was announced, from the stored instant of a wall a
+restart restored, or from the reset's passing for a wall that goes on past its reset. The first reading of the same
+cycle that lands under 1.0 clears a wall that the prediction announced ([The windows the router works
+from](routing.md#the-windows-the-router-works-from)). The ledger folds the four routing conditions from its events once
+an hour and at start into one table, which the gauge and `GET /admin/attention` read, so a condition clears at the first
+fold whose trailing day holds none of its events. The subject is the account, and the item dates from the oldest wall of
+the day. The detail counts the walls, names their windows and the settings `shed_cap` and `five_hour_ceiling` where they
+list the 5-hour window and `weekly_ceiling` where they list a weekly one, with the values of the pool the account sits
+in at the read, so an item of weekly walls alone names `weekly_ceiling` alone. Where the newest wall is on the 5-hour
+window, the detail names one figure by the trigger of the newest shedding round on that window within five hours before
+the wall: after a projection round the projection error, one less the round's projection, which reads zero or less
+behind a round on a horizon at the wall, since such a round fires on a projection past the wall, after a slow-down round
+the time the wall arrived before the reset (0 at or after it), and neither with no round. A newest wall on a weekly
+window names neither, since rounds run on the 5-hour window alone, also where the ledger holds a weekly round of an
+earlier release. The ledger also keeps each account's longest early wall of the hour under a slow-down round, so the
+figure outlives the trailing day. The item opens the [routing log](console.md#routing-log) on the account's spent
+windows since the condition began. A holding wall's detail also carries `reset` (`clears`, `grant` and `label`) while
+the usage poll reads the account, a limit reset of the account is usable now and one of the windows it clears reads at
+its limit in the account's newest usage reading. The member is joined at each read and never folded, so it leaves at the
+read after the reset was used. The dashboard's line then adds `, a reset can clear it` and opens the account's card on
+the [Quota](console.md#quota) view in place of the routing log.
 
 **`destination_spent`** holds while a move landed on the account in the last 24 hours and a `window_spent` event of any
 source followed on it within the hour, until a `window_cleared` event on the same account and window follows that spent
