@@ -3070,7 +3070,8 @@ impl Banded {
         }
     }
 
-    /// Every rate over `by`, the speed's division, as `shares` divides the pins' sum, so the two agree to the bit.
+    /// Every rate over `by`, the speed's division, as `demand_shares` divides the pins' sum, so the two agree to the
+    /// bit.
     pub(crate) fn divided(&self, by: f64) -> Banded {
         Banded {
             pieces: self
