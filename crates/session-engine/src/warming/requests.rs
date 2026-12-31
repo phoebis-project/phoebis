@@ -355,7 +355,8 @@ impl WarmingState {
             client: RowClient::of(observed),
         });
         warming.body_dirty = true;
-        // The mark is retired only by a save at the row's revision, so the new body takes a revision of its own.
+        // A save retires the mark where the row's revision is at or under the save's, so the new body takes a revision
+        // of its own.
         changes.agent_row(key, agent_id);
         self.pending.insert(
             observed.request_id.clone(),
