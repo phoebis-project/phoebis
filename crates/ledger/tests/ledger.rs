@@ -4264,14 +4264,37 @@ fn a_list_from_a_stamp_answers_the_rows_written_after_it_and_the_newest_stamp() 
     );
 }
 
-#[test]
-fn a_row_received_after_the_pages_bound_keeps_the_watermark_below_its_stamp_for_the_next_poll() {
-    let (db, _dir) = common::temp_ledger();
-    let page = |filter: &RequestFilter| {
-        db.read_blocking(|c| {
+/// The row the read admits lands before `to`, and the row it leaves out is received and lands after `to`. The watermark
+/// is the ledger's newest stamp up to `to`, so it passes the admitted row and stays below the other one's stamp.
+#[tokio::test]
+async fn a_row_received_after_the_pages_bound_keeps_the_watermark_below_its_stamp_for_the_next_poll(
+) {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    let to = NOW + 1_000;
+    for (id, received_at, written_at) in [
+        ("inside", NOW + 500, NOW + 600),
+        ("past_the_bound", NOW + 1_500, NOW + 1_600),
+    ] {
+        h.clock.store(written_at, Ordering::SeqCst);
+        h.ledger
+            .record_request(Record::Request {
+                request: RequestRecord {
+                    id: id.into(),
+                    received_at,
+                    ..Default::default()
+                },
+                attempts: Vec::new(),
+                bodies: None,
+            })
+            .await;
+        ledgered(&h, id).await;
+    }
+    let page = |filter: RequestFilter| {
+        h.db.read(move |c| {
             phoebis_ledger::list_request_page(
                 c,
-                filter,
+                &filter,
                 &LiveKeys::default(),
                 RequestOrder::ReceivedAt,
                 Direction::Desc,
@@ -4279,47 +4302,34 @@ fn a_row_received_after_the_pages_bound_keeps_the_watermark_below_its_stamp_for_
                 10,
             )
         })
-        .unwrap()
     };
     let ids = |page: &phoebis_ledger::RequestPage| -> Vec<String> {
         page.rows.iter().map(|(r, _)| r.id.clone()).collect()
     };
-    // Received after the page's `to` and written before its read, so its stamp is the ledger's newest.
-    for (id, received_at) in [("inside", 1_000), ("past_the_bound", 5_000)] {
-        db.insert_request(
-            &RequestRecord {
-                id: id.into(),
-                received_at,
-                ..Default::default()
-            },
-            &[],
-            None,
-        )
-        .unwrap();
-    }
-    let bounded = page(&RequestFilter {
-        to: Some(3_000),
+    let bounded = page(RequestFilter {
+        to: Some(to),
         ..Default::default()
-    });
-    assert!(landed_at(&db, "past_the_bound").unwrap() > landed_at(&db, "inside").unwrap());
+    })
+    .await
+    .unwrap();
     assert_eq!(
         (ids(&bounded), bounded.landed_through),
-        (
-            vec!["inside".to_string()],
-            landed_at(&db, "inside").unwrap()
-        ),
-        "the row the page left out moves no watermark"
+        (vec!["inside".to_string()], to),
+        "the watermark passes the admitted row's stamp and stops at the read's to"
     );
-    let next = page(&RequestFilter {
+    let next = page(RequestFilter {
         landed_after: Some(bounded.landed_through),
-        to: Some(6_000),
+        to: Some(NOW + 2_000),
         ..Default::default()
-    });
+    })
+    .await
+    .unwrap();
     assert_eq!(
         ids(&next),
         ["past_the_bound"],
         "the next poll's bound reaches the row"
     );
+    up.shutdown().await;
 }
 
 /// The writer stamps each row from its clock, so a row received after a read's `to` lands after it too. Here the row
@@ -4679,16 +4689,10 @@ async fn two_request_rows_written_in_one_clock_millisecond_carry_increasing_stam
         })
         .unwrap()
     };
-    let first = page(RequestFilter {
-        request: Some("first".into()),
-        ..Default::default()
-    });
-    assert_eq!(
-        first.landed_through, NOW,
-        "the first row takes the clock's instant"
-    );
+    let first = landed_at(&h.db, "first").unwrap();
+    assert_eq!(first, NOW, "the first row takes the clock's instant");
     let after = page(RequestFilter {
-        landed_after: Some(first.landed_through),
+        landed_after: Some(first),
         ..Default::default()
     });
     assert_eq!(
@@ -4703,6 +4707,29 @@ async fn two_request_rows_written_in_one_clock_millisecond_carry_increasing_stam
         (vec!["second"], NOW + 1),
         "a poll from the first row's stamp answers the second, stamped one past it"
     );
+    up.shutdown().await;
+}
+
+/// The clock was set back between the request's receipt and its landing, with no other landing between the two. A stamp
+/// below the receipt could fall at or under the `to` of a live read that left the row out, and no later poll would read
+/// the row.
+#[tokio::test]
+async fn a_row_received_ahead_of_the_writers_clock_lands_at_its_receipt() {
+    let up = FakeUpstream::start(vec![]).await;
+    let h = harness(&up, &[oauth("a", A, 0)], (0, None), LedgerConfig::default()).await;
+    h.ledger
+        .record_request(Record::Request {
+            request: RequestRecord {
+                id: "ahead".into(),
+                received_at: NOW + 5_000,
+                ..Default::default()
+            },
+            attempts: Vec::new(),
+            bodies: None,
+        })
+        .await;
+    ledgered(&h, "ahead").await;
+    assert_eq!(landed_at(&h.db, "ahead"), Some(NOW + 5_000));
     up.shutdown().await;
 }
 

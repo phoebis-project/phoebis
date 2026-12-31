@@ -67,10 +67,10 @@ pub(crate) struct RequestList {
     pub requests: Vec<RequestSummary>,
     /// Set only while a row lies beyond the page. A page of exactly `limit` rows with none beyond answers null.
     pub next_cursor: Option<String>,
-    /// The newest write instant among the rows the filters admit at this read, `to` included, the `landed_after` passed
-    /// where none above it has landed, and 0 where neither is set, never past a `to` the query names unless
-    /// `fixed_end` is set, since a row received after `to` lands after it and a fixed range's poll reads a late row
-    /// once. Pass it as `landed_after` to read what landed since.
+    /// The newest write instant the ledger holds at this read, whatever the filters admit, or the `landed_after` passed
+    /// where that is larger, and 0 where neither exists, never past a `to` the query names unless `fixed_end` is set,
+    /// since a row received after `to` lands after it and a fixed range's poll reads a late row once. Pass it as
+    /// `landed_after` under the same filters to read what landed since.
     pub landed_through: i64,
 }
 

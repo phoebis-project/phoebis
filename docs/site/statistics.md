@@ -9,8 +9,9 @@ the admin routes that serve their figures are in the [API reference](api-referen
 
 Every request that finished lands in the ledger, a second SQLite file beside the registry (`stats.ledger_path`): one row
 for the client request, stamped with the instant the ledger wrote it, and one row for each upstream attempt it took.
-`GET /admin/requests` filters on the stamp as `landed_after` and answers the newest one among the rows its filters admit
-as `landed_through`, at most the read's `to` where it names one, unless the read marks a fixed-end range with
+`GET /admin/requests` filters on the stamp as `landed_after` and answers as `landed_through` the newest stamp that the
+ledger holds, whatever rows its filters admit, or the `landed_after` that the read names where that is larger. The
+answer stays at or under the read's `to` where the read names one, unless the read marks a fixed-end range with
 `fixed_end`, which lets `landed_through` pass `to` so a row received before the end and landed after it is read once.
 The Requests view's auto reload polls a preset range by that stamp with no `to`, so the route reads to its own clock.
 The relay waits for the ledger's queue when it must, so a row is never lost to a busy moment. A request whose client

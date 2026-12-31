@@ -495,7 +495,8 @@ impl LedgerDb {
 
     /// Writes the request and its attempts and folds them into the rollups in one transaction, each answered attempt
     /// under the prompt-length band `prices` selects at the revision in force at the request's `received_at`. The
-    /// handle holds no clock, so the row's `landed_at` is one past the newest the ledger holds.
+    /// handle holds no clock, so the row lands at its receipt, or one past the newest stamp the ledger holds where that
+    /// is larger.
     #[cfg(any(test, feature = "test-support"))]
     pub fn insert_request_at(
         &self,
@@ -850,11 +851,14 @@ pub(crate) fn insert_samples_in(
 }
 
 /// The instant the ledger wrote the row, from the writer's clock and strictly increasing across its rows
-/// (`max(now, previous + 1)`), so two rows written in one millisecond still order. Null on a row from before the
-/// column, which no `landed_after` filter answers. The previous stamp is read in the row's own transaction, so a
-/// writer that starts again under a clock set back still stamps above every row written before.
-fn landing_stamp(tx: &Transaction<'_>, now: i64) -> Result<i64, LedgerError> {
-    Ok(now.max(newest_landing_stamp(tx)? + 1))
+/// (`max(now, received_at, previous + 1)`), so two rows written in one millisecond still order. Null on a row from
+/// before the column, which no `landed_after` filter answers. The previous stamp is read in the row's own transaction,
+/// so a writer that starts again under a clock set back still stamps above every row written before. The receipt is a
+/// floor for a clock set back between a request's receipt and its landing with no landing between the two: a stamp off
+/// that clock could lie at or under a `to` that the row was received after, and each later poll of a live range would
+/// leave the row out.
+fn landing_stamp(tx: &Transaction<'_>, now: i64, received_at: i64) -> Result<i64, LedgerError> {
+    Ok(now.max(received_at).max(newest_landing_stamp(tx)? + 1))
 }
 
 /// The writer's landing stamp read, a `MAX` the landed-at index answers from its last entry.
@@ -962,7 +966,7 @@ pub(crate) fn insert_request_in(
         .optional()?
         .is_some();
     let kept_warm = request.kept_warm || marked;
-    let landed_at = landing_stamp(tx, now)?;
+    let landed_at = landing_stamp(tx, now, request.received_at)?;
     let serving = ServingFacts::of(request, attempts);
     tx.prepare_cached(&INSERT_REQUEST)?
         .execute(params_from_iter(

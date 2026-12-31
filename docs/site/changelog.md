@@ -29,6 +29,12 @@ the first release, 0.1.0.
   budget counts. A running budget period counts its past requests on them at the next read, so a member can reach its
   budget right behind the upgrade. The shipped subscription cost model holds no weight for the three. An operator with a
   file at `stats.api_prices_path` adds the rows to that file, since it replaces the whole list.
+- `landed_through` of `GET /admin/requests` names the newest write instant in the ledger, or the `landed_after` of the
+  query where that is larger ([The ledger](statistics.md#the-ledger)), where the releases up to 0.5.6 name the newest
+  one among the rows that the query's filters admit. The bound at `to` and the effect of `fixed_end` stay the same. A
+  poller that passes `landed_through` back as `landed_after` under the same filters reads the same rows as before. A
+  poll over a long range, such as the auto reload of the Requests view, reads the requests that landed since the poll
+  before it, where those releases read each request of the range at each poll.
 
 ## 0.5.6
 

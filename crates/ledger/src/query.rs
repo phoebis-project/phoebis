@@ -18,9 +18,9 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::db::{
-    event_select, fill_guardrails, iterations_of, on_one_snapshot, opt_u64, request_guardrails,
-    row_to_event, row_to_extra_usage_sample, row_to_quota_sample, row_to_request, with_attempts,
-    LedgerDb, REQUEST_SELECT,
+    event_select, fill_guardrails, iterations_of, newest_landing_stamp, on_one_snapshot, opt_u64,
+    request_guardrails, row_to_event, row_to_extra_usage_sample, row_to_quota_sample,
+    row_to_request, with_attempts, LedgerDb, REQUEST_SELECT,
 };
 use crate::histogram::Histogram;
 use crate::pattern::{literal_like, Patterns, ESCAPE};
@@ -678,6 +678,13 @@ fn list_requests_statement(
         clauses.push(clause);
     }
     let r#where = where_of(&clauses);
+    // Few rows lie past a poll's stamp, which the planner cannot tell: left to itself it reads each request that arrived
+    // in the poll's range.
+    let index = if filter.landed_after.is_some() {
+        " INDEXED BY requests_landed_at"
+    } else {
+        ""
+    };
     // `IS NULL` reads 0 for a figure and 1 for none, so the rows without the figure sort last under either direction.
     let nulls_last = if order.nullable() {
         format!("{column} IS NULL, ")
@@ -691,12 +698,12 @@ fn list_requests_statement(
     let order_by = format!("ORDER BY {nulls_last}{column} {dir}, id {dir}");
     let limit_at = args.len();
     let sql = if order == RequestOrder::ReceivedAt {
-        format!("{REQUEST_SELECT}{where} {order_by} LIMIT ?{limit_at}")
+        format!("{REQUEST_SELECT}{index}{where} {order_by} LIMIT ?{limit_at}")
     } else {
         // A key with no index sorts every admitted row, so the sort ranks the ids alone and the page reads its rows by
         // primary key, rather than loading each candidate's whole row into the sorter.
         format!(
-            "{REQUEST_SELECT} WHERE id IN (SELECT id FROM requests{where} {order_by} LIMIT ?{limit_at}) {order_by}"
+            "{REQUEST_SELECT} WHERE id IN (SELECT id FROM requests{index}{where} {order_by} LIMIT ?{limit_at}) {order_by}"
         )
     };
     (sql, args)
@@ -740,15 +747,15 @@ pub struct RequestPage {
     pub rows: Vec<RequestWithAttempts>,
     /// The cursor past the page's last row, set only while a row lies beyond it.
     pub next: Option<String>,
-    /// The newest `landed_at` among the rows the page's filters admit at this read, `landed_after` itself where none
-    /// above it has landed and 0 where neither is set, capped at `to` where the read names one and `fixed_end` is
-    /// false, read in the page's transaction.
+    /// The newest `landed_at` the ledger holds at this read, whatever the page's filters admit, or `landed_after` where
+    /// that is larger, and 0 where neither exists, capped at `to` where the read names one and `fixed_end` is false,
+    /// read in the page's transaction.
     pub landed_through: i64,
 }
 
-/// `list_requests` with the newest write instant among the rows its filters admit. Both reads share one transaction,
-/// so every row written after this read carries a stamp above `landed_through`, and a poll that passes it back as
-/// `landed_after` misses no row.
+/// `list_requests` with the ledger's newest write instant. Both reads share one transaction, so every row written after
+/// this read carries a stamp above `landed_through`, and a poll that passes it back as `landed_after` under the same
+/// filters misses no row.
 pub fn list_request_page(
     conn: &Connection,
     filter: &RequestFilter,
@@ -760,22 +767,13 @@ pub fn list_request_page(
 ) -> Result<RequestPage, LedgerError> {
     on_one_snapshot(conn, |conn| {
         let (rows, next) = list_requests(conn, filter, live, order, dir, cursor, limit)?;
-        // For a live range, whose `to` moves with the clock, a row the filters leave out, such as one received after
-        // `to` and written before this read, stays above the watermark, so the next poll's later bound still finds it.
-        // The writer stamps a row from its clock, so a row received after `to` lands after it: the cap at `to` keeps a
-        // later admitted row's stamp from passing it. Under `fixed_end` the cap is off: the range's `to` is fixed, so a
-        // row received before it and landed after it is read once by the poll that passes the stamp back.
-        let (mut args, clauses) = filter_clauses(filter, live);
-        args.push(filter.landed_after.unwrap_or(0).into());
-        let r#where = where_of(&clauses);
-        let landed_through: i64 = conn.query_row(
-            &format!(
-                "SELECT COALESCE(MAX(landed_at), ?{}) FROM requests{where}",
-                args.len()
-            ),
-            params_from_iter(args),
-            |r| r.get(0),
-        )?;
+        // The ledger's newest stamp loses the next poll no row: each later row stamps above it, and the rows that it
+        // skips are rows that the same filters refused. A live range, whose `to` moves with the clock, needs the cap at
+        // `to` as well, since the next poll's later bound admits a row that was received after this `to` and written
+        // before this read. The writer stamps no row below its receipt, so that row stamps above `to` whatever the clock
+        // reads, and the cap keeps the watermark below it. Under `fixed_end` the cap is off: the range's `to` is fixed,
+        // so a row received before it and landed after it is read once by the poll that passes the stamp back.
+        let landed_through = newest_landing_stamp(conn)?.max(filter.landed_after.unwrap_or(0));
         let landed_through = if filter.fixed_end {
             landed_through
         } else {
@@ -8058,6 +8056,34 @@ mod tests {
             seeks(&steps, "requests_key", &["key_id=?"]) && !walks(&steps, &["requests"]),
             "{steps:?}"
         );
+    }
+
+    /// A poll over a range that holds the whole seeded ledger. The default order and one that ranks the ids in an inner
+    /// select each spell the table on their own.
+    #[test]
+    fn a_poll_of_the_request_list_seeks_the_landing_stamps() {
+        let (_dir, db) = seeded();
+        let filter = RequestFilter {
+            landed_after: Some(FROM),
+            from: Some(FROM),
+            to: Some(TO),
+            ..RequestFilter::default()
+        };
+        for order in [RequestOrder::ReceivedAt, RequestOrder::DurationMs] {
+            let (sql, args) = list_requests_statement(
+                &filter,
+                &LiveKeys::default(),
+                order,
+                Direction::Desc,
+                None,
+                50,
+            );
+            let steps = plan(&db, &sql, params_from_iter(args));
+            assert!(
+                seeks(&steps, "requests_landed_at", &["landed_at>?"]),
+                "{order:?}: {steps:?}"
+            );
+        }
     }
 
     #[test]
