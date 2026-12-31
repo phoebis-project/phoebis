@@ -170,7 +170,6 @@ pub async fn run_until(
     let feature_ca = open_feature_ca(&config, clock())?;
     let resolver = resolver_for(&config.upstream);
     let control = Arc::new(ControlClient::new(
-        profile,
         control_builder.build(),
         resolver.clone(),
     ));

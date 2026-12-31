@@ -325,7 +325,7 @@ mod service {
         let addr = up.addr();
         let resolver: Resolver =
             Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-        let control = Arc::new(ControlClient::new(p, b.build(), resolver));
+        let control = Arc::new(ControlClient::new(b.build(), resolver));
         let n = now.clone();
         let clock: Clock = Arc::new(move || n.load(Ordering::SeqCst));
         let manager = Arc::new(CredentialManager::new(

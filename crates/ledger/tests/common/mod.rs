@@ -483,7 +483,6 @@ pub async fn harness_on_tables(
         phoebis_transport::trust_extra_ca(&mut cb, up.ca_pem()).unwrap();
     }
     let control = Arc::new(phoebis_transport::control::ControlClient::new(
-        p,
         cb.build(),
         resolver.clone(),
     ));

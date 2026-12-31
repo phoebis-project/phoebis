@@ -43,7 +43,7 @@ async fn control_requests_reach_the_upstream_byte_identical() {
     let addr = up.addr();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
 
     let raw = control_head(ControlFixture::Token);
     let head_len = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
@@ -96,7 +96,6 @@ async fn a_request_that_never_leaves_reports_an_unreachable_upstream() {
 
     let unresolved: Resolver = Arc::new(|_| Box::pin(async { Vec::new() }) as ResolveFuture);
     let client = ControlClient::new(
-        profile,
         connector_builder(profile, Plane::Control).unwrap().build(),
         unresolved,
     );
@@ -122,7 +121,6 @@ async fn a_request_that_never_leaves_reports_an_unreachable_upstream() {
     let refused: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![closed] }) as ResolveFuture);
     let client = ControlClient::new(
-        profile,
         connector_builder(profile, Plane::Control).unwrap().build(),
         refused,
     );
@@ -153,7 +151,7 @@ async fn a_timeout_after_the_body_was_handed_over_is_not_unreachable() {
     let addr = up.addr();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
     let sending = tokio::spawn(async move {
         client
             .send(
@@ -198,7 +196,7 @@ async fn a_zstd_bomb_response_is_refused_at_the_control_bound() {
     let addr = up.addr();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
     let error = client
         .send(
             token_request(),
@@ -232,7 +230,7 @@ async fn a_streamed_answer_past_the_buffered_bound_arrives_whole() {
     let addr = up.addr();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
     let req = RawRequest {
         method: "GET",
         target: "/api/frame/artifacts".into(),
@@ -286,7 +284,7 @@ async fn a_peer_that_closes_before_the_answer_head_is_named_a_cut() {
     let addr = up.addr();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
     let error = client
         .send_streaming(
             frame_request(),
@@ -319,7 +317,7 @@ async fn bytes_that_are_no_answer_head_are_named_unreadable() {
     let addr = up.addr();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
     let error = client
         .send_streaming(
             frame_request(),
@@ -389,7 +387,7 @@ async fn a_peer_that_resets_before_the_answer_head_is_named_a_cut() {
     phoebis_transport::trust_extra_ca(&mut b, &ca_pem).unwrap();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
     let error = client
         .send_streaming(
             frame_request(),
@@ -418,7 +416,7 @@ async fn a_peer_that_closes_inside_the_answer_head_is_named_a_cut() {
     phoebis_transport::trust_extra_ca(&mut b, &ca_pem).unwrap();
     let resolver: Resolver =
         Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-    let client = ControlClient::new(profile, b.build(), resolver);
+    let client = ControlClient::new(b.build(), resolver);
     let error = client
         .send_streaming(
             frame_request(),

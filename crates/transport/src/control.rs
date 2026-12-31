@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use boring::ssl::SslConnector;
 use bytes::{Bytes, BytesMut};
-use phoebis_profile::Profile;
 
 use crate::decode::{decoder, encoding};
 use crate::pool::Conn;
@@ -68,17 +67,13 @@ pub enum UpgradeAnswer {
 }
 
 pub struct ControlClient {
-    // Kept for the constructor's stable shape across its call sites; `send` forwards the caller-built `RawRequest`
-    // verbatim and needs no profile fields of its own.
-    _profile: &'static Profile,
     connector: SslConnector,
     resolver: Resolver,
 }
 
 impl ControlClient {
-    pub fn new(profile: &'static Profile, connector: SslConnector, resolver: Resolver) -> Self {
+    pub fn new(connector: SslConnector, resolver: Resolver) -> Self {
         Self {
-            _profile: profile,
             connector,
             resolver,
         }

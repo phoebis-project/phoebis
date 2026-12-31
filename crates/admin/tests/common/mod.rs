@@ -1424,7 +1424,6 @@ async fn build_app_bounded(
     let mut control_builder = connector_builder(p, Plane::Control).unwrap();
     trust_extra_ca(&mut control_builder, up.ca_pem()).unwrap();
     let control = Arc::new(ControlClient::new(
-        p,
         control_builder.build(),
         resolver.clone(),
     ));

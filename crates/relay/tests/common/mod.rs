@@ -1060,7 +1060,6 @@ async fn build(
         trust_fake_ca(&mut cb, second);
     }
     let control = Arc::new(phoebis_transport::control::ControlClient::new(
-        p,
         cb.build(),
         resolver.clone(),
     ));

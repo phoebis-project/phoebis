@@ -335,7 +335,7 @@ pub fn usage_over(rig: &Rig, up: &FakeUpstream) -> Arc<UsageService> {
         Arc::new(move |_: &str| Box::pin(async move { vec![addr] }) as ResolveFuture);
     let mut builder = connector_builder(profile, Plane::Control).unwrap();
     trust_extra_ca(&mut builder, up.ca_pem()).unwrap();
-    let control = Arc::new(ControlClient::new(profile, builder.build(), resolver));
+    let control = Arc::new(ControlClient::new(builder.build(), resolver));
     let clock: Clock = {
         let c = rig.clock.clone();
         Arc::new(move || c.load(Ordering::SeqCst))

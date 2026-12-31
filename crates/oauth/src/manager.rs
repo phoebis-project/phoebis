@@ -1650,7 +1650,7 @@ mod tests {
         let addr = up.addr();
         let resolver: Resolver =
             Arc::new(move |_| Box::pin(async move { vec![addr] }) as ResolveFuture);
-        let control = Arc::new(ControlClient::new(profile, builder.build(), resolver));
+        let control = Arc::new(ControlClient::new(builder.build(), resolver));
         let store = Arc::new(Store::open_in_memory(&StorageKey::generate(), wall()).unwrap());
         store
             .insert_account(&AccountRow {
