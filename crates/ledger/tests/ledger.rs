@@ -4332,7 +4332,7 @@ async fn a_row_received_after_the_pages_bound_keeps_the_watermark_below_its_stam
     up.shutdown().await;
 }
 
-/// The writer stamps each row from its clock, so a row received after a read's `to` lands after it too. Here the row
+/// The writer stamps no row below its receipt, so a row received after a read's `to` lands after it too. Here the row
 /// the read admits, received before `to`, lands after the row it leaves out, which was received after `to`: a
 /// watermark at the admitted row's stamp would pass the other row for good.
 #[tokio::test]

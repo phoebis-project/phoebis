@@ -4462,7 +4462,6 @@ async fn a_startup_poll_the_endpoint_refuses_routes_the_first_request_from_the_p
     up.shutdown().await;
 }
 
-/// The fake's 200 with `body`.
 fn answering(body: &[u8]) -> Respond {
     Respond::Json {
         status: 200,
@@ -4471,7 +4470,6 @@ fn answering(body: &[u8]) -> Respond {
     }
 }
 
-/// How many requests the fake read whose line starts with `line`.
 fn sent(up: &FakeUpstream, line: &str) -> usize {
     up.requests()
         .iter()

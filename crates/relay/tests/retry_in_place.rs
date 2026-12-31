@@ -1819,7 +1819,8 @@ async fn a_requests_holds_share_one_bound() {
                 },
                 ..PoolSpec::default()
             },
-            // The request's deadline lies at 120 seconds. A reset past the deadline is refused with no wait.
+            // 150 s is 120 past the margin, so the request's deadline lies past b's reset at 90 s. A reset past the
+            // deadline is refused with no wait.
             phoebis_relay::Limits {
                 head_timeout: Duration::from_secs(150),
                 ..default_limits()

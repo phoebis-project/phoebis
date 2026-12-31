@@ -2175,7 +2175,7 @@ async fn late_stream_usage_leaves_the_schedule_of_a_completed_refresh() {
 }
 
 /// The stream's `message_delta` repeats the write total without its split, which the relay files under the
-/// five-minute column alone. That column without a one-hour column proves no TTL, so a recipe whose start proved
+/// five-minute column alone. A delta behind a start with cache counts changes nothing, so a recipe whose start proved
 /// the hour keeps it through the delta and through a second turn that reads beside a smaller write. A probe whose
 /// answer reports a five-minute write then moves the TTL to five minutes. Each change writes one debug line, two in
 /// all: the first arming from no TTL to the hour, and the probe's landing from the hour to five minutes.
