@@ -785,16 +785,10 @@ test('the session fold counts the plan requests and output tokens of a mixed-fun
   assert.deepEqual([folded.planRequests, folded.planOutputTokens], [2, 400], 'and widens no plan count');
 });
 
-test("a session's figure per request divides by the requests that an account served", () => {
-  const served = d.decodeRequestPage(fixture('requests')).requests.find((r) => r.id === 'r-captured');
-  const [folded] = d.foldGroups([served, { ...served, accountId: null, attempts: [], id: 'r-unserved' }], 'all');
-  assert.deepEqual([folded.planRequests, d.servedPlanRequests(folded)], [2, 1]);
-});
-
 test('the Dollar equivalent figure per request divides by the requests that an account served', () => {
   const served = d.decodeRequestPage(fixture('requests')).requests.find((r) => r.id === 'r-captured');
   const [folded] = d.foldGroups([served, { ...served, accountId: null, attempts: [], id: 'r-unserved' }], 'all', { funding: 'plan' });
-  assert.deepEqual([d.requestsUnder('equivalent', folded), d.requestsUnder('all', folded)], [1, 2]);
+  assert.deepEqual([folded.planRequests, d.requestsUnder('equivalent', folded), d.requestsUnder('all', folded)], [2, 1, 2]);
 });
 
 test("the session fold under Include probes off adds a billed probe's dollars and leaves its request and tokens out", () => {

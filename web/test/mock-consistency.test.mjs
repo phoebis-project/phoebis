@@ -1922,13 +1922,14 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
   });
 
   // Neither suite instant draws a run-out beside a member that refused the model or beside members whose credits the
-  // fast lane could not draw, so each of the two is read at a load of its own.
-  const runOutStories = [[at, story], ...(at === '2026-09-16T14:30:00Z' ? [['2026-09-24T21:30:00Z', creditsDay], ['2026-09-28T23:30:00Z', (loading = loading.then(() => storyAt('2026-09-28T23:30:00Z')))]] : [])];
+  // fast lane could not draw, so each of the two is read at a load of its own. A refused model alone answers 404, so at
+  // its load the status that the case on the held records reads covers the exhaustion.
+  const exhaustionStories = [[at, story], ...(at === '2026-09-16T14:30:00Z' ? [['2026-09-24T21:30:00Z', creditsDay]] : [])];
+  const runOutStories = [...exhaustionStories, ...(at === '2026-09-16T14:30:00Z' ? [['2026-09-28T23:30:00Z', (loading = loading.then(() => storyAt('2026-09-28T23:30:00Z')))]] : [])];
   const readExhaustions = async (when, s) => {
     const NAMED = {
       '2026-09-16T14:30:00Z': { 'req_088d831e-907': 'untimed', 'req_94711878-69e': 'untimed' },
       '2026-09-24T21:30:00Z': { 'req_458d2232-379': 'untimed', 'req_9fdbf121-47f': 'fast_credits' },
-      '2026-09-28T23:30:00Z': { 'req_0028f00a-3c0': 'model_rejected' },
       '2026-10-11T04:40:00Z': { 'req_66ec63d0-295': 'untimed', 'req_705342aa-3c6': 'timed' },
     }[when];
     const runOuts = (await decisionsOf(s)).filter((r) => r.outcome.kind === 'exhausted' && r.request.holds.at(-1)?.ranOut);
@@ -1948,10 +1949,10 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
     // crates/relay/src/errors.rs).
     const ANSWERED = { fast_credits: ['fast_credits_unavailable', 429, 'rejected'], untimed: ['accounts_at_cap', 429, 'exhausted'] };
     const undialed = s.requests.filter((r) => ranOutRow(r) && r.attempts.length === 0);
-    assert.equal(undialed.length, when === '2026-09-28T23:30:00Z' ? 0 : 1, 'the run-out with no attempt');
+    assert.equal(undialed.length, 1, 'the run-out with no attempt');
     for (const r of undialed) assert.deepEqual([r.errorCode, r.status, r.outcome], ANSWERED[NAMED[r.id]], `${r.id}'s answer`);
   };
-  for (const [when, told] of runOutStories) test(`the run-outs read the exhaustion their members' obstacles name, at ${when}`, async () => readExhaustions(when, await told));
+  for (const [when, told] of exhaustionStories) test(`the run-outs read the exhaustion their members' obstacles name, at ${when}`, async () => readExhaustions(when, await told));
 
   test(`a candidate the operator took out reads the operator obstacle with no reason, its state or its routing flag left on the candidate, at ${at}`, async () => {
     const s = await story;
@@ -2466,7 +2467,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
   });
 
   // Catches a draw that sends a probe whose session holds no live pin and places a pin for it: the selector answers
-  // such a probe the pinned obstacle `no_pin` with no attempt, so no record of a probe places or moves a pin.
+  // such a probe the pinned obstacle `no_pin` with no attempt, so no record of a probe places or moves a pin. It also
+  // catches a drawn probe that takes the attempts of a turn, where the router's probe has the account of its pin alone:
+  // the log records the later attempt as a placement.
   test(`no probe places a pin, and a probe that sent nothing reads the no_pin answer unless its pin moved off its recipe's account, at ${at}`, async () => {
     const s = await story;
     const records = (await decisionsOf(s)).filter((r) => r.request.flags.probe);
@@ -4954,17 +4957,6 @@ test("a drawn turn whose live pin the overage rule moves stays on its own plan r
   // hands the 16:41 turn's pin from nightly to primary, which holds plan allowance, ahead of any renewal.
   const first = (await s.api.getRequest('req_c5ba0ecd-3e5'))?.request.attempts[0];
   assert.deepEqual(first && [first.accountId, first.overageInUse, first.selection?.renewed], ['primary', false, false]);
-});
-
-// Catches a drawn probe that takes the attempts of a turn, where the router's probe has the account of its pin alone. A
-// draw of up to three attempts gives a probe of this load three on secondary.
-const probed = (loading = loading.then(() => storyAt('2026-10-07T14:30:00Z')));
-
-test('no drawn probe holds a second attempt', async () => {
-  const s = await probed;
-  const probes = s.requests.filter((r) => r.kind === 'probe' && r.attempts.length > 0 && !s.lib.STORY_IDS.has(r.id) && !s.lib.UNSEEDED_IDS.has(r.id));
-  assert.ok(probes.length > 0, 'the load draws a probe that reached the upstream');
-  assert.deepEqual(probes.filter((r) => r.attempts.length > 1).map((r) => `${r.id} ${r.attempts.map((a) => a.accountId).join(', ')}`), []);
 });
 
 test("a used reset's drops land on the mock's clock, dated one poll interval past the use", async () => {
