@@ -4112,6 +4112,17 @@ impl Task {
         }
     }
 
+    /// The standing of each of `pins` under the snapshot in force, at the task's clock.
+    fn standings(&self, pins: impl IntoIterator<Item = PinRow>) -> Vec<PinStanding> {
+        pins_standing(
+            &self.state,
+            &self.snapshot(),
+            pins,
+            (self.clock)(),
+            saturating_ms(self.config.cooldown_fallback),
+        )
+    }
+
     async fn handle(&mut self, command: Command) {
         match command {
             Command::Select { mut request, reply } => {
@@ -4553,15 +4564,7 @@ impl Task {
                 );
             }
             Command::PinsStanding { reply } => {
-                let snapshot = self.snapshot();
-                let fallback_ms = saturating_ms(self.config.cooldown_fallback);
-                let _ = reply.send(pins_standing(
-                    &self.state,
-                    &snapshot,
-                    self.state.pins(),
-                    (self.clock)(),
-                    fallback_ms,
-                ));
+                let _ = reply.send(self.standings(self.state.pins()));
             }
             Command::SessionPinsStanding {
                 key_id,
@@ -4569,8 +4572,6 @@ impl Task {
                 session_id,
                 reply,
             } => {
-                let snapshot = self.snapshot();
-                let fallback_ms = saturating_ms(self.config.cooldown_fallback);
                 let pins = self
                     .state
                     .pin_rows()
@@ -4580,13 +4581,7 @@ impl Task {
                             && pin.session_id == session_id
                     })
                     .cloned();
-                let _ = reply.send(pins_standing(
-                    &self.state,
-                    &snapshot,
-                    pins,
-                    (self.clock)(),
-                    fallback_ms,
-                ));
+                let _ = reply.send(self.standings(pins));
             }
             Command::SessionStanding {
                 key_id,
@@ -4608,7 +4603,6 @@ impl Task {
             }
             Command::PoolPinsStanding { pool_id, reply } => {
                 let snapshot = self.snapshot();
-                let fallback_ms = saturating_ms(self.config.cooldown_fallback);
                 let mut pins: Vec<PinRow> = match snapshot.pool(&pool_id) {
                     Some(pool) => self
                         .state
@@ -4619,13 +4613,7 @@ impl Task {
                     None => Vec::new(),
                 };
                 pins.sort_by(|a, b| a.key_parts().cmp(&b.key_parts()));
-                let _ = reply.send(pins_standing(
-                    &self.state,
-                    &snapshot,
-                    pins,
-                    (self.clock)(),
-                    fallback_ms,
-                ));
+                let _ = reply.send(self.standings(pins));
             }
             Command::Projections { pool_id, reply } => {
                 let snapshot = self.snapshot();
