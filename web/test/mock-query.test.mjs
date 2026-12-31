@@ -247,6 +247,12 @@ test("the mock answers a session id with the session's rows beside the search", 
   assert.deepEqual(await listed({ search, session }), searched.filter((id) => inside.has(id)), 'the session and the search combine');
 });
 
+test('a search finds a request by the account that it failed over from', async () => {
+  const failedOver = unprobed.find((r) => r.id === 'req_9e1b4c63-a52');
+  assert.deepEqual([failedOver.accountId, failedOver.attempts.map((a) => a.accountId)], ['nightly', ['primary', 'nightly']], "nightly serves the row behind primary's failed attempt");
+  assert.ok((await listed({ search: 'primary' })).includes(failedOver.id));
+});
+
 test("the mock answers an agent id with the agent's rows on both logs, an event naming no agent left out", async () => {
   const mains = unprobed.filter((r) => r.agentId === 'main');
   narrowed(mains, 'of the main agent');

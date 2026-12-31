@@ -509,7 +509,8 @@ function matchesQuery(r: RequestLog, q: RequestQuery, live: Map<string, number>)
   if (q.agentId && r.agentId !== q.agentId) return false;
   if (q.search) {
     const needle = q.search.toLowerCase();
-    const hay = [r.id, r.sessionId ?? '', r.keyId ?? '', r.accountId ?? '', r.model, r.errorCode ?? '', r.agentId ?? '', ...r.attempts.flatMap((a) => [a.upstreamRequestId ?? '', a.upstreamMessageId ?? ''])].join(' ').toLowerCase();
+    // The route reads the accounts off the attempts, so an account that a request failed over from finds it too.
+    const hay = [r.id, r.sessionId ?? '', r.keyId ?? '', r.model, r.errorCode ?? '', ...r.attempts.flatMap((a) => [a.accountId, a.upstreamRequestId ?? '', a.upstreamMessageId ?? ''])].join(' ').toLowerCase();
     if (!hay.includes(needle)) return false;
   }
   // The route matches the same wildcard grammar through `LIKE ... ESCAPE`, so a row with no user agent matches none.
