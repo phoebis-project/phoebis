@@ -3,7 +3,7 @@
 
 use bytes::Bytes;
 use phoebis_bus::user_agent_of;
-use phoebis_ledger::{Band, Speed};
+use phoebis_ledger::Band;
 use phoebis_store::engine_state::BodyWrite;
 use phoebis_store::{IdleReturnsRow, KeepaliveAgentRow, SessionRowKey};
 use serde::{Deserialize, Serialize};
@@ -196,19 +196,6 @@ pub(crate) struct PersistedPrior {
     pub until: Option<i64>,
 }
 
-#[derive(Serialize, Deserialize)]
-pub(crate) struct PersistedUsage {
-    pub read: u64,
-    pub write: u64,
-    pub output: u64,
-    pub five_minutes: u64,
-    pub one_hour: u64,
-    pub input: u64,
-    /// `Speed::as_str`'s word. Null in a payload an earlier build saved for an answer that named no speed, which reads
-    /// as standard.
-    pub speed: Option<String>,
-}
-
 /// A probe's charge, flattened into its unanswered and kept rows so a saved row keeps the member names it was written
 /// with.
 #[derive(Serialize, Deserialize)]
@@ -224,7 +211,7 @@ pub(crate) struct PersistedCharge {
     pub in_overage: bool,
     pub kind: Option<phoebis_store::AccountKind>,
     pub tier: Option<String>,
-    pub usage: PersistedUsage,
+    pub usage: ProbeUsage,
     /// Absent from a payload written before the class rode the probe, which reads false and settles as before.
     #[serde(default)]
     pub usage_based: bool,
@@ -240,7 +227,7 @@ impl PersistedCharge {
             in_overage: charge.funding.in_overage,
             kind: charge.funding.kind,
             tier: charge.tier.clone(),
-            usage: persisted_usage(&charge.usage),
+            usage: charge.usage,
             usage_based: charge.funding.usage_based,
         }
     }
@@ -257,7 +244,7 @@ impl PersistedCharge {
                 in_overage: self.in_overage,
             },
             tier: self.tier,
-            usage: probe_usage(self.usage),
+            usage: self.usage,
         }
     }
 }
@@ -299,30 +286,6 @@ mod exact {
         String::deserialize(deserializer)?
             .parse()
             .map_err(D::Error::custom)
-    }
-}
-
-fn persisted_usage(usage: &ProbeUsage) -> PersistedUsage {
-    PersistedUsage {
-        read: usage.read,
-        write: usage.write,
-        output: usage.output,
-        five_minutes: usage.five_minutes,
-        one_hour: usage.one_hour,
-        input: usage.input,
-        speed: Some(usage.speed.as_str().to_string()),
-    }
-}
-
-fn probe_usage(saved: PersistedUsage) -> ProbeUsage {
-    ProbeUsage {
-        read: saved.read,
-        write: saved.write,
-        output: saved.output,
-        five_minutes: saved.five_minutes,
-        one_hour: saved.one_hour,
-        input: saved.input,
-        speed: Speed::of(saved.speed.as_deref()),
     }
 }
 

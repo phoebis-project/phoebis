@@ -2,6 +2,7 @@
 //! by TTL, and the TTL those counts prove.
 
 use phoebis_ledger::Speed;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
 
 use crate::warming::config::{FIVE_MINUTES_MS, ONE_HOUR_MS};
@@ -12,7 +13,8 @@ pub(crate) const MAX_USAGE_BYTES: usize = 256 << 10;
 /// out of the accounting.
 const MAX_TOKENS: f64 = 1e12;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// An answer's token counts and its speed. A saved row holds those of a probe under these member names.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProbeUsage {
     pub read: u64,
     pub write: u64,
@@ -22,8 +24,20 @@ pub struct ProbeUsage {
     /// Uncached input, which the Go engine never read: the probe cost estimate needs it.
     pub input: u64,
     /// The answer's `usage.speed`, which selects the cells the probe is priced at and the funding it files under.
-    /// `Standard` when the answer named none, as the ledger reads the speed of the probe's own request row.
+    /// `Standard` when the answer named none, as the ledger reads the speed of the probe's own request row. Saved as
+    /// `Speed::as_str`'s word, and null in a payload an earlier build saved for an answer that named no speed, which
+    /// reads as standard.
+    #[serde(default, serialize_with = "speed_word", deserialize_with = "speed_of")]
     pub speed: Speed,
+}
+
+fn speed_word<S: Serializer>(speed: &Speed, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(speed.as_str())
+}
+
+fn speed_of<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Speed, D::Error> {
+    let word = Option::<String>::deserialize(deserializer)?;
+    Ok(Speed::of(word.as_deref()))
 }
 
 impl ProbeUsage {
