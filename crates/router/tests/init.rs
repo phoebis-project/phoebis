@@ -690,7 +690,7 @@ fn nobody() -> (u32, u32) {
 }
 
 #[test]
-#[ignore = "needs uid 0; the owner runs it"]
+#[ignore = "needs uid 0, so the root step of the Tests workflow runs it"]
 fn the_owner_receives_the_key_file_the_data_directory_and_the_created_parents() {
     use std::os::unix::process::CommandExt;
 

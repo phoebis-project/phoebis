@@ -75,6 +75,21 @@ jobs:
       - run: scripts/tests/capture-tooling.sh
       - run: scripts/tests/release-workflow.sh
       - run: python3 -I scripts/build-fixtures.py --self-test
+      # The four cases that the workspace's run leaves out as ignored: each hands a file to another uid, so it needs
+      # uid 0. The listing takes the selection that this job has already built, so nothing compiles. The count is
+      # checked because a renamed test file would otherwise leave its cases unrun in a green job.
+      - run: |
+          mapfile -t binaries < <(cargo test --workspace --locked --no-run --message-format=json | jq -r '
+            select(.reason == "compiler-artifact" and .executable != null)
+            | select(.manifest_path | endswith("/crates/router/Cargo.toml"))
+            | select(.target.name | IN("backup", "init", "recover_key"))
+            | .executable')
+          [ "${#binaries[@]}" -eq 3 ] \
+            || { echo "found ${#binaries[@]} of the test binaries backup, init and recover_key, not 3"; exit 1; }
+          for binary in "${binaries[@]}"; do
+            sudo "$binary" --ignored
+          done
+        working-directory: crates/router
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

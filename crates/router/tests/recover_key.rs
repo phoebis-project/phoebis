@@ -865,7 +865,7 @@ fn nobody() -> (u32, u32) {
 }
 
 #[test]
-#[ignore = "needs uid 0, so the owner runs it"]
+#[ignore = "needs uid 0, so the root step of the Tests workflow runs it"]
 fn a_root_run_hands_the_owner_the_key_file_the_directory_and_the_lock_it_created() {
     use std::os::unix::fs::MetadataExt;
 
@@ -898,7 +898,7 @@ fn a_root_run_hands_the_owner_the_key_file_the_directory_and_the_lock_it_created
 }
 
 #[test]
-#[ignore = "needs uid 0, so the owner runs it"]
+#[ignore = "needs uid 0, so the root step of the Tests workflow runs it"]
 fn a_root_run_the_open_refuses_leaves_the_owner_the_lock_file_it_created() {
     use std::os::unix::fs::MetadataExt;
 

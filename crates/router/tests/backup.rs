@@ -419,7 +419,7 @@ fn a_destination_group_or_other_can_write_is_refused_and_nothing_is_written() {
 }
 
 #[test]
-#[ignore = "needs a second uid; the owner runs it"]
+#[ignore = "needs uid 0, so the root step of the Tests workflow runs it"]
 fn a_destination_another_uid_owns_is_refused() {
     let dir = tempfile::tempdir().unwrap();
     let (data, store, ledger_db) = first_start(dir.path());

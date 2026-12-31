@@ -627,6 +627,16 @@ checks `Cargo.lock` and `web/package-lock.json` against the published advisories
 either file, and no push or merge waits for it. The four are separate workflows, so a failed test never blocks the
 site's build.
 
+Beside the commands of [The tests](#the-tests), the `rust` job runs the router's four cases that need root in a step of
+their own. Each hands a file to another uid, so the workspace's run leaves it out as ignored. A developer can run the
+four without root in a user namespace. That needs `newuidmap` (Debian's package `uidmap`) and a range for the user in
+`/etc/subuid` and in `/etc/subgid`:
+
+```sh
+PHOEBIS_SKIP_UI_BUILD=1 unshare --map-root-user --map-auto \
+  cargo test --workspace --locked --test backup --test init --test recover_key -- --ignored
+```
+
 The release workflow's jobs run with a read-only token except `build`, which writes packages, `publish`, which writes
 packages, the release's archives and the attestations of the archives and the image under the run's own identity, and
 `smoke`, which reads packages.
