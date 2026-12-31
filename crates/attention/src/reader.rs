@@ -136,36 +136,6 @@ impl Kind {
             Kind::ExpiredBetweenTurns => "expired_between_turns",
         }
     }
-
-    /// The ledger's kind for each of the five conditions its hourly fold writes, which pair by name. `None` for a kind
-    /// the reader derives itself. Every kind is listed, so a kind added later has to say which of the two it is.
-    fn routing(self) -> Option<RoutingKind> {
-        match self {
-            Kind::MeterDrift => Some(RoutingKind::MeterDrift),
-            Kind::WallReached => Some(RoutingKind::WallReached),
-            Kind::DestinationSpent => Some(RoutingKind::DestinationSpent),
-            Kind::ShedNoRunway => Some(RoutingKind::ShedNoRunway),
-            Kind::SlowedLong => Some(RoutingKind::SlowedLong),
-            Kind::PoolExhausted
-            | Kind::ClientDrift
-            | Kind::WriterDegraded
-            | Kind::CertificateReloadFailed
-            | Kind::ReauthRequired
-            | Kind::FundingRequired
-            | Kind::FeatureAccountUnavailable
-            | Kind::RefreshFailed
-            | Kind::PairingExpiring
-            | Kind::CertificateExpiring
-            | Kind::LimitResetEnding
-            | Kind::LedgerRecordParked
-            | Kind::KeepaliveBusGaps
-            | Kind::PollBackoff
-            | Kind::ModelUnpriced
-            | Kind::SessionCap
-            | Kind::KeepaliveCap
-            | Kind::ExpiredBetweenTurns => None,
-        }
-    }
 }
 
 phoebis_store::text_enum! {
@@ -1222,10 +1192,12 @@ fn routing_conditions(
     let account_kinds = [
         (
             Kind::MeterDrift,
+            RoutingKind::MeterDrift,
             json!({ "effective": null, "source": null, "windows": [] }),
         ),
         (
             Kind::WallReached,
+            RoutingKind::WallReached,
             json!({
                 "early_ms": null,
                 "projection_error": null,
@@ -1236,10 +1208,12 @@ fn routing_conditions(
         ),
         (
             Kind::DestinationSpent,
+            RoutingKind::DestinationSpent,
             json!({ "fits": {}, "moves": 0, "setting": [], "windows": [] }),
         ),
         (
             Kind::SlowedLong,
+            RoutingKind::SlowedLong,
             json!({
                 "bar_ms": null,
                 "held": 0,
@@ -1249,8 +1223,7 @@ fn routing_conditions(
                 "spans": 0,
             }),
         ),
-    ]
-    .map(|(kind, cleared)| (kind, kind.routing(), cleared));
+    ];
     let subjects = with_orphans(
         accounts
             .iter()
@@ -1260,7 +1233,7 @@ fn routing_conditions(
             .filter(|r| {
                 account_kinds
                     .iter()
-                    .any(|(_, routing, _)| *routing == Some(r.kind))
+                    .any(|(_, routing, _)| *routing == r.kind)
             })
             .map(|r| r.subject_id.as_str()),
     );
@@ -1276,7 +1249,7 @@ fn routing_conditions(
             _ => None,
         };
         for (kind, routing, cleared) in &account_kinds {
-            let held = routing.and_then(|routing| row(routing, &account_id));
+            let held = row(*routing, &account_id);
             // The wall and the spent destination alone: a `meter_drift` row names no setting, and a `slowed_long`
             // row carries the pool of its newest span.
             let fallback =
