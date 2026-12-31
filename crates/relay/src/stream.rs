@@ -70,7 +70,7 @@ pub(crate) const STREAM_DECODED_CHUNK_MAX: usize = 1 << 20;
 /// mailbox refuses waits behind the client's answer and ahead of the answer's own end reports.
 pub(crate) type OnError = Box<dyn FnOnce(Bytes, &mut Waiting) + Send>;
 
-/// What an answer runs once it is committed. A rejection that goes out as it came runs none of it.
+/// What an answer runs once it is committed. A rejection that is forwarded without a commit runs none of it.
 #[derive(Default)]
 pub(crate) struct Committed {
     /// The report on the answer's conversation, sent beside the renewal.
@@ -78,7 +78,8 @@ pub(crate) struct Committed {
     pub memory: Option<AnswerMemory>,
     /// Fired once, on the first `error` event after the commit. Set for a held stream alone.
     pub on_error: Option<OnError>,
-    /// The report on the answer's pin, sent with the usage that `Publish::finish` assembled.
+    /// The report on the answer's pin, sent with the usage that `Publish::finish` assembled: a renewal, or the release
+    /// of a pin that a committed rejection ends.
     pub renewal: Option<Renewal>,
 }
 
