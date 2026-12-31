@@ -544,9 +544,11 @@ it. Each top-level block below lists its keys' defaults, what they accept, and t
 Required.
 
 Phoebis Router is built for one operator: one admin secret reaches every route, and the console is that person's own.
-Every mutation through the admin API, a create, an edit, a delete or a login, is written to the log as one `info` line,
-`admin mutation`, naming its method, route, status, entity, id, credential and session id, never its body or a secret.
-The host's journal is the trail.
+Each mutation of an admitted caller, such as a create, an edit or a delete, and each accepted login writes one `info`
+line to the log, `admin mutation`, naming its method, route, status, entity, id, credential and session id, never its
+body or a secret. Any other mutating request without an admitted caller, such as a refused login or a logout without a
+live session, writes that line at `debug`, so a caller without the secret cannot fill the default log with it. The
+host's journal is the trail.
 
 | Key | Default | Accepts |
 | --- | --- | --- |

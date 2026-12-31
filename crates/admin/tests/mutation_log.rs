@@ -1,5 +1,6 @@
-//! The trail of what the operator changed: every admin mutation, admitted or refused, writes one `info` line
-//! naming its method, matched route, status, entity and session, and nothing a log must not hold.
+//! The trail of what the operator changed: each mutation of an admitted caller, whatever its answer, and each accepted
+//! login writes one `info` line naming its method, matched route, status, entity and session, and nothing a log must
+//! not hold.
 mod common;
 
 use axum::body::Body;
@@ -24,7 +25,7 @@ fn status(response: &Response<Body>) -> u16 {
 }
 
 #[tokio::test]
-async fn every_admin_mutation_writes_one_line_with_its_route_entity_and_session_and_no_secret() {
+async fn every_admitted_mutation_writes_one_line_with_its_route_entity_and_session_and_no_secret() {
     let captured = Captured::default();
     let subscriber = tracing_subscriber::fmt()
         .with_ansi(false)
@@ -97,11 +98,9 @@ async fn every_admin_mutation_writes_one_line_with_its_route_entity_and_session_
             format!(
                 "method=POST route=/admin/ledger/parked/replay status=200 entity=ledger id=- {admitted}"
             ),
-            "method=DELETE route=/admin/pools/{id} status=401 entity=pool id=main credential=none"
-                .to_string(),
             format!("method=DELETE route=/admin/{{*rest}} status=404 entity=none id=- {admitted}"),
         ],
-        "one line per mutation and none for the reads"
+        "one line per admitted mutation, and none for the reads or the refusal without a caller"
     );
 
     let text = captured.text();
@@ -300,7 +299,7 @@ async fn a_bearer_mutation_names_the_bearer_credential_and_no_secret() {
 }
 
 /// Five failures fill the throttle's window, so the log names each of them and the throttle's start once, and the two
-/// attempts that the throttle refuses add no line.
+/// attempts that the throttle refuses add no line. The trail names none of the seven and no logout without a session.
 #[tokio::test]
 async fn seven_wrong_secrets_leave_five_refusals_and_one_throttle_line() {
     let captured = Captured::default();
@@ -319,7 +318,10 @@ async fn seven_wrong_secrets_leave_five_refusals_and_one_throttle_line() {
         statuses.push(status(&refused));
     }
     assert_eq!(statuses, [401, 401, 401, 401, 401, 429, 429]);
+    let logout = delete(&app, "/admin/session", None).await;
+    assert_eq!(status(&logout), 204);
 
+    assert_eq!(mutations(&captured), Vec::<String>::new());
     let text = captured.text();
     let warnings: Vec<&str> = text
         .lines()

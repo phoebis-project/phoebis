@@ -109,13 +109,22 @@ fn log_mutation(
     };
     let status = response.status().as_u16();
     let id = id.as_deref().unwrap_or("-");
+    // The status alone does not tell a login, since a logout without a live session succeeds too.
+    let accepted_login =
+        *method == Method::POST && path == LOGIN_PATH && response.status().is_success();
     match caller {
         Some(caller) => tracing::info!(
             target: MUTATION_LOG_TARGET,
             %method, %route, status, %entity, %id, credential = %caller.credential,
             session = %caller.session_id, "admin mutation"
         ),
-        None => tracing::info!(
+        None if accepted_login => tracing::info!(
+            target: MUTATION_LOG_TARGET,
+            %method, %route, status, %entity, %id, credential = %"none", "admin mutation"
+        ),
+        // At `info`, a caller without a credential could fill the default log, with an id of its own choice in each
+        // line.
+        None => tracing::debug!(
             target: MUTATION_LOG_TARGET,
             %method, %route, status, %entity, %id, credential = %"none", "admin mutation"
         ),

@@ -161,6 +161,12 @@ the first release, 0.1.0.
   `400 body must be a JSON object` there, which stays the answer to a body that is no JSON or no object. The status
   stays `400`, and a client that matches the old text takes the new one. The account create still answers such an object
   with `400 body must carry id, kind, and label`.
+- The log line `admin mutation` ([admin](installation.md#admin)) of a request without an admitted caller, such as one
+  refused with `401` or `403`, stands at `debug`, except the line of an accepted login, which stays at `info`. The
+  releases up to 0.5.6 write each of them at `info`. A log filter or an alert that counts lines with `status=401` or
+  `status=403` reads none of them under the default `RUST_LOG=info`, and it reads them again under
+  `RUST_LOG=info,phoebis_admin::routes=debug`. A wrong secret still writes the `warn` line `admin secret refused` with
+  the sender's address.
 
 ## 0.5.6
 
