@@ -3048,19 +3048,15 @@ fn account_view(
             refresh_expires_at: credential.refresh_expires_at,
             generation: credential.generation,
             last_refresh_at: attempt.and_then(|attempt| attempt.resolved_at),
-            last_error: match (&attempt_error, credential.last_error.as_ref()) {
-                (Some((at, detail)), Some(text)) => {
-                    // A tie favors the credential error: a backoff recorded right after the attempt that
-                    // armed it lands in the same millisecond on the store's clock as often as not.
-                    if credential.last_error_at >= *at {
-                        Some(text.clone())
-                    } else {
-                        detail.clone()
-                    }
+            last_error: match &attempt_error {
+                // A tie favors the credential error: a backoff recorded right after the attempt that
+                // armed it lands in the same millisecond on the store's clock as often as not.
+                Some((at, detail))
+                    if credential.last_error.is_none() || credential.last_error_at < *at =>
+                {
+                    detail.clone()
                 }
-                (Some((_, detail)), None) => detail.clone(),
-                (None, Some(text)) => Some(text.clone()),
-                (None, None) => None,
+                _ => credential.last_error.clone(),
             },
             quarantined,
         }),
