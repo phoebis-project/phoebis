@@ -75,7 +75,7 @@ export interface Overrun {
   to: number;
 }
 
-/** The poll's rows belong to the address they were read under (`for`), so a filter change sets them aside. */
+/** The poll's rows belong to the address they were read under (`for`), so a filter change drops them. */
 export interface Followed<R> {
   for: string;
   fresh: Set<string>;
