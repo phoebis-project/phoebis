@@ -3,7 +3,9 @@
 //! reads them without a path. Each carries two revisions, the second a factor of two from the first, so a test
 //! crosses a boundary without writing a file.
 
-use crate::{CostRevisions, PlanTables, PriceRevisions};
+use phoebis_routing::PinUsage;
+
+use crate::{CostRevisions, CostSplit, PlanTables, PriceRevisions, PriceTable, Speed};
 
 pub const SUBSCRIPTION_COSTS: &str = include_str!("../tests/fixtures/subscription_costs.yaml");
 pub const API_PRICES: &str = include_str!("../tests/fixtures/api_prices.yaml");
@@ -46,6 +48,17 @@ pub fn first_entry_costs_text() -> String {
         .split_once("  - effective: 2026-02-01\n")
         .expect("the cost fixture carries a second entry");
     first.to_string()
+}
+
+/// `counts` priced at the band that their own prompt selects.
+pub fn estimate(
+    table: &PriceTable,
+    model: &str,
+    speed: Speed,
+    counts: PinUsage,
+) -> Option<CostSplit> {
+    let band = table.band_of(model, counts.prompt_tokens());
+    table.estimate_banded(model, speed, band, counts)
 }
 
 /// The steps of `EXPLAIN QUERY PLAN` for `sql` under `binds` on `db`.

@@ -1696,21 +1696,14 @@ mod tests {
                 .is_some_and(|usd| usd > 0.0),
             "the dollar table keeps its dearest-price fallback"
         );
-        let usd = prices
-            .estimate_banded(
-                "claude-sonnet-5",
-                phoebis_ledger::Speed::Standard,
-                prices.band_of("claude-sonnet-5", prompt),
-                phoebis_routing::PinUsage {
-                    input: 1_000,
-                    cache_read: 10_000,
-                    write_5m: 100,
-                    write_1h: 200,
-                    output: 500,
-                },
-            )
-            .unwrap()
-            .total();
+        let usd = phoebis_ledger::test_tables::estimate(
+            prices,
+            "claude-sonnet-5",
+            phoebis_ledger::Speed::Standard,
+            usage,
+        )
+        .unwrap()
+        .total();
         assert!(
             (config
                 .rates
@@ -1722,21 +1715,14 @@ mod tests {
                 < 1e-12,
             "the dollar table prices a usage as the price table estimates it"
         );
-        let fast_usd = prices
-            .estimate_banded(
-                "claude-opus-5-5",
-                phoebis_ledger::Speed::Fast,
-                prices.band_of("claude-opus-5-5", prompt),
-                phoebis_routing::PinUsage {
-                    input: 1_000,
-                    cache_read: 10_000,
-                    write_5m: 100,
-                    write_1h: 200,
-                    output: 500,
-                },
-            )
-            .unwrap()
-            .total();
+        let fast_usd = phoebis_ledger::test_tables::estimate(
+            prices,
+            "claude-opus-5-5",
+            phoebis_ledger::Speed::Fast,
+            usage,
+        )
+        .unwrap()
+        .total();
         assert!(
             (config
                 .rates

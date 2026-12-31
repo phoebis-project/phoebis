@@ -297,16 +297,6 @@ fn sorted_instants(texts: &[&str]) -> Result<Vec<i64>, String> {
         .collect()
 }
 
-/// The cells that `speed` and `band` select, in this order: the `fast` block for a fast answer on a row that has one,
-/// else the long-context cells for `LongContext` on a row that carries them, else the standard cells.
-fn cells(row: &ModelRow, speed: Speed, band: Band) -> &ModelPrice {
-    match (speed, row.fast.as_ref(), band, row.long_context.as_ref()) {
-        (Speed::Fast, Some(fast), _, _) => fast,
-        (_, _, Band::LongContext, Some(long)) => &long.cells,
-        _ => &row.standard,
-    }
-}
-
 fn per_token(p: &ModelPrice) -> phoebis_routing::Rates {
     phoebis_routing::Rates {
         input: Some(p.input / 1_000_000.0),
@@ -412,7 +402,12 @@ impl PriceTable {
         counts: phoebis_routing::PinUsage,
     ) -> Option<CostSplit> {
         let (_, row) = self.entry(canonical_model)?;
-        Some(split_of(counts, cells(row, speed, band)))
+        let cells = match (speed, row.fast.as_ref(), band, row.long_context.as_ref()) {
+            (Speed::Fast, Some(fast), _, _) => fast,
+            (_, _, Band::LongContext, Some(long)) => &long.cells,
+            _ => &row.standard,
+        };
+        Some(split_of(counts, cells))
     }
 
     /// The dearest listed standard cell of each type, per million tokens: the fallback rates `rate_table` hands the
@@ -566,7 +561,7 @@ impl Pricing {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_tables::{FEBRUARY_2026, JANUARY_2026};
+    use crate::test_tables::{estimate, FEBRUARY_2026, JANUARY_2026};
     use phoebis_routing::PinUsage;
 
     /// The refusal `from_yaml` answers for a file whose one revision's one model carries `standard` and, when given,
@@ -886,17 +881,6 @@ mod tests {
             message.starts_with("pricing table: ") && message.contains("unknown field `source`"),
             "{message}"
         );
-    }
-
-    /// `counts` priced at the band that their own prompt selects.
-    fn estimate(
-        table: &PriceTable,
-        model: &str,
-        speed: Speed,
-        counts: PinUsage,
-    ) -> Option<CostSplit> {
-        let band = table.band_of(model, counts.prompt_tokens());
-        table.estimate_banded(model, speed, band, counts)
     }
 
     // The test table's Sonnet 5.5 row: input 3, cache read 0.3, 5-minute write 3.75, output 15 per million.

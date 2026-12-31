@@ -5744,21 +5744,20 @@ fn a_fast_attempt_prices_at_the_fast_cells_beside_a_standard_one() {
     let table = revisions.in_force(NOW);
     let (input, output) = (1_000_000_u64, 100_000_u64);
     let estimate = |speed: Speed| {
-        table
-            .estimate_banded(
-                "claude-opus-5-5",
-                speed,
-                table.band_of("claude-opus-5-5", input),
-                phoebis_routing::PinUsage {
-                    input,
-                    cache_read: 0,
-                    write_5m: 0,
-                    write_1h: 0,
-                    output,
-                },
-            )
-            .expect("the test list carries the model")
-            .total()
+        phoebis_ledger::test_tables::estimate(
+            table,
+            "claude-opus-5-5",
+            speed,
+            phoebis_routing::PinUsage {
+                input,
+                cache_read: 0,
+                write_5m: 0,
+                write_1h: 0,
+                output,
+            },
+        )
+        .expect("the test list carries the model")
+        .total()
     };
     assert!(
         (estimate(Speed::Fast) - 30.0).abs() < 1e-9,
@@ -10778,20 +10777,19 @@ fn a_request_with_two_answered_attempts_books_each_at_the_set_its_own_prompt_sel
     };
     let attempts = vec![attempt(1, 1_000), attempt(2, 1_001)];
     let estimate = |input: u64| {
-        table
-            .estimate_banded(
-                "claude-haiku-5-5",
-                Speed::Standard,
-                table.band_of("claude-haiku-5-5", input),
-                phoebis_routing::PinUsage {
-                    input,
-                    cache_read: 0,
-                    write_5m: 0,
-                    write_1h: 0,
-                    output: 100,
-                },
-            )
-            .expect("the test list carries the model")
+        phoebis_ledger::test_tables::estimate(
+            table,
+            "claude-haiku-5-5",
+            Speed::Standard,
+            phoebis_routing::PinUsage {
+                input,
+                cache_read: 0,
+                write_5m: 0,
+                write_1h: 0,
+                output: 100,
+            },
+        )
+        .expect("the test list carries the model")
     };
     let close = |a: f64, b: f64| (a - b).abs() < 1e-12;
     let (under, over) = (estimate(1_000), estimate(1_001));

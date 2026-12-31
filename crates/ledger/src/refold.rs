@@ -84,16 +84,12 @@ pub fn mark_fold_rules(db: &LedgerDb) -> Result<(), LedgerError> {
     db.write(|c| {
         let tx = begin_write(c)?;
         let mark = newest_landing_stamp(&tx)? + 1;
-        for rule in FoldRule::ALL {
-            let key = rule_key(rule.as_str());
-            if read_meta::<RuleMark>(&tx, &key)?.is_none() {
-                write_meta(&tx, &key, &RuleMark { mark, done: false })?;
-            }
-        }
-        for name in RETIRED_FOLD_RULES {
+        let open = FoldRule::ALL.into_iter().map(|rule| (rule.as_str(), false));
+        let retired = RETIRED_FOLD_RULES.into_iter().map(|name| (name, true));
+        for (name, done) in open.chain(retired) {
             let key = rule_key(name);
             if read_meta::<RuleMark>(&tx, &key)?.is_none() {
-                write_meta(&tx, &key, &RuleMark { mark, done: true })?;
+                write_meta(&tx, &key, &RuleMark { mark, done })?;
             }
         }
         tx.commit()?;

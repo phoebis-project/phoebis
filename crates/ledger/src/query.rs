@@ -178,7 +178,7 @@ pub struct RequestFilter {
 
 /// The clauses of a filtered read beside the values that they bind. A clause names its bind by its number, so the two
 /// grow together.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Filtered {
     pub args: Vec<rusqlite::types::Value>,
     pub clauses: Vec<String>,
@@ -288,6 +288,18 @@ impl Filtered {
             "pool_id"
         };
         self.in_list(column, pools);
+    }
+
+    /// The key, pool, model, kind and probe clauses of `filter` on the request row. Each reader adds the accounts on
+    /// the column it reads them off, and matches the patterns in memory.
+    fn rollup_scope(&mut self, filter: &RollupFilter, live: &LiveKeys) {
+        self.key_lifetimes(&filter.keys, live);
+        self.in_list_or_null("pool_id", &filter.pools);
+        self.in_list("canonical_model", &canonical_models(&filter.models));
+        self.in_list("kind", &filter.kinds);
+        if !filter.probes_counted() {
+            self.clauses.push("kind != 'probe'".into());
+        }
     }
 
     /// The inclusive `received_at` range, `from` bound ahead of `to`.
@@ -858,19 +870,15 @@ pub fn refusal_categories(
     to: i64,
 ) -> Result<Refusals, LedgerError> {
     let (start, end) = request_bounds(from, to);
-    let request_filter = RequestFilter {
-        keys: filter.keys.clone(),
-        pools: filter.pools.clone(),
-        accounts: filter.accounts.clone(),
-        models: filter.models.clone(),
-        kinds: filter.kinds.clone(),
-        include_probes: filter.include_probes,
-        from: Some(start),
-        // `received_at` holds whole milliseconds, so `<=` one short of `end` reads the same rows as `< end`.
-        to: Some(end - 1),
-        ..Default::default()
-    };
-    let mut filtered = filter_clauses(&request_filter, live);
+    let mut filtered = Filtered::over(
+        vec![start.into(), end.into()],
+        "received_at >= ?1 AND received_at < ?2",
+    );
+    filtered.rollup_scope(filter, live);
+    filtered.in_list(
+        &format!("COALESCE(requests.serving_account_id, '{UNATTRIBUTED}')"),
+        &filter.accounts,
+    );
     filtered
         .clauses
         .push("(requests.stop_reason = 'refusal' OR requests.fallback_digest IS NOT NULL)".into());
@@ -897,12 +905,7 @@ pub fn refusal_categories(
     let mut fallbacks = 0;
     for group in groups {
         let (model, category, client, user_agent, refused, presented) = group?;
-        if !passes_request_patterns(
-            &filter.clients,
-            &filter.user_agents,
-            client.as_deref(),
-            user_agent.as_deref(),
-        ) {
+        if !passes_request_patterns(filter, client.as_deref(), user_agent.as_deref()) {
             continue;
         }
         if refused > 0 {
@@ -927,8 +930,7 @@ pub fn refusal_categories(
 /// Whether a request row passes the `clients` and `user_agents` patterns, each value folded as `deltas_of` keys the
 /// hour row (`-` for none, the agent to its first product token), so a pattern reads as `passes_patterns` reads it.
 fn passes_request_patterns(
-    clients: &[String],
-    user_agents: &[String],
+    filter: &RollupFilter,
     client: Option<&str>,
     user_agent: Option<&str>,
 ) -> bool {
@@ -939,7 +941,8 @@ fn passes_request_patterns(
         let value = fold(raw);
         patterns.iter().any(|p| crate::pattern::matches(p, &value))
     };
-    passes(user_agents, user_agent, fold_user_agent_of) && passes(clients, client, fold_client_of)
+    passes(&filter.user_agents, user_agent, fold_user_agent_of)
+        && passes(&filter.clients, client, fold_client_of)
 }
 
 /// `LedgerDb::request` over a connection the caller already holds.
@@ -1037,23 +1040,26 @@ fn guardrail_sample_statement(
         AttachmentSubject::Key(_) => "key_id",
         AttachmentSubject::Pool(_) => "pool_id",
     };
-    let mut args: Vec<rusqlite::types::Value> = vec![subject.id().to_string().into(), since.into()];
-    let mut after = "";
+    let mut filtered = Filtered::over(
+        vec![subject.id().to_string().into(), since.into()],
+        format!("r.{column} = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2"),
+    );
     if let Some(cursor) = cursor {
-        args.push(cursor.value.into());
-        args.push(cursor.id.clone().into());
-        after = " AND (r.received_at < ?3 OR (r.received_at = ?3 AND r.id < ?4))";
+        let value = filtered.bind(cursor.value);
+        let id = filtered.bind(cursor.id.clone());
+        filtered.clauses.push(format!(
+            "(r.received_at < ?{value} OR (r.received_at = ?{value} AND r.id < ?{id}))"
+        ));
     }
     // One row past the page says whether a next page exists, as `list_requests` reads it.
-    args.push(((limit + 1) as i64).into());
+    let limit_at = filtered.bind((limit + 1) as i64);
     let sql = format!(
         "SELECT r.id, r.received_at, r.kind, r.canonical_model, r.client, r.request_class, r.agent_type, \
-         r.user_agent, r.compaction, r.context_compacted FROM requests r \
-         WHERE r.{column} = ?1 AND r.bodies_captured = 1 AND r.kind != 'probe' AND r.received_at >= ?2{after} \
-         ORDER BY r.received_at DESC, r.id DESC LIMIT ?{}",
-        args.len()
+         r.user_agent, r.compaction, r.context_compacted FROM requests r WHERE {} \
+         ORDER BY r.received_at DESC, r.id DESC LIMIT ?{limit_at}",
+        filtered.sql()
     );
-    (sql, args)
+    (sql, filtered.args)
 }
 
 /// The newest captured, non-probe rows of the subject since `since`, newest first, at most `limit`, with the next
@@ -1848,12 +1854,11 @@ fn event_rows_statement(
                 .map(|n| format!("e.account_id = ?{n}"))
                 .collect::<Vec<_>>();
             terms.push(accounts.moves);
-            let mut arm = filtered.clone();
             let arms = terms
                 .into_iter()
                 .map(|term| {
-                    arm.clauses[accounts.place] = term;
-                    format!("SELECT * FROM ({})", read(&arm))
+                    filtered.clauses[accounts.place] = term;
+                    format!("SELECT * FROM ({})", read(&filtered))
                 })
                 .collect::<Vec<_>>();
             format!(
@@ -3544,6 +3549,12 @@ pub fn dashboard_on(
             add_counts(&mut refusals, &r.refusals);
             tokens_cached += r.cache_read_tokens;
         })?;
+        let mut day = Totals::default();
+        let mut failed = 0_u64;
+        for bucket in &buckets {
+            day += &bucket.totals;
+            failed += bucket.failed;
+        }
         let hourly: Vec<HourPoint> = buckets
             .into_iter()
             .zip(refused)
@@ -3558,14 +3569,12 @@ pub fn dashboard_on(
                 equivalent: bucket.totals.equivalent,
             })
             .collect();
-        let requests: u64 = hourly.iter().map(|h| h.requests).sum();
-        let failed: u64 = hourly.iter().map(|h| h.errors).sum();
         Ok(Dashboard {
-            requests_24h: requests,
-            tokens_24h: hourly.iter().map(|h| h.tokens).sum(),
+            requests_24h: day.requests,
+            tokens_24h: day.tokens,
             tokens_cached_24h: tokens_cached,
-            cost_24h: hourly.iter().map(|h| h.cost).sum(),
-            error_rate_24h: (requests > 0).then(|| failed as f64 / requests as f64),
+            cost_24h: day.cost_usd,
+            error_rate_24h: (day.requests > 0).then(|| failed as f64 / day.requests as f64),
             top_error_code: errors
                 .iter()
                 .max_by_key(|(_, n)| **n)
@@ -3575,10 +3584,8 @@ pub fn dashboard_on(
                 .iter()
                 .max_by_key(|(_, n)| **n)
                 .map(|(c, _)| c.clone()),
-            billed_24h: hourly.iter().map(|h| h.billed).sum(),
-            equivalent_24h: hourly
-                .iter()
-                .try_fold(0.0, |day, h| Some(day + h.equivalent?)),
+            billed_24h: day.billed_usd,
+            equivalent_24h: day.equivalent,
             hourly,
         })
     })
@@ -5029,14 +5036,8 @@ pub fn placements(
         vec![start.into(), end.into()],
         "r.received_at >= ?1 AND r.received_at < ?2",
     );
-    filtered.key_lifetimes(&filter.keys, live);
-    filtered.in_list_or_null("pool_id", &filter.pools);
+    filtered.rollup_scope(filter, live);
     filtered.in_list("account_id", &filter.accounts);
-    filtered.in_list("canonical_model", &canonical_models(&filter.models));
-    filtered.in_list("kind", &filter.kinds);
-    if !filter.probes_counted() {
-        filtered.clauses.push("kind != 'probe'".into());
-    }
     // SQL does not express the fold, so the patterns match each raw pair in memory, grouped first so a pair repeated
     // across many placements folds once per rung.
     let sql = format!(
@@ -5069,12 +5070,7 @@ pub fn placements(
     let mut rows: BTreeMap<String, PlacementRow> = BTreeMap::new();
     for group in groups {
         let (client, user_agent, group) = group?;
-        if !passes_request_patterns(
-            &filter.clients,
-            &filter.user_agents,
-            client.as_deref(),
-            user_agent.as_deref(),
-        ) {
+        if !passes_request_patterns(filter, client.as_deref(), user_agent.as_deref()) {
             continue;
         }
         rows.entry(group.rung.clone())
@@ -7480,16 +7476,14 @@ mod tests {
             write_1h: 0,
             output: 0,
         };
-        let table = prices.in_force(r.received_at);
-        let attempt_usd = table
-            .estimate_banded(
-                OPUS,
-                Speed::of(answered.speed.as_deref()),
-                table.band_of(OPUS, counts.prompt_tokens()),
-                counts,
-            )
-            .expect("the test list carries the model")
-            .total();
+        let attempt_usd = crate::test_tables::estimate(
+            prices.in_force(r.received_at),
+            OPUS,
+            Speed::of(answered.speed.as_deref()),
+            counts,
+        )
+        .expect("the test list carries the model")
+        .total();
         assert!(
             (usd - standard).abs() < 1e-9 && (usd - attempt_usd).abs() < 1e-9,
             "{usd} against the standard input cell {standard} and the attempt's own price {attempt_usd}"

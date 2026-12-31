@@ -73,17 +73,14 @@ fn usage(input: u64, output: u64) -> PinUsage {
 
 /// What a reader prices one attempt at: its counts at the shipped revision in force at `at`.
 fn shipped_usd(at: i64, model: &str, speed: Speed, counts: PinUsage) -> f64 {
-    let shipped = PriceRevisions::shipped();
-    let table = shipped.in_force(at);
-    table
-        .estimate_banded(
-            model,
-            speed,
-            table.band_of(model, counts.prompt_tokens()),
-            counts,
-        )
-        .expect("the shipped list carries the model")
-        .total()
+    phoebis_ledger::test_tables::estimate(
+        PriceRevisions::shipped().in_force(at),
+        model,
+        speed,
+        counts,
+    )
+    .expect("the shipped list carries the model")
+    .total()
 }
 
 fn synthetic_day(seed: u64) -> Vec<(RequestRecord, Vec<AttemptRecord>)> {
@@ -10517,22 +10514,14 @@ fn a_members_spend_prices_every_group_from_its_band_rows_counts_exactly() {
             .spent_usd
     };
     let input_usd = |prices: &PriceRevisions, model: &str, input: u64| {
-        let table = prices.in_force(phoebis_ledger::test_tables::JANUARY_2026);
-        table
-            .estimate_banded(
-                model,
-                Speed::Standard,
-                table.band_of(model, input),
-                PinUsage {
-                    input,
-                    cache_read: 0,
-                    write_5m: 0,
-                    write_1h: 0,
-                    output: 0,
-                },
-            )
-            .expect("the test list carries the model")
-            .total()
+        phoebis_ledger::test_tables::estimate(
+            prices.in_force(phoebis_ledger::test_tables::JANUARY_2026),
+            model,
+            Speed::Standard,
+            usage(input, 0),
+        )
+        .expect("the test list carries the model")
+        .total()
     };
     let table = prices.in_force(phoebis_ledger::test_tables::JANUARY_2026);
     let long = input_usd(&prices, "claude-haiku-5-5", 1_001);

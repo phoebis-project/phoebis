@@ -658,7 +658,7 @@ fn subtract_counts(into: &mut BTreeMap<String, u64>, from: &BTreeMap<String, u64
 }
 
 /// The shortest span from the first content to the end that records a tokens-per-second sample.
-pub const THROUGHPUT_FLOOR_MS: u64 = 500;
+pub const THROUGHPUT_FLOOR_MS: i64 = 500;
 
 phoebis_store::text_enum! {
     plain
@@ -895,8 +895,8 @@ pub(crate) fn deltas_under(
             request.duration_ms,
             request.ttfc_ms,
         ) {
-            let span_ms = u64::try_from(duration - ttfc).ok();
-            if let Some(span_ms) = span_ms.filter(|span_ms| *span_ms >= THROUGHPUT_FLOOR_MS) {
+            let span_ms = duration - ttfc;
+            if span_ms >= THROUGHPUT_FLOOR_MS {
                 d.output_tps_hist
                     .record(out as f64 / (span_ms as f64 / 1_000.0));
             }
@@ -2736,7 +2736,7 @@ pub fn read_overview_rollups(
             probes: ProbeView {
                 exhausted: u(9)?,
                 failed: u(7)?,
-                funding: Funding::of_rollup(&r.get::<_, String>(3)?),
+                funding: Funding::of_rollup(r.get_ref(3)?.as_str().map_err(rusqlite::Error::from)?),
                 incomplete: u(11)?,
                 probe_unsent: u(16)?,
                 probes_held: u(12)?,

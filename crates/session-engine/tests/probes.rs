@@ -2391,23 +2391,20 @@ async fn fast_probe_served(served: &str, speed: phoebis_ledger::Speed) -> (Rig, 
 
 /// The 2,000 cache reads of a fast recipe's probe at the shipped cells in force at `at` for `speed`.
 fn usd_of_the_read_back(at: i64, speed: phoebis_ledger::Speed) -> f64 {
-    let shipped = phoebis_ledger::PriceRevisions::shipped();
-    let table = shipped.in_force(at);
-    table
-        .estimate_banded(
-            FAST_PRICED,
-            speed,
-            table.band_of(FAST_PRICED, 2_000),
-            phoebis_routing::PinUsage {
-                input: 0,
-                cache_read: 2_000,
-                write_5m: 0,
-                write_1h: 0,
-                output: 0,
-            },
-        )
-        .expect("a priced model")
-        .total()
+    phoebis_ledger::test_tables::estimate(
+        phoebis_ledger::PriceRevisions::shipped().in_force(at),
+        FAST_PRICED,
+        speed,
+        phoebis_routing::PinUsage {
+            input: 0,
+            cache_read: 2_000,
+            write_5m: 0,
+            write_1h: 0,
+            output: 0,
+        },
+    )
+    .expect("a priced model")
+    .total()
 }
 
 /// A fast-mode request draws usage credits and no plan window, and its probe replays the body as sent, so the
