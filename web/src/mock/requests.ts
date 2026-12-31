@@ -1814,8 +1814,7 @@ function storySeeds(): StorySeed[] {
     answered('secondary', t(10, 59, 10), 7_000, { agentId: 'e90b', handWritten: true, id: 'req_f3b6d218-85a', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: 'c64358b5', usage: { cacheWrite5m: 72_000, input: 2_600, output: 1_300 } }),
     answered('secondary', t(10, 58, 59), 3_000, { agentId: 'e90b', handWritten: true, id: 'req_e5a1c093-4d7', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', usage: { cacheWrite5m: 40_800, input: 1_500, output: 700 } }),
     // The first turn of the session's subagent f2c8, placed on secondary in the minute before the 11:00 round and still
-    // running through it, so the round reads its pin with no prompt size and no burn. It reads no cache, so the
-    // rollups' draws for the hour stay where they were.
+    // running through it, so the round reads its pin with no prompt size and no burn.
     answered('secondary', t(10, 59, 40), 30_000, { agentId: 'f2c8', id: 'req_f2c8d417-a60', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'subagent', session: '407dd39b', unseeded: true, usage: { cacheWrite5m: 24_300, input: 1_900, output: 1_150 } }),
     answered('research', t(12, 40, 58), 9_000, { agentId: 'main', id: BUDGET_CROSSING_ID, keyId: 'ci', model: HAIKU, requestClass: 'main', session: 'cd9a5904', usage: { input: 6_200, output: 2_900 } }),
     {
@@ -2015,11 +2014,10 @@ function storySeeds(): StorySeed[] {
     answered('primary', t(14, 13, 5), 6_100, { agentId: 'main', handWritten: true, id: 'req_e2c7a4f9-d13', keyId: 'desktop', model: 'claude-sonnet-4-5', requestClass: 'main', session: FAILED_OVER_SESSION_ID, usage: { cacheRead: 56_700, cacheWrite1h: 1_300, input: 1_500, output: 760 } }),
     // The two subagent turns the classifier calls below judge, on primary, each ending before its call: a5e1's before
     // 12:41:08 and d8f3's between that call and its own at 12:41:10, so each call's last ended turn is its own agent's.
-    // They read no cache, so the rollups' draws for the hour stay where they were.
     answered('primary', t(12, 40, 52), 15_000, { agentId: 'a5e1', id: JUDGED_TURN_IDS[0], keyId: 'laptop', model: HAIKU, requestClass: 'subagent', session: FORK_SESSION_ID, unseeded: true, usage: { cacheWrite5m: 18_400, input: 2_100, output: 640 } }),
     answered('primary', t(12, 40, 56), 13_000, { agentId: 'd8f3', id: JUDGED_TURN_IDS[1], keyId: 'laptop', model: HAIKU, requestClass: 'subagent', session: FORK_SESSION_ID, unseeded: true, usage: { cacheWrite5m: 16_900, input: 1_800, output: 520 } }),
     // Two auto-mode classifier calls of the laptop session the summary forks run in, each judging a subagent's tool
-    // call on primary's plan. They read no cache, so the rollups' draws for the hour stay where they were.
+    // call on primary's plan.
     answered('primary', t(12, 41, 8), 1_100, { agentId: 'a5e1', classifier: 'client', handWritten: true, id: 'req_4d9a1e6b-c20', keyId: 'laptop', model: 'claude-sonnet-5', requestClass: 'auxiliary', session: FORK_SESSION_ID, usage: { input: 3_400, output: 14 } }),
     answered('primary', t(12, 41, 10), 2_300, { agentId: 'd8f3', classifier: 'client', handWritten: true, id: 'req_63a8d2f5-b17', keyId: 'laptop', model: 'claude-sonnet-5', requestClass: 'auxiliary', session: FORK_SESSION_ID, usage: { input: 3_900, output: 260 } }),
     ...guardrailSeeds(),
@@ -2135,8 +2133,8 @@ function storySeeds(): StorySeed[] {
     { agentId: 'main', at: firstHour + 20 * MINUTE, attempts: [], capturedBodies: false, errorCode: 'accounts_unavailable', handWritten: true, id: UNAVAILABLE_TURN_ID, keyId: 'laptop', model: 'claude-sonnet-5-5', outcome: 'rejected', requestClass: 'main', session: 'b3e8f14c-6a27-4d95-8c10-7e2a5d9f3b61', status: 503 },
     { agentId: 'main', at: firstHour + 35 * MINUTE, attempts: [{ accountId: 'primary', at: firstHour + 35 * MINUTE, ms: 1_200, status: 502 }], capturedBodies: false, errorCode: 'upstream_502', id: BARE_502_TURN_ID, keyId: 'laptop', model: 'claude-sonnet-5-5', requestClass: 'main', session: 'e5c27a9d-1f48-4b63-a0d7-9c3e6b2f8a15', unseeded: true },
     // The log's oldest row, in a lane hour of its own, the one turn of a session no other row names, so no later row
-    // reads its pin and every seeded draw stays where it was. The relay sends a request that never reached the upstream
-    // once more on the same account, a second after a failed connect, under the one decision that chose the account.
+    // reads its pin. The relay sends a request that never reached the upstream once more on the same account, a second
+    // after a failed connect, under the one decision that chose the account.
     {
       agentId: 'main',
       at: firstHour + 10 * MINUTE,
@@ -3574,7 +3572,7 @@ export const ZERO_PROBES: HourlyRollup['probes'] = { failed: 0, held: 0, ok: 0, 
 /** The classes a synthesized hour's traffic sent, weighted toward the main conversation. */
 const HOUR_CLASSES: [string, number][] = [['auxiliary', 2], ['compaction', 1], ['main', 12], ['subagent', 5], ['workflow', 1]];
 
-/** A class picked from the row's own identity rather than drawn, so no seeded stream moves. */
+/** A class picked from the row's own identity rather than drawn, so each read for one row answers the same class. */
 function classOfHour(seed: string): string {
   let roll = fnv1a(seed) % HOUR_CLASSES.reduce((n, [, w]) => n + w, 0);
   for (const [name, weight] of HOUR_CLASSES) {
@@ -4526,14 +4524,13 @@ export function capturedBodiesFor(request: RequestLog): CapturedBodies | null {
 }
 
 /**
- * The calls the router sent to a feature host, newest first, written out rather than drawn so no row moves a draw of
- * the request rows. Each pairs a key with the account its pool's or its own selection resolves for the feature: desktop
- * with studio for artifacts, laptop with contract for artifacts and with reserve for connectors, ci with reserve for
- * artifacts before its revocation, and notebook with reserve for connectors. A key whose calls are refused (batch's
- * signed-out legacy) leaves no row. The 65 rows run past the page of 50, and the newest 50 hold both shapes of a
- * failed call, canceled calls, the statuses 101, 200, 204, 304, 401, 404 and 429, which a status badge draws in four
- * of its five tones, and a path of 48 characters beside one of 49, which the list cuts. Every row lies inside the
- * default day and after the desktop key's creation.
+ * The calls the router sent to a feature host, newest first, written out rather than drawn. Each pairs a key with the
+ * account its pool's or its own selection resolves for the feature: desktop with studio for artifacts, laptop with
+ * contract for artifacts and with reserve for connectors, ci with reserve for artifacts before its revocation, and
+ * notebook with reserve for connectors. A key whose calls are refused (batch's signed-out legacy) leaves no row. The 65
+ * rows run past the page of 50, and the newest 50 hold both shapes of a failed call, canceled calls, the statuses 101,
+ * 200, 204, 304, 401, 404 and 429, which a status badge draws in four of its five tones, and a path of 48 characters
+ * beside one of 49, which the list cuts. Every row lies inside the default day and after the desktop key's creation.
  */
 export const FEATURE_CALLS: FeatureCall[] = [
   { accountId: 'studio', durationMs: 1_284, errorCode: null, feature: 'artifacts', id: 'req_phoebis_73605ad9e70226ee8098aaa84904e49e', keyId: 'desktop', method: 'POST', outcome: 'forwarded', path: '/api/frame/upload', receivedAt: iso(clock(14, 26, 5)), status: 200 },
