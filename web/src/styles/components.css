@@ -3332,7 +3332,8 @@ textarea.input {
   z-index: calc(var(--z-sticky) - 1);
 }
 
-/* The bar sticks over what follows it on its page: its 53.3 px, rounded up. */
+/* The bar sticks over what follows it on its page: its 53.3 px (its two 8 px paddings around the tabs' 36.3 px row and
+   their 1 px hairline), rounded up. */
 .section-bar ~ * {
   --section-height: 54px;
 }
