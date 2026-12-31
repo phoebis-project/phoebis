@@ -181,7 +181,7 @@ use std::time::Duration;
 use base64::Engine;
 use hmac::{Hmac, Mac};
 use rand::Rng;
-use rusqlite::{params, Connection, OpenFlags, TransactionBehavior};
+use rusqlite::{params, Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use sha2::Sha256;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
@@ -1398,6 +1398,28 @@ fn readable_sealed_rows(conn: &Connection, key: &StorageKey) -> Result<u64, Stor
         }
     }
     Ok(readable)
+}
+
+/// The row that `select` reads under `id`.
+pub(crate) fn row_by_id<T>(
+    conn: &Connection,
+    select: &str,
+    id: &str,
+    read: impl FnOnce(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Option<T>, StoreError> {
+    Ok(conn
+        .query_row(&format!("{select} WHERE id = ?1"), params![id], read)
+        .optional()?)
+}
+
+pub(crate) fn rows_of<T>(
+    stmt: &mut rusqlite::Statement<'_>,
+    params: impl rusqlite::Params,
+    read: impl FnMut(&rusqlite::Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>, StoreError> {
+    Ok(stmt
+        .query_map(params, read)?
+        .collect::<rusqlite::Result<_>>()?)
 }
 
 /// A read-only connection to the file at `path` that takes no lock and writes nothing, waiting up to `busy_timeout`

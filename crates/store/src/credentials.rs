@@ -8,7 +8,9 @@ use rusqlite::{params, Connection, OptionalExtension};
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::accounts::account_in;
-use crate::{crypto, AccountRow, StorageKey, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
+use crate::{
+    crypto, rows_of, AccountRow, StorageKey, Store, StoreError, LOCK_POISONED, PENDING_WHERE,
+};
 
 // The gate of `read_for_refresh` reads an attempt still in flight alone. An attempt resolved `uncertain` does
 // not block here: the refresh manager spaces the retry by its floor, and the first refresh behind a restart retries it
@@ -383,12 +385,11 @@ fn newest_resolved_attempts_in(
     limit: usize,
 ) -> Result<Vec<ResolvedAttempt>, StoreError> {
     let mut stmt = conn.prepare_cached(&HOLDER_NEWEST_RESOLVED)?;
-    let rows = stmt.query_map(
+    rows_of(
+        &mut stmt,
         params![account_id, incarnation as i64, limit as i64],
         row_to_resolved_attempt,
-    )?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    )
 }
 
 struct StoredBundle {
@@ -1038,12 +1039,11 @@ impl Store {
     ) -> Result<Vec<ResolvedAttempt>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
         let mut stmt = conn.prepare_cached(&RESOLVED_AFTER)?;
-        let rows = stmt.query_map(
+        rows_of(
+            &mut stmt,
             params![resolved_at, id as i64, limit as i64],
             row_to_resolved_attempt,
-        )?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(StoreError::from)
+        )
     }
 
     /// Where a mirror starts: the newest settled attempt, read through the resolved index rather than by
@@ -1192,7 +1192,7 @@ impl Store {
                     {IN_FLIGHT_WHERE} \
              FROM refresh_attempts WHERE {PENDING_WHERE} ORDER BY id"
         ))?;
-        let rows = stmt.query_map([], |row| {
+        rows_of(&mut stmt, [], |row| {
             Ok(PendingAttempt {
                 id: row.get::<_, i64>(0)? as u64,
                 account_id: row.get(1)?,
@@ -1202,9 +1202,7 @@ impl Store {
                 started_at: row.get(4)?,
                 in_flight: row.get(6)?,
             })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(StoreError::from)
+        })
     }
 
     /// The newest attempt of the holder `incarnation` names: a previous holder's history under the same id is

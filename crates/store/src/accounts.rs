@@ -9,7 +9,7 @@ use crate::registry::{
     optional_json_column, organization_type_of, plan_of, usage_based_of, Cancellation,
     SubscriptionTerm,
 };
-use crate::{AttemptOutcome, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
+use crate::{row_by_id, rows_of, AttemptOutcome, Store, StoreError, LOCK_POISONED, PENDING_WHERE};
 
 text_enum! {
     deserialize
@@ -276,13 +276,7 @@ pub(crate) fn account_in(
     conn: &rusqlite::Connection,
     id: &str,
 ) -> Result<Option<AccountRow>, StoreError> {
-    conn.query_row(
-        &format!("{ACCOUNT_SELECT} WHERE id = ?1"),
-        params![id],
-        row_to_account,
-    )
-    .optional()
-    .map_err(StoreError::from)
+    row_by_id(conn, ACCOUNT_SELECT, id, row_to_account)
 }
 
 /// The feature account check reads the kind alone inside its own transaction and so skips the decode of the whole row.
@@ -303,9 +297,7 @@ pub(crate) fn account_kind_in(
 /// inside its own transaction instead of through the store's connection lock.
 pub(crate) fn all_accounts(conn: &rusqlite::Connection) -> Result<Vec<AccountRow>, StoreError> {
     let mut stmt = conn.prepare_cached(&ALL_ACCOUNTS)?;
-    let rows = stmt.query_map([], row_to_account)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    rows_of(&mut stmt, [], row_to_account)
 }
 
 impl Store {

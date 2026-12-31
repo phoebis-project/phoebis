@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use crate::accounts::{account_kind_in, delete_and_bury, Tombstones};
 use crate::credentials::store_api_key_secret;
 use crate::{
-    AccountKind, AccountRow, AccountState, NewBundle, Secret, StateCause, Store, StoreError,
-    SubscriptionRow, LOCK_POISONED,
+    row_by_id, rows_of, AccountKind, AccountRow, AccountState, NewBundle, Secret, StateCause,
+    Store, StoreError, SubscriptionRow, LOCK_POISONED,
 };
 
 text_enum! {
@@ -1261,13 +1261,7 @@ impl Store {
 
     pub fn pool(&self, id: &str) -> Result<Option<PoolRow>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
-        conn.query_row(
-            &format!("{POOL_SELECT} WHERE id = ?1"),
-            params![id],
-            row_to_pool,
-        )
-        .optional()
-        .map_err(StoreError::from)
+        row_by_id(&conn, POOL_SELECT, id, row_to_pool)
     }
 
     #[cfg(any(test, feature = "test-support"))]
@@ -1304,11 +1298,8 @@ impl Store {
         if let Some(members) = members {
             set_pool_members_in(&tx, &row.id, members, now, actor)?;
         }
-        let written = tx.query_row(
-            &format!("{POOL_SELECT} WHERE id = ?1"),
-            params![row.id],
-            row_to_pool,
-        )?;
+        let written = row_by_id(&tx, POOL_SELECT, &row.id, row_to_pool)?
+            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         tx.commit()?;
         Ok(written)
     }
@@ -1356,13 +1347,7 @@ impl Store {
         self.park_on_pool_write_hold();
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let before = tx
-            .query_row(
-                &format!("{POOL_SELECT} WHERE id = ?1"),
-                params![row.id],
-                row_to_pool,
-            )
-            .optional()?
+        let before = row_by_id(&tx, POOL_SELECT, &row.id, row_to_pool)?
             .ok_or_else(|| StoreError::PoolNotFound(row.id.clone()))?;
         let mut pairs = changed(&pool_fields(&before), &pool_fields(row));
         if let Some(ids) = guardrails {
@@ -1442,9 +1427,7 @@ impl Store {
         let mut stmt = conn.prepare(&format!(
             "{MEMBER_SELECT} WHERE pool_id = ?1 ORDER BY priority, account_id"
         ))?;
-        let rows = stmt.query_map(params![pool_id], row_to_member)?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(StoreError::from)
+        rows_of(&mut stmt, params![pool_id], row_to_member)
     }
 
     /// Answers the pool's `updated_at`: the stamp written where the list changed, and the stamp read where the list
@@ -1482,13 +1465,7 @@ impl Store {
 
     pub fn api_key(&self, id: &str) -> Result<Option<ApiKeyRow>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
-        conn.query_row(
-            &format!("{KEY_SELECT} WHERE id = ?1"),
-            params![id],
-            row_to_key,
-        )
-        .optional()
-        .map_err(StoreError::from)
+        row_by_id(&conn, KEY_SELECT, id, row_to_key)
     }
 
     /// Answers the committed row, with the `created_at` it stamped (the row's `updated_at` too) and the incarnation it
@@ -1545,11 +1522,8 @@ impl Store {
             &row.id,
             &key_fields(row).to_string(),
         )?;
-        let written = tx.query_row(
-            &format!("{KEY_SELECT} WHERE id = ?1"),
-            params![row.id],
-            row_to_key,
-        )?;
+        let written = row_by_id(&tx, KEY_SELECT, &row.id, row_to_key)?
+            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         tx.commit()?;
         Ok(written)
     }
@@ -1584,10 +1558,7 @@ impl Store {
         if !row_exists(&tx, "pools", &row.pool_id)? {
             return Err(StoreError::PoolNotFound(row.pool_id.clone()));
         }
-        let key_row = format!("{KEY_SELECT} WHERE id = ?1");
-        let before = tx
-            .query_row(&key_row, params![row.id], row_to_key)
-            .optional()?
+        let before = row_by_id(&tx, KEY_SELECT, &row.id, row_to_key)?
             .ok_or_else(|| StoreError::KeyNotFound(row.id.clone()))?;
         let at = stamp_past(self.now_ms(), expected_updated_at);
         let updated = tx.execute(
@@ -1618,7 +1589,8 @@ impl Store {
         // deletion cleared. A refusal here drops the transaction with the statement above.
         check_feature_accounts(&tx, row.feature_accounts.accounts())?;
         // Read back rather than taken from `row`: the edit leaves the display prefix, which the pairs name too.
-        let after = tx.query_row(&key_row, params![row.id], row_to_key)?;
+        let after = row_by_id(&tx, KEY_SELECT, &row.id, row_to_key)?
+            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         let mut pairs = changed(&key_fields(&before), &key_fields(&after));
         if let Some(ids) = guardrails {
             let held = subject_guardrails(&tx, SubjectKind::Key, &row.id)?;
@@ -1893,7 +1865,7 @@ impl Store {
     ) -> Result<Vec<RegistryChange>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
         let mut stmt = conn.prepare("SELECT id, at, actor, kind, target, diff_json FROM registry_changes WHERE id > ?1 ORDER BY id LIMIT ?2")?;
-        let rows = stmt.query_map(params![id as i64, limit as i64], |r| {
+        rows_of(&mut stmt, params![id as i64, limit as i64], |r| {
             Ok(RegistryChange {
                 id: r.get::<_, i64>(0)? as u64,
                 at: r.get(1)?,
@@ -1902,9 +1874,7 @@ impl Store {
                 target: r.get(4)?,
                 diff_json: r.get(5)?,
             })
-        })?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(StoreError::from)
+        })
     }
 }
 
@@ -1916,13 +1886,7 @@ impl Store {
 
     pub fn guardrail(&self, id: &str) -> Result<Option<GuardrailRow>, StoreError> {
         let conn = self.conn.lock().expect(LOCK_POISONED);
-        conn.query_row(
-            &format!("{GUARDRAIL_SELECT} WHERE id = ?1"),
-            params![id],
-            row_to_guardrail,
-        )
-        .optional()
-        .map_err(StoreError::from)
+        row_by_id(&conn, GUARDRAIL_SELECT, id, row_to_guardrail)
     }
 
     pub fn guardrail_attachments(&self) -> Result<Vec<GuardrailAttachment>, StoreError> {
@@ -1963,11 +1927,8 @@ impl Store {
             &row.id,
             &guardrail_fields(&tx, row)?.to_string(),
         )?;
-        let written = tx.query_row(
-            &format!("{GUARDRAIL_SELECT} WHERE id = ?1"),
-            params![row.id],
-            row_to_guardrail,
-        )?;
+        let written = row_by_id(&tx, GUARDRAIL_SELECT, &row.id, row_to_guardrail)?
+            .ok_or(rusqlite::Error::QueryReturnedNoRows)?;
         tx.commit()?;
         Ok(written)
     }
@@ -1985,13 +1946,7 @@ impl Store {
     ) -> Result<i64, StoreError> {
         let mut conn = self.conn.lock().expect(LOCK_POISONED);
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let before = tx
-            .query_row(
-                &format!("{GUARDRAIL_SELECT} WHERE id = ?1"),
-                params![row.id],
-                row_to_guardrail,
-            )
-            .optional()?
+        let before = row_by_id(&tx, GUARDRAIL_SELECT, &row.id, row_to_guardrail)?
             .ok_or_else(|| StoreError::GuardrailNotFound(row.id.clone()))?;
         let before = guardrail_fields(&tx, &before)?;
         let at = stamp_past(self.now_ms(), expected_updated_at);
@@ -2122,9 +2077,7 @@ fn guardrail_subjects(
     let mut stmt = tx.prepare(
         "SELECT subject_id FROM guardrail_attachments WHERE guardrail_id = ?1 AND subject_kind = ?2 ORDER BY subject_id",
     )?;
-    let rows = stmt.query_map(params![guardrail_id, kind], |r| r.get(0))?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    rows_of(&mut stmt, params![guardrail_id, kind], |r| r.get(0))
 }
 
 /// One subject's guardrails in the order it runs them.
@@ -2136,9 +2089,7 @@ fn subject_guardrails(
     let mut stmt = tx.prepare(
         "SELECT guardrail_id FROM guardrail_attachments WHERE subject_kind = ?1 AND subject_id = ?2 ORDER BY position",
     )?;
-    let rows = stmt.query_map(params![kind, subject_id], |r| r.get(0))?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    rows_of(&mut stmt, params![kind, subject_id], |r| r.get(0))
 }
 
 /// Each key of the pool by id with its own guardrails, off one read, so a refusal names the same first key over the
@@ -2238,16 +2189,14 @@ fn stored_members(tx: &Transaction<'_>, pool_id: &str) -> Result<Vec<MemberWrite
     let mut stmt = tx.prepare(
         "SELECT account_id, priority, budget_daily_usd, budget_monthly_usd FROM pool_members WHERE pool_id = ?1 ORDER BY rowid",
     )?;
-    let rows = stmt.query_map(params![pool_id], |r| {
+    rows_of(&mut stmt, params![pool_id], |r| {
         Ok(MemberWrite {
             account_id: r.get(0)?,
             priority: r.get(1)?,
             budget_daily_usd: r.get(2)?,
             budget_monthly_usd: r.get(3)?,
         })
-    })?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    })
 }
 
 /// The member half of a pool write on the caller's transaction. Writes the list where it differs from the stored
@@ -2361,16 +2310,12 @@ const KEY_SELECT: &str = "SELECT id, label, notes, pool_id, enabled, revoked_at,
 
 fn all_pools(conn: &rusqlite::Connection) -> Result<Vec<PoolRow>, StoreError> {
     let mut stmt = conn.prepare(&format!("{POOL_SELECT} ORDER BY label, id"))?;
-    let rows = stmt.query_map([], row_to_pool)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    rows_of(&mut stmt, [], row_to_pool)
 }
 
 pub(crate) fn all_guardrails(conn: &rusqlite::Connection) -> Result<Vec<GuardrailRow>, StoreError> {
     let mut stmt = conn.prepare(&format!("{GUARDRAIL_SELECT} ORDER BY id"))?;
-    let rows = stmt.query_map([], row_to_guardrail)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    rows_of(&mut stmt, [], row_to_guardrail)
 }
 
 fn all_guardrail_attachments(
@@ -2379,7 +2324,7 @@ fn all_guardrail_attachments(
     let mut stmt = conn.prepare(
         "SELECT guardrail_id, subject_kind, subject_id, position FROM guardrail_attachments ORDER BY subject_kind, subject_id, position",
     )?;
-    let rows = stmt.query_map([], |r| {
+    rows_of(&mut stmt, [], |r| {
         let subject_id: String = r.get(2)?;
         let subject = r.get::<_, SubjectKind>(1)?.subject(subject_id);
         Ok(GuardrailAttachment {
@@ -2387,23 +2332,17 @@ fn all_guardrail_attachments(
             subject,
             position: r.get(3)?,
         })
-    })?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    })
 }
 
 fn all_members(conn: &rusqlite::Connection) -> Result<Vec<PoolMember>, StoreError> {
     let mut stmt = conn.prepare(&format!("{MEMBER_SELECT} ORDER BY pool_id, account_id"))?;
-    let rows = stmt.query_map([], row_to_member)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    rows_of(&mut stmt, [], row_to_member)
 }
 
 fn all_keys(conn: &rusqlite::Connection) -> Result<Vec<ApiKeyRow>, StoreError> {
     let mut stmt = conn.prepare(&format!("{KEY_SELECT} ORDER BY label, id"))?;
-    let rows = stmt.query_map([], row_to_key)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(StoreError::from)
+    rows_of(&mut stmt, [], row_to_key)
 }
 
 fn row_to_pool(r: &rusqlite::Row<'_>) -> rusqlite::Result<PoolRow> {
