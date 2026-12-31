@@ -2612,7 +2612,7 @@ textarea.input {
 }
 
 .chip--removable .chip__remove:hover,
-.dialog__close:hover,
+.dialog__close:hover:not([aria-disabled='true']),
 .icon-btn:hover {
   color: var(--ink);
   background: var(--surface-3);
