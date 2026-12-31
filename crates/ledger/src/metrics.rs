@@ -42,6 +42,7 @@ const TOKEN_KINDS: [&str; 5] = [
     "output",
 ];
 
+/// A series' labels, at least one and in name order, the order that they render in.
 type Labels = Vec<(&'static str, String)>;
 
 /// One model's TTFB series: the 84 finite buckets, the observations past the last edge, and the sum in seconds.
@@ -85,21 +86,14 @@ impl Registry {
     }
 }
 
+#[derive(Default)]
 pub struct Metrics {
     inner: Mutex<Registry>,
 }
 
-impl Default for Metrics {
-    fn default() -> Self {
-        Metrics::new()
-    }
-}
-
 impl Metrics {
     pub fn new() -> Metrics {
-        Metrics {
-            inner: Mutex::new(Registry::default()),
-        }
+        Metrics::default()
     }
 
     fn add(&self, family: Family, labels: Labels, by: f64) {
@@ -498,14 +492,9 @@ impl Metrics {
 }
 
 fn render_labels(labels: &Labels) -> String {
-    if labels.is_empty() {
-        return String::new();
-    }
-    let mut sorted: Vec<&(&'static str, String)> = labels.iter().collect();
-    sorted.sort_by_key(|(k, _)| *k);
     format!(
         "{{{}}}",
-        sorted
+        labels
             .iter()
             .map(|(k, v)| format!("{k}=\"{}\"", escape(v)))
             .collect::<Vec<_>>()
