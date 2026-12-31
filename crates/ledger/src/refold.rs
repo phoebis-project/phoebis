@@ -61,8 +61,8 @@ struct RuleMark {
 }
 
 /// The fold rules that release 0.1.0 already applied, so each ledger of a release holds its requests folded under them
-/// and this build reads no mark of theirs. A release up to 0.5.6 reads these marks. Where one is missing, it folds each
-/// retained request again as one folded without the rule, which adds the rule's counts a second time.
+/// and no pass of this build reads their marks. A release up to 0.5.6 reads these marks. Where one is missing, it folds
+/// each retained request again as one folded without the rule, which adds the rule's counts a second time.
 const RETIRED_FOLD_RULES: [&str; 7] = [
     "expiry_release",
     "hit_split",
