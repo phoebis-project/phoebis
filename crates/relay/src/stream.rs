@@ -310,7 +310,7 @@ impl Renewal {
             Report::PinRenewed {
                 pin: self.pin,
                 now,
-                usage: usage.filter(|u| !u.is_empty()).map(pin_usage),
+                usage: usage.map(pin_usage),
                 keepalive,
                 cache_ttl_ms: self.cache_ttl_ms,
                 fast: response.speed.as_deref() == Some("fast"),
@@ -346,9 +346,9 @@ pub(crate) struct AffinityFacts {
 }
 
 impl AffinityFacts {
-    /// Sends `Report::Usage` for an answer whose usage is not empty, then converts into `AffinityReport`
-    /// (`cache_touched` and `prefix_tokens` from the usage's three cache fields, false and 0 without them) and
-    /// sends `Report::Affinity` through `waiting`, filing the sequence it took in `pending` once it has one.
+    /// Sends `Report::Usage` for the `usage`, which a caller hands only where the answer held one, then converts into
+    /// `AffinityReport` (`cache_touched` and `prefix_tokens` from the usage's three cache fields, false and 0 without
+    /// them) and sends `Report::Affinity` through `waiting`, filing the sequence it took in `pending` once it has one.
     /// Answers whether the usage went out, which is what releases the request's booking.
     pub(crate) fn send(
         mut self,
@@ -359,7 +359,7 @@ impl AffinityFacts {
         waiting: &mut Waiting,
     ) -> bool {
         let mut usage_sent = false;
-        if let Some(counted) = usage.filter(|u| !u.is_empty()) {
+        if let Some(counted) = usage {
             // The report names the executor's model alone, so no burn takes an advisor's tokens.
             waiting.send(
                 &self.router,

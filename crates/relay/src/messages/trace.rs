@@ -386,12 +386,10 @@ impl Trace {
             account_id: (!outcome.account_id.is_empty()).then(|| outcome.account_id.clone()),
             outcome: final_outcome,
             status,
-            usage: usage
-                .map(|mut usage| {
-                    close_miss_reason(&mut usage, outcome.diagnostics.is_some());
-                    usage
-                })
-                .filter(|u| !u.is_empty()),
+            usage: usage.map(|mut usage| {
+                close_miss_reason(&mut usage, outcome.diagnostics.is_some());
+                usage
+            }),
             response,
             ttfb_ms: outcome.head_at.map(|at| at - outcome.received_at),
             ttfc_ms,
