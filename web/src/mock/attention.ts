@@ -37,39 +37,34 @@ const secondaryPoll = accountById.get('secondary')?.usage?.poll ?? null;
 /** The reader's lead before a refresh token's fixed end, in days. */
 const PAIRING_WARNING_DAYS = 3;
 
-/** The route's order inside a kind: by when each item began, then by subject. */
-const bySinceThenSubject = (x: AttentionItem, y: AttentionItem) => Date.parse(x.since) - Date.parse(y.since) || x.subject.id.localeCompare(y.subject.id);
 const KIND_RANKS: readonly string[] = ATTENTION_KIND_VALUES;
 /** The route's order of the list: by kind, then by when each item began, then by subject. */
-export const byKindThenSince = (x: AttentionItem, y: AttentionItem) => KIND_RANKS.indexOf(x.kind) - KIND_RANKS.indexOf(y.kind) || bySinceThenSubject(x, y);
+export const byKindThenSince = (x: AttentionItem, y: AttentionItem) => KIND_RANKS.indexOf(x.kind) - KIND_RANKS.indexOf(y.kind) || Date.parse(x.since) - Date.parse(y.since) || x.subject.id.localeCompare(y.subject.id);
 
 /**
- * The `pairing_expiring` items of these accounts at an instant, by the reader's rule and in the route's order: an item
- * for every OAuth account whose stored end lies no more than three days ahead of `at` or behind it, dated from three
- * days before the end. The route holds it until a re-pair stores an end more than three days away, or until a
- * disconnect or the account's deletion, so legacy holds it past its end and spare, disconnected, holds none. The mock
- * reads it at `NOW`, since reserve's end lies two days after it to the millisecond and a later read of the clock floors
- * to 1. The route orders a kind's items by start, then subject.
+ * The `pairing_expiring` items of these accounts at an instant, by the reader's rule: an item for every OAuth account
+ * whose stored end lies no more than three days ahead of `at` or behind it, dated from three days before the end. The
+ * route holds it until a re-pair stores an end more than three days away, or until a disconnect or the account's
+ * deletion, so legacy holds it past its end and spare, disconnected, holds none. The mock reads it at `NOW`, since
+ * reserve's end lies two days after it to the millisecond and a later read of the clock floors to 1.
  */
 export const pairingExpiringOf = (accounts: readonly Account[], at: number): AttentionItem[] =>
-  accounts
-    .flatMap((a) => {
-      const end = a.kind === 'oauth' ? ms(a.credential.refreshTokenExpiresAt) : null;
-      if (end === null) return [];
-      const since = end - PAIRING_WARNING_DAYS * DAY;
-      if (at < since) return [];
-      return [
-        {
-          ...ATTENTION_ITEM_SAMPLE,
-          // The row's own label, as the detail reads it, so a renamed account's item names it as the row does.
-          ...ofAccount(a.id, a.label),
-          detail: { account: a.id, days_left: Math.floor((end - at) / DAY), expires: end, label: a.label },
-          kind: 'pairing_expiring' as const,
-          since: iso(since),
-        },
-      ];
-    })
-    .sort(bySinceThenSubject);
+  accounts.flatMap((a) => {
+    const end = a.kind === 'oauth' ? ms(a.credential.refreshTokenExpiresAt) : null;
+    if (end === null) return [];
+    const since = end - PAIRING_WARNING_DAYS * DAY;
+    if (at < since) return [];
+    return [
+      {
+        ...ATTENTION_ITEM_SAMPLE,
+        // The row's own label, as the detail reads it, so a renamed account's item names it as the row does.
+        ...ofAccount(a.id, a.label),
+        detail: { account: a.id, days_left: Math.floor((end - at) / DAY), expires: end, label: a.label },
+        kind: 'pairing_expiring' as const,
+        since: iso(since),
+      },
+    ];
+  });
 
 /** One feature selection that names an account, as the reader's detail lists it. */
 interface FeatureSelection {
@@ -82,41 +77,39 @@ interface FeatureSelection {
 const keyOrder = (x: string | null, y: string | null): number => (x === y ? 0 : x === null ? -1 : y === null ? 1 : byteOrder(x, y));
 
 /**
- * The `feature_account_unavailable` items of the registry at an instant, by the reader's rule and in the route's
- * order: one for each OAuth account that a pool's own selection or a key's own names and that `featureObstacleOf`
- * refuses at `at`, the rule the dialogs' disabled option reads. A key that inherits its pool's account selects nothing
- * of its own. A revoked key selects nothing, since no edit makes it serve, and a disabled or an expired key's selection
- * stays. The selections run by pool, a pool's own ahead of its keys', then by key and feature, and their pools are the
- * cards, a member's pools or not. A signed-out account dates from the story's re-auth item of the account where one
- * stands, since the console's row holds no instant of the change, else from the read. One past its end dates from the
- * earliest of its ends, as the reader's `term::end_of` does.
+ * The `feature_account_unavailable` items of the registry at an instant, by the reader's rule: one for each OAuth
+ * account that a pool's own selection or a key's own names and that `featureObstacleOf` refuses at `at`, the rule the
+ * dialogs' disabled option reads. A key that inherits its pool's account selects nothing of its own. A revoked key
+ * selects nothing, since no edit makes it serve, and a disabled or an expired key's selection stays. The selections run
+ * by pool, a pool's own ahead of its keys', then by key and feature, and their pools are the cards, a member's pools or
+ * not. A signed-out account dates from the story's re-auth item of the account where one stands, since the console's
+ * row holds no instant of the change, else from the read. One past its end dates from the earliest of its ends, as the
+ * reader's `term::end_of` does.
  */
 export const featureAccountUnavailableOf = (
   registry: { accounts: readonly Account[]; keys: readonly Pick<ApiKey, 'featureAccounts' | 'id' | 'poolId' | 'status'>[]; pools: readonly Pick<Pool, 'featureAccounts' | 'id'>[] },
   at: number,
 ): AttentionItem[] => {
   const serving = registry.keys.filter((k) => k.status !== 'revoked');
-  return registry.accounts
-    .flatMap((a) => {
-      const named: FeatureSelection[] = [
-        ...registry.pools.flatMap((p) => poolFeaturesNaming(p, a.id).map((feature) => ({ feature, key: null, pool: p.id }))),
-        ...serving.flatMap((k) => keyFeaturesNaming(k, a.id).map((feature) => ({ feature, key: k.id, pool: k.poolId }))),
-      ].sort((x, y) => byteOrder(x.pool, y.pool) || keyOrder(x.key, y.key) || byteOrder(x.feature, y.feature));
-      if (named.length === 0) return [];
-      const obstacle = a.kind === 'oauth' ? featureObstacleOf(a, at) : null;
-      if (obstacle === null) return [];
-      return [
-        {
-          ...ATTENTION_ITEM_SAMPLE,
-          ...ofAccount(a.id, a.label),
-          detail: { account: a.id, label: a.label, obstacle, selections: named },
-          kind: 'feature_account_unavailable' as const,
-          pools: [...new Set(named.map((s) => s.pool))],
-          since: obstacle === 'ended' ? iso(endOf(a, at) ?? at) : (ATTENTION.find((i) => i.kind === 'reauth_required' && i.subject.id === a.id)?.since ?? iso(at)),
-        },
-      ];
-    })
-    .sort(bySinceThenSubject);
+  return registry.accounts.flatMap((a) => {
+    const named: FeatureSelection[] = [
+      ...registry.pools.flatMap((p) => poolFeaturesNaming(p, a.id).map((feature) => ({ feature, key: null, pool: p.id }))),
+      ...serving.flatMap((k) => keyFeaturesNaming(k, a.id).map((feature) => ({ feature, key: k.id, pool: k.poolId }))),
+    ].sort((x, y) => byteOrder(x.pool, y.pool) || keyOrder(x.key, y.key) || byteOrder(x.feature, y.feature));
+    if (named.length === 0) return [];
+    const obstacle = a.kind === 'oauth' ? featureObstacleOf(a, at) : null;
+    if (obstacle === null) return [];
+    return [
+      {
+        ...ATTENTION_ITEM_SAMPLE,
+        ...ofAccount(a.id, a.label),
+        detail: { account: a.id, label: a.label, obstacle, selections: named },
+        kind: 'feature_account_unavailable' as const,
+        pools: [...new Set(named.map((s) => s.pool))],
+        since: obstacle === 'ended' ? iso(endOf(a, at) ?? at) : (ATTENTION.find((i) => i.kind === 'reauth_required' && i.subject.id === a.id)?.since ?? iso(at)),
+      },
+    ];
+  });
 };
 
 /**
@@ -146,22 +139,12 @@ const preventable = EXPIRED_BETWEEN_TURNS.filter((r) => r.poolId !== null && r.k
 const lastDay = (kind: string) => ROUTING_EVENTS.filter((e) => e.kind === kind && Date.parse(e.at) >= NOW - DAY);
 const sorted = (values: unknown[]) => [...new Set(values.map(String))].sort();
 
+/** The pool settings that a condition names. */
+type SettingName = 'five_hour_ceiling' | 'shed_cap' | 'slow_down_stretch_seconds' | 'weekly_ceiling';
+
 /** `lead`, then the ceiling setting of each window `windows` lists, each once and the 5-hour one first, as the fold
  *  names them. */
-const ceilingSettings = (lead: string[], windows: string[]): string[] => [...lead, ...(['five_hour_ceiling', 'weekly_ceiling'] as const).filter((setting) => windows.some((w) => ceilingSettingOf(w) === setting))];
-
-/** A pool's value of each setting a condition names, as the reader joins it. */
-const settingValues = (poolId: string, names: string[]): Record<string, number> | null => {
-  const pool = poolById.get(poolId);
-  if (!pool) return null;
-  const value: Record<string, number> = { five_hour_ceiling: pool.fiveHourCeiling, shed_cap: pool.shedCap, slow_down_stretch_seconds: pool.slowDownStretchSeconds, weekly_ceiling: pool.weeklyCeiling };
-  return Object.fromEntries(
-    names.flatMap((name) => {
-      const v = lookup(value, name);
-      return v === undefined ? [] : [[name, v]];
-    }),
-  );
-};
+const ceilingSettings = (lead: SettingName[], windows: string[]): SettingName[] => [...lead, ...(['five_hour_ceiling', 'weekly_ceiling'] as const).filter((setting) => windows.some((w) => ceilingSettingOf(w) === setting))];
 
 /**
  * The pool whose values a wall or a spent destination of the account reads: its one pool where the account stands in
@@ -172,14 +155,19 @@ const onePoolOf = (accountId: string): string | null => {
   return pools.length === 1 ? pools[0] : null;
 };
 
-/** A condition's settings and their values on `poolId`, with no values where it names no pool the registry holds. */
-const settingsOf = (poolId: string | null, names: string[]) => {
-  const values = poolId === null ? null : settingValues(poolId, names);
-  return { setting: names, ...(values === null ? {} : { setting_values: values }) };
+/**
+ * A condition's settings and their values on `poolId`, as the reader joins them, with no values where it names no pool
+ * the registry holds.
+ */
+const settingsOf = (poolId: string | null, names: SettingName[]) => {
+  const pool = poolId === null ? undefined : poolById.get(poolId);
+  if (!pool) return { setting: names };
+  const value: Record<SettingName, number> = { five_hour_ceiling: pool.fiveHourCeiling, shed_cap: pool.shedCap, slow_down_stretch_seconds: pool.slowDownStretchSeconds, weekly_ceiling: pool.weeklyCeiling };
+  return { setting: names, setting_values: Object.fromEntries(names.map((name) => [name, value[name]])) };
 };
 
 /** An account condition's settings with the values of its one pool, where it stands in exactly one. */
-const accountSettings = (accountId: string, names: string[]) => settingsOf(onePoolOf(accountId), names);
+const accountSettings = (accountId: string, names: SettingName[]) => settingsOf(onePoolOf(accountId), names);
 
 /**
  * A model the cost model prices nothing for as the ledger counts it: the requests on it that a plan funded and that
@@ -363,10 +351,9 @@ const ACCOUNT_CONDITIONS: [AttentionItem['kind'], (accountId: string) => Pick<At
 /**
  * The meter drift and the four routing conditions as the reader builds them, one per subject the fold holds: every
  * OAuth account for the meter drift, the walls, the spent destinations and the slow-downs, every pool for the rounds
- * without runway. The route lists them by kind, then by when each began, then by subject.
+ * without runway.
  */
 const CONDITIONS: AttentionItem[] = [
-  // Built account by account: the sort orders the items by kind, start and subject, and no two share all three.
   ...ACCOUNTS.filter((a) => a.kind === 'oauth').flatMap((a) =>
     ACCOUNT_CONDITIONS.flatMap(([kind, fold]) => {
       const held = fold(a.id);
@@ -377,16 +364,16 @@ const CONDITIONS: AttentionItem[] = [
     const held = roundsWithoutRunway(p.id);
     return held ? [{ ...ATTENTION_ITEM_SAMPLE, ...held, kind: 'shed_no_runway' as const, link: { id: p.id, page: 'pools' as const }, pools: [p.id], subject: { id: p.id, label: p.name, type: 'pool' as const } }] : [];
   }),
-].sort(byKindThenSince);
+];
 
 /**
  * One item per account whose stored block holds an unused reset that ends within the settings' days, read from the
- * blocks as the reader reads the stored ones, listed by when each began, then by subject.
+ * blocks as the reader reads the stored ones.
  */
 const RESET_ITEMS: AttentionItem[] = ACCOUNTS.flatMap((a) => {
   const held = resetEnding(a.id, lookup(RESET_BLOCKS, a.id), NOW, SETTINGS_WIRE.usage.limit_reset_warning_days);
   return held ? [{ ...ATTENTION_ITEM_SAMPLE, ...ofAccount(a.id), ...held, kind: 'limit_reset_ending' as const }] : [];
-}).sort(bySinceThenSubject);
+});
 
 /**
  * The session engine's two caps, each under the config key that sets it. The route raises one item per cap that
@@ -401,7 +388,7 @@ const SESSION_CAPS = [
  * One item per kind but a failed certificate reload, a refresh token near its end and a feature account that cannot
  * serve, which `pairingExpiringOf` and `featureAccountUnavailableOf` read off the live registry, a certificate near its
  * end, which holds on the proxy listener and the feature CA, and a wall, which holds on three, on the story's accounts,
- * pools, keys, proxy listener, feature CA, models, session engine and keepalive engine, in the route's order: jobs
+ * pools, keys, proxy listener, feature CA, models, session engine and keepalive engine, here in the route's order: jobs
  * exhausted from the runner's first request after its one member spent the day's budget, a client build refused on the
  * laptop key, the routing state writer keeping its writes in memory, legacy's lapsed credential, the Overflow workspace
  * out of funding as its account reads, legacy's refreshes failing, the proxy listener's certificate 12 days from its

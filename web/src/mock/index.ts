@@ -1347,6 +1347,8 @@ export class MockApi implements Api {
     const { attention } = ledger();
     const listed = this.parkedLanded ? attention.filter((i) => i.kind !== 'ledger_record_parked') : attention;
     const registry = this.registry();
+    // The route orders the whole list by kind, a kind's items by when each began, then by subject. No two items share
+    // all three, so each builder hands its own over in any order.
     return latency([...listed, ...pairingExpiringOf(registry.accounts, NOW), ...featureAccountUnavailableOf(registry, mockClock.now())].sort(byKindThenSince));
   }
 
