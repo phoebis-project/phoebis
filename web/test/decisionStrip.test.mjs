@@ -545,9 +545,8 @@ test('a step the table does not know is a plain station with its id and the chip
   const walk = [...base.walk.slice(0, 2), step('a_word_added_later', 'seen', [fact('reason', 'later')]), ...base.walk.slice(2)];
   const m = modelOf({ ...base, walk });
   const s = stationOf(m, 'a_word_added_later');
-  assert.deepEqual([s.word, s.head, s.known, s.renderer, s.tone, s.badge, s.group, s.stub, s.index], ['a_word_added_later', 'a_word_added_later', false, 'chips', 'neutral', 'seen', null, null, 2]);
+  assert.deepEqual([s.word, s.head, s.renderer, s.tone, s.badge, s.group, s.stub, s.index], ['a_word_added_later', 'a_word_added_later', 'chips', 'neutral', 'seen', null, null, 2]);
   assert.deepEqual(m.stations.slice(1, 4).map((x) => x.id), ['eligible', 'a_word_added_later', 'partitions:spent']);
-  assert.equal(stationOf(m, 'pick').known, true);
 });
 
 test('a record with no slot step expects the slot its outcome names after its last recorded step', async () => {
@@ -910,11 +909,9 @@ test("every popover of the story's records takes the inventory's renderer and pl
       // A rung draws its hash from the entry, a Reserve that booked nothing reads its sentence in place of the account,
       // and a shed rule a fired rule cut short reads the rules that did not run in place of the account's slow-down,
       // the only facts the router writes on such a line.
-      const aside = (u) => (u.key === 'hash' && plan.renderer === 'rung') || (u.key === 'account_id' && plan.renderer === 'sentence' && x.station?.step === 'reserve') || (x.cut === true && plan.renderer === 'chips' && SLOW_DOWN_KEYS.has(u.key));
-      assert.ok(plan.unplaced.every((u) => aside(u) && u.reason !== ''), `${where} sets aside only a rung's hash, an unbooked account or a cut-short rule's facts: ${JSON.stringify(plan.unplaced)}`);
-      const set = new Set(plan.unplaced.map((u) => u.key));
+      const aside = (f) => (f.key === 'hash' && plan.renderer === 'rung') || (f.key === 'account_id' && plan.renderer === 'sentence' && x.station?.step === 'reserve') || (x.cut === true && plan.renderer === 'chips' && SLOW_DOWN_KEYS.has(f.key));
       for (const f of x.step?.facts ?? []) {
-        if (set.has(f.key)) continue;
+        if (aside(f)) continue;
         if (plan.renderer === 'table') {
           const placed = f.accountId === null ? plan.block.table.loose.some((r) => r.label === d.keyWord(f.key)) : plan.block.table.rows.find((r) => r.account.value === f.accountId)?.cells[f.key] != null;
           assert.ok(placed, `${where} places ${f.key} of ${f.accountId ?? 'the step'}`);
@@ -1058,7 +1055,6 @@ test("the rung's entry rows read the matched entry and never the deeper refused 
   // The TTL row carries the entry's warm-until time, the one place the popover draws it.
   assert.deepEqual(entry.rows.slice(1).map((r) => r.chips.map(chipText)), [[`depth ${match.depth}`], [`prefix ${d.fmtCompact(match.prefixTokens)}`], [`written ${d.formatFact(match.writtenAt, 'time', NOW)}`], [`TTL ${d.formatFact(match.ttlMs, 'ms', NOW)}`, d.warmUntil(match, NOW)], [`live ${match.live ? 'yes' : 'no'}`], [`on ${chosen.accountId}`]]);
   assert.ok(!JSON.stringify(plan).includes(chosen.prefix.static.hash), 'the deeper refused entry is nowhere in the plan');
-  assert.deepEqual(plan.unplaced, [{ key: 'hash', reason: 'drawn from the entry' }]);
 });
 
 test("the hold's rows are place, on, slot and bound", async () => {

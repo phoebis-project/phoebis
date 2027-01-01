@@ -8,7 +8,7 @@ import type { Chip, VerdictTone } from '@/lib/routingLog';
 export type Renderer = 'candidate' | 'chips' | 'hold' | 'list' | 'outcome' | 'rung' | 'sentence' | 'table';
 export type StripGroup = 'moves' | 'partitions' | 'rungs';
 export type StubWord = 'fires' | 'match' | 'released';
-export interface StationKind { group: StripGroup | null; grouped?: boolean; renderer: Renderer; stub: StubWord | null }
+export interface StationKind { group: StripGroup | null; renderer: Renderer; stub: StubWord | null }
 
 /** One entry per step id the engine records, keyed as the fixture keys them. The word is `STEP_NAME`'s. */
 export const STATION_KINDS: Record<string, StationKind> = {
@@ -22,11 +22,11 @@ export const STATION_KINDS: Record<string, StationKind> = {
   'move:drain': { group: 'moves', renderer: 'list', stub: 'fires' },
   'move:overage': { group: 'moves', renderer: 'list', stub: 'fires' },
   'move:return_to_plan': { group: 'moves', renderer: 'list', stub: 'fires' },
-  'move:shed': { group: 'moves', grouped: true, renderer: 'list', stub: 'fires' },
+  'move:shed': { group: 'moves', renderer: 'list', stub: 'fires' },
   'move:spent': { group: 'moves', renderer: 'list', stub: 'fires' },
   partitions: { group: 'partitions', renderer: 'list', stub: null },
   pick: { group: null, renderer: 'table', stub: null },
-  pin: { group: null, grouped: true, renderer: 'list', stub: null },
+  pin: { group: null, renderer: 'list', stub: null },
   probe: { group: null, renderer: 'list', stub: null },
   renew: { group: null, renderer: 'list', stub: 'released' },
   reserve: { group: null, renderer: 'list', stub: null },
@@ -98,8 +98,6 @@ export interface Station {
   decisive: boolean;
   level: 'line' | 'track';
   renderer: Renderer;
-  /** False for a step the table does not know, drawn as its id with the chips renderer. */
-  known: boolean;
 }
 export interface Leaf { accountId: string | null; badge: string; chip: Chip | null; chosen: boolean; more: number; tone: 'accent' | 'neutral' | 'warning' } // `more` > 0 and `accountId` null on the "and N more" leaf
 export type TerminusKind = 'chosen' | 'held' | 'held_reset' | 'held_rewrite' | 'held_slow_down' | 'refused';
@@ -114,7 +112,7 @@ export const TERMINUS_WORD: Record<TerminusKind, string> = {
 export interface Terminus { badge: string | null; drawn: boolean; kind: TerminusKind; state: PathState; tone: VerdictTone; word: string }
 export interface Bracket { group: StripGroup; level: 'line' | 'track'; recorded: boolean; stations: string[]; word: string } // word "Rungs" or "Rungs, not recorded"
 export interface Branch { from: string; kind: 'move' | 'rung' }
-export interface StripModel { branch: Branch | null; brackets: Bracket[]; decisive: string | null; host: string | null; leaves: Leaf[]; outcome: DecisionKind; shape: StripShape; stations: Station[]; termini: Terminus[] }
+export interface StripModel { branch: Branch | null; brackets: Bracket[]; decisive: string | null; host: string | null; leaves: Leaf[]; shape: StripShape; stations: Station[]; termini: Terminus[] }
 
 /** The engine's order. */
 const MOVE_RULES = ['move:spent', 'move:overage', 'move:return_to_plan', 'move:drain', 'move:shed'];
@@ -230,14 +228,13 @@ function partitionBadge(s: WalkStep | null, key: string): { badge: string; tone:
 /** A station with the walk's verdict it reads its state by: the step's own, the Move station's badge word. */
 interface Draft { placeholder: boolean; station: Station; stepVerdict: string | null }
 
-const blank = (id: string, step: string, index: number | null, kind: StationKind, known: boolean): Station => ({
+const blank = (id: string, step: string, index: number | null, kind: StationKind): Station => ({
   badge: '',
   decisive: false,
   group: kind.group,
   head: step,
   id,
   index,
-  known,
   level: 'line',
   renderer: kind.renderer,
   second: [],
@@ -256,7 +253,7 @@ function draftsOf(walk: WalkStep[], entries: Entry[], shape: StripShape, now: nu
     const s = index === null ? null : walk[index];
     if (step === 'partitions' && shape === 'fresh') {
       for (const key of PARTITION_FACTS) {
-        const station = blank(`partitions:${key}`, step, index, STATION_KINDS.partitions, true);
+        const station = blank(`partitions:${key}`, step, index, STATION_KINDS.partitions);
         const part = partitionBadge(s, key);
         drafts.push({ placeholder: s === null, station: { ...station, ...part, head: PARTITION_STATION_WORD[key], word: PARTITION_STATION_WORD[key] }, stepVerdict: s?.verdict ?? null });
       }
@@ -267,7 +264,7 @@ function draftsOf(walk: WalkStep[], entries: Entry[], shape: StripShape, now: nu
     // A step the walk records twice keeps one id per station.
     const id = seen.has(step) ? `${step}#${index}` : step;
     seen.add(id);
-    const station = blank(id, step, index, kind ?? UNKNOWN_KIND, known);
+    const station = blank(id, step, index, kind ?? UNKNOWN_KIND);
     if (known) {
       station.word = stationWord(step);
       station.head = STEP_NAME[step];
@@ -293,9 +290,8 @@ function branchOf(walk: WalkStep[], drafts: Draft[], shape: StripShape, kind: De
     const fired = walk[firedAt].step;
     const cap = walk.find((s, i) => i > firedAt && s.step === 'cap_filter');
     const raw = kind === 'moved' ? 'moved' : (cap?.verdict ?? walk[firedAt].verdict);
-    const firedKind = lookup(STATION_KINDS, fired);
     const move: Station = {
-      ...blank('move', fired, null, firedKind ?? UNKNOWN_KIND, firedKind !== undefined),
+      ...blank('move', fired, null, lookup(STATION_KINDS, fired) ?? UNKNOWN_KIND),
       badge: verdictWord(raw),
       group: null,
       head: 'Move',
@@ -445,7 +441,6 @@ export function stationModel(record: DecisionRecord, now: number): StripModel {
     decisive: decisive >= 0 ? stations[decisive].id : null,
     host: hostOf(record, stations, shape, branch),
     leaves: leavesOf(record, now),
-    outcome: kind,
     shape,
     stations,
     termini: terminiOf(record.outcome, shape),

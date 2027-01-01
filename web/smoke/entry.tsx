@@ -46,7 +46,7 @@ export { anchorTier, bandSentence, fullWindowsAWeek, inBand, nextLocalChange, ra
 export { CACHE_MISS_REASONS, missLabel, missShort } from '@/lib/cache';
 // The strip's model and its buttons' names, so a card check spells the stations a record draws and the names a reader
 // hears from the derivation the strip reads.
-export { leafName, stationModel, stationName, terminusName } from '@/lib/decisionStrip';
+export { leafName, STATION_KINDS, stationModel, stationName, terminusName } from '@/lib/decisionStrip';
 export { earlierHolderLabel, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, shortModel, spanText, undatedModel, weekShort } from '@/lib/format';
 // Every kind the Kinds list offers, so the Kinds link check mounts an address that lists every kind.
 export { ALL_KINDS } from '@/lib/kinds';

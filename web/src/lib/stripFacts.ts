@@ -31,8 +31,6 @@ export interface PopoverPlan {
   /** `chip` is a candidate's title, drawn as a badge in `tone` with its hover, and `account` links the candidate. */
   head: { account: Chip | null; badge: string | null; chip: Chip | null; second: string[]; tone: BadgeTone; word: string };
   renderer: Renderer;
-  /** Every fact of the step the plan did not place, with why, so a test can hold that nothing is dropped silently. */
-  unplaced: { key: string; reason: string }[];
 }
 
 export const SENTENCE = {
@@ -89,7 +87,6 @@ const fitRank = (key: string) => {
 /** A fact that names the account a step acted on reads as "on" that account, as its chip does. */
 const ROW_LABEL: Record<string, string> = { account_id: 'on' };
 const NUMERIC_UNITS = new Set(['count', 'ms', 'percent', 'percent_per_hour', 'tokens', 'usd']);
-const NO_CHIP = 'it has no chip form';
 
 /** The facts of `key` not yet drawn, marked drawn as they are taken. */
 function taker(step: WalkStep, placed: Set<WalkFact>) {
@@ -100,22 +97,18 @@ function taker(step: WalkStep, placed: Set<WalkFact>) {
   };
 }
 
-const sentence = (text: string, unplaced: PopoverPlan['unplaced'] = []): Pick<PopoverPlan, 'block' | 'renderer' | 'unplaced'> => ({ block: { kind: 'sentence', text }, renderer: 'sentence', unplaced });
-const groups = (renderer: Renderer, list: PlanGroup[], unplaced: PopoverPlan['unplaced']): Pick<PopoverPlan, 'block' | 'renderer' | 'unplaced'> => ({ block: { kind: 'groups', groups: list.filter((g) => g.rows.length > 0) }, renderer, unplaced });
+const sentence = (text: string): Pick<PopoverPlan, 'block' | 'renderer'> => ({ block: { kind: 'sentence', text }, renderer: 'sentence' });
+const groups = (renderer: Renderer, list: PlanGroup[]): Pick<PopoverPlan, 'block' | 'renderer'> => ({ block: { kind: 'groups', groups: list.filter((g) => g.rows.length > 0) }, renderer });
 const plainHead = (word: string, badge: string | null = null, tone: BadgeTone = 'neutral'): PopoverPlan['head'] => ({ account: null, badge, chip: null, second: [], tone, word });
 
 /**
  * A fact as list rows: one led by the fact's word, or one a chip where its chips carry labels of their own (the lane's
- * speed, thinking and effort). An empty list reads none, and a fact with no chip form is set aside.
+ * speed, thinking and effort). An empty list reads none, and a fact with no chip form draws no row.
  */
-function rowsOf(f: WalkFact, record: DecisionRecord, at: number, unplaced: PopoverPlan['unplaced']): PlanRow[] {
+function rowsOf(f: WalkFact, record: DecisionRecord, at: number): PlanRow[] {
   const chips = factChips(f, record, at);
   const label = lookup(ROW_LABEL, f.key) ?? keyWord(f.key);
-  if (chips.length === 0) {
-    if (Array.isArray(f.value)) return [{ chips: [plain('none', label)], label }];
-    unplaced.push({ key: f.key, reason: NO_CHIP });
-    return [];
-  }
+  if (chips.length === 0) return Array.isArray(f.value) ? [{ chips: [plain('none', label)], label }] : [];
   if (f.key === 'lane') return chips.map((c) => ({ chips: [c], label: c.label ?? label }));
   return [{ chips, label }];
 }
@@ -125,8 +118,7 @@ function rowsOf(f: WalkFact, record: DecisionRecord, at: number, unplaced: Popov
  * names in a trailing unlabeled group. A refusal's admission reads its reason as the refusal's chips, the client's
  * version off the row, and a move rule that did not run reads the words that the console keeps for its reason.
  */
-function listOf(s: Station, step: WalkStep, record: DecisionRecord, row: DecisionSummary | undefined, at: number): Pick<PopoverPlan, 'block' | 'renderer' | 'unplaced'> {
-  const unplaced: PopoverPlan['unplaced'] = [];
+function listOf(s: Station, step: WalkStep, record: DecisionRecord, row: DecisionSummary | undefined, at: number): Pick<PopoverPlan, 'block' | 'renderer'> {
   const marked = s.id.startsWith('partitions:') ? s.id.slice('partitions:'.length) : null;
   const refusal = step.step === 'admission' ? record.outcome.refusal : null;
   const placed = new Set<WalkFact>();
@@ -143,11 +135,11 @@ function listOf(s: Station, step: WalkStep, record: DecisionRecord, row: Decisio
     const worded = notRunReasonChips(step, f);
     if (worded !== undefined) return [{ chips: worded, label: keyWord(f.key) }];
     const fact = f.key !== 'account_id' && f.accountId !== null && f.accountId === on ? { ...f, accountId: null } : f;
-    return rowsOf(fact, record, at, unplaced).map((r) => (f.key === marked ? { ...r, marked: true } : r));
+    return rowsOf(fact, record, at).map((r) => (f.key === marked ? { ...r, marked: true } : r));
   };
   const list: PlanGroup[] = (lookup(GROUPS_OF, step.step) ?? []).map((g) => ({ label: g.label, rows: g.keys.flatMap((k) => step.facts.filter((f) => f.key === k).flatMap(rowsFor)) }));
   list.push({ label: null, rows: step.facts.filter((f) => !placed.has(f)).flatMap(rowsFor) });
-  return groups('list', list, unplaced);
+  return groups('list', list);
 }
 
 const numeric = (f: WalkFact) => typeof f.value === 'number' || (f.unit !== null && NUMERIC_UNITS.has(f.unit));
@@ -157,14 +149,13 @@ const numeric = (f: WalkFact) => typeof f.value === 'number' || (f.unit !== null
  * facts as rows above it. The pick's scores read the candidates table's Pace cells under its Pace header, and the Fit
  * table orders its columns window by window and tones its verdicts.
  */
-function tableOf(step: WalkStep, record: DecisionRecord, at: number, now: number): Pick<PopoverPlan, 'block' | 'renderer' | 'unplaced'> {
-  const unplaced: PopoverPlan['unplaced'] = [];
+function tableOf(step: WalkStep, record: DecisionRecord, at: number, now: number): Pick<PopoverPlan, 'block' | 'renderer'> {
   const columns: PlanColumn[] = [];
   const rows = new Map<string, PlanTable['rows'][number]>();
   const loose: PlanRow[] = [];
   for (const f of step.facts) {
     if (f.accountId === null) {
-      loose.push(...rowsOf(f, record, at, unplaced));
+      loose.push(...rowsOf(f, record, at));
       continue;
     }
     const pace = step.step === 'pick' && f.key === 'score';
@@ -176,10 +167,7 @@ function tableOf(step: WalkStep, record: DecisionRecord, at: number, now: number
     column.numeric ||= numeric(f);
     const account = rows.get(f.accountId) ?? { account: accountChip(f.accountId), cells: {} };
     rows.set(f.accountId, account);
-    if (account.cells[f.key] !== undefined) {
-      unplaced.push({ key: f.key, reason: 'a second value for one account' });
-      continue;
-    }
+    if (account.cells[f.key] !== undefined) continue;
     const member = pace ? record.candidates.find((c) => c.accountId === f.accountId) : undefined;
     const cells = member === undefined ? null : candidateCells(member, record, now);
     const toned = step.step === 'fit' && f.key === 'verdict' && typeof f.value === 'string' ? { tone: verdictTone(f.value, 'fit') } : {};
@@ -195,7 +183,7 @@ function tableOf(step: WalkStep, record: DecisionRecord, at: number, now: number
   }
   // A cell the account lacks stays blank.
   const table = [...rows.values()].map((r) => ({ account: r.account, cells: Object.fromEntries(columns.map((c) => [c.key, r.cells[c.key] ?? null])) }));
-  return { block: { kind: 'table', table: { columns, loose, rows: table, wraps: step.step === 'fit' } }, renderer: 'table', unplaced };
+  return { block: { kind: 'table', table: { columns, loose, rows: table, wraps: step.step === 'fit' } }, renderer: 'table' };
 }
 
 /**
@@ -203,16 +191,16 @@ function tableOf(step: WalkStep, record: DecisionRecord, at: number, now: number
  * otherwise) on the member that holds it, then any fact left. The entry places the step's own depth, prefix, account
  * and hash facts.
  */
-function rungOf(step: WalkStep, record: DecisionRecord, at: number, now: number): Pick<PopoverPlan, 'block' | 'renderer' | 'unplaced'> {
-  const unplaced: PopoverPlan['unplaced'] = [];
+function rungOf(step: WalkStep, record: DecisionRecord, at: number, now: number): Pick<PopoverPlan, 'block' | 'renderer'> {
   const placed = new Set<WalkFact>();
   const take = taker(step, placed);
-  const rows = (fs: WalkFact[]) => fs.flatMap((f) => rowsOf(f, record, at, unplaced));
+  const rows = (fs: WalkFact[]) => fs.flatMap((f) => rowsOf(f, record, at));
   const list: PlanGroup[] = [{ label: null, rows: rows(take('reason')) }];
+  // A boundary's hash draws from the entry, which names its warmth too, and draws nothing without one.
+  take('hash');
   const entry = rungEntry(step, record);
   if (entry) {
     for (const key of ['depth', 'prefix_tokens', 'account_id']) take(key);
-    for (const f of take('hash')) unplaced.push({ key: f.key, reason: 'drawn from the entry' });
     const holder = record.candidates.find((c) => [c.prefix.content, c.prefix.contentMatch, c.prefix.static, c.prefix.staticMatch].includes(entry));
     const until = warmUntil(entry, now);
     list.push({
@@ -230,16 +218,13 @@ function rungOf(step: WalkStep, record: DecisionRecord, at: number, now: number)
     });
   } else {
     list[0].rows.push(...rows(['depth', 'prefix_tokens', 'account_id'].flatMap(take)));
-    // A boundary's hash draws from the entry that names its warmth too, so without one the fact is set aside.
-    for (const f of take('hash')) unplaced.push({ key: f.key, reason: 'no entry to draw it from' });
   }
   list.push({ label: null, rows: rows(step.facts.filter((f) => !placed.has(f))) });
-  return groups('rung', list, unplaced);
+  return groups('rung', list);
 }
 
 /** The hold renderer: where it held, the account it held on, that account's slots against its cap, and the bound. */
-function holdOf(step: WalkStep, record: DecisionRecord, at: number): Pick<PopoverPlan, 'block' | 'renderer' | 'unplaced'> {
-  const unplaced: PopoverPlan['unplaced'] = [];
+function holdOf(step: WalkStep, record: DecisionRecord, at: number): Pick<PopoverPlan, 'block' | 'renderer'> {
   const placed = new Set<WalkFact>();
   const take = taker(step, placed);
   const rows: PlanRow[] = take('place').map((f) => {
@@ -247,13 +232,13 @@ function holdOf(step: WalkStep, record: DecisionRecord, at: number): Pick<Popove
     return { chips: [plain(wordOf(PLACE_WORD, place), keyWord(f.key))], label: keyWord(f.key) };
   });
   for (const f of take('account_id')) {
-    rows.push(...rowsOf(f, record, at, unplaced));
+    rows.push(...rowsOf(f, record, at));
     const member = record.candidates.find((c) => c.accountId === (f.accountId ?? f.value));
     if (member !== undefined) rows.push({ chips: [plain(`${member.inFlight} of ${member.inFlightCap}`, 'slot')], label: 'slot' });
   }
   // The session pin's exemption is placed rather than held, so its step carries no bound.
-  rows.push(...take('bound_ms').flatMap((f) => rowsOf(f, record, at, unplaced)));
-  return groups('hold', [{ label: null, rows }, { label: null, rows: step.facts.filter((f) => !placed.has(f)).flatMap((f) => rowsOf(f, record, at, unplaced)) }], unplaced);
+  rows.push(...take('bound_ms').flatMap((f) => rowsOf(f, record, at)));
+  return groups('hold', [{ label: null, rows }, { label: null, rows: step.facts.filter((f) => !placed.has(f)).flatMap((f) => rowsOf(f, record, at)) }]);
 }
 
 function stationPlan(s: Station, record: DecisionRecord, row: DecisionSummary | undefined, now: number): PopoverPlan {
@@ -264,16 +249,14 @@ function stationPlan(s: Station, record: DecisionRecord, row: DecisionSummary | 
   const step = index === null || index < 0 ? null : record.walk[index];
   const cut = cutShortRules(record.walk);
   if (step !== null && s.id !== 'move' && cut.includes(step.step)) {
-    const unplaced = step.facts.map((f) => ({ key: f.key, reason: 'a rule the fired rule cut short reads the rules that did not run' }));
-    return { block: { chips: cut.map((rule) => plain(ruleWord(rule))), kind: 'chips', marked: cut.indexOf(step.step) }, head, renderer: 'chips', unplaced };
+    return { block: { chips: cut.map((rule) => plain(ruleWord(rule))), kind: 'chips', marked: cut.indexOf(step.step) }, head, renderer: 'chips' };
   }
-  if (s.step === 'selection') return { head, ...sentence(SENTENCE.rest, (step?.facts ?? []).map((f) => ({ key: f.key, reason: 'the rest of the walk reads its sentence' }))) };
+  if (s.step === 'selection') return { head, ...sentence(SENTENCE.rest) };
   if (step === null) return { head, ...sentence(SENTENCE.placeholder) };
   if (step.verdict === 'not_run' && step.facts.length === 0) return { head, ...sentence(SENTENCE.notRun) };
   if (step.step === 'reserve' && step.verdict === 'none') {
     // A booking of nothing has no shares to list, so the sentence says so and leaves its account to the card.
-    const unplaced = step.facts.map((f) => ({ key: f.key, reason: 'a booking of nothing reads its sentence' }));
-    return { head, ...sentence(record.outcome.kind === 'renewed' ? SENTENCE.reserveRenewed : SENTENCE.reserveNone, unplaced) };
+    return { head, ...sentence(record.outcome.kind === 'renewed' ? SENTENCE.reserveRenewed : SENTENCE.reserveNone) };
   }
   switch (s.renderer) {
     case 'hold':
@@ -284,16 +267,9 @@ function stationPlan(s: Station, record: DecisionRecord, row: DecisionSummary | 
       return { head, ...rungOf(step, record, at, now) };
     case 'table':
       return { head, ...tableOf(step, record, at, now) };
-    default: {
+    default:
       // A step the console has no words for reads as chips, the one form every fact has.
-      const unplaced: PopoverPlan['unplaced'] = [];
-      const chips = step.facts.flatMap((f) => {
-        const out = factChips(f, record, at);
-        if (out.length === 0) unplaced.push({ key: f.key, reason: NO_CHIP });
-        return out;
-      });
-      return { block: { chips, kind: 'chips', marked: null }, head, renderer: 'chips', unplaced };
-    }
+      return { block: { chips: step.facts.flatMap((f) => factChips(f, record, at)), kind: 'chips', marked: null }, head, renderer: 'chips' };
   }
 }
 
@@ -344,7 +320,7 @@ function remainingOf(model: StripModel, record: DecisionRecord, now: number): Pl
 function leafPlan(leaf: Leaf, model: StripModel, record: DecisionRecord, now: number): PopoverPlan {
   const member = leaf.accountId === null ? undefined : record.candidates.find((c) => c.accountId === leaf.accountId);
   if (member === undefined) {
-    return { block: { kind: 'table', table: remainingOf(model, record, now) }, head: plainHead(leaf.badge), renderer: 'table', unplaced: [] };
+    return { block: { kind: 'table', table: remainingOf(model, record, now) }, head: plainHead(leaf.badge), renderer: 'table' };
   }
   const cells = candidateCells(member, record, now);
   const out = member.verdict === 'out';
@@ -363,13 +339,13 @@ function leafPlan(leaf: Leaf, model: StripModel, record: DecisionRecord, now: nu
     return { age: ageWord(w.ageMs), left: fmtPct(1 - w.utilization), reset: w.reset === null ? 'no reset' : formatFact(w.reset, 'time', now), source: w.source, used: fmtPct(w.utilization), window: windowTagOf(k) ?? keyWord(k) };
   });
   const title = out && cells.verdict.chip !== null ? cells.verdict.chip : plain(cells.verdict.badge);
-  return { block: { chips, kind: 'candidate', windows }, head: { account: cells.account, badge: null, chip: title, second: [], tone: leaf.tone, word: member.accountId }, renderer: 'candidate', unplaced: [] };
+  return { block: { chips, kind: 'candidate', windows }, head: { account: cells.account, badge: null, chip: title, second: [], tone: leaf.tone, word: member.accountId }, renderer: 'candidate' };
 }
 
 function terminusPlan(t: Terminus, record: DecisionRecord, row: DecisionSummary | undefined, now: number): PopoverPlan {
   if (t.state !== 'taken') return { head: plainHead(t.word), ...sentence(SENTENCE.notReached) };
   const rows = outcomeRows(record, now, row).map((r) => ({ chips: r.chips, label: r.label, ...(r.title === undefined ? {} : { title: r.title }) }));
-  return { head: plainHead(t.word, t.badge, t.tone), ...groups('outcome', [{ label: null, rows }], []) };
+  return { head: plainHead(t.word, t.badge, t.tone), ...groups('outcome', [{ label: null, rows }]) };
 }
 
 /**
