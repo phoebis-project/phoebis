@@ -452,6 +452,10 @@ const HASH_B = '346174344a41e85040e356784130327108bd8dd30f611d806bd1ea14f02a3878
 const HASH_C = '69468b2ca1e7947c6a628ae77f451b737d2b4fcb14728d917c707b8633f8a2a3';
 const chipText = (c) => (c.label ? `${c.label} ${c.value}` : c.value);
 const texts = (chips) => chips.map(chipText);
+/** The chips of every fact of a walk step, in the record's order. */
+const factChipsOf = (step, r) => step.facts.flatMap((f) => d.factChips(f, r, NOW));
+/** The rows of the Admission station's popover, each with its chips, `row` being the decision's own row of the log. */
+const admissionRows = (r, row) => d.anchorPlan({ id: 'admission', kind: 'station' }, d.stationModel(r, NOW), r, row, NOW).block.groups.flatMap((g) => g.rows.map((line) => [line.label, texts(line.chips)]));
 const wfact = (key, value, unit = null, accountId = null) => ({ accountId, key, unit, value });
 const wstep = (step, verdict, facts = []) => ({ facts, step, verdict });
 const entry = (o) => ({ depth: 2, hash: HASH_B, live: true, prefixTokens: 31_200, refusedBy: null, ttlMs: 3_600_000, writtenAt: iso(ms(13, 58, 2)), ...o });
@@ -527,21 +531,7 @@ const record = (o = {}) => ({
   ...(o.request ? { request: { ...record().request, ...o.request } } : {}),
 });
 
-test("a lead's line names the end its pace runs to beside the elapsed share, and a pace to the reset names none", () => {
-  const r = record();
-  const at = Date.parse(r.request.at);
-  const end = at + 30 * 3_600_000;
-  const shed = wstep('move:shed', 'no', [wfact('ahead_five_hour', 0.1, 'percent'), wfact('elapsed_five_hour', 0, 'percent'), wfact('ahead_seven_day', 0, 'percent'), wfact('elapsed_seven_day', 0.5, 'percent'), wfact('deadline_seven_day', end, 'time'), wfact('threshold', 0.2, 'percent')]);
-  const cool = wstep('cool', 'preferred', [wfact('elapsed_five_hour', 0.8, 'percent', 'secondary'), wfact('deadline_five_hour', end, 'time', 'secondary')]);
-  const [shedLine, coolLine] = d.walkLines({ ...r, walk: [shed, cool] });
-  assert.deepEqual(shedLine.chips.map((c) => c.label), ['5h ahead', '5h elapsed', '7d ahead', '7d elapsed', "7d to its subscription's end at", 'threshold']);
-  assert.equal(shedLine.chips[4].value, d.formatFact(end, 'time', at), "the end in the time's words");
-  assert.equal(coolLine.chips[1].value, `5h to its subscription's end at ${d.formatFact(end, 'time', at)}`, 'a fact about a member names it as the key');
-  const plain = d.walkLines({ ...r, walk: [wstep('move:shed', 'no', shed.facts.filter((f) => f.key !== 'deadline_seven_day'))] });
-  assert.ok(plain[0].chips.every((c) => !c.label.includes('to its end')), 'a pace to the reset draws no end');
-});
-
-test('the walk collapses the rules after a fired one and marks the rung lines with their entry', () => {
+test("a walk's facts read as chips, and a rung names the entry it took or the deepest one that a gate refused", () => {
   const r = record({
     candidates: [
       candidate({ prefix: { ...NO_PREFIX, content: entry({ depth: 4, hash: HASH_C, refusedBy: 'lane' }), static: entry({ depth: 3, hash: HASH_A, refusedBy: 'expired' }), staticMatch: entry({}) } }),
@@ -551,47 +541,32 @@ test('the walk collapses the rules after a fired one and marks the rung lines wi
       wstep('pin', 'match', [wfact('found', 'live'), wfact('account_id', 'secondary', null, 'secondary'), wfact('idle_ms', 48_000, 'ms'), wfact('cause', 'continues_pin'), wfact('marked', false)]),
       wstep('eligible', 'match', [wfact('standing', 'eligible', null, 'primary'), wfact('standing', 'cooldown', null, 'secondary')]),
       wstep('move:spent', 'fired', [wfact('holds_allowance', false), wfact('destinations', ['primary'])]),
-      wstep('move:overage', 'not_run'),
-      wstep('move:return_to_plan', 'not_run'),
-      wstep('move:drain', 'not_run'),
-      wstep('move:shed', 'not_run'),
-      wstep('cool', 'preferred', [wfact('band', 0.85, 'percent', 'primary'), wfact('in_flight', '4/16', 'count', 'primary'), wfact('cool', true, null, 'primary')]),
       wstep('cap_filter', 'passed', [wfact('in_flight', '4/16', 'count', 'primary')]),
       wstep('rung:content', 'none', [wfact('reason', 'no_entry')]),
       wstep('rung:with_main', 'none', [wfact('reason', 'class')]),
       wstep('rung:static', 'match', [wfact('depth', 2, 'count'), wfact('prefix_tokens', 31_200, 'tokens'), wfact('account_id', 'primary', null, 'primary'), wfact('hash', HASH_B)]),
     ],
   });
-  const lines = d.walkLines(r);
-  assert.deepEqual(lines.map((l) => l.step), ['Pin', 'Eligible', 'Spent', 'Rules after spent', 'Cool reading', 'Cap filter', 'Rung: content', 'Rung: with main', 'Rung: static']);
-  assert.deepEqual(lines.map((l) => l.number), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  const rules = lines[3];
-  assert.equal(rules.verdict, 'not_run');
-  assert.deepEqual(texts(rules.chips), ['overage', 'return to plan', 'drain', 'shed']);
-  assert.deepEqual(rules.collapsed, ['move:overage', 'move:return_to_plan', 'move:drain', 'move:shed']);
-  assert.deepEqual(texts(lines[0].chips), ['found live', 'on secondary', 'idle 48 s', 'cause continues the pin', 'marked no']);
-  assert.deepEqual(lines[0].chips[1].entity, { id: 'secondary', kind: 'account' });
-  assert.deepEqual(texts(lines[1].chips), ['primary eligible', 'secondary cooldown']);
-  assert.deepEqual(lines[1].chips[0].labelEntity, { id: 'primary', kind: 'account' });
-  assert.deepEqual(texts(lines[2].chips), ['holds allowance no', 'destination primary']);
-  assert.deepEqual(lines[2].chips[1].entity, { id: 'primary', kind: 'account' });
-  assert.deepEqual(texts(lines[4].chips), ['primary band 85%', 'primary in flight 4/16', 'primary cool yes']);
-  // Only the rung lines carry an entry: the deepest refused one on a line that matched nothing, the taken one on a
-  // match.
-  assert.deepEqual(lines.slice(0, 6).map((l) => l.hash), [undefined, undefined, undefined, undefined, undefined, undefined]);
-  assert.equal(lines[6].hash.hash, HASH_A);
-  assert.equal(lines[6].hash.refusedBy, 'at_cap');
-  assert.equal(lines[7].hash, null);
-  assert.equal(lines[8].hash.hash, HASH_B);
-  assert.deepEqual(texts(lines[8].chips), ['depth 2', 'prefix 31.2K', 'on primary']);
-  assert.ok(!lines.some((l) => l.chips.some((c) => c.value.length >= 64)), 'no chip draws a whole hash');
+  const [pin, eligible, spent, capFilter, , , matched] = r.walk.map((s) => factChipsOf(s, r));
+  assert.deepEqual(texts(pin), ['found live', 'on secondary', 'idle 48 s', 'cause continues the pin', 'marked no']);
+  assert.deepEqual(pin[1].entity, { id: 'secondary', kind: 'account' });
+  assert.deepEqual(texts(eligible), ['primary eligible', 'secondary cooldown']);
+  assert.deepEqual(eligible[0].labelEntity, { id: 'primary', kind: 'account' });
+  assert.deepEqual(texts(spent), ['holds allowance no', 'destination primary']);
+  assert.deepEqual(spent[1].entity, { id: 'primary', kind: 'account' });
+  assert.deepEqual(texts(capFilter), ['primary in flight 4/16']);
+  // The hash draws no chip, since the popover draws the entry with its whole hash on hover.
+  assert.deepEqual(texts(matched), ['depth 2', 'prefix 31.2K', 'on primary']);
+  // Only a rung names an entry: the deepest refused one where it matched nothing, the taken one on a match.
+  const entries = r.walk.map((s) => d.rungEntry(s, r));
+  assert.deepEqual(entries.map((e) => e?.hash ?? null), [null, null, null, null, HASH_A, null, HASH_B]);
+  assert.equal(entries[4].refusedBy, 'at_cap');
 });
 
 test("the pin step's credit fact names its account once, as an account chip labeled credit issuer", () => {
   // The router writes the fact about the account it names, and an id with an underscore keeps its spelling.
   const r = record({ walk: [wstep('pin', 'match', [wfact('found', 'live'), wfact('credit', 'team_seat', 'text', 'team_seat')])] });
-  const [pin] = d.walkLines(r);
-  assert.deepEqual(pin.chips.slice(1), [{ entity: { id: 'team_seat', kind: 'account' }, label: 'credit issuer', value: 'team_seat' }]);
+  assert.deepEqual(factChipsOf(r.walk[0], r).slice(1), [{ entity: { id: 'team_seat', kind: 'account' }, label: 'credit issuer', value: 'team_seat' }]);
 });
 
 test("a classifier call's Pin fold reads the turn it judged, that turn's account or none, and where the call went", () => {
@@ -643,19 +618,16 @@ test("a round's row links each mark to its own session where two marks join to o
   assert.deepEqual(chips.map(sessionOf), ['a/b', 'a']);
 });
 
-test("a refusal's walk is two lines, the admission's reason and the rest of the walk not run", () => {
+test("a drift refusal's Admission reads its trigger beside the client's version off the decision's row", () => {
   const r = record({ outcome: { accountId: null, kind: 'refused', refusal: { kind: 'client', reason: 'hash' }, upstreamModel: null }, pin: null, pinReason: 'not_looked_up', walk: [wstep('admission', 'refused', [wfact('reason', 'hash')]), wstep('selection', 'not_run')] });
   // The version rides the summary's `client` fact, so the reason names the trigger alone.
-  const lines = d.walkLines(r, decision({ accountId: null, by: by('refusal', 'client'), fact: [fact('client', '2.1.274', 'text')], kind: 'refused', refusal: { kind: 'client', reason: 'hash' } }));
-  assert.deepEqual(lines.map((l) => [l.number, l.step, l.verdict, texts(l.chips)]), [
-    [1, 'Admission', 'refused', ['drift hash', 'client 2.1.274']],
-    [2, 'Rest of the walk', 'not_run', ['moves', 'rungs', 'partitions']],
-  ]);
+  const row = decision({ accountId: null, by: by('refusal', 'client'), fact: [fact('client', '2.1.274', 'text')], kind: 'refused', refusal: { kind: 'client', reason: 'hash' } });
+  assert.deepEqual(admissionRows(r, row), [['reason', ['drift hash', 'client 2.1.274']]]);
   assert.equal(d.verdictWord('not_run'), 'not run');
   assert.equal(d.verdictWord('dropped'), 'all at cap');
 });
 
-test('the pick line and the Pick station name the tied accounts, the one the runway kept and whether a draw was left', () => {
+test('the Pick station names the tied accounts, the one the runway kept and whether a draw was left', () => {
   const tied = { pace: { burn: 0, deadline: null, end: null, fableReservation: null, hours: 120, remaining: 0.91, reset: null, score: 0.0076, window: 'seven_day' }, rank: 1, score: 0.0076 };
   const r = record({
     candidates: [candidate({ ...tied, runwayMs: 3_600_000 }), candidate({ ...tied, accountId: 'secondary', rank: 2, runwayMs: 1_800_000 })],
@@ -675,13 +647,11 @@ test('the pick line and the Pick station name the tied accounts, the one the run
       wstep('reserve', 'none', [wfact('account_id', 'primary', null, 'primary')]),
     ],
   });
-  const line = d.walkLines(r).find((l) => l.step === 'Pick');
-  // Each tied id is a chip of its own under the label, an account entity as every account a line names.
-  assert.deepEqual(texts(line.chips).slice(-4), ['tied primary', 'tied secondary', 'by runway primary', 'drawn no']);
-  assert.deepEqual(line.chips.slice(-4, -1).map((c) => c.entity), [{ id: 'primary', kind: 'account' }, { id: 'secondary', kind: 'account' }, { id: 'primary', kind: 'account' }]);
   const plan = d.anchorPlan({ id: 'pick', kind: 'station' }, d.stationModel(r, NOW), r, undefined, NOW);
-  const rows = Object.fromEntries(plan.block.table.loose.map((row) => [row.label, row.chips.map(chipText)]));
-  assert.deepEqual([rows.tied, rows['by runway'], rows.drawn], [['tied primary', 'tied secondary'], ['by runway primary'], ['drawn no']]);
+  const rows = Object.fromEntries(plan.block.table.loose.map((row) => [row.label, row.chips]));
+  // Each tied id is a chip of its own under the label, an account entity as every account a step names.
+  assert.deepEqual([rows.tied, rows['by runway'], rows.drawn].map(texts), [['tied primary', 'tied secondary'], ['by runway primary'], ['drawn no']]);
+  assert.deepEqual([...rows.tied, ...rows['by runway']].map((c) => c.entity), [{ id: 'primary', kind: 'account' }, { id: 'secondary', kind: 'account' }, { id: 'primary', kind: 'account' }]);
 });
 
 test('the candidate cells word every verdict and its chip', () => {
@@ -738,7 +708,7 @@ test('the candidate cells word every verdict and its chip', () => {
     outcome: { accountId: null, exhaustion: { deadline: null, kind: 'untimed', obstacle: null, reason: null, window: null }, kind: 'exhausted', upstreamModel: null },
     walk: [wstep('exhausted', 'exhausted', [wfact('obstacles', ['overflow:operator', 'nightly:operator', 'contract:spent', 'secondary:cooldown', 'contract:cooldown', 'reserve:operator', 'studio:spent'])])],
   });
-  const exhausted = d.walkLines(held)[0].chips;
+  const exhausted = factChipsOf(held.walk[0], held);
   assert.deepEqual(texts(exhausted), ['overflow needs funding', 'nightly held by hand', 'contract spend cap reached until 15:42', 'secondary 429 on 5h until 15:42', 'contract in cooldown', 'reserve needs funding', 'studio window spent']);
   assert.equal(exhausted[2].title, 'at its spend cap until 15:42');
   assert.deepEqual(verdict({ budget: [{ budgetUsd: 5, observedAt: iso(NOW), period: 'day', periodEnd: iso(MIDNIGHT), periodStart: iso(ms(0, 0)), spentUsd: 1.1 }], obstacle: { name: 'budget', reason: 'day', until: iso(MIDNIGHT), window: null }, verdict: 'out' }), ['out', 'budget $1.10 of $5.00', 'at its spend budget for the period']);
@@ -827,9 +797,9 @@ test('a record stored before the status draws its Answer row with no status chip
   assert.deepEqual(d.outcomeRows(exhausted, NOW).map((line) => [line.label, texts(line.chips)]), [['Answer', ['retry none']]]);
 });
 
-test("the Probe line words the pinned member's obstacle as the row's By cell does", () => {
+test("the Probe step words the pinned member's obstacle as the row's By cell does", () => {
   const r = record({ walk: [wstep('probe', 'answered', [wfact('obstacle', 'spent')])] });
-  assert.deepEqual(d.walkLines(r).map((l) => [l.step, l.verdict, texts(l.chips)]), [['Probe', 'answered', ['obstacle spend cap reached']]]);
+  assert.deepEqual(texts(factChipsOf(r.walk[0], r)), ['obstacle spend cap reached']);
 });
 
 test("the cache figure's base holds the write", () => {
@@ -877,12 +847,12 @@ test('a refusal reads its words by code, and an unknown code reads through the f
   assert.deepEqual(answer({ code: 'later', kind: 'key', reason: 'a new reason' }), [['Answer', ['a new reason', 'key laptop']]]);
 });
 
-test("a guardrail's block reads guardrail blocked with the guardrail's name as a second chip, on the row, the Admission line and the Answer row", () => {
+test("a guardrail's block reads guardrail blocked with the guardrail's name as a second chip, on the row, the Admission station and the Answer row", () => {
   const refusal = { code: 'guardrail_blocked', kind: 'guardrail', reason: 'no-secrets' };
   const summary = decision({ accountId: null, by: by('refusal', 'guardrail'), fact: [fact('key', 'laptop', null, { id: 'laptop', kind: 'key' })], kind: 'refused', refusal });
   assert.equal(read(summary).by, 'guardrail blocked', "the row's By chip reads the block's first chip");
   const r = record({ outcome: { accountId: null, kind: 'refused', refusal, upstreamModel: null }, pin: null, pinReason: 'not_looked_up', request: { keyId: 'laptop' }, walk: [wstep('admission', 'refused', [wfact('reason', 'no-secrets')]), wstep('selection', 'not_run')] });
-  assert.deepEqual(d.walkLines(r, summary).map((l) => [l.step, texts(l.chips)]), [['Admission', ['guardrail blocked', 'guardrail no-secrets']], ['Rest of the walk', ['moves', 'rungs', 'partitions']]]);
+  assert.deepEqual(admissionRows(r, summary), [['reason', ['guardrail blocked', 'guardrail no-secrets']]]);
   assert.deepEqual(d.outcomeRows(r, NOW, summary).map((line) => [line.label, texts(line.chips)]), [['Answer', ['guardrail blocked', 'guardrail no-secrets', 'key laptop']]]);
 });
 
@@ -891,11 +861,7 @@ test('a_contract_refusal_reads_client_contract_with_the_items_word', () => {
   const summary = decision({ accountId: null, by: by('refusal', 'client'), fact: [fact('client', '2.1.271', 'text')], kind: 'refused', refusal });
   assert.equal(read(summary).by, 'client contract', 'the row names the contract, not a drift');
   const r = record({ outcome: { accountId: null, kind: 'refused', refusal, upstreamModel: null }, pin: null, pinReason: 'not_looked_up', request: { keyId: 'laptop' }, walk: [wstep('admission', 'refused', [wfact('reason', 'class_header')]), wstep('selection', 'not_run')] });
-  assert.deepEqual(
-    d.walkLines(r, summary).map((l) => [l.step, texts(l.chips)]),
-    [['Admission', ['contract class header']], ['Rest of the walk', ['moves', 'rungs', 'partitions']]],
-    "the admission's chip is the item's word, with no client version beside it",
-  );
+  assert.deepEqual(admissionRows(r, summary), [['reason', ['contract class header']]], "the admission's chip is the item's word, with no client version beside it");
   assert.deepEqual(d.outcomeRows(r, NOW, summary).map((line) => [line.label, texts(line.chips)]), [['Answer', ['client contract', 'contract class header', 'key laptop']]]);
   // A drift's words stand beside the contract's.
   const drift = { code: 'drift', kind: 'client', reason: 'hash' };
@@ -1496,7 +1462,7 @@ test("the hash chip is eight characters and warm-until reads the entry's TTL", (
   assert.equal(d.hashTitle(entry({ refusedBy: 'band' })), `${HASH_B}\nrefused by the band`);
 });
 
-test('the rung line and the prefix cell read the matched entry, not the deeper refused one', () => {
+test('the rung and the prefix cell read the matched entry, not the deeper refused one', () => {
   const primary = candidate({ prefix: { ...NO_PREFIX, static: entry({ depth: 3, hash: HASH_A, live: false, prefixTokens: 33_900, refusedBy: 'expired', writtenAt: iso(ms(13, 5, 10)) }), staticMatch: entry({}) }, verdict: 'chosen' });
   const nightly = candidate({ accountId: 'nightly', prefix: { ...NO_PREFIX, static: entry({ hash: HASH_C, refusedBy: 'band', writtenAt: iso(ms(13, 30)) }) }, verdict: 'not_needed' });
   const r = record({
@@ -1504,10 +1470,10 @@ test('the rung line and the prefix cell read the matched entry, not the deeper r
     outcome: { rung: { depth: 2, prefixTokens: 31_200, rung: 'static' } },
     walk: [wstep('rung:content', 'none', [wfact('reason', 'no_entry')]), wstep('rung:static', 'match', [wfact('depth', 2, 'count'), wfact('prefix_tokens', 31_200, 'tokens'), wfact('account_id', 'primary', null, 'primary'), wfact('hash', HASH_B)])],
   });
-  const line = d.walkLines(r).find((l) => l.step === 'Rung: static');
-  assert.equal(line.hash.hash, HASH_B);
-  assert.equal(d.shortHash(line.hash.hash), '34617434');
-  assert.equal(d.warmUntil(line.hash, NOW), 'warm until 14:58');
+  const taken = d.rungEntry(r.walk[1], r);
+  assert.equal(taken.hash, HASH_B);
+  assert.equal(d.shortHash(taken.hash), '34617434');
+  assert.equal(d.warmUntil(taken, NOW), 'warm until 14:58');
   const mine = d.candidateCells(primary, r, NOW).prefix;
   assert.deepEqual([mine.hash.hash, mine.until], [HASH_B, 'warm until 14:58']);
   const theirs = d.candidateCells(nightly, r, NOW).prefix;

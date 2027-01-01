@@ -927,19 +927,6 @@ const VERDICT_WORD: Record<string, string> = { dropped: 'all at cap' };
 export const verdictWord = (verdict: string) => wordOf(VERDICT_WORD, verdict);
 
 /**
- * `hash` is the entry the rung accepted on the member it took (`contentMatch` or `staticMatch`) on a `match` line and
- * the deepest refused entry on a `none` line, never the taken member's deeper refused entry.
- */
-export interface WalkLine {
-  chips: Chip[];
-  collapsed?: string[];
-  hash?: PrefixEntry | null;
-  number: number;
-  step: string;
-  verdict: string;
-}
-
-/**
  * The walk's fact keys in the console's words, one for every key the router writes. A key it gains later reads with
  * its underscores as spaces until it has one here.
  */
@@ -1207,7 +1194,7 @@ function skipChip(session: string, reason: string, title: string, label?: string
 }
 
 /** A drift refusal's client version: the summary's `client` fact carries it, the record's reason the trigger alone. */
-function clientVersionOf(row: DecisionSummary | undefined): string | null {
+export function clientVersionOf(row: DecisionSummary | undefined): string | null {
   const value = row?.fact.find((f) => f.key === 'client')?.value;
   return typeof value === 'string' ? value : null;
 }
@@ -1215,7 +1202,7 @@ function clientVersionOf(row: DecisionSummary | undefined): string | null {
 /** A refusal's reason: a contract's missing item, a drift's trigger beside the client's version, a guardrail's block
  *  beside the guardrail's name, or a key refusal's words by its code, its sentence for a code the console has no words
  *  for. */
-function refusalChips(refusal: Refusal, version: string | null): Chip[] {
+export function refusalChips(refusal: Refusal, version: string | null): Chip[] {
   if (refusal.kind === 'guardrail') return [plain('guardrail blocked'), plain(refusal.reason, 'guardrail')];
   if (refusal.kind !== 'client') return [plain(lookup(KEY_REFUSAL_WORD, refusal.code) ?? refusal.reason)];
   if (refusal.code === 'contract') return [plain(words(refusal.reason), 'contract')];
@@ -1297,12 +1284,11 @@ const RUNG_OF: Record<string, 'content' | 'static' | 'with_main'> = { 'rung:cont
 
 /**
  * A rung line's entry: on a match the one the rung accepted on the member it took, on any other line the deepest entry
- * a member's gate refused. A placement beside the main conversation names no entry.
+ * a member's gate refused. A placement beside the main conversation and a step that is no rung name no entry.
  */
-export function rungEntry(s: WalkStep, record: DecisionRecord): PrefixEntry | null | undefined {
+export function rungEntry(s: WalkStep, record: DecisionRecord): PrefixEntry | null {
   const rung = lookup(RUNG_OF, s.step);
-  if (rung === undefined) return undefined;
-  if (rung === 'with_main' || s.verdict === 'not_run') return null;
+  if (rung === undefined || rung === 'with_main' || s.verdict === 'not_run') return null;
   if (s.verdict === 'match') {
     const took = s.facts.find((f) => f.key === 'account_id');
     const member = record.candidates.find((c) => c.accountId === (took?.accountId ?? took?.value));
@@ -1312,39 +1298,13 @@ export function rungEntry(s: WalkStep, record: DecisionRecord): PrefixEntry | nu
   return refused.sort((a, b) => b.depth - a.depth)[0] ?? null;
 }
 
-const ruleWord = (step: string) => (lookup(STEP_NAME, step) ?? words(step.slice('move:'.length))).toLowerCase();
+export const ruleWord = (step: string) => (lookup(STEP_NAME, step) ?? words(step.slice('move:'.length))).toLowerCase();
 
-/**
- * The walk as numbered lines in the engine's order. The rules after a fired one never ran, so they fold into one line,
- * "Rules after spent", with the rules as chips. A drift refusal's admission line reads the client's version off `row`.
- */
-export function walkLines(record: DecisionRecord, row?: DecisionSummary): WalkLine[] {
-  const at = Date.parse(record.request.at);
-  const lines: WalkLine[] = [];
-  let fired: string | null = null;
-  for (const s of record.walk) {
-    if (fired !== null && isMoveRule(s.step) && s.verdict === 'not_run') {
-      const last = lines[lines.length - 1];
-      if (last?.collapsed) {
-        last.collapsed.push(s.step);
-        last.chips.push(plain(ruleWord(s.step)));
-      } else {
-        lines.push({ chips: [plain(ruleWord(s.step))], collapsed: [s.step], number: lines.length + 1, step: `Rules after ${ruleWord(fired)}`, verdict: 'not_run' });
-      }
-      continue;
-    }
-    if (isMoveRule(s.step) && s.verdict === 'fired') fired = s.step;
-    const refusal = record.outcome.refusal;
-    const chips =
-      s.step === 'admission' && refusal !== null
-        ? refusalChips(refusal, clientVersionOf(row))
-        : s.step === 'selection' && s.facts.length === 0
-          ? ['moves', 'rungs', 'partitions'].map((p) => plain(p))
-          : s.facts.flatMap((f) => notRunReasonChips(s, f) ?? factChips(f, record, at));
-    const entry = rungEntry(s, record);
-    lines.push({ chips, ...(entry === undefined ? {} : { hash: entry }), number: lines.length + 1, step: wordOf(STEP_NAME, s.step), verdict: s.verdict });
-  }
-  return lines;
+/** The move rules behind the fired one, which the engine records as not run, empty where no rule fired. */
+export function cutShortRules(walk: WalkStep[]): string[] {
+  const fired = walk.findIndex((s) => isMoveRule(s.step) && s.verdict === 'fired');
+  if (fired < 0) return [];
+  return walk.slice(fired).filter((s) => isMoveRule(s.step) && s.verdict === 'not_run').map((s) => s.step);
 }
 
 const memberOf = (record: DecisionRecord, id: string | null) => (id === null ? undefined : record.candidates.find((c) => c.accountId === id));

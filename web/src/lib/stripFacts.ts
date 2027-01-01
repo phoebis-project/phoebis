@@ -3,7 +3,7 @@ import { lookup } from '@/lib/counts';
 import { PARTITION_FACTS, type Leaf, type Renderer, type Station, type StripAnchor, type StripModel, type Terminus } from '@/lib/decisionStrip';
 import { fmtCompact, fmtInt, fmtPct } from '@/lib/format';
 import type { BadgeTone } from '@/lib/quota';
-import { accountChip, ageWord, candidateCells, type Chip, factChips, formatFact, hashTitle, keyWord, notRunReasonChips, outcomeRows, paceHeader, PLACE_WORD, plain, rungEntry, shortHash, STEP_NAME, valueText, verdictTone, type VerdictTone, verdictWord, walkLines, warmUntil, wordOf, words } from '@/lib/routingLog';
+import { accountChip, ageWord, candidateCells, type Chip, clientVersionOf, cutShortRules, factChips, formatFact, hashTitle, keyWord, notRunReasonChips, outcomeRows, paceHeader, PLACE_WORD, plain, refusalChips, ruleWord, rungEntry, shortHash, valueText, verdictTone, type VerdictTone, verdictWord, warmUntil, wordOf, words } from '@/lib/routingLog';
 import { knownWindowsFirst, WINDOW_KEYS, windowTag, windowTagOf } from '@/lib/windows';
 
 // A popover's plan: the facts of one station, leaf or terminus as plain data in the console's words, which
@@ -122,13 +122,13 @@ function rowsOf(f: WalkFact, record: DecisionRecord, at: number, unplaced: Popov
 
 /**
  * The list renderer: the step's groups in their order, each row in its group's key order, and every fact no group
- * names in a trailing unlabeled group. A refusal's admission reads its reason as `walkLines` words it, the client's
- * version off the row, and so does a move rule that did not run, through the formatter that both read.
+ * names in a trailing unlabeled group. A refusal's admission reads its reason as the refusal's chips, the client's
+ * version off the row, and a move rule that did not run reads the words that the console keeps for its reason.
  */
 function listOf(s: Station, step: WalkStep, record: DecisionRecord, row: DecisionSummary | undefined, at: number): Pick<PopoverPlan, 'block' | 'renderer' | 'unplaced'> {
   const unplaced: PopoverPlan['unplaced'] = [];
   const marked = s.id.startsWith('partitions:') ? s.id.slice('partitions:'.length) : null;
-  const refusal = step.step === 'admission' && record.outcome.refusal !== null ? walkLines(record, row).find((l) => l.step === STEP_NAME.admission) : undefined;
+  const refusal = step.step === 'admission' ? record.outcome.refusal : null;
   const placed = new Set<WalkFact>();
   // The "on" row names the account the step acted on, so the facts about that account read without it again.
   const on = step.facts.find((f) => f.key === 'account_id')?.value;
@@ -138,7 +138,7 @@ function listOf(s: Station, step: WalkStep, record: DecisionRecord, row: Decisio
   const gate = gates[gates.length - 1];
   const rowsFor = (f: WalkFact): PlanRow[] => {
     placed.add(f);
-    if (refusal !== undefined && f.key === 'reason') return [{ chips: refusal.chips, label: keyWord(f.key) }];
+    if (refusal !== null && f.key === 'reason') return [{ chips: refusalChips(refusal, clientVersionOf(row)), label: keyWord(f.key) }];
     if (gate !== undefined && f.key === 'no_fit') return [{ chips: [plain(`by the gate's ${verdictWord(gate.verdict)} order`, keyWord(f.key))], label: keyWord(f.key), ...(f.key === marked ? { marked: true } : {}) }];
     const worded = notRunReasonChips(step, f);
     if (worded !== undefined) return [{ chips: worded, label: keyWord(f.key) }];
@@ -262,10 +262,10 @@ function stationPlan(s: Station, record: DecisionRecord, row: DecisionSummary | 
   // The Move station stands for the rule that fired.
   const index = s.id === 'move' ? record.walk.findIndex((w) => w.step === s.step && w.verdict === 'fired') : s.index;
   const step = index === null || index < 0 ? null : record.walk[index];
-  const folded = step !== null && s.id !== 'move' && step.verdict === 'not_run' ? walkLines(record, row).find((l) => l.collapsed?.includes(step.step)) : undefined;
-  if (step !== null && folded?.collapsed !== undefined) {
+  const cut = cutShortRules(record.walk);
+  if (step !== null && s.id !== 'move' && cut.includes(step.step)) {
     const unplaced = step.facts.map((f) => ({ key: f.key, reason: 'a rule the fired rule cut short reads the rules that did not run' }));
-    return { block: { chips: folded.chips, kind: 'chips', marked: folded.collapsed.indexOf(step.step) }, head, renderer: 'chips', unplaced };
+    return { block: { chips: cut.map((rule) => plain(ruleWord(rule))), kind: 'chips', marked: cut.indexOf(step.step) }, head, renderer: 'chips', unplaced };
   }
   if (s.step === 'selection') return { head, ...sentence(SENTENCE.rest, (step?.facts ?? []).map((f) => ({ key: f.key, reason: 'the rest of the walk reads its sentence' }))) };
   if (step === null) return { head, ...sentence(SENTENCE.placeholder) };
