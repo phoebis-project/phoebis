@@ -483,41 +483,26 @@ const hereOf = (span: BandSpan, date: string, zone: string): Here => {
 const sameHours = (a: Here, b: Here): boolean => a.start === b.start && a.end === b.end && a.nextDay === b.nextDay && a.shift === b.shift;
 const hoursText = (h: Here, clock: (minutes: number) => string): string => `${clock(h.start)} to ${clock(h.end)}${h.nextDay ? ' the next day' : ''}`;
 
-/** The band day of `at`, the peak zone's date then, with its span; on a day the band does not cover, the next band day,
- *  whose hours stand for today's. */
-const todayOf = (peak: SubscriptionCosts['peak'], at: number): { date: string; span: BandSpan } | null => {
-  let date = partsIn(at, peak.zone).date;
+/** A band day, the peak zone's date, with its span. */
+interface PeakDay { date: string; span: BandSpan }
+/** The first day with a band from `from` on, stepping a day at a time over one week, null where no day has one. */
+const bandDayFrom = (peak: SubscriptionCosts['peak'], from: string, step: 1 | -1): PeakDay | null => {
   for (let n = 0; n < 7; n += 1) {
+    const date = addDays(from, n * step);
     const span = spanOn(peak, date);
     if (span !== null) return { date, span };
-    date = addDays(date, 1);
   }
   return null;
 };
-
-/** A band day, the peak zone's date, with its span. */
-interface PeakDay { date: string; span: BandSpan }
-/** The first band day of the week that holds `day`, Monday to Sunday in the peak zone. A band of every day has no week
- *  to read the ends of, so it answers `day`. */
-const firstBandDayOf = (peak: SubscriptionCosts['peak'], day: PeakDay): PeakDay => {
+/** The band day of `at`, the peak zone's date then. On a day the band does not cover it is the next band day, whose
+ *  hours stand for today's. */
+const todayOf = (peak: SubscriptionCosts['peak'], at: number): PeakDay | null => bandDayFrom(peak, partsIn(at, peak.zone).date, 1);
+/** The first band day (`step` 1) or the last (`step` -1) of the week that holds `day`, Monday to Sunday in the peak
+ *  zone. A band of every day has no week to read the ends of, so it answers `day`. */
+const weekEndOf = (peak: SubscriptionCosts['peak'], day: PeakDay, step: 1 | -1): PeakDay => {
   if (!peak.weekdays) return day;
-  const monday = addDays(day.date, -WEEKDAYS.indexOf(weekdayOf(day.date)));
-  for (let date = monday; date < day.date; date = addDays(date, 1)) {
-    const span = spanOn(peak, date);
-    if (span !== null) return { date, span };
-  }
-  return day;
-};
-/** The last band day of the week that holds `day`, Monday to Sunday in the peak zone. A band of every day has no week
- *  to read the ends of, so it answers `day`. */
-const lastBandDayOf = (peak: SubscriptionCosts['peak'], day: PeakDay): PeakDay => {
-  if (!peak.weekdays) return day;
-  const sunday = addDays(day.date, 6 - WEEKDAYS.indexOf(weekdayOf(day.date)));
-  for (let date = sunday; date > day.date; date = addDays(date, -1)) {
-    const span = spanOn(peak, date);
-    if (span !== null) return { date, span };
-  }
-  return day;
+  const end = addDays(day.date, (step === 1 ? 0 : 6) - WEEKDAYS.indexOf(weekdayOf(day.date)));
+  return bandDayFrom(peak, end, step) ?? day;
 };
 
 /** "Mon to Fri, 14:00 to 20:00 here (Europe/Berlin). In Los Angeles: Mon to Fri, 05:00 to 11:00." or the one-zone form,
@@ -536,8 +521,8 @@ export const bandCaption = (costs: SubscriptionCosts, at: number, zone: string, 
     // Whole days read all day only where the week they cover starts and ends at midnight here. Elsewhere the week's two
     // ends are what the now line and the change beside the caption move against, so the caption names them: the first
     // band day's start and the last band day's end, which differ from today's across a clock change inside the week.
-    const first = firstBandDayOf(costs.peak, today);
-    const last = lastBandDayOf(costs.peak, today);
+    const first = weekEndOf(costs.peak, today, 1);
+    const last = weekEndOf(costs.peak, today, -1);
     const start = hereOf(first.span, first.date, zone);
     const end = hereOf(last.span, last.date, zone);
     if (start.start !== 0 || end.end !== 0) {
