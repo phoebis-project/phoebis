@@ -58,7 +58,7 @@ copy it before writing into it, or every row built from that sample writes throu
 (`operations.ts` sets `pin.keepalive.nextProbeAt` in place; nothing is shared today because every literal
 overwrites its nested objects). `test/mock-sync.test.mjs` fails `npm test` when the generated file is stale or
 when what the mock answers for a route differs in shape from what the decoder reads off the fixture, which is
-what holds the rows a fold computes rather than spreads (`buildRequestEvents`, `getOverview`, `groupOf`, and the
+what holds the rows a fold computes rather than spreads (`buildEvents`, `getOverview`, `groupOf`, and the
 quota history's `sawtooth`) to the fixtures' shape.
 
 `test/fixtures/routing/walk_steps.json` lists every step id a decision's walk records with the verdict words the engine
