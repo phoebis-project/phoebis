@@ -4,7 +4,7 @@ import type { CohortHold, DecisionKind, DecisionRecord, DecisionSummary, FactEnt
 import { accountHref, type LogFilters, requestHref, ROUTING_LOG_CODEC, type RangeValue, SESSIONS_CODEC } from './address';
 import { FAILOVER_MOVE_REASONS, LINE_LABEL, moveLabel, releaseLabel, RULE_MOVE_REASONS, type WeekReading } from './analytics';
 import { tierOrder } from './costs';
-import { has, lookup } from './counts';
+import { groupInto, has, lookup } from './counts';
 import type { ChipText } from './filterBar';
 import { fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtShare, fmtTime, fmtUsd, instant, listed, plural, shortModel, weekShort } from './format';
 import { accountBound, transformationLabel, transformationOrder } from './inputTransformations';
@@ -452,8 +452,6 @@ interface PageIndex {
   answered: Map<string, DecisionSummary[]>;
   /** Every decision of a slot, in page order. */
   decisions: Map<string, DecisionSummary[]>;
-  /** The first placed decision of a slot in page order. */
-  placed: Map<string, DecisionSummary>;
 }
 
 /**
@@ -469,21 +467,10 @@ const pageIndexes = new WeakMap<readonly RoutingLogRow[], PageIndex>();
 function pageIndexOf(page: readonly RoutingLogRow[]): PageIndex {
   const known = pageIndexes.get(page);
   if (known !== undefined) return known;
-  const index: PageIndex = { answered: new Map(), decisions: new Map(), placed: new Map() };
-  const add = <T>(map: Map<string, T[]>, key: string, value: T) => {
-    const list = map.get(key);
-    if (list === undefined) map.set(key, [value]);
-    else list.push(value);
-  };
-  for (const r of page) {
-    if (r.type !== 'decision') continue;
-    if (r.status !== null) add(index.answered, r.requestId, r);
-    const slot = slotOf(r.sessionId, r.accountId, atOf(r));
-    if (slot === null) continue;
-    add(index.decisions, slot, r);
-    if (r.kind === 'placed' && !index.placed.has(slot)) index.placed.set(slot, r);
-  }
-  for (const list of index.answered.values()) list.sort((a, b) => b.seq - a.seq);
+  const rows = page.filter((r): r is DecisionSummary => r.type === 'decision');
+  const answered = groupInto(rows.filter((r) => r.status !== null), (r) => r.requestId);
+  for (const list of answered.values()) list.sort((a, b) => b.seq - a.seq);
+  const index: PageIndex = { answered, decisions: groupInto(rows, (r) => slotOf(r.sessionId, r.accountId, atOf(r))) };
   pageIndexes.set(page, index);
   return index;
 }
@@ -548,7 +535,7 @@ function eventBy(e: RoutingEvent, page: readonly RoutingLogRow[]): Chip {
     case 'pin_created': {
       // The pin a placement created lands in the same second as the decision that made it, under the same session.
       const slot = slotOf(e.sessionId, e.accountId, atOf(e));
-      const placement = slot === null ? undefined : pageIndexOf(page).placed.get(slot);
+      const placement = slot === null ? undefined : pageIndexOf(page).decisions.get(slot)?.find((r) => r.kind === 'placed');
       return placement ? decisionBy(placement) : { value: 'placement' };
     }
     case 'pin_expired': {
@@ -1756,9 +1743,8 @@ export function outcomeRows(record: DecisionRecord, now: number, row?: DecisionS
       if (entries.length < CACHE_MAP_COMPACT_FROM) rows.push({ chips: [...accounts, ...depths(entries), prefix], label: 'Cache-map entries' });
       else {
         // A long session's row would run to a chip per turn, so each tier folds to its count and its depth range.
-        const tiers = new Map<string, number[]>();
-        for (const e of entries) tiers.set(e.tier, [...(tiers.get(e.tier) ?? []), e.depth]);
-        const tierChips = [...tiers].map(([tier, found]): Chip => {
+        const tierChips = [...groupInto(entries, (e) => e.tier)].map(([tier, group]): Chip => {
+          const found = group.map((e) => e.depth);
           const [min, max] = [Math.min(...found), Math.max(...found)];
           const n = found.length;
           return { label: `${tier} ×${n}`, title: `${plural(n, 'cache-map entry', 'cache-map entries')} on the ${tier} tier`, value: min === max ? `depth ${min}` : `depth ${min} to ${max}` };
