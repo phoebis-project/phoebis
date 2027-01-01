@@ -443,7 +443,7 @@ test('an idle window set above the break-even reads a note under its field and i
   );
   type(idleField()?.querySelector('input'), '0');
   assert.deepEqual(linesOf(idleField()), ['Costs 133% to 2880% of one re-write at the saved 1d · capped at the break-even, 46m to 17h 6m'], 'a field at 0 reads the break-even it runs to beside the saved window, and no note');
-  assert.equal(note(), undefined, 'no note while the field reads 0');
+  assert.ok(note() === undefined, 'no note while the field reads 0');
 });
 
 test('an emptied Priority holds the save under its sentence', async () => {
