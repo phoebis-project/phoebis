@@ -27295,12 +27295,16 @@ await forView('/sessions', async () => {
   page.unmount();
 });
 /**
- * The mock's sessions whole, the rows the route's non-companion timeout leaves out among them, answered after the
- * mock's own latency. A case that reads such a row's drawing installs it in place of `api.listSessions`.
+ * The mock's sessions whole, the rows the route's non-companion timeout leaves out among them, as the mock's route
+ * answers them with no timeout. A case that reads such a row's drawing installs it in place of `api.listSessions`.
  */
-const seedSessions = (listSessions) => async () => {
-  await listSessions.call(api);
-  return [...api.sessions];
+const seedSessions = (listSessions) => () => {
+  const { settings } = api;
+  // The mock reads the timeout before it returns its promise, so no other call reads the lifted one.
+  api.settings = { ...settings, sessions: { ...settings.sessions, nonCompanionIdleSeconds: Number.POSITIVE_INFINITY } };
+  const answer = listSessions.call(api);
+  api.settings = settings;
+  return answer;
 };
 await forView('/sessions', async () => {
   // The request log reads the ledger, so its entry waits on a ledgered request, and it opens on the session the client
@@ -31575,7 +31579,7 @@ expect('/sessions', m.text(), ['Every session the router lists: what it runs, wh
       await openMenu(row);
       return { count: count?.firstChild?.textContent?.trim() ?? null, hover: count?.getAttribute('title') ?? null, jumps: jumps.map((b) => ({ disabled: b.disabled, title: b.getAttribute('title') })), muted: count?.querySelector('.muted') != null };
     };
-    const refusedOnly = api.sessions.find((s) => !s.historical && s.spend === null && s.lastRequestAt !== null);
+    const refusedOnly = (await api.listSessions()).find((s) => !s.historical && s.spend === null && s.lastRequestAt !== null);
     const refused = await read(rowOfSession(refusedOnly));
     // Found again, since the navigation above drew the table anew.
     const unledgered = await read(rowOfSession(ledgerSessions.find((s) => !s.historical && s.lastRequestAt === null)));
