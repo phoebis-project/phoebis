@@ -250,6 +250,7 @@ test('a projection past the window without a burn reads no share left, and a win
   const full = { burn: 0.12, horizon: at(2 * HOUR), projection: 1.24, resetsAt: at(2 * HOUR), utilization: 1 };
   assert.equal(d.projectionWords(full, now), '0% left now', 'a window whose used share already reads 1');
   assert.equal(d.projectionWords({ ...full, utilization: 1.02 }, now), '0% left now', 'past 1');
+  assert.deepEqual(d.projectionParts({ ...full, burn: null }, now), ['0% left', 'now'], 'a used-up window with no burn to run out along');
   assert.equal(d.projectionWords({ ...full, projection: null }, now), null, 'a window without a projection');
 });
 
