@@ -781,10 +781,7 @@ export function decodeAnalyticsGroup(v: unknown): AnalyticsGroup {
     histograms: { durationMs: histogram(h.duration_ms), outputTps: histogram(h.output_tps), ttfbMs: histogram(h.ttfb_ms), ttftMs: histogram(h.ttft_ms) },
     incomplete: num(g.incomplete),
     inputTransformations: counts(g.input_transformations), inputTransformationsMoved: num(g.input_transformations_moved), inputTransformationsNone: num(g.input_transformations_none), inputTransformationsReported: num(g.input_transformations_reported),
-    keptWarm: {
-      planRequests: num(rec(g.kept_warm).plan_requests), planTokens1h: num(rec(g.kept_warm).plan_tokens_1h), planTokens5m: num(rec(g.kept_warm).plan_tokens_5m),
-      requests: num(rec(g.kept_warm).requests), tokens1h: num(rec(g.kept_warm).tokens_1h), tokens5m: num(rec(g.kept_warm).tokens_5m),
-    },
+    keptWarm: { requests: num(rec(g.kept_warm).requests), tokens1h: num(rec(g.kept_warm).tokens_1h), tokens5m: num(rec(g.kept_warm).tokens_5m) },
     key: str(g.key), keyCreatedAt, keyId,
     // The route's label of an earlier holder is fixed to one zone, so the console builds it in the viewer's zone from
     // the holder's members, and keeps the wire's label where the route alone knows it (a live key's id, the reserved
@@ -830,9 +827,7 @@ const decodeBurnPoint = (v: unknown): BurnPoint => {
 export const decodeBurn = (v: unknown): { bucketSeconds: number; points: BurnPoint[] } => ({ bucketSeconds: num(rec(v).bucket_seconds, 3_600), points: list(rec(v).points).map(decodeBurnPoint) });
 export const decodeRefusalCategories = (v: unknown): RefusalCategoriesAnswer => ({
   fallbacks: num(rec(v).fallbacks),
-  from: isoOr(rec(v).from, epoch),
   rows: list(rec(v).rows).map(rec).map((r) => ({ category: str(r.category), model: str(r.model), requests: num(r.requests) })),
-  to: isoOr(rec(v).to, epoch),
 });
 export const decodeRewrites = (v: unknown): RewritesAnswer => ({
   held: list(rec(v).held).map(rec).map((p) => ({ at: isoOr(p.at, epoch), heldMs: num(p.held_ms), requests: num(p.requests) })),
@@ -856,11 +851,11 @@ export function decodeMemberBudget(v: unknown): MemberBudget {
 export function decodeReconciliation(v: unknown): Reconciliation {
   const r = rec(v);
   return {
-    accountId: str(r.account_id), computedAt: isoOr(r.computed_at, epoch), firstReadingAt: isoOr(r.first_reading_at, epoch), lastReadingAt: isoOr(r.last_reading_at, epoch),
+    accountId: str(r.account_id), computedAt: isoOr(r.computed_at, epoch),
     observedRise: num(r.observed_rise), predictedShare: num(r.predicted_share), ratio: num(r.ratio), requests: num(r.requests), window: str(r.window), windowEnd: isoOr(r.window_end, epoch),
   };
 }
-export const decodeReconciliations = (v: unknown): ReconciliationsAnswer => ({ reconciliations: list(rec(v).reconciliations).map(decodeReconciliation), requestRetentionDays: num(rec(v).request_retention_days) });
+export const decodeReconciliations = (v: unknown): ReconciliationsAnswer => ({ reconciliations: list(rec(v).reconciliations).map(decodeReconciliation) });
 
 const decodeAllowanceReset = (v: unknown): AllowanceReset => {
   const r = rec(v);
@@ -895,7 +890,6 @@ export const decodeUnusedAllowance = (v: unknown): UnusedAllowanceAnswer => ({
         .map((w) => ({ ...decodeAllowanceRows(w.resets), totalShareLeft: num(w.total_share_left), window: str(w.window) })),
     })),
   from: isoOr(rec(v).from, epoch),
-  to: isoOr(rec(v).to, epoch),
 });
 
 export function decodeAccountRollups(v: unknown): AccountRollup[] {
@@ -907,7 +901,7 @@ export function decodeAccountRollups(v: unknown): AccountRollup[] {
       pins: { created: num(h.pins_created), migratedIn: num(h.pins_migrated_in), migratedOut: num(h.pins_migrated_out) },
       // The keys stay as the ledger spells them, with no `windowId` fold, since the cards never draw two windows as
       // one. The lead reads `numOrNull`, so a reset-only sample's null never reads as zero, exactly on pace.
-      windows: Object.fromEntries(Object.entries(rec(h.windows)).flatMap(([id, w]) => (w === null ? [] : [[id, { deadline: isoOrNull(rec(w).deadline), lead: numOrNull(rec(w).lead), resetsAt: isoOrNull(rec(w).reset_at), sampledAt: isoOr(rec(w).sampled_at, hourIso), utilization: numOrNull(rec(w).utilization) }] as [string, WindowSample]]))),
+      windows: Object.fromEntries(Object.entries(rec(h.windows)).flatMap(([id, w]) => (w === null ? [] : [[id, { deadline: isoOrNull(rec(w).deadline), lead: numOrNull(rec(w).lead), sampledAt: isoOr(rec(w).sampled_at, hourIso), utilization: numOrNull(rec(w).utilization) }] as [string, WindowSample]]))),
     };
   }));
 }

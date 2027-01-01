@@ -23732,7 +23732,7 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
       // as a dot on the Window usage and the Pace cards alike, as the share chart draws an isolated priced bucket.
       const now = Date.now();
       const hours = [5, 4, 3].map((h) => Math.floor((now - h * 3_600_000) / 3_600_000) * 3_600_000);
-      const sample = { lead: 0.2, resetsAt: new Date(hours[1] + 2 * 3_600_000).toISOString(), sampledAt: new Date(hours[1] + 1_800_000).toISOString(), utilization: 0.6 };
+      const sample = { lead: 0.2, sampledAt: new Date(hours[1] + 1_800_000).toISOString(), utilization: 0.6 };
       api.listAccountRollups = async () => hours.map((at, i) => ({ accountId: 'primary', cooldownSeconds: 0, hour: new Date(at).toISOString(), overageSeconds: 0, peak: { '5h': null, '7d': null, '7d_fable': null }, pins: { created: 0, migratedIn: 0, migratedOut: 0 }, windows: i === 1 ? { five_hour: sample } : {} }));
       const lone = await mount('/analytics#accounts');
       const cardOf = (t) => [...lone.container.querySelectorAll('.card')].find((c) => c.querySelector('.card__title')?.textContent?.trim() === t);
@@ -26466,7 +26466,7 @@ await forView('/analytics', async () => {
     failovers: 0,
     histograms: Object.fromEntries(Object.entries(template.histograms).map(([metric, counts]) => [metric, counts.map(() => 0)])),
     incomplete: 0,
-    keptWarm: { planRequests: 0, planTokens1h: 0, planTokens5m: 0, requests: 0, tokens1h: 0, tokens5m: 0 },
+    keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
     key,
     keyCreatedAt: null,
     keyId: null,

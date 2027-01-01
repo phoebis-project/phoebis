@@ -207,17 +207,17 @@ test("an account's windows read the router's lead over pace, null while the util
   assert.equal(unread.windows[0].lead, null, 'a window without a utilization reads no lead');
 });
 
-test("a group decodes the kept-warm tokens per TTL with their plan-funded parts and the saving's two members, and a sum adds them", () => {
+test("a group decodes the kept-warm tokens per TTL and the saving's two members, and a sum adds them", () => {
   const row = fixture('analytics_breakdown').rows[0];
   assert.deepEqual(Object.keys(row.kept_warm).sort(), ['plan_requests', 'plan_tokens_1h', 'plan_tokens_5m', 'requests', 'tokens_1h', 'tokens_5m'], 'the capture answers the two counts and their plan-funded parts and no sum');
   // The capture reads zeros, as a missing count decodes, so nonzero copies prove the wire names.
-  const wire = { ...row, kept_warm: { plan_requests: 1, plan_tokens_1h: 600, plan_tokens_5m: 100, requests: 2, tokens_1h: 700, tokens_5m: 300 }, saving_equivalent: 0.004, saving_usd: 0.5 };
+  const wire = { ...row, kept_warm: { requests: 2, tokens_1h: 700, tokens_5m: 300 }, saving_equivalent: 0.004, saving_usd: 0.5 };
   const group = d.decodeAnalyticsGroup(wire);
-  assert.deepEqual(group.keptWarm, { planRequests: 1, planTokens1h: 600, planTokens5m: 100, requests: 2, tokens1h: 700, tokens5m: 300 });
+  assert.deepEqual(group.keptWarm, { requests: 2, tokens1h: 700, tokens5m: 300 });
   assert.deepEqual([group.savingUsd, group.savingEquivalent], [0.5, 0.004]);
   assert.equal(d.keptWarmTokens(group.keptWarm), 1_000, 'the charts and the by-pool table print the two counts summed');
   const sum = d.sumGroups([group, d.decodeAnalyticsGroup({ ...wire, saving_equivalent: 0.125, saving_usd: 0.25 })]);
-  assert.deepEqual(sum.keptWarm, { planRequests: 2, planTokens1h: 1_200, planTokens5m: 200, requests: 4, tokens1h: 1_400, tokens5m: 600 }, 'each count sums apart');
+  assert.deepEqual(sum.keptWarm, { requests: 4, tokens1h: 1_400, tokens5m: 600 }, 'each count sums apart');
   assert.equal(sum.savingUsd, 0.75, 'the dollars sum');
   assert.ok(Math.abs(sum.savingEquivalent - 0.129) < 1e-12, 'the Pro-week figure adds');
 });
@@ -1012,10 +1012,8 @@ test('the rewrites answer decodes its held points, and an answer without them re
 });
 
 test("the refusal categories answer keeps the route's rows in order with the dash as sent, and a serving attempt carries its stop reason and category", () => {
-  const from = 1_791_633_600_000;
-  const to = from + 86_400_000;
   const rows = [{ category: 'cyber', requests: 3 }, { category: '-', requests: 1 }];
-  assert.deepEqual(d.decodeRefusalCategories({ from, rows, to }), { fallbacks: 0, from: new Date(from).toISOString(), rows: [{ category: 'cyber', model: '', requests: 3 }, { category: '-', model: '', requests: 1 }], to: new Date(to).toISOString() });
+  assert.deepEqual(d.decodeRefusalCategories({ rows }), { fallbacks: 0, rows: [{ category: 'cyber', model: '', requests: 3 }, { category: '-', model: '', requests: 1 }] });
   const wire = fixture('request').request;
   const last = wire.attempts.length - 1;
   const refused = { ...wire, attempts: wire.attempts.map((a, i) => (i === last ? { ...a, response: { ...a.response, refusal_category: null, stop_reason: 'refusal' } } : a)) };
@@ -1045,7 +1043,6 @@ test('the unused allowance answer keeps every account, window and reset as the r
       { account_id: 'unprofiled', plan: null, tier: null, windows: [{ resets: [reset(72, 1, 'replayed')], resets_counted: 1, total_share_left: 1, window: 'seven_day' }] },
     ],
     from: at(29 * 24),
-    to: end,
   };
   const iso = (ms) => new Date(ms).toISOString();
   assert.deepEqual(d.decodeUnusedAllowance(body), {
@@ -1080,9 +1077,8 @@ test('the unused allowance answer keeps every account, window and reset as the r
       { accountId: 'unprofiled', plan: null, tier: null, windows: [{ claims: [], resets: [{ observedAt: iso(at(72)), plan: null, resetAt: iso(at(72)), shareLeft: 1, source: 'replayed', tier: null }], totalShareLeft: 1, window: 'seven_day' }] },
     ],
     from: iso(at(29 * 24)),
-    to: iso(end),
   });
-  assert.deepEqual(d.decodeUnusedAllowance({ accounts: [], from: at(24), to: end }), { accounts: [], from: iso(at(24)), to: iso(end) }, 'a range with no weekly reset lists no account');
+  assert.deepEqual(d.decodeUnusedAllowance({ accounts: [], from: at(24) }), { accounts: [], from: iso(at(24)) }, 'a range with no weekly reset lists no account');
 });
 
 test('the unused allowance decoder files a claim row apart from the resets of its window', () => {
@@ -1091,7 +1087,7 @@ test('the unused allowance decoder files a claim row apart from the resets of it
   const row = (hours, source, observedHours = hours) => ({ observed_at: at(observedHours), reset_at: at(hours), share_left: 0.5, source });
   // The route's order: a use inside the newest week carries that week's reset and stands behind it.
   const windows = [{ resets: [row(24, 'sample'), row(24, 'claim', 96), row(192, 'sample')], resets_counted: 3, total_share_left: 1.5, window: 'seven_day' }];
-  const [window] = d.decodeUnusedAllowance({ accounts: [{ account_id: 'a', plan: null, tier: null, windows }], from: at(720), to: end }).accounts[0].windows;
+  const [window] = d.decodeUnusedAllowance({ accounts: [{ account_id: 'a', plan: null, tier: null, windows }], from: at(720) }).accounts[0].windows;
   assert.deepEqual([window.resets.map((r) => r.source), window.claims.map((r) => r.source), window.totalShareLeft], [['sample', 'sample'], ['claim'], 1.5]);
 });
 
@@ -1101,7 +1097,7 @@ test('the unused allowance decoder orders a plan change among the resets by its 
   const row = (hours, source, observedHours = hours) => ({ observed_at: at(observedHours), reset_at: at(hours), share_left: 0.5, source });
   // The route's order is by the reset, and a plan change carries the old week's reset, which lies ahead.
   const windows = [{ resets: [row(-96, 'plan_changed', 72), row(24, 'sample'), row(192, 'sample')], resets_counted: 3, total_share_left: 1.5, window: 'seven_day' }];
-  const [window] = d.decodeUnusedAllowance({ accounts: [{ account_id: 'a', plan: null, tier: null, windows }], from: at(720), to: end }).accounts[0].windows;
+  const [window] = d.decodeUnusedAllowance({ accounts: [{ account_id: 'a', plan: null, tier: null, windows }], from: at(720) }).accounts[0].windows;
   assert.deepEqual([window.resets.map((r) => r.source), window.claims.length], [['sample', 'plan_changed', 'sample'], 0]);
 });
 
@@ -1698,7 +1694,7 @@ test("an account rollup carries its hour's window samples keyed by the ledger's 
   assert.deepEqual(Object.keys(sampled.windows).sort(), Object.keys(wireHour.windows).filter((k) => wireHour.windows[k] !== null).sort(), "the keys are the ledger's ids as the route spells them, the null windows absent");
   assert.ok('seven_day_fable' in sampled.windows, 'the model week keeps its own key rather than folding onto the overage-included one');
   const five = wireHour.windows.five_hour;
-  assert.deepEqual(sampled.windows.five_hour, { deadline: new Date(five.deadline).toISOString(), lead: five.lead, resetsAt: new Date(five.reset_at).toISOString(), sampledAt: new Date(five.sampled_at).toISOString(), utilization: five.utilization });
+  assert.deepEqual(sampled.windows.five_hour, { deadline: new Date(five.deadline).toISOString(), lead: five.lead, sampledAt: new Date(five.sampled_at).toISOString(), utilization: five.utilization });
   assert.equal(typeof sampled.windows.five_hour.lead, 'number', 'a sampled utilization carries its lead');
   const wireIdle = wireAccount.hours.find((h) => Object.values(h.windows).every((w) => w === null));
   assert.ok(wireIdle, 'the capture holds a business hour without a sample');
@@ -1706,10 +1702,9 @@ test("an account rollup carries its hour's window samples keyed by the ledger's 
   // The deadline lies before the reset, as an account's end does, so a decoder that reads the reset's key into it
   // fails.
   const [hand] = d.decodeAccountRollups({ accounts: [{ account_id: 'a', hours: [{ hour: 3_600_000, windows: { five_hour: null, seven_day: { utilization: null, reset_at: 7_200_000, deadline: 6_300_000, lead: null, sampled_at: 5_400_000 }, seven_day_fable: null } }] }] });
-  assert.deepEqual(hand.windows, { seven_day: { deadline: '1970-01-01T01:45:00.000Z', lead: null, resetsAt: '1970-01-01T02:00:00.000Z', sampledAt: '1970-01-01T01:30:00.000Z', utilization: null } }, 'a reset-only sample keeps its null lead rather than reading as on pace');
+  assert.deepEqual(hand.windows, { seven_day: { deadline: '1970-01-01T01:45:00.000Z', lead: null, sampledAt: '1970-01-01T01:30:00.000Z', utilization: null } }, 'a reset-only sample keeps its null lead rather than reading as on pace');
   const [bare] = d.decodeAccountRollups({ accounts: [{ account_id: 'a', hours: [{ hour: 3_600_000, windows: { five_hour: { utilization: 0.5, reset_at: null, lead: 0.5 } } }] }] });
   assert.equal(bare.windows.five_hour.sampledAt, '1970-01-01T01:00:00.000Z', "a sample without an instant reads the hour's own");
-  assert.equal(bare.windows.five_hour.resetsAt, null);
 });
 
 test('a captured body carries the bytes the route counted, never the bytes the drawer would measure', () => {
@@ -2902,14 +2897,13 @@ test("decodeReconciliations reads the fixture's rows and an empty list", () => {
   const rows = answer.reconciliations;
   assert.ok(rows.length >= 1, 'the capture holds a completed window');
   for (const [i, row] of rows.entries()) {
-    assert.deepEqual(Object.keys(row).sort(), ['accountId', 'computedAt', 'firstReadingAt', 'lastReadingAt', 'observedRise', 'predictedShare', 'ratio', 'requests', 'window', 'windowEnd']);
+    assert.deepEqual(Object.keys(row).sort(), ['accountId', 'computedAt', 'observedRise', 'predictedShare', 'ratio', 'requests', 'window', 'windowEnd']);
     assert.deepEqual([typeof row.accountId, typeof row.window], ['string', 'string']);
     for (const key of ['observedRise', 'predictedShare', 'ratio', 'requests']) assert.equal(typeof row[key], 'number', key);
-    for (const key of ['computedAt', 'firstReadingAt', 'lastReadingAt', 'windowEnd']) assert.ok(isIso(row[key]), `${key} reads ${row[key]}, an ISO instant`);
+    for (const key of ['computedAt', 'windowEnd']) assert.ok(isIso(row[key]), `${key} reads ${row[key]}, an ISO instant`);
     assert.equal(Date.parse(row.windowEnd), body.reconciliations[i].window_end, 'the instant is the route\'s milliseconds');
   }
-  assert.equal(typeof answer.requestRetentionDays, 'number');
-  assert.deepEqual(d.decodeReconciliations({ reconciliations: [], request_retention_days: 30 }), { reconciliations: [], requestRetentionDays: 30 }, 'an empty list decodes to none');
+  assert.deepEqual(d.decodeReconciliations({ reconciliations: [] }), { reconciliations: [] }, 'an empty list decodes to none');
 });
 
 test('settings decode the members the route answers', () => {

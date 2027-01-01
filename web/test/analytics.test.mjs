@@ -829,16 +829,16 @@ test("a plan-funded row with no token joins the session fold's plan count and no
 
 /** An account's hour as the accounts route answers it, the peaks and counts empty, the windows as given. */
 const rollup = (accountId, hourMs, windows) => ({ accountId, cooldownSeconds: 0, hour: new Date(hourMs).toISOString(), overageSeconds: 0, peak: { '5h': null, '7d': null, '7d_fable': null }, pins: { created: 0, migratedIn: 0, migratedOut: 0 }, windows });
-const windowSample = (over = {}) => ({ deadline: '2026-09-16T12:55:00.000Z', lead: 0.1, resetsAt: '2026-09-16T12:55:00.000Z', sampledAt: '2026-09-16T10:55:00.000Z', utilization: 0.5, ...over });
+const windowSample = (over = {}) => ({ deadline: '2026-09-16T12:55:00.000Z', lead: 0.1, sampledAt: '2026-09-16T10:55:00.000Z', utilization: 0.5, ...over });
 
 test("the window lines fold each account's utilization and lead per bucket and leave a gap where no sample is or the lead is null", () => {
   const t = Date.UTC(2026, 8, 16, 10);
   const span = { fromMs: t, toMs: t + 3 * HOUR };
   const rows = [
     rollup('a', t, { five_hour: windowSample({ lead: 0.2, utilization: 0.6 }), seven_day: windowSample({ lead: -0.1, utilization: 0.3 }) }),
-    rollup('b', t, { five_hour: windowSample({ lead: null, resetsAt: '2026-09-16T11:00:00.000Z', utilization: null }) }),
+    rollup('b', t, { five_hour: windowSample({ lead: null, utilization: null }) }),
     rollup('a', t + 2 * HOUR, { five_hour: windowSample({ lead: -0.05, utilization: 0.45 }) }),
-    rollup('a', t + 3 * HOUR, { five_hour: windowSample({ lead: null, resetsAt: '2026-09-16T11:00:00.000Z', utilization: null }) }),
+    rollup('a', t + 3 * HOUR, { five_hour: windowSample({ lead: null, utilization: null }) }),
   ];
   const usage = d.windowLines(rows, 'five_hour', 'usage', span, HOUR);
   assert.deepEqual(usage.accounts, ['a'], "b's one sample is reset-only, so b draws no point and the card lists a alone");
@@ -873,7 +873,7 @@ test('an account whose two-hour bucket ends on a reset-only sample draws no poin
   const rows = [
     rollup('a', t, { five_hour: windowSample({ utilization: 0.6 }) }),
     rollup('b', t, { five_hour: windowSample({ utilization: 0.4 }) }),
-    rollup('b', t + HOUR, { five_hour: windowSample({ lead: null, resetsAt: '2026-09-16T11:00:00.000Z', utilization: null }) }),
+    rollup('b', t + HOUR, { five_hour: windowSample({ lead: null, utilization: null }) }),
   ];
   assert.deepEqual(d.windowLines(rows, 'five_hour', 'usage', { fromMs: t, toMs: t + 2 * HOUR }, 2 * HOUR).accounts, ['a']);
 });
@@ -897,22 +897,21 @@ const scoreOf = (sample) => {
 };
 
 test("the pace score is the remaining share over the hours from the sample's instant to the deadline", () => {
-  const late = scoreOf(windowSample({ deadline: '2026-09-16T11:00:00.000Z', resetsAt: '2026-09-16T11:00:00.000Z', sampledAt: '2026-09-16T10:55:00.000Z', utilization: 0.5 }));
+  const late = scoreOf(windowSample({ deadline: '2026-09-16T11:00:00.000Z', sampledAt: '2026-09-16T10:55:00.000Z', utilization: 0.5 }));
   assert.ok(Math.abs(late - 6) < 1e-9, `five minutes to the deadline, not the hour from the bucket's start: ${late}`);
-  assert.equal(scoreOf(windowSample({ deadline: '2026-09-16T10:55:00.000Z', resetsAt: '2026-09-16T10:55:00.000Z', sampledAt: '2026-09-16T10:55:00.000Z', utilization: 0.5 })), null, "a deadline at the sample's instant is a stale sample");
-  assert.equal(scoreOf(windowSample({ resetsAt: '2026-09-16T12:55:00.000Z', sampledAt: '2026-09-16T10:55:00.000Z', utilization: 1.2 })), 0, 'a utilization past 1 has nothing remaining rather than a negative share');
+  assert.equal(scoreOf(windowSample({ deadline: '2026-09-16T10:55:00.000Z', sampledAt: '2026-09-16T10:55:00.000Z', utilization: 0.5 })), null, "a deadline at the sample's instant is a stale sample");
+  assert.equal(scoreOf(windowSample({ sampledAt: '2026-09-16T10:55:00.000Z', utilization: 1.2 })), 0, 'a utilization past 1 has nothing remaining rather than a negative share');
 });
 
 test('the Pace score divides by the hours to the deadline', () => {
   const t = Date.UTC(2026, 8, 16, 10);
-  // The account's end comes before the window's reset, so the lead and the score both run to the end.
-  const sample = windowSample({ deadline: '2026-09-17T22:00:00.000Z', lead: 0.05, resetsAt: '2026-09-19T06:00:00.000Z', sampledAt: '2026-09-16T10:00:00.000Z', utilization: 0.13 });
+  const sample = windowSample({ deadline: '2026-09-17T22:00:00.000Z', lead: 0.05, sampledAt: '2026-09-16T10:00:00.000Z', utilization: 0.13 });
   const { data } = d.windowLines([rollup('a', t, { seven_day: sample })], 'seven_day', 'pace', { fromMs: t, toMs: t }, HOUR);
-  assert.ok(Math.abs(data[0]['a:score'] - 0.87 / 36) < 1e-12, `0.87 over the 36 hours to the deadline, 0.0241667, never over the 68 to the reset: ${data[0]['a:score']}`);
+  assert.ok(Math.abs(data[0]['a:score'] - 0.87 / 36) < 1e-12, `0.87 over the 36 hours to the deadline, 0.0241667: ${data[0]['a:score']}`);
 });
 
 test('a sample without a deadline has no pace score', () => {
-  assert.equal(scoreOf(windowSample({ deadline: null, resetsAt: null, utilization: 0.5 })), null, 'a sample without a reset has no horizon');
+  assert.equal(scoreOf(windowSample({ deadline: null, utilization: 0.5 })), null, 'a sample without a reset has no horizon');
 });
 
 test('a figure reads in the chosen week, and a dash where none was priced', () => {

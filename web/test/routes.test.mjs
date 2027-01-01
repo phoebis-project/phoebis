@@ -144,9 +144,9 @@ test("a page chunk that fails with WebKit's import error reads as a failed chunk
 test('the Meter view draws at /meter with its two cards', async () => {
   // The answers are the case's own, so the page reads no router: one completed 5-hour window and one 7-day window.
   const end = Date.parse('2026-09-16T13:11:00Z');
-  const window = (name, observedRise, predictedShare) => ({ accountId: 'acct-a', computedAt: new Date(end + 2_220_000).toISOString(), estimated: 0, firstReadingAt: new Date(end - 3_600_000).toISOString(), lastReadingAt: new Date(end - 60_000).toISOString(), observedRise, predictedShare, ratio: observedRise / predictedShare, requests: 12, window: name, windowEnd: new Date(end).toISOString() });
+  const window = (name, observedRise, predictedShare) => ({ accountId: 'acct-a', computedAt: new Date(end + 2_220_000).toISOString(), estimated: 0, observedRise, predictedShare, ratio: observedRise / predictedShare, requests: 12, window: name, windowEnd: new Date(end).toISOString() });
   const { getAnalyticsReconciliations, listAccounts } = api;
-  api.getAnalyticsReconciliations = async () => ({ reconciliations: [window('five_hour', 0.3, 0.3), window('seven_day', 0.5, 0.5)], requestRetentionDays: 30 });
+  api.getAnalyticsReconciliations = async () => ({ reconciliations: [window('five_hour', 0.3, 0.3), window('seven_day', 0.5, 0.5)] });
   api.listAccounts = async () => [{ id: 'acct-a', label: 'acct-a' }];
   try {
     const router = createMemoryRouter([{ path: '/', element: h('div', { 'data-shell': '' }, h(Outlet)), children: [{ path: 'meter', element: h(MeterPage) }] }], { initialEntries: ['/meter'] });

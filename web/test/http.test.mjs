@@ -412,20 +412,20 @@ test('listRequests passes the refusal categories and the stop reasons as comma l
 
 test('the refusal categories read sends the analytics query and answers the rows in the route order', async () => {
   const rows = [{ category: 'cyber', requests: 3 }, { category: '-', requests: 1 }];
-  const calls = stub(() => answer(200, { from: 0, rows, to: 86_400_000 }));
+  const calls = stub(() => answer(200, { rows }));
   const q = { accountIds: ['primary'], from: '1970-01-01T00:00:00.000Z', groupBy: 'all', includeProbes: true, keyIds: ['desktop'], kinds: ['inference'], models: ['claude-sonnet-5'], poolIds: ['all'], to: '1970-01-02T00:00:00.000Z' };
   const read = await new HttpApi().getAnalyticsRefusalCategories(q);
   const url = new URL(calls[0].url, 'http://x');
   assert.equal(url.pathname, '/admin/analytics/refusal_categories');
   assert.deepEqual(Object.fromEntries(url.searchParams), { accounts: 'primary', group_by: 'all', include_probes: 'true', keys: 'desktop', kinds: 'inference', models: 'claude-sonnet-5', pools: 'all', range: '0,86400000' });
-  assert.deepEqual(read, { fallbacks: 0, from: '1970-01-01T00:00:00.000Z', rows: [{ category: 'cyber', model: '', requests: 3 }, { category: '-', model: '', requests: 1 }], to: '1970-01-02T00:00:00.000Z' });
+  assert.deepEqual(read, { fallbacks: 0, rows: [{ category: 'cyber', model: '', requests: 3 }, { category: '-', model: '', requests: 1 }] });
 });
 
 test('the unused allowance read sends the one range parameter and the Accounts filter alone, and no accounts without one', async () => {
-  const calls = stub(() => answer(200, { accounts: [], from: 0, to: 86_400_000 }));
+  const calls = stub(() => answer(200, { accounts: [], from: 0 }));
   const api = new HttpApi();
   const span = { from: '1970-01-01T00:00:00.000Z', to: '1970-01-02T00:00:00.000Z' };
-  assert.deepEqual(await api.getAnalyticsUnusedAllowance(span, { accountIds: ['primary'] }), { accounts: [], from: span.from, to: span.to });
+  assert.deepEqual(await api.getAnalyticsUnusedAllowance(span, { accountIds: ['primary'] }), { accounts: [], from: span.from });
   await api.getAnalyticsUnusedAllowance(span);
   const [named, every] = calls.map((c) => new URL(c.url, 'http://x'));
   assert.equal(named.pathname, '/admin/analytics/unused_allowance');

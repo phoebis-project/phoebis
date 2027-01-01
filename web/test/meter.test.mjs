@@ -12,8 +12,6 @@ const row = (accountId, window, endMs, observedRise, predictedShare) => ({
   accountId,
   computedAt: new Date(endMs + 37 * 60_000).toISOString(),
   estimated: 0,
-  firstReadingAt: new Date(endMs - 4 * HOUR).toISOString(),
-  lastReadingAt: new Date(endMs - 60_000).toISOString(),
   observedRise,
   predictedShare,
   ratio: observedRise / predictedShare,

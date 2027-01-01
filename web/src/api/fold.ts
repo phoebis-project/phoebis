@@ -46,7 +46,7 @@ const empty = (key: string, label = key): AnalyticsGroup => ({
   inputTransformationsMoved: 0,
   inputTransformationsNone: 0,
   inputTransformationsReported: 0,
-  keptWarm: { planRequests: 0, planTokens1h: 0, planTokens5m: 0, requests: 0, tokens1h: 0, tokens5m: 0 },
+  keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
   key,
   keyCreatedAt: null,
   keyId: null,

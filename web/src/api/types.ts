@@ -1862,11 +1862,8 @@ export interface AnalyticsGroup {
   /** The answered requests whose answer carried the dropped-blocks member, the base of the card's shares. 0 for an hour
    *  whose requests the ledger no longer held when the router first kept the count. */
   inputTransformationsReported: number;
-  /**
-   * The kept-warm requests and the tokens they read warm, booked per TTL, each with its plan-funded part: the credits
-   * whose request a plan account served.
-   */
-  keptWarm: { planRequests: number; planTokens1h: number; planTokens5m: number; requests: number; tokens1h: number; tokens5m: number } | null;
+  /** The kept-warm requests and the tokens they read warm, booked per TTL. */
+  keptWarm: { requests: number; tokens1h: number; tokens5m: number } | null;
   key: string;
   /**
    * An earlier holder's creation in Unix milliseconds under the key grouping, 0 for one with no creation time. Null
@@ -1968,7 +1965,6 @@ export interface WindowSample {
   /** The instant the sample's lead reads, the earlier of the window's reset and the account's end. */
   deadline: string | null;
   lead: number | null;
-  resetsAt: string | null;
   sampledAt: string;
   utilization: number | null;
 }
@@ -2068,9 +2064,7 @@ export interface RefusalCategoryRow {
 export interface RefusalCategoriesAnswer {
   /** The requests in range whose row carries a fallback digest. */
   fallbacks: number;
-  from: string;
   rows: RefusalCategoryRow[];
-  to: string;
 }
 
 /** The rewrites route's answer: the moves by reason, and by reason and destination fit, over the range. */
@@ -2091,8 +2085,6 @@ export interface Reconciliation {
   accountId: string;
   /** When the ledger reconciled the window, as an ISO instant. */
   computedAt: string;
-  firstReadingAt: string;
-  lastReadingAt: string;
   /** The last reading's utilization less the first's, as a fraction of the window. */
   observedRise: number;
   /** The share of the window the router priced its own attempts between the two readings at. */
@@ -2107,12 +2099,9 @@ export interface Reconciliation {
   windowEnd: string;
 }
 
-/** The windows that ended in the trailing 30 days, newest first, and the request retention that bounds them. */
+/** The windows that ended in the trailing 30 days, newest first. */
 export interface ReconciliationsAnswer {
   reconciliations: Reconciliation[];
-  /** The days the ledger keeps a request row, 0 for no limit: a window whose first reading is older finds no request
-   *  to price, so it is never reconciled. */
-  requestRetentionDays: number;
 }
 
 /** Where a weekly reset's share comes from: a used limit reset that cleared the window inside its week, a usage sample,
@@ -2159,7 +2148,6 @@ export interface AllowanceAccount {
 export interface UnusedAllowanceAnswer {
   accounts: AllowanceAccount[];
   from: string;
-  to: string;
 }
 
 export const PARK_KIND_VALUES = ['background', 'both', 'scheduled'] as const;

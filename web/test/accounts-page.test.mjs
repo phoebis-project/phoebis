@@ -40,7 +40,7 @@ beforeEach(() => {
   api.getSession = async () => ({ persistent: false, sessionId: 'session' });
   api.listAccounts = async () => [account];
   api.getQuotaHistory = async () => [];
-  api.getAnalyticsReconciliations = async () => ({ reconciliations: [], requestRetentionDays: 30 });
+  api.getAnalyticsReconciliations = async () => ({ reconciliations: [] });
   // The route lists no reset for the account, so the card draws its sentence for that once the cost model stands.
   api.getAnalyticsUnusedAllowance = async () => ({ accounts: [] });
 });
