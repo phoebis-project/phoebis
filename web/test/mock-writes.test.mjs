@@ -35,6 +35,7 @@ const signedInOnWeekend = async () => {
  */
 const poolInputOf = ({ guardrails: _, ...p }) => ({ ...p, members: p.members.map((m) => ({ accountId: m.accountId, budgetDailyUsd: m.budgetDailyUsd, budgetMonthlyUsd: m.budgetMonthlyUsd, priority: m.priority })) });
 const storyPool = async (api) => poolInputOf((await api.listPools()).find((p) => p.id === 'all'));
+const storyGuardrail = async (api, id) => (await api.listGuardrails()).find((g) => g.id === id);
 const keyInput = { bodyCaptureHours: null, enabled: true, longContextTwins: true, modelRules: [], modelRulesMode: 'extend', name: 'fresh', notes: null, poolId: 'all' };
 
 const SHAPE_REFUSED = 'body holds a member this route does not take, or a value of another type';
@@ -390,15 +391,15 @@ test('a pool or key save opened before a guardrail-side attachment is refused as
 test('a guardrail save opened before a pool-side detach is refused as stale', async () => {
   const api = await signedIn();
   const GUARDRAIL_STALE = 'the guardrail changed while it was being edited, so reload and try again';
-  const read = await api.getGuardrail('subagent-status-summary');
+  const read = await storyGuardrail(api, 'subagent-status-summary');
   const pool = (await api.listPools()).find((p) => p.id === 'all');
   await api.updatePool('all', { ...poolInputOf(pool), guardrails: [] }, pool.revision);
   await assert.rejects(() => api.updateGuardrail('subagent-status-summary', { mode: 'enforce' }, read.revision), staleAs(GUARDRAIL_STALE));
-  const detached = await api.getGuardrail('subagent-status-summary');
+  const detached = await storyGuardrail(api, 'subagent-status-summary');
   assert.ok(detached.revision > read.revision, "the detach moves the guardrail's revision");
   const emptied = (await api.listPools()).find((p) => p.id === 'all');
   await api.updatePool('all', { ...poolInputOf(emptied), guardrails: ['subagent-status-summary'] }, emptied.revision);
-  assert.ok((await api.getGuardrail('subagent-status-summary')).revision > detached.revision, "the attach moves the guardrail's revision");
+  assert.ok((await storyGuardrail(api, 'subagent-status-summary')).revision > detached.revision, "the attach moves the guardrail's revision");
 });
 
 test('an editor opened before its pool or key was deleted and created again is refused as stale and stores nothing', async () => {
@@ -1220,7 +1221,7 @@ test('a_guardrail_is_created_edited_attached_and_deleted_on_the_mock_with_the_ro
   await assert.rejects(() => api.updatePool('all', { ...poolInputOf(all), guardrails: ['ghost'] }), refusedAs(404, 'guardrail ghost not found'));
   const saved = await api.updatePool('all', { ...poolInputOf(all), guardrails: ['fresh', 'subagent-status-summary'] }, all.revision);
   assert.deepEqual(saved.guardrails.map((r) => [r.id, r.position]), [['fresh', 0], ['subagent-status-summary', 1]], "the pool's side replaces its list whole");
-  assert.deepEqual((await api.getGuardrail('subagent-status-summary')).pools, [{ id: 'all', label: 'all', position: 1 }]);
+  assert.deepEqual((await storyGuardrail(api, 'subagent-status-summary')).pools, [{ id: 'all', label: 'all', position: 1 }]);
   await api.updateGuardrail('fresh', { pools: [] }, enforced.revision);
   assert.deepEqual(await listOf('all'), [['subagent-status-summary', 1]], 'a detach from the guardrail side keeps the other positions');
 
@@ -1239,7 +1240,7 @@ test('a_guardrail_is_created_edited_attached_and_deleted_on_the_mock_with_the_ro
   assert.deepEqual(await listOf('all'), [['fresh', 0], ['subagent-status-summary', 1]]);
   await api.deleteGuardrail('fresh');
   assert.deepEqual(await listOf('all'), [['subagent-status-summary', 1]], "the delete takes the guardrail off the pool's list and keeps the other entry's position");
-  await assert.rejects(() => api.getGuardrail('fresh'), refusedAs(404, 'guardrail not found'));
+  assert.equal(await storyGuardrail(api, 'fresh'), undefined, 'the list names the deleted guardrail no more');
   const keys = await api.listKeys();
   assert.ok(keys.every((k) => k.guardrails.every((r) => r.id !== 'fresh')), 'the delete detaches the guardrail from every key');
 });

@@ -322,7 +322,6 @@ export class HttpApi implements Api {
   getAttention = async () => (await call<{ items: unknown[] }>('GET', '/admin/attention', undefined, { report: 'quiet' })).items.map(d.decodeAttention);
   getCapturedBodies = (requestId: string) => unlessGone(call('GET', `/admin/requests/${enc(requestId)}/bodies`).then(d.decodeBodies));
   getDecision = (requestId: string, seq: number) => unlessGone(call('GET', `/admin/requests/${enc(requestId)}/decisions/${seq}`).then(d.decodeDecisionRecord));
-  getGuardrail = async (id: string) => d.decodeGuardrail(await call('GET', `/admin/guardrails/${enc(id)}`));
   getKeepaliveOverview = async (q?: { range?: OverviewRange }) => d.decodeKeepaliveOverview(await call('GET', `/admin/keepalive/overview${qs({ range: q?.range })}`));
   getKeyModels = async (keyId: string) => d.decodeKeyModels(await call('GET', `/admin/keys/${enc(keyId)}/models`));
   getOverview = async () => d.decodeDashboard(await call('GET', '/admin/dashboard'));

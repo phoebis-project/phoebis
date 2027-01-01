@@ -269,7 +269,6 @@ export interface Api {
   getCapturedBodies(requestId: string): Promise<CapturedBodies | null>;
   /** Null for a decision the ledger no longer holds. */
   getDecision(requestId: string, seq: number): Promise<DecisionRecord | null>;
-  getGuardrail(id: string): Promise<Guardrail>;
   getKeepaliveOverview(q?: { range?: OverviewRange }): Promise<KeepaliveOverview>;
   getKeyModels(keyId: string): Promise<KeyModels>;
   getOverview(): Promise<Overview>;

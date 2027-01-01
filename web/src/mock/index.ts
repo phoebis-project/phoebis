@@ -1344,12 +1344,6 @@ export class MockApi implements Api {
     return latency(r ? capturedBodiesFor(r) : null);
   }
 
-  getGuardrail(id: string): Promise<Guardrail> {
-    const row = this.registry().guardrails.find((g) => g.id === id);
-    if (!row) return Promise.reject(new ApiError(404, 'guardrail not found', null));
-    return latency(this.guardrailView(row));
-  }
-
   getKeepaliveOverview(q: { range?: OverviewRange } = {}) {
     if (q.range !== undefined && q.range !== '7d' && q.range !== '30d') return Promise.reject(new ApiError(400, 'range is 7d or 30d', null));
     const { keepalive, keepalive30d } = ledger();

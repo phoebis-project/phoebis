@@ -78,7 +78,7 @@ const SYNC = {
   // From the preset with a pool, so the answer carries the stamp and an attachment as the captured create does.
   guardrail_created: { decode: (b) => d.decodeGuardrail(b), mock: (api) => api.createGuardrail({ description: '', enabled: true, mode: 'observe', name: 'sync', pools: ['all'], preset: 'subagent-status-summary' }) },
   guardrail_presets: { decode: (b) => b.presets.map(d.decodeGuardrailPreset), mock: (api) => api.listGuardrailPresets() },
-  guardrail_show: { decode: (b) => d.decodeGuardrail(b), mock: (api) => api.getGuardrail('subagent-status-summary') },
+  guardrail_show: { decode: (b) => d.decodeGuardrail(b), mock: async (api) => (await api.listGuardrails()).find((g) => g.id === 'subagent-status-summary') },
   guardrail_test: { decode: (b) => d.decodeGuardrailTest(b), mock: (api) => api.testGuardrail({ guardrail: 'subagent-status-summary', limit: 50, poolId: 'all' }) },
   guardrails: { decode: (b) => b.guardrails.map(d.decodeGuardrail), mock: (api) => api.listGuardrails() },
   keepalive_overview: { decode: (b) => d.decodeKeepaliveOverview(b), mock: (api) => api.getKeepaliveOverview() },
