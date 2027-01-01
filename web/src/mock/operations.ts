@@ -1,6 +1,7 @@
-import type { Account, AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, Pool, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionDay, SessionFacts, SessionSpendPart } from '@/api/types';
+import { plus } from '@/api/fold';
+import type { Account, AgentContext, AgentRequests, BurnFigures, BurnUnit, CompanionState, KeepaliveOverview, KeepaliveRecipe, Lifecycle, Pool, RecipeCause, RecipeState, RequestLog, RoutingEvent, Session, SessionAgentFacts, SessionFacts, SessionSpendPart } from '@/api/types';
 import { anchorTier, fundingOf, tierCapacity, weightOf, type CostWindow } from '@/lib/costs';
-import { groupInto } from '@/lib/counts';
+import { addCount, groupInto } from '@/lib/counts';
 import { expiredBetweenTurns, servingAttempt } from '@/lib/dimensions';
 import { byteOrder, keyGenerationOf, tokensTotal } from '@/lib/format';
 import { pinTtlMs, recipeFiler } from '@/lib/keepalive';
@@ -1380,6 +1381,33 @@ const FAILOVER_PIN_BURN_USD = 0.03;
   SESSIONS.push({ ...row, shed: write.shed });
 }
 
+/** The spend of a list of rows, as the route folds it: each row counted, and a row without a token priced nothing. */
+function partOf(rows: readonly RequestLog[]): SessionSpendPart {
+  const part: SessionSpendPart = { billedUsd: {}, billedUsdByAccount: {}, equivalent: 0, requests: rows.length, shares: {}, usd: 0 };
+  for (const r of rows) {
+    // The route prices no usage without a token, so such a request, a failed one among them, adds its count alone.
+    if (tokensTotal(r.usage) === 0) continue;
+    part.usd += r.costUsd;
+    const serving = servingAttempt(r);
+    // A request no attempt served costs nothing (`fundingOf`), so a billed one always names its account.
+    if (serving === null) continue;
+    const { accountId } = serving;
+    const funding = fundingOf(serving);
+    // A plan-funded request adds its Pro-week figure, and one that priced none leaves the sum unknown. Each names its
+    // serving account under `shares`, a free one with no share in it. Any other funding bills its dollars, a request
+    // that cost nothing filing none.
+    if (funding === 'plan') {
+      part.equivalent = plus(part.equivalent, r.costEquivalent);
+      const windows = (part.shares[accountId] ??= {});
+      for (const [window, share] of Object.entries(r.costShares ?? {})) if (share !== null) windows[window] = (windows[window] ?? 0) + share;
+    } else if (r.costUsd > 0) {
+      part.billedUsd[funding] = (part.billedUsd[funding] ?? 0) + r.costUsd;
+      part.billedUsdByAccount[accountId] = (part.billedUsdByAccount[accountId] ?? 0) + r.costUsd;
+    }
+  }
+  return part;
+}
+
 /**
  * A session's `spend`, `day`, `agentRequests`, `userAgent`, `firstRequestAt` and `lastInferenceAt` folded from the
  * request seed's rows on it, as the route folds the ledger's: a refused row passed over, a probe's figures apart in the
@@ -1392,108 +1420,41 @@ const FAILOVER_PIN_BURN_USD = 0.03;
  * refused rows too: the first request that is no probe and the newest of kind `inference`, null where none stands.
  */
 function foldSessionSpend(rows: readonly RequestLog[], session: Pick<Session, 'keyGeneration' | 'keyId' | 'sessionId'>, now: number): Pick<Session, 'agentRequests' | 'day' | 'firstRequestAt' | 'lastInferenceAt' | 'spend' | 'userAgent'> {
-  const emptyPart = (): SessionSpendPart => ({ billedUsd: {}, billedUsdByAccount: {}, equivalent: 0, requests: 0, shares: {}, usd: 0 });
-  // A plan-funded request adds its Pro-week figure, and one that priced none leaves the sum unknown. Any other funding
-  // bills its dollars, a request that cost nothing filing none. It answers the dollars it filed as billed, `0` where it
-  // filed none, so the map by account reads that one figure, as the ledger's does.
-  const addMoney = (into: Pick<SessionSpendPart, 'billedUsd' | 'equivalent' | 'usd'>, r: RequestLog): number => {
-    const funding = fundingOf(servingAttempt(r));
-    const usd = r.costUsd;
-    into.usd += usd;
-    if (funding === 'plan') {
-      into.equivalent = into.equivalent === null || r.costEquivalent === null ? null : into.equivalent + r.costEquivalent;
-      return 0;
-    }
-    if (usd <= 0) return 0;
-    into.billedUsd[funding] = (into.billedUsd[funding] ?? 0) + usd;
-    return usd;
-  };
-  // The route prices no usage without a token, so such a request, a failed one among them, adds its count alone.
-  const priced = (r: RequestLog) => tokensTotal(r.usage) > 0;
-  // Every plan-funded request names its serving account under `shares`, a free one with no share in it.
-  const add = (into: SessionSpendPart, r: RequestLog) => {
-    into.requests += 1;
-    if (!priced(r)) return;
-    const serving = servingAttempt(r);
-    const billed = addMoney(into, r);
-    // A request no attempt served costs nothing (`fundingOf`), so a billed one always names its account.
-    if (billed > 0 && serving !== null) into.billedUsdByAccount[serving.accountId] = (into.billedUsdByAccount[serving.accountId] ?? 0) + billed;
-    if (serving === null || fundingOf(serving) !== 'plan') return;
-    const windows = (into.shares[serving.accountId] ??= {});
-    for (const [window, share] of Object.entries(r.costShares ?? {})) if (share !== null) windows[window] = (windows[window] ?? 0) + share;
-  };
-  // The newest of two requests by their receipt, the later id where two share an instant, as the route folds them in
-  // that order.
-  const newer = (r: RequestLog, than: RequestLog | null) => than === null || compareRequests(r, than) < 0;
-  const spend = emptyPart();
-  const probes = emptyPart();
-  // `addMoney` writes the list dollars as well, which the route's day leaves out.
-  const day: SessionDay & { usd: number } = { billedUsd: {}, equivalent: 0, requests: {}, usd: 0 };
+  // Newest first, the later id first where two share an instant, as the route folds them, so the first row of each list
+  // below is its newest.
+  const own = rows.filter((r) => r.keyId === session.keyId && r.keyGeneration === session.keyGeneration && r.sessionId === session.sessionId).sort(compareRequests);
+  const asked = own.filter((r) => r.kind !== 'probe');
+  const served = own.filter((r) => !r.refused);
+  const clients = served.filter((r) => r.kind !== 'probe');
+  const probes = served.filter((r) => r.kind === 'probe');
   const dayFrom = startOfHour(now - 24 * HOUR);
-  const agents = new Map<string, { agentId: string; newest: RequestLog | null; newestProbe: RequestLog | null; probes: SessionSpendPart; spend: SessionSpendPart }>();
-  const agentOf = (agentId: string) => {
-    const opened = agents.get(agentId) ?? { agentId, newest: null, newestProbe: null, probes: emptyPart(), spend: emptyPart() };
-    agents.set(agentId, opened);
-    return opened;
-  };
-  let newest: RequestLog | null = null;
-  let newestRefused: RequestLog | null = null;
-  let firstRequestAt: string | null = null;
-  let lastInferenceAt: string | null = null;
-  // An agent's entry opens on a served request alone, while its first request counts its refused ones too.
-  const firstOfAgent = new Map<string, string>();
-  const earlier = (at: string, than: string | null | undefined) => than === null || than === undefined || Date.parse(at) < Date.parse(than);
-  for (const r of rows) {
-    if (r.keyId !== session.keyId || r.keyGeneration !== session.keyGeneration || r.sessionId !== session.sessionId) continue;
-    if (r.kind !== 'probe') {
-      if (earlier(r.at, firstRequestAt)) firstRequestAt = r.at;
-      if (r.agentId !== null && earlier(r.at, firstOfAgent.get(r.agentId))) firstOfAgent.set(r.agentId, r.at);
-    }
-    if (r.kind === 'inference') lastInferenceAt = laterOf(lastInferenceAt, r.at);
-    if (r.refused) {
-      if (r.kind !== 'probe' && newer(r, newestRefused)) newestRefused = r;
-      continue;
-    }
-    const agent = r.agentId === null ? undefined : agentOf(r.agentId);
-    if (r.kind === 'probe') {
-      add(probes, r);
-      if (agent) {
-        add(agent.probes, r);
-        if (newer(r, agent.newestProbe)) agent.newestProbe = r;
-      }
-      continue;
-    }
-    add(spend, r);
-    if (newer(r, newest)) newest = r;
-    if (agent) {
-      add(agent.spend, r);
-      if (newer(r, agent.newest)) agent.newest = r;
-    }
-    if (Date.parse(r.at) >= dayFrom) {
-      const requestClass = r.requestClass ?? 'other';
-      day.requests[requestClass] = (day.requests[requestClass] ?? 0) + 1;
-      if (priced(r)) addMoney(day, r);
-    }
-  }
-  const agentRequests: AgentRequests[] = [...agents.values()]
-    .sort((a, b) => byteOrder(a.agentId, b.agentId))
-    .map((a) => ({
-      accountId: a.newest === null ? null : (servingAttempt(a.newest)?.accountId ?? null),
-      agentId: a.agentId,
-      agentType: a.newest?.agentType ?? null,
-      firstRequestAt: firstOfAgent.get(a.agentId) ?? null,
-      lastRequestAt: a.newest?.at ?? null,
-      // An entry opens on a row of the agent, so one of the two stands.
-      model: (a.newest ?? a.newestProbe)!.canonicalModel,
-      spend: { ...a.spend, probes: a.probes },
-    }));
+  const today = clients.filter((r) => Date.parse(r.at) >= dayFrom);
+  const { billedUsd, equivalent } = partOf(today);
+  const requests: Record<string, number> = {};
+  for (const r of today) addCount(requests, r.requestClass ?? 'other');
+  const agentRequests = [...groupInto(served, (r) => r.agentId)]
+    .sort(([a], [b]) => byteOrder(a, b))
+    .map(([agentId, list]): AgentRequests => {
+      const ofClient = list.filter((r) => r.kind !== 'probe');
+      const newest = ofClient.at(0) ?? null;
+      return {
+        accountId: newest === null ? null : (servingAttempt(newest)?.accountId ?? null),
+        agentId,
+        agentType: newest?.agentType ?? null,
+        // An agent's entry opens on a served request alone, while its first request counts its refused ones too.
+        firstRequestAt: asked.filter((r) => r.agentId === agentId).at(-1)?.at ?? null,
+        lastRequestAt: newest?.at ?? null,
+        model: (newest ?? list[0]).canonicalModel,
+        spend: { ...partOf(ofClient), probes: partOf(list.filter((r) => r.kind === 'probe')) },
+      };
+    });
   return {
     agentRequests,
-    day: { billedUsd: day.billedUsd, equivalent: day.equivalent, requests: day.requests },
-    firstRequestAt,
-    lastInferenceAt,
-    spend: spend.requests > 0 || probes.requests > 0 ? { ...spend, probes } : null,
-    userAgent: (newest ?? newestRefused)?.userAgent ?? null,
+    day: { billedUsd, equivalent, requests },
+    firstRequestAt: asked.at(-1)?.at ?? null,
+    lastInferenceAt: own.find((r) => r.kind === 'inference')?.at ?? null,
+    spend: served.length === 0 ? null : { ...partOf(clients), probes: partOf(probes) },
+    userAgent: (clients.at(0) ?? asked.at(0))?.userAgent ?? null,
   };
 }
 
