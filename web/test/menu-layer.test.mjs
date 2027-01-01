@@ -169,12 +169,12 @@ test('an in-flow menu takes focus on its first enabled item, the arrows and Home
   });
   assert.deepEqual(moves, ['Rotate', 'Revoke', 'Edit', 'Revoke', 'Edit', 'Revoke'], 'the arrows step over the disabled item and wrap at the ends, and Home and End reach them');
   const escape = press('Escape');
-  assert.equal(m.container.querySelector('.menu__list'), null, 'Escape closes the list');
+  assert.ok(m.container.querySelector('.menu__list') === null, 'Escape closes the list');
   assert.ok(document.activeElement === opener, 'Escape gives focus back to the trigger');
   assert.ok(escape.defaultPrevented && !atDocument.includes('Escape'), 'the menu takes the key, so a dialog around it never hears it');
   act(() => opener.click());
   act(() => outside(m.container).focus());
-  assert.equal(m.container.querySelector('.menu__list'), null, 'a Tab out of the list closes it');
+  assert.ok(m.container.querySelector('.menu__list') === null, 'a Tab out of the list closes it');
   assert.ok(document.activeElement === outside(m.container), 'focus stays where the Tab took it');
 });
 
@@ -225,12 +225,12 @@ test('Add filter opens a long list onto its search field, the arrows move betwee
   });
   assert.deepEqual(moves, ['Select all', '200 OK', '529 Overloaded', 'Select all', 'the search field'], 'ArrowDown leaves the search field for the Select all row at the head, End and Home reach the ends, ArrowUp from the row comes back');
   const escape = press('Escape');
-  assert.equal(filterBox(), null, 'Escape closes the list');
+  assert.ok(filterBox() === null, 'Escape closes the list');
   assert.ok(document.activeElement === opener, 'Escape gives focus back to Add filter');
   assert.ok(escape.defaultPrevented && !atDocument.includes('Escape'), 'the list takes the key');
   openStatus(m.container);
   act(() => outside(m.container).focus());
-  assert.equal(filterBox(), null, 'a Tab out of the list closes it');
+  assert.ok(filterBox() === null, 'a Tab out of the list closes it');
 });
 
 test("a closed Add filter lets Escape through from its button and from a chip's x", () => {
@@ -279,7 +279,7 @@ test('an open menu answers its keys from the trigger too', () => {
   assert.equal(focused(), 'Edit', 'ArrowDown from the trigger moves into the list');
   act(() => opener.focus());
   const escape = press('Escape');
-  assert.equal(m.container.querySelector('.menu__list'), null, 'Escape from the trigger closes the list');
+  assert.ok(m.container.querySelector('.menu__list') === null, 'Escape from the trigger closes the list');
   assert.ok(document.activeElement === opener, 'focus stays on the trigger');
   assert.ok(escape.defaultPrevented && !atDocument.includes('Escape'), 'the menu takes the key, so a dialog around it never hears it');
 });

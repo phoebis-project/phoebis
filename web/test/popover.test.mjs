@@ -604,7 +604,7 @@ test('a disabled row draws its reason as a description line under its label, bes
   const key = b.rowOf('Key');
   const line = key.querySelector('.add-filter__description');
   assert.deepEqual([key.title, line?.textContent, key.getAttribute('aria-describedby') === line?.id && line?.id !== ''], ['The key list did not load: offline', 'The key list did not load: offline', true]);
-  assert.equal(b.rowOf('Account').querySelector('.add-filter__description'), null, 'a row that loaded draws no description');
+  assert.ok(b.rowOf('Account').querySelector('.add-filter__description') === null, 'a row that loaded draws no description');
 });
 
 test('a searchable list opens on its search field whatever the number of its options', () => {
@@ -620,7 +620,7 @@ test('a searchable list opens on its search field whatever the number of its opt
   assert.ok(search !== null && document.activeElement === search, 'six searchable options draw the search field, focused');
   click(box().querySelector('[aria-label="Back to the filter list"]'));
   click(b.rowOf('Account'));
-  assert.equal(box().querySelector('.mselect__search'), null, 'two options without the flag draw none');
+  assert.ok(box().querySelector('.mselect__search') === null, 'two options without the flag draw none');
 });
 
 test('an empty value under emptyMeansAll draws every row checked, and unchecking one writes the others', () => {
@@ -636,7 +636,7 @@ test('an empty value under emptyMeansAll draws every row checked, and unchecking
   const head = box().querySelector('.mselect__option--all');
   const rows = [...box().querySelectorAll('.mselect__option:not(.mselect__option--all)')];
   assert.deepEqual([head?.getAttribute('aria-selected'), rows.map((o) => o.getAttribute('aria-selected'))], ['true', ['true', 'true', 'true']]);
-  assert.equal(box().querySelector('.popover__head .link-btn'), null, 'every kind holds no value to remove');
+  assert.ok(box().querySelector('.popover__head .link-btn') === null, 'every kind holds no value to remove');
   click(rows.find((o) => o.textContent === 'Placed'));
   assert.deepEqual(b.writes, [{ kinds: ['moved', 'cooldown_set'] }]);
 });
@@ -701,7 +701,7 @@ test('the popover closed after Select all is unchecked under emptyMeansAll opens
   openStep(b, 'Kinds');
   selectAll();
   press('Escape');
-  assert.equal(box(), null, 'Escape closes the box');
+  assert.ok(box() === null, 'Escape closes the box');
   openStep(b, 'Kinds');
   assert.deepEqual([b.writes, listRead()], [[{ kinds: [] }], EVERY_KIND], 'the empty value draws every kind again');
 });

@@ -263,7 +263,7 @@ test('a key that inherits an account that cannot serve draws the line under Inhe
   assert.ok(connectors?.includes('Signed out'), `the line under Connectors reads ${JSON.stringify(connectors)}`);
   const artifacts = fieldIn(container, 'Artifacts');
   assert.ok(artifacts, 'the group draws the Artifacts field');
-  assert.equal(artifacts.querySelector('.field__hint'), null, 'an account that serves draws no line');
+  assert.ok(artifacts.querySelector('.field__hint') === null, 'an account that serves draws no line');
 });
 
 test("a key's named feature account and its inherited one read as waiting while the account list is out", async () => {
@@ -319,7 +319,7 @@ test('a list held across a failed refresh reads a stored feature account it lack
   await openDialog(container, pool);
   const option = [...(fieldIn(container, 'Artifacts')?.querySelector('select')?.options ?? [])].find((o) => o.value === 'account:retired');
   assert.equal(option?.textContent ?? null, 'retired (not listed)');
-  assert.equal(container.querySelector('dialog[open] section.dialog-group[aria-label="Members"] .empty--error'), null, 'the members table stands in place of the error state');
+  assert.ok(container.querySelector('dialog[open] section.dialog-group[aria-label="Members"] .empty--error') === null, 'the members table stands in place of the error state');
 });
 
 test("the key override is unbounded with the floor's sentence until the page hands the limit down as a prop", async () => {

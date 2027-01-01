@@ -223,7 +223,7 @@ test('a FilterBar draws its slots in order, the split button and the count at th
     ['refresh-control', 'filter-bar__count muted'],
   );
   assert.equal(edge.lastElementChild.textContent, '25 shown');
-  assert.equal(root.querySelector('.chip-line'), null, 'no chip, no line');
+  assert.ok(root.querySelector('.chip-line') === null, 'no chip, no line');
 });
 
 test('a FilterBar draws only the slots it is given, and its sticky variant', () => {
@@ -233,7 +233,7 @@ test('a FilterBar draws only the slots it is given, and its sticky variant', () 
     [...row.children].map((el) => el.className),
     ['filter-bar__edge'],
   );
-  assert.equal(row.querySelector('.filter-bar__count'), null);
+  assert.ok(row.querySelector('.filter-bar__count') === null, 'the bar draws no count');
   assert.ok(b.root().classList.contains('filter-bar--sticky'));
 });
 
@@ -253,5 +253,5 @@ test('a FilterBar Clear all writes every dimension and leaves the range, the sea
   const clear = [...b.root().querySelectorAll('.chip-line .link-btn')].find((el) => el.textContent === 'Clear all');
   click(clear);
   assert.deepEqual(b.patches, [{ keys: [], status: 'all' }]);
-  assert.equal(b.root().querySelector('.chip-line'), null);
+  assert.ok(b.root().querySelector('.chip-line') === null, 'the chip line is gone');
 });

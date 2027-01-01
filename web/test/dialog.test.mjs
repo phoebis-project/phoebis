@@ -79,7 +79,7 @@ test('an unchanged dialog closes on a click on its own element', () => {
   const { closes, element } = dialog(false);
   clickOn(element);
   assert.equal(closes.count, 1);
-  assert.equal(question(), null, 'no question opens');
+  assert.ok(question() === null, 'no question opens');
 });
 
 test('an unsaved dialog asks on the outside click and keeps editing', () => {
@@ -92,7 +92,7 @@ test('an unsaved dialog asks on the outside click and keeps editing', () => {
   assert.equal(document.activeElement.textContent.trim(), 'Keep editing', 'the question opens with Keep editing focused');
   assert.equal(closes.count, 0);
   act(() => buttonIn(q, 'Keep editing').click());
-  assert.equal(question(), null, 'Keep editing closes the question alone');
+  assert.ok(question() === null, 'Keep editing closes the question alone');
   assert.equal(closes.count, 0);
   assert.equal(element.hasAttribute('open'), true);
   focusedIs(save, 'the focus is back on the control that held it');
@@ -184,7 +184,7 @@ test('Discard closes the dialog', () => {
   clickOn(element);
   act(() => buttonIn(question(), 'Discard').click());
   assert.equal(closes.count, 1);
-  assert.equal(question(), null);
+  assert.ok(question() === null, 'the question is closed');
 });
 
 test('the cancel event asks on an unsaved dialog and closes an unchanged one', () => {
@@ -196,14 +196,14 @@ test('the cancel event asks on an unsaved dialog and closes an unchanged one', (
   const unchanged = dialog(false);
   cancel(unchanged.element, true);
   assert.equal(unchanged.closes.count, 1, 'the unchanged dialog closes');
-  assert.equal(question(), null);
+  assert.ok(question() === null, 'the question stays closed');
 });
 
 test('an uncancelable cancel closes an unsaved dialog without asking', () => {
   const { closes, element } = dialog(true);
   cancel(element, false);
   assert.equal(closes.count, 1);
-  assert.equal(question(), null);
+  assert.ok(question() === null, 'no question opens');
 });
 
 /**
@@ -273,7 +273,7 @@ test('an Escape on the question keeps editing', () => {
   const { closes, element } = dialog(true);
   clickOn(element);
   cancel(question(), true);
-  assert.equal(question(), null, 'the question closed alone');
+  assert.ok(question() === null, 'the question closed alone');
   assert.equal(closes.count, 0);
   assert.equal(element.hasAttribute('open'), true);
 });

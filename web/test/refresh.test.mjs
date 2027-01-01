@@ -707,7 +707,7 @@ test('a value typed into an open dialog stands behind a 401 and the login that f
       assert.ok(queue.container.querySelector('dialog.login[open]'), 'the login stands over the view');
       api.login = async () => ({ persistent: false, sessionId: 'next' });
       await queue.logIn('admin');
-      assert.equal(queue.container.querySelector('dialog.login'), null, 'the login takes its dialog down');
+      assert.ok(queue.container.querySelector('dialog.login') === null, 'the login takes its dialog down');
       assert.ok(queue.container.querySelector('dialog[open] .typed') === typed, 'the field is the element that took the text');
       assert.equal(typed.value, 'ci-runner');
     },

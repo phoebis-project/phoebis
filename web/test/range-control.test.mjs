@@ -110,7 +110,7 @@ test('a preset click with the Custom popover open closes it and writes the prese
   click(custom(container));
   assert.ok(popover() !== null, 'Custom opens the popover');
   click(pills(container)[1]);
-  assert.equal(popover(), null, 'the preset click closes the popover');
+  assert.ok(popover() === null, 'the preset click closes the popover');
   assert.deepEqual(writes, [{ from: '', preset: '6h', to: '' }]);
 });
 
@@ -119,7 +119,7 @@ test('a second click on the Custom pill closes the popover and writes nothing', 
   click(custom(container));
   assert.ok(popover() !== null, 'the first click opens the popover');
   click(custom(container));
-  assert.equal(popover(), null, 'the second click closes it');
+  assert.ok(popover() === null, 'the second click closes it');
   assert.equal(custom(container).getAttribute('aria-expanded'), 'false');
   assert.deepEqual(writes, []);
 });
@@ -140,7 +140,7 @@ test('the Custom pill reads Custom at rest, and under a span reads pressed with 
 
 test('the Custom pill opens a dialog named Custom range on the window the view shows, the To capped at the clock', () => {
   const { container, writes } = render({ now: () => NOW + 600_000 });
-  assert.equal(popover(), null);
+  assert.ok(popover() === null, 'the popover starts closed');
   click(custom(container));
   const box = popover();
   assert.equal(box?.getAttribute('role'), 'dialog');
@@ -161,7 +161,7 @@ test("Apply writes both instants with the end capped at the clock read at Apply,
   clock = NOW + 45 * 60_000;
   click(button('Apply'));
   assert.deepEqual(writes, [{ from: iso(DAY_WINDOW.from), preset: 'custom', to: iso(NOW + 45 * 60_000) }]);
-  assert.equal(popover(), null, 'Apply closes the popover');
+  assert.ok(popover() === null, 'Apply closes the popover');
 });
 
 test("an unchanged Apply writes the window's own instants to the millisecond, and a single edit keeps the other bound whole", () => {
@@ -217,11 +217,11 @@ test('Cancel and Escape close the popover and write nothing, and the next openin
   click(custom(container));
   type(field('From'), '2026-09-16T10:00');
   click(button('Cancel'));
-  assert.equal(popover(), null);
+  assert.ok(popover() === null, 'Cancel closes the popover');
   click(custom(container));
   assert.equal(field('From')?.value, toLocalInput(DAY_WINDOW.from));
   act(() => field('From').dispatchEvent(new window.KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Escape' })));
-  assert.equal(popover(), null);
+  assert.ok(popover() === null, 'Escape closes the popover');
   // A boolean, since a failed read of two jsdom elements hands the reporter the whole window to serialize.
   assert.ok(document.activeElement === custom(container), 'Escape returns the focus to the pill');
   assert.deepEqual(writes, []);
