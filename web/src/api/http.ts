@@ -295,7 +295,7 @@ export class HttpApi implements Api {
   clearFunding = (accountId: string) => call<void>('POST', `/admin/accounts/${enc(accountId)}/clear-funding`);
   completePairing = async (pairingId: string, input: PairingInput): Promise<PairingPreview> => {
     const r = await call<{ pending: { email: string; organization_name: string | null } }>('POST', `/admin/oauth/sessions/${enc(pairingId)}/callback`, input);
-    return { email: r.pending.email, organization: r.pending.organization_name ?? 'Personal', state: pairingId };
+    return { email: r.pending.email, organization: r.pending.organization_name ?? 'Personal' };
   };
   confirmPairing = async (pairingId: string): Promise<PairingConfirmed> => d.decodePairingConfirmed(await call('POST', `/admin/oauth/sessions/${enc(pairingId)}/confirm`));
   createAccount = async (input: AccountInput): Promise<Account> => d.decodeAccount(await call('POST', '/admin/accounts', { id: input.id, kind: input.kind, label: input.label, secret: input.secret }, DIALOG_WRITE));

@@ -908,7 +908,7 @@ test("a second re-pair of legacy after its disconnect and a confirm confirms, si
   // confirms and stores the tokens it exchanged.
   await api.disconnectAccount('legacy');
   await repair();
-  assert.equal((await repair()).status, 'confirmed', 'the next re-pair confirms over the credential the last one stored');
+  assert.equal((await repair()).accountId, 'legacy', 'the next re-pair confirms over the credential the last one stored');
 });
 
 test('a disconnected account paired again reads both features in its grants, which the scopes of its new sign-in cover', async () => {

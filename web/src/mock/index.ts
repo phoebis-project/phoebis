@@ -998,7 +998,7 @@ export class MockApi implements Api {
     // Every subscription here is the operator's own, so its organization is the personal one the profile names, and a
     // login no row has paired yet is the operator's next alias.
     const existing = this.accounts.find((a) => a.id === pairing.accountId);
-    return latency({ email: existing?.email ?? 'operator+new@example.com', organization: 'Personal', state: pairing.state }, 500);
+    return latency({ email: existing?.email ?? 'operator+new@example.com', organization: 'Personal' }, 500);
   }
 
   async confirmPairing(pairingId: string): Promise<PairingConfirmed> {
@@ -1045,7 +1045,7 @@ export class MockApi implements Api {
       this.writeEvent('plan_restored', flagged.id, null, mockClock.now(), detail);
     }
     if (!kept) this.firstPolls.set(pairing.accountId, mockClock.now());
-    return latency({ accountId: pairing.accountId, firstPollInFlight: !kept, status: 'confirmed' }, 250);
+    return latency({ accountId: pairing.accountId, firstPollInFlight: !kept }, 250);
   }
 
   async createAccount(input: AccountInput): Promise<Account> {

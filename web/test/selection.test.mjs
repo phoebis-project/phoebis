@@ -300,7 +300,6 @@ test('the Standing badges read the time left or the reset time, and an overage o
 /** A slow-down entry read `sinceAgo` before the instant, the stretch and the threshold in minutes. */
 const slowDown = (factor, stretchMinutes, thresholdMinutes = 30, sinceAgo = 42 * MINUTE) => ({
   factor,
-  holdMs: 120_000,
   ramp: null,
   since: new Date(NOW - sinceAgo).toISOString(),
   speed: factor,
@@ -547,7 +546,7 @@ test('the status sentence covers a member without an account and an order withou
 });
 
 test('under never an overage window holds a member past its cooldown or budget', () => {
-  const overageUntil = (h) => ({ inUse: true, observedAt: hoursFromNow(-1), reset: h === null ? null : hoursFromNow(h), since: hoursFromNow(-2) });
+  const overageUntil = (h) => ({ inUse: true, reset: h === null ? null : hoursFromNow(h), since: hoursFromNow(-2) });
   const cooledFor = (h) => [{ reason: 'rate_limited', scope: 'account', setAt: hoursFromNow(-1), until: hoursFromNow(h), windowId: null }];
   const pair = [account('held', { cooldowns: cooledFor(1), overage: overageUntil(3) }), account('cooled', { cooldowns: cooledFor(2) })];
   const both = [member('held', 0, 'cooldown'), member('cooled', 0, 'cooldown')];
@@ -565,7 +564,7 @@ test('under never an overage window holds a member past its cooldown or budget',
 });
 
 test("an overage member returns at its overage window's reset", () => {
-  const overage = (reset) => ({ inUse: true, observedAt: hoursFromNow(-1), reset, since: hoursFromNow(-2) });
+  const overage = (reset) => ({ inUse: true, reset, since: hoursFromNow(-2) });
   const over = [member('held', 0, 'overage')];
   assert.equal(read(at(pool('pace', 'never', over), 'exhausted'), [account('held', { overage: overage(hoursFromNow(3)) })]), `Exhausted: no member can take a request until held's overage window resets ${fmtRelative(hoursFromNow(3), NOW)}.`);
   assert.equal(read(at(pool('pace', 'never', over), 'exhausted'), [account('held', { overage: overage(null) })]), 'Exhausted: no member can take a request, and none reports when it returns.', 'an overage window without a reset gives no return');
@@ -586,7 +585,7 @@ test("a spent member returns at its spend cap's reset", () => {
 test('a usage-based member is a metered source: behind every plan account under the kind order, by priority otherwise, never deferred and never held for overage', () => {
   assert.deepEqual([...d.GROUP_LABEL], ['plan', 'overage', 'metered'], 'the third tier holds the API-key and the usage-based accounts alike');
   // The flags an older router answers on such an account read as overage, so the class has to win over them.
-  const flagged = { extraUsage: extraUsageOn, overage: { inUse: true, observedAt: hoursFromNow(-1), reset: hoursFromNow(3), since: hoursFromNow(-2) }, usageBased: true };
+  const flagged = { extraUsage: extraUsageOn, overage: { inUse: true, reset: hoursFromNow(3), since: hoursFromNow(-2) }, usageBased: true };
   const trio = [account('seat', flagged), account('over', { extraUsage: extraUsageOn }), account('plan')];
   const kind = selectionOrder(pool('priority', 'prefer_plan', [member('seat', 0), member('over', 0), member('plan', 1)], { preferSubscription: true }), trio, NOW, null);
   assert.deepEqual(kind.map((t) => [t.group, t.priority, t.placements.map((p) => p.account.id)]), [[0, 1, ['plan']], [1, 0, ['over']], [2, 0, ['seat']]], 'the seat files in the third tier, behind the overage one');

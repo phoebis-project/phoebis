@@ -160,7 +160,7 @@ test('a confirm that is out keeps its pairing, so its refusal lands there', asyn
   api.getSettings = async () => ({ subscriptionCosts: { problem: null } });
   api.listAccounts = async () => [{ ...account, label: 'studio' }];
   api.startPairing = async () => ({ authorizeUrl: 'https://claude.ai/oauth', expiresAt: '2026-10-14T12:10:00Z', id: 'pairing', redirectUri: 'http://localhost:1/callback', state: 'state' });
-  api.completePairing = async () => ({ email: 'studio@example.com', organization: 'Studio', state: 'state' });
+  api.completePairing = async () => ({ email: 'studio@example.com', organization: 'Studio' });
   let refuse;
   api.confirmPairing = () => new Promise((_, reject) => (refuse = reject));
   const container = await mountDetail();

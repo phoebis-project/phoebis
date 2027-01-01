@@ -51,7 +51,7 @@ const SYNC = {
   account_limit_reset_use: { decode: (b) => d.decodeResetUse(b), mock: (api) => api.useLimitReset('primary', 'rg-primary-1') },
   account_limit_resets: { decode: (b) => d.decodeLimitResetsRead(b), mock: (api) => api.readLimitResets('primary') },
   account_quota: { decode: (b) => d.decodeQuotaHistory(b), mock: (api) => api.getQuotaHistory('primary') },
-  account_usage: { decode: (b) => d.decodeSnapshot('business', b), mock: async (api) => (await api.listAccounts()).find((a) => a.id === 'primary').usage },
+  account_usage: { decode: (b) => d.decodeSnapshot(b), mock: async (api) => (await api.listAccounts()).find((a) => a.id === 'primary').usage },
   accounts: { decode: (b) => b.accounts.map(d.decodeAccount), mock: (api) => api.listAccounts() },
   analytics_accounts: { decode: (b) => d.decodeAccountRollups(b), mock: (api) => api.listAccountRollups(day, now) },
   analytics_breakdown: { decode: (b) => b.rows.map(d.decodeAnalyticsGroup), mock: (api) => api.getAnalyticsBreakdown(query) },

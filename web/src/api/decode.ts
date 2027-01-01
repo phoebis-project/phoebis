@@ -77,8 +77,7 @@ function decodeWindow(w: Rec): RateLimitWindow | null {
 /** A usage-based seat's spend window, null on every other account and on a row from a router without the member. */
 function decodeSpend(v: unknown): Spend | null {
   return orNull(v, (s) => ({
-    amounts: orNull(s.amounts, (a) => ({ currency: str(a.currency, 'USD'), exponent: num(a.exponent, 2), limitMinor: numOrNull(a.limit_minor), polledAt: isoOr(a.polled_at, epoch), usedMinor: num(a.used_minor) })),
-    observedAt: isoOr(s.observed_at, epoch),
+    amounts: orNull(s.amounts, (a) => ({ currency: str(a.currency, 'USD'), exponent: num(a.exponent, 2), limitMinor: numOrNull(a.limit_minor), usedMinor: num(a.used_minor) })),
     // A source this build does not know names no header's instant, so the reset reads as unconfirmed.
     resetSource: str(s.reset_source) === 'head' ? 'head' : 'estimated',
     resetsAt: isoOrNull(s.resets_at),
@@ -188,7 +187,7 @@ export function decodeAccount(v: unknown): Account {
     kind: accountKind(a.kind),
     label: str(a.label),
     limitResets: decodeLimitResets(a.limit_resets),
-    overage: orNull(a.overage, (o) => ({ inUse: bool(o.in_use), observedAt: isoOr(o.observed_at, epoch), reset: isoOrNull(o.reset), since: isoOrNull(o.since) })),
+    overage: orNull(a.overage, (o) => ({ inUse: bool(o.in_use), reset: isoOrNull(o.reset), since: isoOrNull(o.since) })),
     plan: planName(subscription),
     planEndedAt: isoOrNull(a.plan_ended_at),
     pool: orNull(a.pool, (p) => ({ poolId: str(p.pool_id), priority: num(p.priority) })),
@@ -197,18 +196,18 @@ export function decodeAccount(v: unknown): Account {
     // than landing over a row it could not vouch for.
     revision: num(a.revision),
     routingEnabled: bool(a.enabled, true),
-    slowDown: orNull(a.slow_down, (s) => ({ factor: num(s.factor, 1), holdMs: num(s.hold_ms), ramp: numOrNull(s.ramp), since: isoOrNull(s.since), speed: num(s.speed, 1), stretchMs: num(s.stretch_ms), stretchProjection: numOrNull(s.stretch_projection), thresholdMs: num(s.threshold_ms) })),
+    slowDown: orNull(a.slow_down, (s) => ({ factor: num(s.factor, 1), ramp: numOrNull(s.ramp), since: isoOrNull(s.since), speed: num(s.speed, 1), stretchMs: num(s.stretch_ms), thresholdMs: num(s.threshold_ms) })),
     spend: decodeSpend(a.spend),
     status: accountStatus(a, cooldowns),
     subscription,
-    usage: orNull(a.usage, (u) => decodeSnapshot(str(a.id), u)),
+    usage: orNull(a.usage, decodeSnapshot),
     usageBased: bool(a.usage_based),
     windows: windows.filter((w) => w.id !== '7d_fable'),
   };
 }
 
 function fastLaneReading(v: unknown): FastLaneReading | null {
-  return orNull(v, (r) => ({ observedAt: isoOr(r.observed_at, epoch), resetsAt: isoOrNull(r.resets_at), utilization: num(r.utilization) }));
+  return orNull(v, (r) => ({ resetsAt: isoOrNull(r.resets_at), utilization: num(r.utilization) }));
 }
 
 /** The plan's name: the profile's display name where it carries one, since claude.ai names the plan there, else the
@@ -240,7 +239,7 @@ export function decodePairingSession(v: unknown): PairingSession {
 
 export function decodePairingConfirmed(v: unknown): PairingConfirmed {
   const c = rec(v);
-  return { accountId: str(c.account_id), firstPollInFlight: bool(c.first_poll_in_flight), status: str(c.status) };
+  return { accountId: str(c.account_id), firstPollInFlight: bool(c.first_poll_in_flight) };
 }
 
 /** The history's samples keep the ledger's stored key, which spells a head's 7-day Fable window
@@ -274,9 +273,9 @@ function decodePoll(v: unknown): QuotaPoll | null {
   }));
 }
 
-export function decodeSnapshot(accountId: string, v: unknown): QuotaSnapshot {
+export function decodeSnapshot(v: unknown): QuotaSnapshot {
   const u = rec(v);
-  return { accountId, error: strOrNull(u.error), fetchedAt: isoOrNull(u.fetched_at), heldUntil: isoOrNull(u.held_until), poll: decodePoll(u.poll) };
+  return { error: strOrNull(u.error), fetchedAt: isoOrNull(u.fetched_at), heldUntil: isoOrNull(u.held_until), poll: decodePoll(u.poll) };
 }
 
 export function decodeAttention(v: unknown): AttentionItem {

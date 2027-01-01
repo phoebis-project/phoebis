@@ -13,7 +13,7 @@ test('a window is expired once its reset lies before now, never without a reset'
 
 test("an account's slow-down draws while it holds a span, the speed its holds realized is under 1 and the 5-hour window it was read from has not reset", () => {
   const now = Date.UTC(2026, 8, 16, 14, 30);
-  const entry = (factor, speed = factor) => ({ factor, holdMs: 120_000, ramp: null, since: new Date(now - 42 * 60_000).toISOString(), speed, stretchMs: 2_520_000, thresholdMs: 1_800_000 });
+  const entry = (factor, speed = factor) => ({ factor, ramp: null, since: new Date(now - 42 * 60_000).toISOString(), speed, stretchMs: 2_520_000, thresholdMs: 1_800_000 });
   const five = (resetsAt) => [{ id: '5h', label: '5-hour', observedAt: new Date(now - 3_600_000).toISOString(), periodHours: 5, resetsAt, utilization: 0.86 }];
   const live = five(new Date(now + 3_600_000).toISOString());
   assert.deepEqual(d.slowedOf({ slowDown: entry(0.5), windows: live }, now), entry(0.5));
@@ -330,8 +330,7 @@ test("the priced tier is the stored one under the six tiered plan words while th
 const SPEND_NOW = Date.UTC(2026, 8, 16, 14, 30);
 /** A usage-based seat's spend reading, its estimated reset at 00:00 UTC on the first of the next month. */
 const spendReading = (over = {}) => ({
-  amounts: { currency: 'USD', exponent: 2, limitMinor: 250_000, polledAt: new Date(SPEND_NOW - 600_000).toISOString(), usedMinor: 102_500 },
-  observedAt: new Date(SPEND_NOW - 300_000).toISOString(),
+  amounts: { currency: 'USD', exponent: 2, limitMinor: 250_000, usedMinor: 102_500 },
   resetSource: 'estimated',
   resetsAt: new Date(Date.UTC(2026, 9, 1)).toISOString(),
   utilization: 0.41,

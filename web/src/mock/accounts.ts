@@ -53,7 +53,7 @@ function win(id: WindowId, utilization: number | null, resetsInMs: number | null
 
 /** The fast lane's two buckets as the last answer to a fast request on the account reported them. */
 function fastLane(input: number, output: number, resetsInMs: number): Account['fastLane'] {
-  const reading = (utilization: number) => ({ observedAt: ago(40_000), resetsAt: ahead(resetsInMs), utilization });
+  const reading = (utilization: number) => ({ resetsAt: ahead(resetsInMs), utilization });
   return { input: reading(input), output: reading(output) };
 }
 
@@ -97,32 +97,31 @@ export const SUNSET_WEEK_RESETS_IN = 4 * DAY - SUNSET_END_AGO;
 const USAGE_HOLD_SENTENCE = 'the usage endpoint rate-limited the account';
 
 /**
- * The poll snapshots the story writes by hand for its paired rows, by account id, each a function of the row. Above the
- * account list, which reads them while the module loads.
+ * The poll snapshots the story writes by hand for its paired rows, by account id. Above the account list, which reads
+ * them while the module loads.
  */
-const SNAPSHOT_OF: Readonly<Record<string, (a: Pick<Account, 'id'>) => QuotaSnapshot>> = {
+const SNAPSHOT_OF: Readonly<Record<string, QuotaSnapshot>> = {
   // The polls after the last clean read failed on the endpoint's 503 until the slot whose acquisition ran the refresh
   // the provider refused, and the poll asks a lapsed account nothing, so that attempt stands as the last, under the
   // words the usage service records for a failed acquisition, while the snapshot keeps the last clean read.
-  legacy: (a) => failedSinceClean(a.id, LEGACY_CLEAN_AGO, iso(LEGACY_LAPSED_AT), 'acquire: account has to be paired again'),
+  legacy: failedSinceClean(LEGACY_CLEAN_AGO, iso(LEGACY_LAPSED_AT), 'acquire: account has to be paired again'),
   // A 503 is a passing fault, neither a 429 nor a 401, so the poll holds nothing back and asks again at its next slot,
   // while the windows of the last clean read still answer.
-  reserve: (a) => failedSinceClean(a.id, RESERVE_CLEAN_AGO, ago(RESERVE_POLLED_AGO), 'usage request rejected with status 503'),
+  reserve: failedSinceClean(RESERVE_CLEAN_AGO, ago(RESERVE_POLLED_AGO), 'usage request rejected with status 503'),
   // Past thirty minutes of 429s, so the poll_backoff condition holds for this one.
-  secondary: (a) => ({
+  secondary: {
     ...QUOTA_SNAPSHOT_SAMPLE,
-    accountId: a.id,
     error: null,
     fetchedAt: ago(47 * MINUTE),
     ...rateLimitedPoll({ backoffSince: ago(42 * MINUTE), inARow: 6, lastAttemptAt: ago(11 * MINUTE), lastCleanAt: ago(47 * MINUTE), nextAttemptAt: ahead(4 * MINUTE) }),
-  }),
+  },
   // The poll sends an account whose plan ended no usage request, so it has asked sunset nothing since the flag: the
   // read that set it stands as the last attempt, under the words the usage service records for the pause, while the
   // snapshot keeps the reading of the last clean poll before the end.
-  sunset: (a) => failedSinceClean(a.id, SUNSET_LAST_POLL_AGO, ago(SUNSET_FLAGGED_AGO), 'plan ended'),
+  sunset: failedSinceClean(SUNSET_LAST_POLL_AGO, ago(SUNSET_FLAGGED_AGO), 'plan ended'),
   // Workshop's failed poll, a passing 503 as on reserve, at the one slot since its last clean read, while the windows
   // of that read still answer.
-  workshop: (a) => failedSinceClean(a.id, WORKSHOP_CLEAN_AGO, ago(WORKSHOP_POLLED_AGO), 'usage request rejected with status 503'),
+  workshop: failedSinceClean(WORKSHOP_CLEAN_AGO, ago(WORKSHOP_POLLED_AGO), 'usage request rejected with status 503'),
 };
 
 /** The reset the router estimates while no head has named the spend window's: 00:00 UTC on the first of next month. */
@@ -177,8 +176,7 @@ const CONTRACT_SUBSCRIPTION: Omit<Subscription, 'plan'> = { billingType: 'stripe
 
 // The slowed studio login at 14:05: its 5-hour window read 0.86 with 84 min to the reset at 15:29, where the pace stood
 // at 0.72, and its sessions' demand of 0.1286 an hour would pass the ceiling 42 min before the reset, so the pool's
-// slow-down, slowing them since 13:48, holds them at half speed. The window and the slow-down's entry read these, so
-// its stretch figure follows from the account it sits on.
+// slow-down, slowing them since 13:48, holds them at half speed. The window and the slow-down's entry read these.
 const STRETCH_DEMAND = 0.1286;
 const STRETCH_RESET = clock(15, 29);
 const STRETCH_SINCE = clock(13, 48);
@@ -304,7 +302,7 @@ const SEEDS = [
     fastLane: null,
     // In plan overage from the first head after its spend cap was raised at 11:30:12, which `requests.ts` dates once
     // the day's requests are drawn. The raise stands in until then.
-    overage: { inUse: true, observedAt: ago(40_000), reset: ahead(1 * DAY + 18 * HOUR + 12 * MINUTE), since: iso(NIGHTLY_CAP_RAISED) },
+    overage: { inUse: true, reset: ahead(1 * DAY + 18 * HOUR + 12 * MINUTE), since: iso(NIGHTLY_CAP_RAISED) },
     credential: {
       accessTokenExpiresAt: ahead(5 * HOUR + 50 * MINUTE),
       lastError: null,
@@ -344,13 +342,10 @@ const SEEDS = [
     cooldowns: [],
     slowDown: {
       factor: 0.5,
-      holdMs: 120_000,
       ramp: 1,
       since: iso(STRETCH_SINCE),
       speed: STRETCH_SPEED,
       stretchMs: 2_520_000,
-      // The read of 14:05 above: 0.86 plus 54 minutes of the demand to 14:59, the reset less the threshold.
-      stretchProjection: 0.86 + (STRETCH_DEMAND * (STRETCH_RESET - STRETCH_THRESHOLD_MS - clock(14, 5))) / HOUR,
       thresholdMs: STRETCH_THRESHOLD_MS,
     },
   },
@@ -538,8 +533,7 @@ const SEEDS = [
     windows: [],
     fableWindow: null,
     spend: {
-      amounts: { currency: 'USD', exponent: 2, limitMinor: 250_000, polledAt: ago(10 * MINUTE), usedMinor: 102_500 },
-      observedAt: ago(5 * MINUTE),
+      amounts: { currency: 'USD', exponent: 2, limitMinor: 250_000, usedMinor: 102_500 },
       resetSource: 'estimated',
       resetsAt: iso(SPEND_RESET_ESTIMATE),
       utilization: 0.41,
@@ -623,8 +617,7 @@ const SEEDS = [
     windows: [],
     fableWindow: null,
     spend: {
-      amounts: { currency: 'USD', exponent: 2, limitMinor: 100_000, polledAt: ago(10 * MINUTE), usedMinor: 100_000 },
-      observedAt: ago(10 * MINUTE),
+      amounts: { currency: 'USD', exponent: 2, limitMinor: 100_000, usedMinor: 100_000 },
       resetSource: 'estimated',
       resetsAt: iso(SPEND_RESET_ESTIMATE),
       utilization: 1,
@@ -775,10 +768,9 @@ export function sharedWindowsOf(accountId: string): ('five_hour' | 'seven_day')[
  * A snapshot whose polls failed since its last clean read, which it keeps. A declaration, since the account list above
  * reads the snapshots while the module loads.
  */
-function failedSinceClean(accountId: string, cleanAgo: number, lastAttemptAt: string, lastError: string): QuotaSnapshot {
+function failedSinceClean(cleanAgo: number, lastAttemptAt: string, lastError: string): QuotaSnapshot {
   return {
     ...QUOTA_SNAPSHOT_SAMPLE,
-    accountId,
     error: null,
     fetchedAt: ago(cleanAgo),
     heldUntil: null,
@@ -795,11 +787,11 @@ export function usageOf(a: Pick<Account, 'id' | 'kind' | 'status' | 'windows'>):
     // The polls stop with the credential, while the router keeps the last reading past a disconnect.
     const read = a.windows.map((w) => Date.parse(w.observedAt));
     const fetchedAt = read.length === 0 ? null : iso(Math.max(...read));
-    return { ...QUOTA_SNAPSHOT_SAMPLE, accountId: a.id, error: fetchedAt === null ? 'no credential is stored for this account, so pair it to load quota' : null, fetchedAt, heldUntil: null, poll: null };
+    return { ...QUOTA_SNAPSHOT_SAMPLE, error: fetchedAt === null ? 'no credential is stored for this account, so pair it to load quota' : null, fetchedAt, heldUntil: null, poll: null };
   }
   const own = lookup(SNAPSHOT_OF, a.id);
-  if (own !== undefined) return own(a);
-  return { ...QUOTA_SNAPSHOT_SAMPLE, accountId: a.id, error: null, fetchedAt: ago(40_000), heldUntil: null, poll: cleanPollAt(ago(40_000)) };
+  if (own !== undefined) return own;
+  return { ...QUOTA_SNAPSHOT_SAMPLE, error: null, fetchedAt: ago(40_000), heldUntil: null, poll: cleanPollAt(ago(40_000)) };
 }
 
 /**

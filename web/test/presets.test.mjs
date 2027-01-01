@@ -69,7 +69,7 @@ const oauth = (id, five, seven) => ({ fableWindow: null, id, kind: 'oauth', labe
  */
 const slowedAccount = (id, factor, stretchMinutes, speed = factor) => ({
   ...oauth(id, 0.5, 0.5),
-  slowDown: { factor, holdMs: 120_000, since: factor < 1 ? at(NOW - 10 * MINUTE) : null, speed, stretchMs: stretchMinutes * MINUTE, thresholdMs: 30 * MINUTE },
+  slowDown: { factor, since: factor < 1 ? at(NOW - 10 * MINUTE) : null, speed, stretchMs: stretchMinutes * MINUTE, thresholdMs: 30 * MINUTE },
 });
 /**
  * A pool with the slow-down on, its members in the given order, each carrying the factor and the speed its account

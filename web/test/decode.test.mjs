@@ -75,7 +75,7 @@ test("an account decodes its slow-down and each window's demand, and a row witho
   const captured = d.decodeAccount(slowedRow);
   assert.deepEqual(
     captured.slowDown,
-    { factor: 0.4430979057915315, holdMs: 60_000, ramp: 0.6666666666666666, since: '2026-10-11T11:56:40.000Z', speed: 1, stretchMs: 4_677_978, stretchProjection: 1.1143452326566519, thresholdMs: 600_000 },
+    { factor: 0.4430979057915315, ramp: 0.6666666666666666, since: '2026-10-11T11:56:40.000Z', speed: 1, stretchMs: 4_677_978, thresholdMs: 600_000 },
     'the captured entry of the slowed account',
   );
   assert.deepEqual(captured.windows.map((w) => [w.id, w.demand]), [['5h', 0.07448779556871143]], 'the demand on the slowed account\'s one window');
@@ -121,8 +121,7 @@ test('a usage-based seat decodes its class and its spend window, and every other
   const seat = d.decodeAccount(wire);
   assert.equal(seat.usageBased, true);
   assert.deepEqual(seat.spend, {
-    amounts: { currency: 'USD', exponent: 2, limitMinor: 250_000, polledAt: d.iso(wire.spend.amounts.polled_at), usedMinor: 102_500 },
-    observedAt: d.iso(wire.spend.observed_at),
+    amounts: { currency: 'USD', exponent: 2, limitMinor: 250_000, usedMinor: 102_500 },
     resetSource: 'estimated',
     resetsAt: d.iso(wire.spend.resets_at),
     utilization: 0.4,
@@ -261,10 +260,10 @@ test('an account decodes its quarantine flag and the router\'s overage evidence'
   const body = fixture('account');
   const quiet = d.decodeAccount(body);
   assert.deepEqual([quiet.credential.quarantined, quiet.overage], [false, null]);
-  const loud = d.decodeAccount({ ...body, credential: { ...body.credential, quarantined: true }, overage: { in_use: true, observed_at: 3_000, reset: 9_000, since: 1_000 } });
+  const loud = d.decodeAccount({ ...body, credential: { ...body.credential, quarantined: true }, overage: { in_use: true, reset: 9_000, since: 1_000 } });
   assert.equal(loud.credential.quarantined, true);
-  assert.deepEqual(loud.overage, { inUse: true, observedAt: d.iso(3_000), reset: d.iso(9_000), since: d.iso(1_000) });
-  assert.deepEqual(d.decodeAccount({ ...body, overage: { in_use: false, observed_at: 3_000, reset: null, since: null } }).overage, { inUse: false, observedAt: d.iso(3_000), reset: null, since: null }, 'a sample reports no start, so the line under the badge has nothing to count from');
+  assert.deepEqual(loud.overage, { inUse: true, reset: d.iso(9_000), since: d.iso(1_000) });
+  assert.deepEqual(d.decodeAccount({ ...body, overage: { in_use: false, reset: null, since: null } }).overage, { inUse: false, reset: null, since: null }, 'a sample reports no start, so the line under the badge has nothing to count from');
   assert.equal(d.decodeAccount({ ...body, credential: null }).credential.quarantined, false, 'a slot with no credential has no attempt to be unsure about');
 });
 
@@ -293,7 +292,6 @@ test('an account row decodes its usage block and null for an API-key account', (
   const [business, direct] = ['business', 'direct'].map((id) => d.decodeAccount(rows.find((r) => r.id === id)));
   const at = d.iso(rows.find((r) => r.id === 'business').usage.poll.last_attempt_at);
   assert.deepEqual(business.usage, {
-    accountId: 'business',
     error: null,
     fetchedAt: d.iso(rows.find((r) => r.id === 'business').usage.fetched_at),
     heldUntil: null,
@@ -301,7 +299,7 @@ test('an account row decodes its usage block and null for an API-key account', (
   });
   assert.equal(direct.usage, null, 'the poll never reads an API-key account');
   const spare = d.decodeAccount({ ...rows[0], id: 'spare', usage: { error: 'no credential is stored for this account, so pair it to load quota', fetched_at: null, poll: null } }).usage;
-  assert.deepEqual([spare.accountId, spare.error, spare.fetchedAt, spare.poll], ['spare', 'no credential is stored for this account, so pair it to load quota', null, null], 'the sentence standing in for a snapshot reads as an error');
+  assert.deepEqual([spare.error, spare.fetchedAt, spare.poll], ['no credential is stored for this account, so pair it to load quota', null, null], 'the sentence standing in for a snapshot reads as an error');
 });
 
 test('an account cooling on its fast lane alone reads ready, and one with an account row beside it reads cooldown', () => {
@@ -326,8 +324,8 @@ test("an account decodes its fast lane's two readings, a missing one as null, an
   const body = fixture('account');
   const lane = d.decodeAccount(body).fastLane;
   assert.deepEqual(lane, {
-    input: { observedAt: d.iso(body.fast_lane.input.observed_at), resetsAt: d.iso(body.fast_lane.input.resets_at), utilization: 0.42 },
-    output: { observedAt: d.iso(body.fast_lane.output.observed_at), resetsAt: d.iso(body.fast_lane.output.resets_at), utilization: 0.08 },
+    input: { resetsAt: d.iso(body.fast_lane.input.resets_at), utilization: 0.42 },
+    output: { resetsAt: d.iso(body.fast_lane.output.resets_at), utilization: 0.08 },
   });
   const halved = d.decodeAccount({ ...body, fast_lane: { input: { ...body.fast_lane.input, resets_at: null }, output: null } }).fastLane;
   assert.deepEqual([halved.input.resetsAt, halved.output], [null, null], 'a reading with no reset, and a bucket no answer reported');
@@ -3214,19 +3212,19 @@ test('settings, pricing, pairing, quota, and usage decode', () => {
   const history = d.decodeQuotaHistory(fixture('account_quota'));
   assert.deepEqual(history.map((h) => h.windowId), ['5h', '7d', '7d_fable', 'seven_day_opus']);
   assert.ok(history.every((h) => h.samples.every((x) => isIso(x.at))));
-  const snapshot = d.decodeSnapshot('business', fixture('account_usage'));
+  const snapshot = d.decodeSnapshot(fixture('account_usage'));
   assert.equal(snapshot.error, null);
   const at = new Date(fixture('account_usage').poll.last_attempt_at).toISOString();
   assert.deepEqual(snapshot.poll, { backoffSince: null, lastAttemptAt: at, lastCleanAt: at, lastError: null, lastOutcome: 'clean', nextAttemptAt: null, rateLimitedInARow: 0 }, 'a clean poll');
   const hold = 'the usage endpoint rate-limited the account';
-  const held = d.decodeSnapshot('mail', { error: 'usage request rate-limited', fetched_at: 1_000, held_until: 240_000, poll: { backoff_since: 60_000, last_attempt_at: 120_000, last_clean_at: 1_000, last_error: hold, last_outcome: 'rate_limited', next_attempt_at: 240_000, rate_limited_in_a_row: 2 } });
+  const held = d.decodeSnapshot({ error: 'usage request rate-limited', fetched_at: 1_000, held_until: 240_000, poll: { backoff_since: 60_000, last_attempt_at: 120_000, last_clean_at: 1_000, last_error: hold, last_outcome: 'rate_limited', next_attempt_at: 240_000, rate_limited_in_a_row: 2 } });
   assert.deepEqual(
     [held.error, held.heldUntil, held.poll],
     ['usage request rate-limited', '1970-01-01T00:04:00.000Z', { backoffSince: '1970-01-01T00:01:00.000Z', lastAttemptAt: '1970-01-01T00:02:00.000Z', lastCleanAt: '1970-01-01T00:00:01.000Z', lastError: hold, lastOutcome: 'rate_limited', nextAttemptAt: '1970-01-01T00:04:00.000Z', rateLimitedInARow: 2 }],
     'a poll backing off keeps the hold deadline, each instant, the count and the last error',
   );
-  assert.equal(d.decodeSnapshot('spare', { error: 'the poll has not read this account yet', fetched_at: null, poll: null }).poll, null, 'no poll before the first ask');
-  assert.equal(d.decodeSnapshot('a', { poll: { last_outcome: 'somewhere_new' } }).poll.lastOutcome, 'failed', 'an outcome this build does not know reads as a failure');
+  assert.equal(d.decodeSnapshot({ error: 'the poll has not read this account yet', fetched_at: null, poll: null }).poll, null, 'no poll before the first ask');
+  assert.equal(d.decodeSnapshot({ poll: { last_outcome: 'somewhere_new' } }).poll.lastOutcome, 'failed', 'an outcome this build does not know reads as a failure');
   assert.deepEqual(
     d.decodeCatalogModel({ id: 'claude-opus-5', display_name: 'Opus', created_at: '2026-01-01', max_input_tokens: 1_000_000, max_tokens: 128_000, effort_levels: ['low', 'high', 7] }),
     { id: 'claude-opus-5', displayName: 'Opus', createdAt: '2026-01-01', effortLevels: ['low', 'high'], maxInputTokens: 1_000_000, maxTokens: 128_000 },
@@ -3239,9 +3237,9 @@ test('settings, pricing, pairing, quota, and usage decode', () => {
   assert.ok(isIso(catalog.fetchedAt));
 });
 
-test("a pairing's confirm decodes the account, the status and whether its first poll is in flight", () => {
-  assert.deepEqual(d.decodePairingConfirmed({ account_id: 'business', first_poll_in_flight: true, status: 'confirmed' }), { accountId: 'business', firstPollInFlight: true, status: 'confirmed' });
-  assert.equal(d.decodePairingConfirmed({ account_id: 'business', first_poll_in_flight: false, status: 'confirmed' }).firstPollInFlight, false, 'the member is read, never assumed');
+test("a pairing's confirm decodes the account and whether its first poll is in flight", () => {
+  assert.deepEqual(d.decodePairingConfirmed({ account_id: 'business', first_poll_in_flight: true }), { accountId: 'business', firstPollInFlight: true });
+  assert.equal(d.decodePairingConfirmed({ account_id: 'business', first_poll_in_flight: false }).firstPollInFlight, false, 'the member is read, never assumed');
 });
 
 test('a pairing answer whose link is not https is refused', () => {

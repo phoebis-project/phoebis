@@ -721,7 +721,6 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
       [102_500, 250_000, 2, 0.41, 'estimated', iso(firstOfNextMonth(s.now))],
       'the polled amounts, the share, and the reset estimated at 00:00 UTC on the first of the next month',
     );
-    assert.ok(Date.parse(amounts.polledAt) < Date.parse(seat.spend.observedAt), 'a head read the share after the poll');
     assert.deepEqual(
       [seat.subscription.organizationType, seat.subscription.billingType, seat.subscription.rateLimitTier, seat.subscription.plan],
       ['claude_enterprise', 'stripe_subscription_contracted', 'default_claude_zero', 'usage_based'],

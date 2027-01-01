@@ -64,8 +64,7 @@ export interface Spend {
    * The newest polled row's amounts in minor units, null while no polled row of the last day carries them, with
    * `limitMinor` null where no limit is set.
    */
-  amounts: { currency: string; exponent: number; limitMinor: number | null; polledAt: string; usedMinor: number } | null;
-  observedAt: string;
+  amounts: { currency: string; exponent: number; limitMinor: number | null; usedMinor: number } | null;
   /**
    * `head` from the newest head's reset header while ahead of now, else `estimated` for 00:00 UTC on the first of the
    * next month.
@@ -134,7 +133,6 @@ export interface PoolMembership {
 
 /** One fast-lane bucket's share used, as an answer's `anthropic-fast-*` headers reported it. */
 export interface FastLaneReading {
-  observedAt: string;
   resetsAt: string | null;
   utilization: number;
 }
@@ -146,8 +144,6 @@ export interface AccountSlowDown {
    * slowed.
    */
   factor: number;
-  /** The pool's `slow_down_hold_seconds`, the longest one request waits, in milliseconds. */
-  holdMs: number;
   /** The share of one burn average passed since the span opened, 1 once the average has passed, null outside a span. */
   ramp: number | null;
   /** The span's own start: when the factor first read under 1 in it, null outside a span. */
@@ -156,9 +152,6 @@ export interface AccountSlowDown {
   speed: number;
   /** How long before the reset the sessions' unpaced demand would pass the window's ceiling, 0 when it never does. */
   stretchMs: number;
-  /** The 5-hour projection at the window's horizon less the threshold, the figure of the router's stretch test.
-   *  Null where that instant lies at or before the read. */
-  stretchProjection: number | null;
   /** The pool's `slow_down_stretch_seconds` at the read, in milliseconds. */
   thresholdMs: number;
 }
@@ -251,7 +244,7 @@ export interface Account {
    * The router's own reading of whether requests bill as overage. `since` is null when a usage sample, not a response,
    * reported it.
    */
-  overage: { inUse: boolean; observedAt: string; reset: string | null; since: string | null } | null;
+  overage: { inUse: boolean; reset: string | null; since: string | null } | null;
   plan: string | null;
   /** The instant a profile read found the account's organization holding no plan, null while a plan stands. */
   planEndedAt: string | null;
@@ -306,7 +299,6 @@ export interface PairingSession {
 export interface PairingPreview {
   email: string;
   organization: string;
-  state: string;
 }
 
 /** The confirm's answer: the paired account, and whether the confirm started that account's first usage poll, so its
@@ -314,7 +306,6 @@ export interface PairingPreview {
 export interface PairingConfirmed {
   accountId: string;
   firstPollInFlight: boolean;
-  status: string;
 }
 
 export interface CatalogModel {
@@ -396,7 +387,6 @@ export interface QuotaPoll {
 }
 
 export interface QuotaSnapshot {
-  accountId: string;
   error: string | null;
   fetchedAt: string | null;
   /** The instant a held answer's next attempt may run, ISO. Null outside a hold. */

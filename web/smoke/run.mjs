@@ -2610,7 +2610,7 @@ quotaStoryCount = /^(\d+) accounts?, (\d+) needs? attention$/.exec(m.container.q
   const { listAccounts } = api;
   api.listAccounts = async () => {
     const rows = await listAccounts.call(api);
-    reads.push({ afterPosts: refreshes.calls.length, blocks: rows.flatMap((a) => (a.usage ? [a.usage.accountId] : [])).sort() });
+    reads.push({ afterPosts: refreshes.calls.length, blocks: rows.flatMap((a) => (a.usage ? [a.id] : [])).sort() });
     return rows;
   };
   // The page reads on the live clock at its 5 s interval, so auto reload is off while the reads are counted.
@@ -3276,7 +3276,7 @@ await forView('/accounts', async () => {
         : a.id === 'overflow'
           ? { ...a, fastLane: { input: { ...a.fastLane.input, resetsAt: past }, output: { ...a.fastLane.output, resetsAt: soon } } }
           : a.id === 'secondary'
-            ? { ...a, fastLane: { input: { observedAt: past, resetsAt: null, utilization: 0.5 }, output: { observedAt: past, resetsAt: past, utilization: 0.3 } } }
+            ? { ...a, fastLane: { input: { resetsAt: null, utilization: 0.5 }, output: { resetsAt: past, utilization: 0.3 } } }
             : a,
     );
   const usageLane = async (id) => {
