@@ -2878,7 +2878,7 @@ function PlacementTable({ error, inForce, rows }: { error: string | null; inForc
       title="Placements by rung"
       subtitle={sentences([PLACEMENT_HINT, ignoredNote('placements', inForce)])}
       className="placements-table"
-      failure={rows === null || rows.length === 0 ? failed(error) : null}
+      failure={failed(error)}
       errorTitle="Could not load the placements"
       empty="No placements in range"
       loading={rows === null}
