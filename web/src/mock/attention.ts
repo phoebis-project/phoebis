@@ -7,7 +7,7 @@ import { byteOrder, tokensTotal, undatedModel } from '@/lib/format';
 import { featureObstacleOf } from '@/lib/forms';
 import { endOf, readWindows } from '@/lib/quota';
 import { WINDOW_KEY, hoursOfKey, windowEntry } from '@/lib/windows';
-import { ACCOUNTS, accountById } from './accounts';
+import { ACCOUNTS, LEGACY_LAPSED_AT, accountById } from './accounts';
 import { RECONCILIATIONS } from './analytics';
 import { ceilingSettingOf } from './fit';
 import { EXPIRED_BETWEEN_TURNS, KEEPALIVE_OVERVIEW, SETTINGS_WIRE } from './operations';
@@ -450,7 +450,7 @@ export const ATTENTION: AttentionItem[] = [
     ...ofAccount('legacy'),
     detail: { account: 'legacy', label: 'legacy' },
     kind: 'reauth_required',
-    since: ago(2 * DAY + 2 * HOUR),
+    since: iso(LEGACY_LAPSED_AT),
   },
   {
     ...ATTENTION_ITEM_SAMPLE,

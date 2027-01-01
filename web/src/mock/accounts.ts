@@ -375,15 +375,15 @@ const SEEDS = [
     status: 'reauth_required',
     routingEnabled: false,
     // Read before their resets and never since, so the router projects neither.
-    windows: [win('5h', 0.18, -2 * DAY, 2 * DAY + 3 * HOUR, null), win('7d', 0.52, 2 * DAY, 2 * DAY + 3 * HOUR, null)],
+    windows: [win('5h', 0.18, -2 * DAY, LEGACY_CLEAN_AGO, null), win('7d', 0.52, 2 * DAY, LEGACY_CLEAN_AGO, null)],
     // Off since the provider stopped funding it, as the last clean poll read it.
     extraUsage: { credits: { currency: 'USD', limit: 0, used: 0 }, disabledReason: 'Payment method declined on 02 Sep. Overage paused by the provider', enabled: false, inUse: false },
     credential: {
-      accessTokenExpiresAt: ago(2 * DAY + 2 * HOUR),
+      accessTokenExpiresAt: iso(LEGACY_LAPSED_AT),
       lastError: 'refresh_token rejected: invalid_grant',
-      lastRefreshAt: ago(2 * DAY + 3 * HOUR),
+      lastRefreshAt: ago(LEGACY_CLEAN_AGO),
       quarantined: false,
-      refreshTokenExpiresAt: ago(2 * DAY + 2 * HOUR),
+      refreshTokenExpiresAt: iso(LEGACY_LAPSED_AT),
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: null, trialEndsAt: null, endsAt: null },
     requests: { last24h: 0, last7d: 0, lifetime: 3_960 },
