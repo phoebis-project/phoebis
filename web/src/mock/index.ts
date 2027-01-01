@@ -6,7 +6,7 @@ import { clientLeft } from '@/api/fold';
 import { ApiError, catalogUnion, NO_ANSWER, noteBuild, slug } from '@/api/http';
 import type {
   Account, AccountCatalog, AccountInput, AccountRollup, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, DecisionRecord, FeatureAccountIds, FeatureCall, FeatureCallPage, FeatureCallQuery, FeatureWord, KeepaliveOverview, KeyFeatureAccount, KeyModels, LimitResetsRead,
-  ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestEvent, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
+  ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
   Subscription,
 } from '@/api/types';
 import type { Guardrail, GuardrailAttachment, GuardrailCounts, GuardrailRef, GuardrailTestResult } from '@/api/types';
@@ -30,7 +30,7 @@ import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf, warmPinOn } from './operations';
 import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type Funding, type KeyRow, type MemberSeed, type PoolSeed } from './pools';
-import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUEST_EVENTS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
+import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
 import { createRng } from './rng';
@@ -421,13 +421,8 @@ const ledger = () => {
  * clock has not reached stays out of the request log and of the sessions' folds alike.
  */
 const writtenBy = (now: number): RequestLog[] => ledger().requests.filter((r) => landedAt(r) <= now);
-/**
- * The request's `stream_interrupted` rows, which the detail lists as its events and lifts its cut off, the newest
- * one's, as the route does.
- */
+/** The request's `stream_interrupted` rows. The detail lifts its cut off the newest one, as the route does. */
 const cutsOf = (requestId: string) => ROUTING_EVENTS.filter((e) => e.kind === 'stream_interrupted' && e.requestId === requestId);
-/** The kinds of the events a pin writes, which a request's detail reads off the routing log. */
-const PIN_EVENT_KINDS: readonly string[] = ['pin_created', 'pin_expired', 'pin_migrated', 'pin_released'];
 
 /** The keepalive overview of a router with no session and no probe yet. */
 const EMPTY_KEEPALIVE_OVERVIEW: KeepaliveOverview = {
@@ -1478,26 +1473,11 @@ export class MockApi implements Api {
     return latency(ledger().decisionOf(requestId, seq));
   }
 
-  /**
-   * The request with the events of its window, from its arrival to its finish, under its session or naming the
-   * request. Its pin events read as the route reads its pin events, off the routing log, which holds each placement's
-   * creation, and the request's own table adds its other kinds, so no event lists twice. A row the story gives no
-   * finish ended when the ledger wrote it, since the router records a finish on every request it writes.
-   */
   getRequest(id: string): Promise<RequestDetail | null> {
     const request = ledger().requestById.get(id);
     if (request === undefined) return latency(null);
-    const from = Date.parse(request.at);
-    const to = request.phases.finishedAt === null ? landedAt(request) : Date.parse(request.phases.finishedAt);
-    const pins = ROUTING_EVENTS.filter((e) => PIN_EVENT_KINDS.includes(e.kind) && Date.parse(e.at) >= from && Date.parse(e.at) <= to && ((request.sessionId !== null && e.sessionId === request.sessionId) || e.requestId === id));
-    const own = (REQUEST_EVENTS.get(id) ?? []).filter((e) => !PIN_EVENT_KINDS.includes(e.kind));
-    const rows = cutsOf(id);
-    const asEvent = (e: RoutingEvent): RequestEvent => ({ accountId: e.accountId, at: e.at, detail: e.detail, keyId: e.keyId, kind: e.kind, model: e.model, sessionId: e.sessionId });
-    // The route orders by the instant and then by the row's place in the ledger. At one instant the stable sort keeps
-    // the order the lists join in: the request's own events, then the pin events, then the cuts.
-    const events = [...own, ...pins.map(asEvent), ...rows.map(asEvent)].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
-    const newest = rows[rows.length - 1];
-    return latency({ events, request, streamCut: newest ? decodeStreamCut({ ...newest.detail, at: Date.parse(newest.at) }) : null });
+    const newest = cutsOf(id).at(-1);
+    return latency({ request, streamCut: newest ? decodeStreamCut({ ...newest.detail, at: Date.parse(newest.at) }) : null });
   }
 
   getSession(): Promise<SessionInfo | null> {

@@ -126,7 +126,6 @@ async function storyAt(at) {
   }
   // The probes too, which the list leaves out unless asked, since the story's checks read every row it holds.
   const { requests } = await api.listRequests({ includeProbes: true, limit: 100_000 });
-  const events = (await Promise.all(requests.map((r) => api.getRequest(r.id)))).flatMap((detail) => detail?.events ?? []);
   const now = Date.parse(at);
   // `dayFrom` is the hour 23 hours before the current one. The dashboard's day, an account's or a pool's day total, and
   // the dashboard's and a pool's 25 hourly buckets start an hour earlier, on the hour a full day back, and the week on
@@ -140,7 +139,7 @@ async function storyAt(at) {
   const asked = (rows) => rows.filter((r) => !r.refused);
   const rollups = d.ALL_ROLLUPS.filter((r) => r.kind !== 'probe');
   const settings = await api.getSettings();
-  return { accounts, allRollups: d.ALL_ROLLUPS, api, asked, attention, counted, dayFrom, events, keys, leadOf: d.leadOf, lib: d, now, overview, pools, requests, rollups, sessions, settings, totalled, totalledFrom: totalsFrom, weekFrom };
+  return { accounts, allRollups: d.ALL_ROLLUPS, api, asked, attention, counted, dayFrom, events: d.ROUTING_EVENTS, keys, leadOf: d.leadOf, lib: d, now, overview, pools, requests, rollups, sessions, settings, totalled, totalledFrom: totalsFrom, weekFrom };
 }
 
 /** Every decision record of the story, read as the routing log answers them, newest first. */
@@ -4712,8 +4711,10 @@ test('the member a placement, a move or a hold names is one the partitions kept,
 // desktop's fast turn req_6d261c08-5dc names a retry-after of 67 s, which cools the fast lane alone, and the router
 // moves the pin off such a row under `fast_lane` (crates/routing/src/task.rs).
 test("a failover behind a 429 with a retry-after moves a fast request's pin under fast_lane", async () => {
-  const { events, request } = await (await handedPastLine).api.getRequest('req_6d261c08-5dc');
-  assert.deepEqual(events.filter((e) => e.kind === 'pin_migrated').map((e) => [e.detail.from_account, e.accountId, e.at, e.detail.reason]), [['overflow', 'primary', request.attempts[1].startedAt, 'fast_lane']]);
+  const { events, requests } = await handedPastLine;
+  const request = requests.find((r) => r.id === 'req_6d261c08-5dc');
+  const moves = events.filter((e) => e.kind === 'pin_migrated' && e.sessionId === request.sessionId && e.at >= request.at && e.at <= request.phases.finishedAt);
+  assert.deepEqual(moves.map((e) => [e.detail.from_account, e.accountId, e.at, e.detail.reason]), [['overflow', 'primary', request.attempts[1].startedAt, 'fast_lane']]);
 });
 
 // Catches a fast turn that ran out behind its lane's cooldowns and answers under the code of a timed exhaustion, where

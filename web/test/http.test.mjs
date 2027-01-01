@@ -675,13 +675,13 @@ test('a call started inside quietly reports no failure, and one started after it
   assert.deepEqual(failures.map((f) => [f.path, f.status]), [['/admin/dashboard', 503]], 'the window closed with the call it wrapped');
 });
 
-test('the request detail reads the row and its events from one GET, and a purged row reads as not found', async () => {
+test('the request detail reads the row from one GET, and a purged row reads as not found', async () => {
   const body = JSON.parse(readFileSync(new URL('./fixtures/request.json', import.meta.url), 'utf8')).body;
   const calls = stub(() => answer(200, body));
   const api = new HttpApi();
   const detail = await api.getRequest('r-failover');
   assert.deepEqual(calls.map((c) => [c.init.method, c.url]), [['GET', '/admin/requests/r-failover']]);
-  assert.deepEqual([detail.request.id, detail.events.map((e) => e.kind)], [body.request.id, body.events.map((e) => e.kind)]);
+  assert.equal(detail.request.id, body.request.id);
   stub(() => answer(404, { error: 'no such request' }));
   assert.equal(await api.getRequest('gone'), null);
 });

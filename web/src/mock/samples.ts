@@ -1,4 +1,4 @@
-import { decodeAccount, decodeAccountRollups, decodeAnalyticsGroup, decodeAttention, decodeDashboard, decodeKeepaliveOverview, decodeKey, decodePairingSession, decodePool, decodeQuotaHistory, decodeRecipe, decodeRequest, decodeRequestEvent, decodeSession, decodeSettings, decodeSnapshot, perFeature } from '@/api/decode';
+import { decodeAccount, decodeAccountRollups, decodeAnalyticsGroup, decodeAttention, decodeDashboard, decodeKeepaliveOverview, decodeKey, decodePairingSession, decodePool, decodeQuotaHistory, decodeRecipe, decodeRequest, decodeSession, decodeSettings, decodeSnapshot, perFeature } from '@/api/decode';
 import type { ApiKey, FeatureAccountIds, FeatureWord, KeyFeatureAccount, Pool, SubscriptionCosts } from '@/api/types';
 import { withRegime } from '@/lib/costs';
 import { INHERITED_FEATURE } from '@/lib/forms';
@@ -27,7 +27,6 @@ export const POOL_SAMPLE: Pool = { ...decodePool(first('pools', 'pools')), featu
 export const QUOTA_HISTORY_SAMPLE = decodeQuotaHistory(body('account_quota'))[0];
 export const QUOTA_SNAPSHOT_SAMPLE = decodeSnapshot('business', body('account_usage'));
 export const RECIPE_SAMPLE = decodeRecipe(first('keepalive_recipes', 'recipes'));
-export const REQUEST_EVENT_SAMPLE = decodeRequestEvent(first('request', 'events'));
 export const REQUEST_SAMPLE = decodeRequest(body('request').request);
 export const SESSION_SAMPLE = decodeSession(first('sessions', 'sessions'));
 export const SETTINGS_SAMPLE = decodeSettings(body('settings'));

@@ -1149,18 +1149,6 @@ export type PinMigrationReason =
 export type PinReleaseReason =
   'at_ceiling' | 'attempted' | 'budget' | 'budget_unknown' | 'client_error' | 'cooldown' | 'deleted' | 'disconnected' | 'expired' | 'fable_reserved' | 'fast_credits' | 'fast_rate_limit' | 'funding_required' | 'overage' | 'paused' | 'reauth_required' | 'released' | 'spent' | 'subscription_ended' | 'unpaired' | 'unserved';
 
-/** One event of a request's window, as `GET /admin/requests/{id}` lists them beside the summary. */
-export interface RequestEvent {
-  accountId: string | null;
-  at: string;
-  detail: Record<string, unknown> | null;
-  /** The pin's identity, where the event has one: the route lists a session's events by time alone. */
-  keyId: string | null;
-  kind: string;
-  model: string | null;
-  sessionId: string | null;
-}
-
 /** The newest stream interruption of the request, from `stream_cut`. Null where none was recorded. */
 export interface StreamCut {
   at: string;
@@ -1172,9 +1160,8 @@ export interface StreamCut {
   upstreamRequestId: string | null;
 }
 
-/** `GET /admin/requests/{id}`: the row and the events of its window, from one read. */
+/** `GET /admin/requests/{id}`: the row and its newest stream cut, from one read. */
 export interface RequestDetail {
-  events: RequestEvent[];
   request: RequestLog;
   streamCut: StreamCut | null;
 }

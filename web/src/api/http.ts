@@ -329,8 +329,7 @@ export class HttpApi implements Api {
   getQuotaHistory = async (accountId: string) => d.decodeQuotaHistory(await call('GET', `/admin/accounts/${enc(accountId)}/quota?range=7d`));
   getRequest = (id: string): Promise<RequestDetail | null> =>
     unlessGone(
-      call<{ events: unknown[]; request: unknown; stream_cut?: unknown }>('GET', `/admin/requests/${enc(id)}`).then((body) => ({
-        events: body.events.map(d.decodeRequestEvent),
+      call<{ request: unknown; stream_cut?: unknown }>('GET', `/admin/requests/${enc(id)}`).then((body) => ({
         request: d.decodeRequest(body.request),
         streamCut: d.decodeStreamCut(body.stream_cut),
       })),

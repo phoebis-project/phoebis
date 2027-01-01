@@ -1,7 +1,7 @@
 import { agentTokenOf, clientLeft, couldNotCache, countDropped, emptySplit, latencyHistogramsOf, plus } from '@/api/fold';
 import type {
   Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, Exhaustion, FeatureCall, InputTransformations, PinMigrationReason, Placement,
-  PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestEvent, RequestKind, RequestLog, RequestOutcome, RequestShape, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
+  PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestKind, RequestLog, RequestOutcome, RequestShape, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
 } from '@/api/types';
 import type { GuardrailMatch } from '@/api/types';
 import { classLegendOf, keptWarmTokens } from '@/lib/analytics';
@@ -2668,6 +2668,18 @@ function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
 
 /** The order that picks the one word a live pin's forced move carries out of its release's reasons, as the router's. */
 const MOVE_CAUSE_ORDER = ['deleted', 'paused', 'disconnected', 'funding_required', 'reauth_required', 'unpaired', 'subscription_ended', 'unserved', 'cooldown', 'fast_rate_limit', 'fast_credits', 'budget_unknown', 'budget', 'overage', 'attempted', 'spent', 'released'];
+
+/** One event of a request's window, as `GET /admin/requests/{id}` lists them beside the summary. */
+export interface RequestEvent {
+  accountId: string | null;
+  at: string;
+  detail: Record<string, unknown> | null;
+  /** The pin's identity, where the event has one: the route lists a session's events by time alone. */
+  keyId: string | null;
+  kind: string;
+  model: string | null;
+  sessionId: string | null;
+}
 
 function buildRequestEvents(): Map<string, RequestEvent[]> {
   const out = new Map<string, RequestEvent[]>();
