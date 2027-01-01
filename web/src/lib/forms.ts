@@ -129,9 +129,9 @@ export const KEEPALIVE_FIELD_LABELS: Record<NumericKeepaliveKey, string> = {
   scheduledHorizonSeconds: 'Scheduled horizon (s)',
 };
 
-/** A bound's sentence: a field with no practical ceiling states its floor alone. */
-const boundText = (label: string, { max, min }: { max: number; min: number }) =>
-  max === Number.MAX_SAFE_INTEGER ? `${label} is a whole number of at least ${fmtInt(min)}.` : `${label} is a whole number from ${fmtInt(min)} to ${fmtInt(max)}.`;
+/** The sentence of a whole number outside its inclusive bounds, null inside them. */
+const boundRefusal = (label: string, value: number, { max, min }: { max: number; min: number }): string | null =>
+  whole(value, min, max) ? null : `${label} is a whole number from ${fmtInt(min)} to ${fmtInt(max)}.`;
 const listed = (label: string) => `${label} is one of its listed choices.`;
 
 /** What the pool dialog knows beyond the input it sends. */
@@ -201,7 +201,7 @@ export function poolRefusals(input: PoolInput, accountIds: ReadonlySet<string> |
     const id = m.accountId;
     const refuseMember = (column: MemberColumn, text: string | null) => refuse('members', memberField(column, id), text, { accountId: id, column });
     if (accountIds !== null) refuseMember('member', accountIds.has(id) ? null : `${id} is not an account the console lists.`);
-    refuseMember('priority', whole(m.priority, 0, U32_MAX) ? null : boundText('Priority', { max: U32_MAX, min: 0 }));
+    refuseMember('priority', boundRefusal('Priority', m.priority, { max: U32_MAX, min: 0 }));
     refuseMember('budget_daily', budgetRefusal(m.budgetDailyUsd));
     refuseMember('budget_monthly', budgetRefusal(m.budgetMonthlyUsd));
   }
@@ -217,8 +217,7 @@ export function poolRefusals(input: PoolInput, accountIds: ReadonlySet<string> |
   refuse('pinning', 'Session affinity in seconds', whole(affinity, 0, Number.MAX_SAFE_INTEGER) && (affinity === 0 || affinity >= 60) ? null : 'Session affinity is off or at least 60 whole seconds.');
   choice('pinning', 'Pin sessions', AFFINITY_MODE_VALUES, input.affinityMode);
 
-  const engine = (group: PoolGroup, key: keyof typeof ENGINE_BOUNDS) =>
-    refuse(group, ENGINE_FIELD_LABELS[key], whole(input[key], ENGINE_BOUNDS[key].min, ENGINE_BOUNDS[key].max) ? null : boundText(ENGINE_FIELD_LABELS[key], ENGINE_BOUNDS[key]));
+  const engine = (group: PoolGroup, key: keyof typeof ENGINE_BOUNDS) => refuse(group, ENGINE_FIELD_LABELS[key], boundRefusal(ENGINE_FIELD_LABELS[key], input[key], ENGINE_BOUNDS[key]));
   engine('burn', 'burnAverageSeconds');
 
   // NaN is a field left empty or one whose text the browser could not parse, which fails the range and so holds the
@@ -243,7 +242,7 @@ export function poolRefusals(input: PoolInput, accountIds: ReadonlySet<string> |
   refuse('keepalive', 'Keep prompt caches warm', !k.enabled || affinity >= 300 ? null : 'Keep prompt caches warm needs Session affinity of at least 5m.');
   for (const key of ['maxIdleSeconds', 'maxParkedSeconds', 'scheduledHorizonSeconds'] as const) {
     const value = k[key];
-    refuse('keepalive', KEEPALIVE_FIELD_LABELS[key], value === null || whole(value, KEEPALIVE_BOUNDS[key].min, KEEPALIVE_BOUNDS[key].max) ? null : boundText(KEEPALIVE_FIELD_LABELS[key], KEEPALIVE_BOUNDS[key]));
+    refuse('keepalive', KEEPALIVE_FIELD_LABELS[key], value === null ? null : boundRefusal(KEEPALIVE_FIELD_LABELS[key], value, KEEPALIVE_BOUNDS[key]));
   }
 
   if (checks.capture?.on) refuse('bodyCapture', 'Capture retention in hours', hoursRefusal('Retention is a whole number of hours', input.bodyCaptureHours, checks.capture.maxHours));
