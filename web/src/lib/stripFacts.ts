@@ -3,7 +3,7 @@ import { lookup } from '@/lib/counts';
 import { PARTITION_FACTS, type Leaf, type Renderer, type Station, type StripAnchor, type StripModel, type Terminus } from '@/lib/decisionStrip';
 import { fmtCompact, fmtInt, fmtPct } from '@/lib/format';
 import type { BadgeTone } from '@/lib/quota';
-import { accountChip, ageWord, candidateCells, type Chip, clientVersionOf, cutShortRules, factChips, formatFact, hashTitle, keyWord, notRunReasonChips, outcomeRows, paceHeader, PLACE_WORD, plain, refusalChips, ruleWord, rungEntry, shortHash, valueText, verdictTone, type VerdictTone, verdictWord, warmUntil, wordOf, words } from '@/lib/routingLog';
+import { accountChip, ageWord, candidateCells, type Chip, clientVersionOf, cutShortRules, factChips, formatFact, hashTitle, keyWord, notRunReasonChips, outcomeRows, paceHeader, plain, refusalChips, ruleWord, rungEntry, shortHash, valueText, verdictTone, type VerdictTone, verdictWord, warmUntil, words } from '@/lib/routingLog';
 import { knownWindowsFirst, WINDOW_KEYS, windowTag, windowTagOf } from '@/lib/windows';
 
 // A popover's plan: the facts of one station, leaf or terminus as plain data in the console's words, which
@@ -227,10 +227,7 @@ function rungOf(step: WalkStep, record: DecisionRecord, at: number, now: number)
 function holdOf(step: WalkStep, record: DecisionRecord, at: number): Pick<PopoverPlan, 'block' | 'renderer'> {
   const placed = new Set<WalkFact>();
   const take = taker(step, placed);
-  const rows: PlanRow[] = take('place').map((f) => {
-    const place = String(f.value);
-    return { chips: [plain(wordOf(PLACE_WORD, place), keyWord(f.key))], label: keyWord(f.key) };
-  });
+  const rows: PlanRow[] = take('place').map((f) => ({ chips: [plain(words(String(f.value)), keyWord(f.key))], label: keyWord(f.key) }));
   for (const f of take('account_id')) {
     rows.push(...rowsOf(f, record, at));
     const member = record.candidates.find((c) => c.accountId === (f.accountId ?? f.value));

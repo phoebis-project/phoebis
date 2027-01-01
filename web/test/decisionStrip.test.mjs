@@ -115,10 +115,7 @@ test('every step the router records has a station, a renderer and a stub word, a
   }
   const recorded = new Set(fixture.steps.map((s) => s.step));
   for (const id of Object.keys(d.STATION_KINDS)) assert.ok(recorded.has(id), `${id} is a step the router records`);
-  for (const value of fixture.partition_values) {
-    assert.ok(Object.hasOwn(d.PARTITION_WORD, value) && typeof d.PARTITION_WORD[value] === 'string' && d.PARTITION_WORD[value] !== '', `${value} has a word`);
-    assert.ok(toned(value), `${value} has a tone`);
-  }
+  for (const value of fixture.partition_values) assert.ok(toned(value), `${value} has a tone`);
   for (const { step: id } of fixture.steps) {
     const name = d.STEP_NAME[id];
     const rest = name.replace(/^[^:]*: /, '');

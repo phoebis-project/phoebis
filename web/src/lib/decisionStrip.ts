@@ -2,7 +2,7 @@ import type { DecisionKind, DecisionRecord, WalkStep } from '@/api/types';
 import { LINE_LABEL } from '@/lib/analytics';
 import { lookup } from '@/lib/counts';
 import { joinPresent, upperFirst } from '@/lib/format';
-import { candidateVerdict, DECISION_KIND_LABEL, DECISION_KIND_TONE, formatFact, isMoveRule, PLACE_WORD, STEP_NAME, strategyWord, tierOf, verdictTone, verdictWord, WAIT_REASON_WORD, wordOf, words } from '@/lib/routingLog';
+import { candidateVerdict, DECISION_KIND_LABEL, DECISION_KIND_TONE, formatFact, isMoveRule, STEP_NAME, strategyWord, tierOf, verdictTone, verdictWord, WAIT_REASON_WORD, words } from '@/lib/routingLog';
 import type { Chip, VerdictTone } from '@/lib/routingLog';
 
 export type Renderer = 'candidate' | 'chips' | 'hold' | 'list' | 'outcome' | 'rung' | 'sentence' | 'table';
@@ -45,8 +45,6 @@ export const PARTITION_STATION_WORD: Record<(typeof PARTITION_FACTS)[number], st
   spent: 'Spent',
   winding_down: 'Winding down',
 };
-/** A partition value's badge word. */
-export const PARTITION_WORD: Record<'fell_through' | 'held' | 'off', string> = { fell_through: 'fell through', held: 'held', off: 'off' };
 
 /**
  * The strip label of a step station: under a bracket the group's prefix is dropped and the rest lowercased ("content"
@@ -199,7 +197,7 @@ function secondOf(s: WalkStep, now: number): string[] {
     case 'hold': {
       const place = factOf(s, 'place');
       const bound = factOf(s, 'bound_ms');
-      return [...(typeof place === 'string' ? [wordOf(PLACE_WORD, place)] : []), ...(typeof bound === 'number' ? [`bound ${formatFact(bound, 'ms', now)}`] : [])];
+      return [...(typeof place === 'string' ? [words(place)] : []), ...(typeof bound === 'number' ? [`bound ${formatFact(bound, 'ms', now)}`] : [])];
     }
     case 'exhausted': {
       const kind = factOf(s, 'kind');
@@ -222,7 +220,7 @@ function partitionBadge(s: WalkStep | null, key: string): { badge: string; tone:
     return { badge: `${value} out`, tone: value === 0 && !pastFits ? 'good' : 'warning', verdict: String(value) };
   }
   const word = String(value);
-  return { badge: wordOf(PARTITION_WORD, word), tone: verdictTone(word, 'partitions'), verdict: word };
+  return { badge: words(word), tone: verdictTone(word, 'partitions'), verdict: word };
 }
 
 /** A station with the walk's verdict it reads its state by: the step's own, the Move station's badge word. */
