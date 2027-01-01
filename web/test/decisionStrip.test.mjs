@@ -16,7 +16,6 @@ try {
 }
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/routing/walk_steps.json', import.meta.url), 'utf8'));
-const legacyFixture = JSON.parse(readFileSync(new URL('./fixtures/routing/walk_steps_v1.json', import.meta.url), 'utf8'));
 const api = new d.MockApi();
 
 async function recordOf(id) {
@@ -54,7 +53,6 @@ const fact = (key, value, unit = null, accountId = null) => ({ accountId, key, u
 const RULES = ['move:spent', 'move:overage', 'move:return_to_plan', 'move:drain', 'move:shed'];
 const RUNGS_NONE = () => ['rung:content', 'rung:with_main', 'rung:static'].map((r) => step(r, 'none'));
 const PARTITIONS = ['Spent', 'At ceiling', 'Fable reserved', 'At cap', 'No fit', 'Winding down'];
-const LEGACY_PARTITIONS = ['Spent', 'At cap', 'Above ceiling', 'Winding down', 'Floor'];
 const FRESH_LINE = (pin, eligible) => [`Pin: ${pin} (taken)`, `Eligible: ${eligible} (taken)`, ...PARTITIONS.map((w) => `${w} (taken)`)];
 const FIVE_RULES = (verdict, state) => ['spent', 'overage', 'return to plan', 'drain', 'shed'].map((w) => `${w}: ${verdict} (${state})`);
 const THREE_TERMINI = (taken) => ['chosen', 'held', 'refused'].map((k) => (k === taken[0] ? `${d.TERMINUS_WORD[k]}: ${taken[1]} (taken)` : `${d.TERMINUS_WORD[k]}: - (idle)`));
@@ -100,38 +98,35 @@ function highestAt(path, x) {
   return best;
 }
 
-test('every step the router records has a station, a renderer and a stub word, and every station a step, in every record version', () => {
+test('every step the router records has a station, a renderer and a stub word, and every station a step', () => {
   const renderers = ['candidate', 'chips', 'hold', 'list', 'outcome', 'rung', 'sentence', 'table'];
   const stubs = ['fires', 'match', 'released'];
   // The words that the scheme reads neutral by intent. A word of the fixture outside this list needs a tone of its own.
   const NEUTRAL_WORDS = ['found', 'no', 'no_runway', 'none', 'not_run', 'off', 'off_window'];
   const toned = (word) => d.verdictTone(word) !== 'neutral' || NEUTRAL_WORDS.includes(word);
-  // A record from version 2 on draws through the table, a version 1 record through the frozen fixture's legacy table.
-  for (const [table, steps, version] of [[d.STATION_KINDS, fixture, 'from version 2'], [d.LEGACY_STATION_KINDS, legacyFixture, 'version 1']]) {
-    for (const { step: id, verdicts } of steps.steps) {
-      assert.ok(Object.hasOwn(table, id), `${version}: ${id} has a station kind`);
-      assert.ok(Object.hasOwn(d.STEP_NAME, id), `${version}: ${id} has a step name`);
-      const kind = table[id];
-      assert.ok(renderers.includes(kind.renderer), `${version}: ${id} renders as ${kind.renderer}`);
-      assert.ok(kind.stub === null || stubs.includes(kind.stub), `${version}: ${id} has the stub ${kind.stub}`);
-      assert.ok(kind.group === null || Object.hasOwn(d.GROUP_WORD, kind.group), `${version}: ${id} sits in the group ${kind.group}`);
-      for (const verdict of verdicts) assert.ok(toned(verdict), `${version}: ${id} ${verdict} has a tone`);
-    }
-    const recorded = new Set(steps.steps.map((s) => s.step));
-    for (const id of Object.keys(table)) assert.ok(recorded.has(id), `${version}: ${id} is a step the router records`);
-    for (const value of steps.partition_values) {
-      assert.ok(Object.hasOwn(d.PARTITION_WORD, value) && typeof d.PARTITION_WORD[value] === 'string' && d.PARTITION_WORD[value] !== '', `${version}: ${value} has a word`);
-      assert.ok(toned(value), `${version}: ${value} has a tone`);
-    }
+  for (const { step: id, verdicts } of fixture.steps) {
+    assert.ok(Object.hasOwn(d.STATION_KINDS, id), `${id} has a station kind`);
+    assert.ok(Object.hasOwn(d.STEP_NAME, id), `${id} has a step name`);
+    const kind = d.STATION_KINDS[id];
+    assert.ok(renderers.includes(kind.renderer), `${id} renders as ${kind.renderer}`);
+    assert.ok(kind.stub === null || stubs.includes(kind.stub), `${id} has the stub ${kind.stub}`);
+    assert.ok(kind.group === null || Object.hasOwn(d.GROUP_WORD, kind.group), `${id} sits in the group ${kind.group}`);
+    for (const verdict of verdicts) assert.ok(toned(verdict), `${id} ${verdict} has a tone`);
+  }
+  const recorded = new Set(fixture.steps.map((s) => s.step));
+  for (const id of Object.keys(d.STATION_KINDS)) assert.ok(recorded.has(id), `${id} is a step the router records`);
+  for (const value of fixture.partition_values) {
+    assert.ok(Object.hasOwn(d.PARTITION_WORD, value) && typeof d.PARTITION_WORD[value] === 'string' && d.PARTITION_WORD[value] !== '', `${value} has a word`);
+    assert.ok(toned(value), `${value} has a tone`);
   }
   for (const { step: id } of fixture.steps) {
     const name = d.STEP_NAME[id];
     const rest = name.replace(/^[^:]*: /, '');
     assert.ok([name, rest, rest.toLowerCase()].includes(d.stationWord(id)), `${id} reads ${d.stationWord(id)} against ${name}`);
   }
-  assert.deepEqual([d.PARTITION_FACTS.map((f) => d.PARTITION_STATION_WORD[f]), d.LEGACY_PARTITION_FACTS.map((f) => d.PARTITION_STATION_WORD[f])], [PARTITIONS, LEGACY_PARTITIONS]);
+  assert.deepEqual(d.PARTITION_FACTS.map((f) => d.PARTITION_STATION_WORD[f]), PARTITIONS);
   // Under a bracket the group's prefix leaves and the rest reads lowercased, while the one Partitions station stands alone.
-  assert.deepEqual(['rung:content', 'rung:with_main', 'move:spent', 'move:return_to_plan', 'partitions', 'selection', 'fit', 'reserve', 'cool'].map(d.stationWord), ['content', 'with main', 'spent', 'return to plan', 'Partitions', 'Rest of the walk', 'Fit', 'Reserve', 'Cool reading']);
+  assert.deepEqual(['rung:content', 'rung:with_main', 'move:spent', 'move:return_to_plan', 'partitions', 'selection', 'fit', 'reserve'].map(d.stationWord), ['content', 'with main', 'spent', 'return to plan', 'Partitions', 'Rest of the walk', 'Fit', 'Reserve']);
 });
 
 test("the story's records give their stations, states, host and termini", async () => {
@@ -353,26 +348,6 @@ test("a long record's way-out popover reads the cache-map row's compact chips wi
   assert.ok(card?.more, 'the card folds the row behind its control');
   const popover = rowsOf(planOf(record, { id: 'chosen', kind: 'terminus' })).find((r) => r.label === 'Cache-map entries');
   assert.deepEqual([popover?.chips, popover?.more], [card.chips, undefined]);
-});
-
-test('a version 1 record draws through the legacy maps with its Cool reading and its five partitions', async () => {
-  const base = await recordOf('req_da52d141-a5a/1');
-  const partitions = step('partitions', 'match', [fact('spent', 'off'), fact('at_cap', 0, 'count'), fact('above_ceiling', 0, 'count'), fact('winding_down', 0, 'count'), fact('floor', 0, 'count')]);
-  const cool = step('cool', 'preferred', [fact('cool', true, null, 'primary')]);
-  // The record as the engine wrote it before the projection: the cool reading where the fit station stands, five
-  // partitions and no reservation.
-  const walk = base.walk.filter((s) => s.step !== 'reserve').map((s) => (s.step === 'fit' ? cool : s.step === 'partitions' ? partitions : s));
-  const moved = modelOf({ ...base, version: 1, walk });
-  assert.deepEqual(read(moved).slice(7), ['^Move: moved (taken)', '^Cool reading: preferred (taken)', '^Cap filter: passed (taken)', '^Partitions: match (taken)', '^content: none (taken)', '^with main: none (taken)', '^static: match (taken)', 'Renew: not run (idle)']);
-  assert.deepEqual([stationOf(moved, 'cool').known, stationOf(moved, 'cool').renderer, stationOf(moved, 'cool').head], [true, 'table', 'Cool reading']);
-  const freshBase = await recordOf('req_ef099b34-453/1');
-  const freshWalk = freshBase.walk.filter((s) => s.step !== 'reserve').map((s) => (s.step === 'partitions' ? partitions : s));
-  const fresh = modelOf({ ...freshBase, version: 1, walk: freshWalk });
-  assert.deepEqual(read(fresh), ['Pin: none (taken)', 'Eligible: match (taken)', ...LEGACY_PARTITIONS.map((w) => `${w} (taken)`), 'content: none (taken)', 'with main: none (taken)', 'static: none (taken)', 'Pick: chosen (taken)']);
-  assert.deepEqual(fresh.brackets.map((b) => [b.word, b.stations.length]), [['Partitions', 5], ['Rungs', 3]]);
-  // The partition station's popover lists the five facts in the legacy order.
-  const plan = d.anchorPlan({ id: 'partitions:floor', kind: 'station' }, fresh, { ...freshBase, version: 1, walk: freshWalk }, undefined, NOW);
-  assert.deepEqual(readRows(plan).map(([label]) => label), ['spent', 'at cap', 'above ceiling', 'winding down', 'floor']);
 });
 
 test('with load shedding off the shed station reads not run and its Round group round off, and a shed that read a trigger groups it with the round', async () => {
@@ -685,17 +660,6 @@ test("at the strip's 640 px floor the failover landing keeps its termini past it
   assert.ok(unit > 0 && lead >= unit - 1e-9, `Chosen stands ${lead} px past the last station at a unit of ${unit}`);
   assert.ok(layout.termini.chosen.x <= 640 - 150 + 1e-9, `Chosen at ${layout.termini.chosen.x} px keeps the 150 px the termini take at the right`);
   assert.ok(Math.abs(layout.stations['partitions:no_fit'].x - layout.stations['partitions:at_cap'].x - 61) < 1e-9, 'the partitions keep their 61 px');
-});
-
-test("at the strip's 640 px floor a version 1 placement with five partitions keeps its termini past its last station", async () => {
-  const base = await recordOf('req_ef099b34-453/1');
-  const partitions = step('partitions', 'match', [fact('spent', 'off'), fact('at_cap', 0, 'count'), fact('above_ceiling', 0, 'count'), fact('winding_down', 0, 'count'), fact('floor', 0, 'count')]);
-  const m = modelOf({ ...base, version: 1, walk: base.walk.filter((s) => s.step !== 'reserve').map((s) => (s.step === 'partitions' ? partitions : s)) });
-  assert.equal(m.stations.filter((s) => s.group === 'partitions').length, 5);
-  const layout = d.layoutStrip(m, 640);
-  const { lead, unit } = terminiLead(m, layout);
-  assert.ok(unit > 0 && lead >= unit - 1e-9, `Chosen stands ${lead} px past the last station at a unit of ${unit}`);
-  assert.ok(layout.termini.chosen.x <= 640 - 150 + 1e-9, `Chosen at ${layout.termini.chosen.x} px keeps the 150 px the termini take at the right`);
 });
 
 test("the layout spaces by weight and keeps the surface's height", async () => {

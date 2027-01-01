@@ -35,42 +35,12 @@ export const STATION_KINDS: Record<string, StationKind> = {
   'rung:with_main': { group: 'rungs', renderer: 'rung', stub: 'match' },
   selection: { group: null, renderer: 'sentence', stub: null },
 };
-/**
- * The stations of a version 1 record, which the engine wrote before the projection: the cool reading where the fit
- * station stands now, and no reservation.
- */
-export const LEGACY_STATION_KINDS: Record<string, StationKind> = {
-  admission: STATION_KINDS.admission,
-  bound: STATION_KINDS.bound,
-  cap_filter: STATION_KINDS.cap_filter,
-  cool: { group: null, renderer: 'table', stub: null },
-  eligible: STATION_KINDS.eligible,
-  exhausted: STATION_KINDS.exhausted,
-  hold: STATION_KINDS.hold,
-  'move:drain': STATION_KINDS['move:drain'],
-  'move:overage': STATION_KINDS['move:overage'],
-  'move:return_to_plan': STATION_KINDS['move:return_to_plan'],
-  'move:shed': STATION_KINDS['move:shed'],
-  'move:spent': STATION_KINDS['move:spent'],
-  partitions: STATION_KINDS.partitions,
-  pick: STATION_KINDS.pick,
-  pin: STATION_KINDS.pin,
-  probe: STATION_KINDS.probe,
-  renew: STATION_KINDS.renew,
-  'rung:content': STATION_KINDS['rung:content'],
-  'rung:static': STATION_KINDS['rung:static'],
-  'rung:with_main': STATION_KINDS['rung:with_main'],
-  selection: STATION_KINDS.selection,
-};
 export const GROUP_WORD: Record<StripGroup, string> = { moves: 'Moves', partitions: 'Partitions', rungs: 'Rungs' };
 export const PARTITION_FACTS = ['spent', 'at_ceiling', 'fable_reserved', 'at_cap', 'no_fit', 'winding_down'] as const; // the engine's order
-export const LEGACY_PARTITION_FACTS = ['spent', 'at_cap', 'above_ceiling', 'winding_down', 'floor'] as const; // a version 1 record's
-export const PARTITION_STATION_WORD: Record<(typeof PARTITION_FACTS)[number] | (typeof LEGACY_PARTITION_FACTS)[number], string> = {
-  above_ceiling: 'Above ceiling',
+export const PARTITION_STATION_WORD: Record<(typeof PARTITION_FACTS)[number], string> = {
   at_cap: 'At cap',
   at_ceiling: upperFirst(LINE_LABEL.at_ceiling),
   fable_reserved: upperFirst(LINE_LABEL.fable_reserved),
-  floor: 'Floor',
   no_fit: 'No fit',
   spent: 'Spent',
   winding_down: 'Winding down',
@@ -85,9 +55,7 @@ export const PARTITION_WORD: Record<'fell_through' | 'held' | 'off', string> = {
 export function stationWord(stepId: string): string {
   const name = lookup(STEP_NAME, stepId);
   if (name === undefined) return stepId;
-  // A step both tables hold sits in one group in each, and the cool reading in none.
-  const kind = lookup(STATION_KINDS, stepId) ?? lookup(LEGACY_STATION_KINDS, stepId) ?? null;
-  const group = kind?.group ?? null;
+  const group = lookup(STATION_KINDS, stepId)?.group ?? null;
   // The engine writes all five rules and all three rungs, so they always stand under their bracket, while the one
   // Partitions station of a continuation or a pinned line stands alone.
   return group === 'moves' || group === 'rungs' ? name.replace(/^[^:]*: /, '').toLowerCase() : name;
@@ -281,25 +249,20 @@ const blank = (id: string, step: string, index: number | null, kind: StationKind
   word: step,
 });
 
-/** The station table and the partition facts a record draws through, by the version that wrote it. */
-interface Maps { kinds: Record<string, StationKind>; partitions: readonly (keyof typeof PARTITION_STATION_WORD)[] }
-const MAPS: Maps = { kinds: STATION_KINDS, partitions: PARTITION_FACTS };
-const LEGACY_MAPS: Maps = { kinds: LEGACY_STATION_KINDS, partitions: LEGACY_PARTITION_FACTS };
-
-function draftsOf(walk: WalkStep[], entries: Entry[], shape: StripShape, now: number, maps: Maps): Draft[] {
+function draftsOf(walk: WalkStep[], entries: Entry[], shape: StripShape, now: number): Draft[] {
   const drafts: Draft[] = [];
   const seen = new Set<string>();
   for (const { index, step } of entries) {
     const s = index === null ? null : walk[index];
     if (step === 'partitions' && shape === 'fresh') {
-      for (const key of maps.partitions) {
-        const station = blank(`partitions:${key}`, step, index, maps.kinds.partitions, true);
+      for (const key of PARTITION_FACTS) {
+        const station = blank(`partitions:${key}`, step, index, STATION_KINDS.partitions, true);
         const part = partitionBadge(s, key);
         drafts.push({ placeholder: s === null, station: { ...station, ...part, head: PARTITION_STATION_WORD[key], word: PARTITION_STATION_WORD[key] }, stepVerdict: s?.verdict ?? null });
       }
       continue;
     }
-    const kind = lookup(maps.kinds, step);
+    const kind = lookup(STATION_KINDS, step);
     const known = kind !== undefined;
     // A step the walk records twice keeps one id per station.
     const id = seen.has(step) ? `${step}#${index}` : step;
@@ -324,13 +287,13 @@ function draftsOf(walk: WalkStep[], entries: Entry[], shape: StripShape, now: nu
  * The fired rule's continuation moves to the track behind the Move station. The rules it cut short and Renew stay on
  * the line, Renew recorded there when the cap filter dropped every destination and the pin renewed in place.
  */
-function branchOf(walk: WalkStep[], drafts: Draft[], shape: StripShape, kind: DecisionKind, kinds: Record<string, StationKind>): Branch | null {
+function branchOf(walk: WalkStep[], drafts: Draft[], shape: StripShape, kind: DecisionKind): Branch | null {
   const firedAt = walk.findIndex((s) => isMoveRule(s.step) && s.verdict === 'fired');
   if (shape === 'pinned' && firedAt >= 0) {
     const fired = walk[firedAt].step;
     const cap = walk.find((s, i) => i > firedAt && s.step === 'cap_filter');
     const raw = kind === 'moved' ? 'moved' : (cap?.verdict ?? walk[firedAt].verdict);
-    const firedKind = lookup(kinds, fired);
+    const firedKind = lookup(STATION_KINDS, fired);
     const move: Station = {
       ...blank('move', fired, null, firedKind ?? UNKNOWN_KIND, firedKind !== undefined),
       badge: verdictWord(raw),
@@ -471,10 +434,8 @@ export function stationModel(record: DecisionRecord, now: number): StripModel {
   const walk = record.walk;
   const kind = record.outcome.kind;
   const shape = shapeOf(walk);
-  // A version 1 record was written before the fit gate and the reservation, with the cool reading and five partitions.
-  const maps = record.version < 2 ? LEGACY_MAPS : MAPS;
-  const drafts = draftsOf(walk, merge(walk, expectedOf(shape, walk, kind)), shape, now, maps);
-  const branch = branchOf(walk, drafts, shape, kind, maps.kinds);
+  const drafts = draftsOf(walk, merge(walk, expectedOf(shape, walk, kind)), shape, now);
+  const branch = branchOf(walk, drafts, shape, kind);
   const decisive = decisiveOf(walk, drafts, shape, kind);
   settle(drafts, decisive);
   const stations = drafts.map((d) => d.station);

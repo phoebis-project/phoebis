@@ -124,7 +124,6 @@ const CORPUS: &[(&str, Option<(&str, u16)>)] = &[
     ("bound_refusals", None),
     ("test_tables", None),
     ("walk_steps", None),
-    ("walk_steps_v1", None),
 ];
 
 /// The fixture stems the document carries as examples, each file's `body` member on its operation's answer.

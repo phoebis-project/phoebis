@@ -1,6 +1,6 @@
 import type { DecisionRecord, DecisionSummary, PrefixEntry, WalkFact, WalkStep } from '@/api/types';
 import { lookup } from '@/lib/counts';
-import { LEGACY_PARTITION_FACTS, PARTITION_FACTS, type Leaf, type Renderer, type Station, type StripAnchor, type StripModel, type Terminus } from '@/lib/decisionStrip';
+import { PARTITION_FACTS, type Leaf, type Renderer, type Station, type StripAnchor, type StripModel, type Terminus } from '@/lib/decisionStrip';
 import { fmtCompact, fmtInt, fmtPct } from '@/lib/format';
 import type { BadgeTone } from '@/lib/quota';
 import { accountChip, ageWord, candidateCells, type Chip, factChips, formatFact, hashTitle, keyWord, notRunReasonChips, outcomeRows, paceHeader, PLACE_WORD, plain, rungEntry, shortHash, STEP_NAME, valueText, verdictTone, type VerdictTone, verdictWord, walkLines, warmUntil, wordOf, words } from '@/lib/routingLog';
@@ -69,12 +69,6 @@ const SHED_GROUPS: GroupKeys[] = [
   },
   { keys: ['destinations', 'no_destination', 'ending'], label: 'Destinations' },
 ];
-/** A version 1 record's shed rule read the lead over pace. */
-const LEGACY_SHED_GROUPS: GroupKeys[] = [
-  { keys: ['ahead_five_hour', 'elapsed_five_hour', 'deadline_five_hour', 'ahead_seven_day', 'elapsed_seven_day', 'deadline_seven_day', 'cooldown', 'window_share_fast'], label: 'Windows' },
-  { keys: ['margin', 'threshold', 'round', 'marked', 'marks'], label: 'Round' },
-  { keys: ['destinations', 'no_destination'], label: 'Destinations' },
-];
 const RENEW_GROUPS: GroupKeys[] = [
   { keys: ['lane'], label: 'Lane' },
   { keys: ['refresh_stamped', 'hashes_stamped'], label: 'Stamps' },
@@ -82,7 +76,6 @@ const RENEW_GROUPS: GroupKeys[] = [
 /** The return rule's mode decides which of the facts after it the rule read, so it reads first. */
 const RETURN_GROUPS: GroupKeys[] = [{ keys: ['mode', 'kind', 'cold', 'dwell_age_ms', 'dwell_ms', 'destinations', 'no_destination', 'ending'], label: null }];
 const GROUPS_OF: Record<string, GroupKeys[]> = { 'move:return_to_plan': RETURN_GROUPS, 'move:shed': SHED_GROUPS, partitions: [{ keys: PARTITION_FACTS, label: null }], pin: PIN_GROUPS, renew: RENEW_GROUPS };
-const LEGACY_GROUPS_OF: Record<string, GroupKeys[]> = { ...GROUPS_OF, 'move:shed': LEGACY_SHED_GROUPS, partitions: [{ keys: LEGACY_PARTITION_FACTS, label: null }] };
 /**
  * The Fit table's columns: the projection, the rewrite and the reserved share of every window the gate read, window by
  * window in the console's order, then the runway, the window that binds, the end and the verdict.
@@ -152,8 +145,7 @@ function listOf(s: Station, step: WalkStep, record: DecisionRecord, row: Decisio
     const fact = f.key !== 'account_id' && f.accountId !== null && f.accountId === on ? { ...f, accountId: null } : f;
     return rowsOf(fact, record, at, unplaced).map((r) => (f.key === marked ? { ...r, marked: true } : r));
   };
-  const groupsOf = record.version < 2 ? LEGACY_GROUPS_OF : GROUPS_OF;
-  const list: PlanGroup[] = (lookup(groupsOf, step.step) ?? []).map((g) => ({ label: g.label, rows: g.keys.flatMap((k) => step.facts.filter((f) => f.key === k).flatMap(rowsFor)) }));
+  const list: PlanGroup[] = (lookup(GROUPS_OF, step.step) ?? []).map((g) => ({ label: g.label, rows: g.keys.flatMap((k) => step.facts.filter((f) => f.key === k).flatMap(rowsFor)) }));
   list.push({ label: null, rows: step.facts.filter((f) => !placed.has(f)).flatMap(rowsFor) });
   return groups('list', list, unplaced);
 }
