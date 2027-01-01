@@ -841,7 +841,6 @@ export interface AttemptResponse {
   servedModel: string | null;
   speed: string | null;
   stopReason: string | null;
-  stopSequence: string | null;
 }
 
 /** The stop reasons the console names, as the API spells them. The router stores whatever word the answer carried. */
@@ -1129,13 +1128,7 @@ export type PinReleaseReason =
 
 /** The newest stream interruption of the request, from `stream_cut`. Null where none was recorded. */
 export interface StreamCut {
-  at: string;
-  attempt: number;
-  bytesRelayed: number;
-  /** `account_canceled`, `stream_cut`, `stream_stalled` or `stream_undecodable`, the request's error code word. */
-  code: string;
   text: string;
-  upstreamRequestId: string | null;
 }
 
 /** `GET /admin/requests/{id}`: the row and its newest stream cut, from one read. */

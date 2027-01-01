@@ -1446,7 +1446,7 @@ test('a request page carries the trail with zero-based attempt indexes and the c
   assert.equal(failover.usage.thinking, 40);
   assert.deepEqual(failover.shape, { contextEdits: ['clear_thinking_20251015'], effort: 'high', maxTokens: 32_000, messageCount: 1, requestedServiceTier: null, requestedSpeed: null, systemBlocks: 4, temperature: null, thinkingBudget: 31_999, thinkingType: 'enabled', toolCount: 12 });
   assert.equal(failover.autoMode, 'server');
-  assert.deepEqual(failover.attempts[1].response, { clearedInputTokens: null, inferenceGeo: 'us', inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: 'fast', stopReason: 'tool_use', stopSequence: null });
+  assert.deepEqual(failover.attempts[1].response, { clearedInputTokens: null, inferenceGeo: 'us', inputTransformations: null, refusalCategory: null, refusalRecommendedModel: null, servedModel: null, speed: 'fast', stopReason: 'tool_use' });
   assert.deepEqual([failover.attempts[1].accountKind, failover.attempts[1].overageInUse], ['oauth', null], "the serving attempt's account kind and its unread overage flag");
   assert.equal(failover.responseTruncated, false);
   const failed = page.requests.find((r) => r.id === 'r-failed');
@@ -1928,11 +1928,8 @@ test('a request decodes its fork beside its session and no identity members', ()
   assert.deepEqual([plain.forkedFrom, plain.forkDepth], [null, null], 'a request that branched from no other reads no fork');
 });
 
-test("a request detail's stream cut decodes its six members with its instant from epoch milliseconds, and a null or absent member reads none", () => {
-  const at = Date.parse('2026-09-16T14:22:55.400Z');
-  const wire = { at, attempt: 1, bytes_relayed: 846, code: 'stream_undecodable', text: 'error decoding response body', upstream_request_id: 'req_011CUcut' };
-  assert.deepEqual(d.decodeStreamCut(wire), { at: '2026-09-16T14:22:55.400Z', attempt: 1, bytesRelayed: 846, code: 'stream_undecodable', text: 'error decoding response body', upstreamRequestId: 'req_011CUcut' });
-  assert.equal(d.decodeStreamCut({ ...wire, upstream_request_id: null })?.upstreamRequestId, null, 'a head with no request id names none');
+test("a request detail's stream cut decodes its text, and a null or absent member reads none", () => {
+  assert.deepEqual(d.decodeStreamCut({ text: 'error decoding response body' }), { text: 'error decoding response body' });
   assert.equal(d.decodeStreamCut(null), null);
   assert.equal(d.decodeStreamCut(undefined), null);
 });

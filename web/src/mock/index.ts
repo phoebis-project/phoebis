@@ -1474,8 +1474,7 @@ export class MockApi implements Api {
   getRequest(id: string): Promise<RequestDetail | null> {
     const request = ledger().requestById.get(id);
     if (request === undefined) return latency(null);
-    const newest = cutsOf(id).at(-1);
-    return latency({ request, streamCut: newest ? decodeStreamCut({ ...newest.detail, at: Date.parse(newest.at) }) : null });
+    return latency({ request, streamCut: decodeStreamCut(cutsOf(id).at(-1)?.detail) });
   }
 
   getSession(): Promise<SessionInfo | null> {

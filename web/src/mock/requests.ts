@@ -712,7 +712,6 @@ const messageResponse = (message: boolean, geo: string, speed: string, stopReaso
   servedModel: null,
   speed: message ? speed : null,
   stopReason: message ? stopReason : null,
-  stopSequence: null,
 });
 
 /**

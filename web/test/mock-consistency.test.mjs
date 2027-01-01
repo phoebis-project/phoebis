@@ -4097,7 +4097,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
     // The route lifts the member off the newest cut row of the request, and no other request carries one.
     const [cut] = (await logOf(s)).filter((e) => e.type === 'event' && e.kind === 'stream_interrupted' && e.requestId === row.id);
     const detail = await s.api.getRequest(row.id);
-    assert.deepEqual(detail.streamCut, { at: cut.at, attempt: cut.detail.attempt, bytesRelayed: cut.detail.bytes_relayed, code: row.errorCode, text: cut.detail.text, upstreamRequestId: cut.detail.upstream_request_id });
+    assert.deepEqual(detail.streamCut, { text: cut.detail.text });
     const carrying = (await Promise.all(s.requests.map((r) => s.api.getRequest(r.id)))).filter((d) => d.streamCut !== null).map((d) => d.request.id);
     assert.deepEqual(carrying, [row.id]);
   });

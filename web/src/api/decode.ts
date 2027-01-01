@@ -491,7 +491,7 @@ const shapeOf = (v: unknown): RequestShape => { const s = rec(v); return { conte
  */
 const inputTransformationsOf = (v: unknown): InputTransformations | null =>
   orNull(v, (m) => Object.fromEntries(Object.entries(m).map(([key, x]) => [key, { blocks: num(rec(x).blocks), firstMessage: num(rec(x).first_message) }])));
-const responseOf = (v: unknown): AttemptResponse => { const r = rec(v); return { clearedInputTokens: numOrNull(r.cleared_input_tokens), inferenceGeo: strOrNull(r.inference_geo), inputTransformations: inputTransformationsOf(r.input_transformations), refusalCategory: strOrNull(r.refusal_category), refusalRecommendedModel: strOrNull(r.refusal_recommended_model), servedModel: strOrNull(r.served_model), speed: strOrNull(r.speed), stopReason: strOrNull(r.stop_reason), stopSequence: strOrNull(r.stop_sequence) }; };
+const responseOf = (v: unknown): AttemptResponse => { const r = rec(v); return { clearedInputTokens: numOrNull(r.cleared_input_tokens), inferenceGeo: strOrNull(r.inference_geo), inputTransformations: inputTransformationsOf(r.input_transformations), refusalCategory: strOrNull(r.refusal_category), refusalRecommendedModel: strOrNull(r.refusal_recommended_model), servedModel: strOrNull(r.served_model), speed: strOrNull(r.speed), stopReason: strOrNull(r.stop_reason) }; };
 
 /**
  * The obstacles the router names for a candidate it passed over: the eligibility checks (`attempted`, `budget`,
@@ -558,7 +558,7 @@ export const decodeFeatureCallPage = (v: unknown): FeatureCallPage => ({ feature
 export const decodeBodies = (v: unknown): CapturedBodies => { const b = rec(v); return { request: b.request, requestBytesSeen: num(b.request_bytes_seen), requestId: str(b.request_id), response: b.response, responseBytesSeen: num(b.response_bytes_seen), responseBytesStored: num(b.response_bytes_stored), responseTruncated: bool(b.response_truncated) }; };
 /** The detail's `stream_cut` member, null where the member is null or absent. */
 export function decodeStreamCut(raw: unknown): StreamCut | null {
-  return orNull(raw, (c) => ({ at: isoOr(c.at, epoch), attempt: num(c.attempt), bytesRelayed: num(c.bytes_relayed), code: str(c.code), text: str(c.text), upstreamRequestId: strOrNull(c.upstream_request_id) }));
+  return orNull(raw, (c) => ({ text: str(c.text) }));
 }
 
 const decisionKindOf = (v: unknown): DecisionKind | null => oneOf(DECISION_KIND_VALUES, v);
