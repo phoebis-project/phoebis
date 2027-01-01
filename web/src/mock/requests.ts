@@ -249,12 +249,12 @@ const readingsByKey = (windows: AttemptWindow[]): Record<string, { reset: string
 };
 
 /**
- * A member's Pace figures for a request of `model` at `at`, off its plan windows walked back at `factor`, with no burn
- * and the reservation held, as the figure of the Fable line where `figureHeld` says so.
+ * A member's Pace figures for a request of `model` at `at`, off its plan windows walked back at `SERVED_FACTOR`, with
+ * no burn and the reservation held, as the figure of the Fable line where `figureHeld` says so.
  */
-export const walkedPaceOf = (id: string, at: number, model: string, pool: PoolSeed, factor: number) => {
+export const walkedPaceOf = (id: string, at: number, model: string, pool: PoolSeed) => {
   // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
-  const readings = readingsByKey(oauthWindows(id, at, () => factor));
+  const readings = readingsByKey(oauthWindows(id, at, () => SERVED_FACTOR));
   const judged = weekWindowOf(model);
   return paceOf(accountById.get(id)!, at, model, { burns: {}, figure: figureHeld(pool, judged, openOn(pool, judged, readings)), readings, reserve: true });
 };
@@ -650,7 +650,7 @@ function countOrder(ids: string[], poolId: string, atMs: number, model: string, 
   const scoreOf = (id: string): number => {
     if (pool.strategy !== 'pace') return id === drawn ? 1 : 0;
     if (kindOf(id) === 'api_key') return 0;
-    return walkedPaceOf(id, atMs, model, pool, SERVED_FACTOR).score;
+    return walkedPaceOf(id, atMs, model, pool).score;
   };
   const windowsOf = (id: string) => (id === drawn && drawnReadings !== null ? drawnReadings : oauthWindows(id, atMs, () => SERVED_FACTOR));
   const ranked = ids.map((id) => ({ id, rung: countRungOf(id, pool, model, windowsOf(id)), score: scoreOf(id), tier: tierOf(id) }));

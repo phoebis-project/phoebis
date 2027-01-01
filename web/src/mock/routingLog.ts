@@ -674,11 +674,8 @@ const longestOf = <T>(list: T[], runway: (x: T) => number | null): T[] => {
  * where it broke the tie.
  */
 function runwayTiesOf<T>(ties: T[], read: (c: T) => boolean, runway: (c: T) => number | null): T[] {
-  const key = (c: T) => runway(c) ?? Number.POSITIVE_INFINITY;
-  const reads = ties.filter(read);
-  if (reads.length === 0) return [];
-  const longest = Math.max(...reads.map(key));
-  const kept = ties.filter((c) => !read(c) || key(c) === longest);
+  const longest = longestOf(ties.filter(read), runway);
+  const kept = ties.filter((c) => !read(c) || longest.includes(c));
   return kept.length === ties.length ? [] : kept;
 }
 
@@ -1066,12 +1063,11 @@ function moveOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed, sourc
   // to the stamp the wait runs from.
   const roundTest = spec.round === undefined || trigger === null || trigger.slowed ? null : trigger.window;
   if (roundTest !== null) {
-    const words = `${roundTest} window`;
     const dated = firstReadingOf(source.accountId, roundTest);
     const overSince = dated ?? at;
     const waitMs = projectionWaitOf(source, roundTest, overSince, at, pool);
-    if (at - overSince < waitMs) throw new Error(roundInsideWait(source.accountId, words, at, overSince, waitMs));
-    if (dated !== undefined) stampHolds(source.accountId, roundTest, words, dated, at, pool);
+    if (at - overSince < waitMs) throw new Error(roundInsideWait(source.accountId, roundTest, at, overSince, waitMs));
+    if (dated !== undefined) stampHolds(source.accountId, roundTest, dated, at, pool);
   }
   const fired: { by: string; excess: number; window: string } | null = trigger === null ? null : { by: trigger.slowed ? 'slow_down' : 'projection', excess: trigger.excess, window: trigger.window };
   const facts: WalkFact[] = [];
@@ -1198,26 +1194,19 @@ const OVER_CEILING_SINCE: Readonly<Record<string, Readonly<Record<string, number
 const firstReadingOf = (accountId: string, window: string): number | undefined => lookup(OVER_CEILING_SINCE[accountId] ?? {}, window);
 
 /**
- * A test's wait: a quarter of the time from the stamp to `end`, at most twice the pool's burn average, and the cap
- * alone with no `end`.
- */
-const quarterWaitMs = (end: number | null, overSince: number, pool: PoolSeed): number => {
-  const cap = 2 * pool.burnAverageSeconds * 1_000;
-  return end === null ? cap : Math.min(Math.floor((end - overSince) / 4), cap);
-};
-
-/**
  * The wait of a window over its line, as the router's `trigger_of` reads it: a quarter of the time from the stamp to
  * the wall instant its burn reaches now, at most twice the pool's burn average, and the cap alone where its burn reads
  * nothing.
  */
 function projectionWaitOf(source: RecordCandidate, window: string, overSince: number, at: number, pool: PoolSeed): number {
-  return quarterWaitMs(wallOf(source, window, at, pool), overSince, pool);
+  const cap = 2 * pool.burnAverageSeconds * 1_000;
+  const wall = wallOf(source, window, at, pool);
+  return wall === null ? cap : Math.min(Math.floor((wall - overSince) / 4), cap);
 }
 
 /** What the build says of a round the story writes before its test has read over for the wait. */
 const roundInsideWait = (accountId: string, test: string, at: number, overSince: number, waitMs: number): string =>
-  `the story writes the round on ${accountId}'s ${test} at ${iso(at)}, inside the wait of ${waitMs} ms that runs from its first reading over at ${iso(overSince)}`;
+  `the story writes the round on ${accountId}'s ${test} window at ${iso(at)}, inside the wait of ${waitMs} ms that runs from its first reading over at ${iso(overSince)}`;
 
 /**
  * The stamp and the wait of a window over its line that fired no round. A window the story dates no first reading for,
@@ -1293,7 +1282,6 @@ function roundOf(round: ShedRound, excess: number, pool: PoolSeed) {
   };
 }
 
-const tierKey = (t: [number, number, number]) => t.join('/');
 /** The unit a member's score reads in: a paid source's remaining share, any other's share per hour. */
 const scoreUnitOf = (c: RecordCandidate) => (isPaidSource(accountOf(c.accountId)) ? 'percent' : 'percent_per_hour');
 
@@ -1312,7 +1300,7 @@ function pickOf(candidates: RecordCandidate[], kept: RecordCandidate[], chosen: 
   const winner = candidates.find((c) => c.accountId === chosen);
   if (!winner) return { runnerUp: null, score: null, tierSize: 0 };
   const scoreOf = (c: RecordCandidate) => c.pace?.score ?? 0;
-  const rest = kept.filter((c) => c !== winner && c.accountId !== source && tierKey(c.tier) === tierKey(winner.tier));
+  const rest = kept.filter((c) => c !== winner && c.accountId !== source && compareTiers(c.tier, winner.tier) === 0);
   if (strategy === 'pace') for (const c of [winner, ...rest]) c.pace = reserve(c);
   rest.sort((x, y) => scoreOf(y) - scoreOf(x));
   winner.rank = 1;
@@ -1588,10 +1576,10 @@ const readOver = new Set<string>();
  * did not read the test over, or a purge sweep between the date and the round that found the account with no pin of
  * the round's pool.
  */
-function stampHolds(accountId: string, test: string, words: string, since: number, at: number, pool: PoolSeed): void {
-  if (!readOver.has(`${accountId}|${test}|${since}`)) throw new Error(`the story dates ${accountId}'s ${words} stamp at ${iso(since)}, where no selection on ${accountId} read that test over`);
+function stampHolds(accountId: string, test: string, since: number, at: number, pool: PoolSeed): void {
+  if (!readOver.has(`${accountId}|${test}|${since}`)) throw new Error(`the story dates ${accountId}'s ${test} window stamp at ${iso(since)}, where no selection on ${accountId} read that test over`);
   const bare = bareSweeps.get(`${pool.id}|${accountId}`);
-  if (bare !== undefined && bare > since) throw new Error(`the story keeps ${accountId}'s ${words} stamp of ${iso(since)} to its round at ${iso(at)}, though the sweep at ${iso(bare)} finds ${accountId} with no pin of ${pool.id}`);
+  if (bare !== undefined && bare > since) throw new Error(`the story keeps ${accountId}'s ${test} window stamp of ${iso(since)} to its round at ${iso(at)}, though the sweep at ${iso(bare)} finds ${accountId} with no pin of ${pool.id}`);
 }
 const recordShedOf = (shed: PinState['shed']): RecordPin['shed'] => (shed === null ? null : { at: iso(shed.at), from: shed.from, reason: shed.reason });
 /** The pin step's facts on the row it read, which follow its `found` fact. */
@@ -2263,8 +2251,7 @@ function byAndFact(spec: Spec, record: DecisionRecord, pick: ReturnType<typeof p
       }
       // A wait for a reset names its end, since no slot and no pick explain it, and so does a wait for a rewrite in
       // flight.
-      if (spec.hold?.place === 'reset' && spec.hold.until !== undefined) return { by: by('hold', 'reset'), fact: [summaryFact('until', spec.hold.until, 'time')] };
-      if (spec.hold?.place === 'rewrite' && spec.hold.until !== undefined) return { by: by('hold', 'rewrite'), fact: [summaryFact('until', spec.hold.until, 'time')] };
+      if (spec.hold?.until !== undefined) return { by: by('hold', spec.hold.place), fact: [summaryFact('until', spec.hold.until, 'time')] };
       return { by: by('hold', spec.hold?.place ?? 'strategy_pick'), fact: inFlight() };
     case 'exhausted': {
       const x = record.outcome.exhaustion;
@@ -2622,7 +2609,7 @@ function storySpecs(): Spec[] {
   // The spare rate before rounding: the router ties on the unrounded score, which burns set off the rounded one would
   // leave apart.
   const spareOf = (id: string): number => {
-    const pace = walkedPaceOf(id, tieAt, tieModel, poolById.get('all')!, SERVED_FACTOR);
+    const pace = walkedPaceOf(id, tieAt, tieModel, poolById.get('all')!);
     return (pace.remaining - (pace.fableReservation ?? 0)) / pace.hours!;
   };
   const TIE_SCORE = 0.0002;
@@ -3126,7 +3113,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed {
     });
     const fitting = reads.filter((x) => x.fit.verdict === 'fits');
     const ranked = [...fitting].sort((x, y) => compareTiers(x.base.tier, y.base.tier) || (pool.strategy === 'pace' ? scoreOf(y.base) - scoreOf(x.base) : 0));
-    const ties = ranked.filter((x) => tierKey(x.base.tier) === tierKey(ranked[0].base.tier) && (pool.strategy !== 'pace' || scoreOf(x.base) === scoreOf(ranked[0].base)));
+    const ties = ranked.filter((x) => compareTiers(x.base.tier, ranked[0].base.tier) === 0 && (pool.strategy !== 'pace' || scoreOf(x.base) === scoreOf(ranked[0].base)));
     return { chosen: pool.strategy === 'round_robin' ? ranked[0] : longestOf(ties, (x) => x.fit.runwayMs)[0], tokens };
   };
   const read = (p: RoundPin, bound: number | null) => {
