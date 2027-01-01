@@ -223,7 +223,7 @@ export function PlanRates({ costs, now, olderOpen, onToggleOlder, prices }: { co
             ))}
           </span>
         </span>
-        <span className="cost-ref__now">{unresolved === null ? nowLine(priced, now) : `This browser cannot read the zone ${unresolved}, so pick the band state yourself.`}</span>
+        <span className="cost-ref__now">{unresolved === null ? nowLine(next, now) : `This browser cannot read the zone ${unresolved}, so pick the band state yourself.`}</span>
       </div>
       <div className="cost-ref__caption">
         <b>

@@ -2,7 +2,7 @@ import { Fragment, useMemo } from 'react';
 import type { SubscriptionCosts } from '@/api/types';
 import { useAppSettings } from '@/app/settings';
 import { Card } from '@/components/ui/primitives';
-import { bandCaption, bandNow, bandSentence, bandWeek, COST_WINDOWS, hhmm, nextLocalChange, partsIn, regimeNames, regimeWord, zoneCity } from '@/lib/costs';
+import { bandCaption, bandNow, bandSentence, bandWeek, COST_WINDOWS, hhmm, nextLocalChange, partsIn, regimeNames, regimeWord, zoneCity, type BandNow } from '@/lib/costs';
 import { figure, fmtPct, fmtShortTime, formatIn, getTimeFormat, viewingZone } from '@/lib/format';
 import { MINUTE } from '@/lib/time';
 
@@ -23,8 +23,7 @@ const fmtSpan = (ms: number) => {
 };
 
 /** Whether the band runs now and when that changes, beside the band's grid and the plan rates' band control. */
-export const nowLine = (costs: SubscriptionCosts, now: number): string => {
-  const next = bandNow(costs, now);
+export const nowLine = (next: BandNow, now: number): string => {
   if ('unresolved' in next) return `This browser cannot read the zone ${next.unresolved}.`;
   if (next.at === null) return next.inside ? 'Inside the peak band now, with no end in the next eight days.' : 'Outside the peak band now, with no start in the next eight days.';
   return next.inside ? `Inside the peak band now, until ${fmtShortTime(next.at)} (${fmtSpan(next.at - now)})` : `Outside the peak band now. It starts at ${fmtShortTime(next.at)} (in ${fmtSpan(next.at - now)})`;
@@ -107,7 +106,7 @@ export function PeakBand({ costs, now }: { costs: SubscriptionCosts; now: number
         <div className="cost-ref__band-text">
           <p className="cost-ref__now">
             {!('unresolved' in state) && state.inside && <span className="cost-ref__swatch" aria-hidden="true" />}
-            {nowLine(costs, now)}
+            {nowLine(state, now)}
           </p>
           {change && !unresolved && (
             <p className="cost-ref__note">
