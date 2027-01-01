@@ -242,6 +242,8 @@ export const recordedCalls = (name: string) => {
 localStorage.setItem('phoebis.mockSession', 'admin');
 
 export interface Mounted {
+  /** Waits until the api's calls have answered and the page has drawn them, whatever the host's load. */
+  answered: () => Promise<void>;
   container: HTMLElement;
   /** The memory router's address, so a check reads what a page wrote without a window location. */
   location: () => { hash: string; pathname: string; search: string };
@@ -299,6 +301,7 @@ async function settled(container: HTMLElement): Promise<void> {
 
 function mounted(container: HTMLElement, root: Root, navigate: Mounted['navigate'], location: Mounted['location']): Mounted {
   return {
+    answered: () => settled(container),
     container,
     location,
     navigate,

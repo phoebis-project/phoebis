@@ -4492,7 +4492,7 @@ await emailLines('/accounts/primary the head reads the email under the name', [[
         await before(step);
         const from = spy.calls.length;
         tick(2_000);
-        await first.settle(200);
+        await first.answered();
         counts.push(spy.calls.length - from);
       }
       spy.restore();
