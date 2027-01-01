@@ -1447,9 +1447,7 @@ export interface RecordPin {
 
 /**
  * The twenty-seven values that entered the decision, each named as the pool row names the field it was read from. A
- * version 1 record read the cap, the average and the dwell under their old names and carried neither the switch nor a
- * ceiling. The slow-down's three and the return-to-plan's two read null on a record from before them. A record of a
- * release up to 0.3.3 holds the Fable reservation's switch in the place of `protectFableAllowance`.
+ * record of a release up to 0.3.3 holds the Fable reservation's switch in the place of `protectFableAllowance`.
  */
 export interface RecordSettings {
   affinityMode: string;
@@ -1460,13 +1458,9 @@ export interface RecordSettings {
    * Null on a record that holds no such setting.
    */
   fableReservationShedding: boolean | null;
-  /** Null on a version 1 record, which carried no ceiling. */
-  fiveHourCeiling: number | null;
+  fiveHourCeiling: number;
   inFlightCap: number;
-  /** A version 1 record's three removed settings, null on a record from version 2 on. */
-  legacy: { paceFloor: number; selectBelowUtilization: number | null; shedAheadOfPace: number | null } | null;
-  /** Null on a version 1 record, which carried no switch. */
-  loadShedding: boolean | null;
+  loadShedding: boolean;
   migrateWhenSpent: boolean;
   minSharedPrefixTokens: number;
   overageMoveGraceMinutes: number;
@@ -1476,19 +1470,18 @@ export interface RecordSettings {
   /** The pool's option `off`, `refuse` or `steer`. Null on a record of a release up to 0.3.3, which holds none. */
   protectFableAllowance: string | null;
   retryInPlaceSeconds: number;
-  returnToPlan: string | null;
-  returnToPlanDwellSeconds: number | null;
+  returnToPlan: string;
+  returnToPlanDwellSeconds: number;
   sessionPlacement: string;
   shedCap: number;
   shedDwellSeconds: number;
-  slowDown: boolean | null;
-  slowDownHoldSeconds: number | null;
-  slowDownStretchSeconds: number | null;
+  slowDown: boolean;
+  slowDownHoldSeconds: number;
+  slowDownStretchSeconds: number;
   strategy: string;
   subagentPlacement: string;
   warmSessions: string;
-  /** Null on a version 1 record, which carried no ceiling. */
-  weeklyCeiling: number | null;
+  weeklyCeiling: number;
   windDownMinutes: number;
 }
 
@@ -1549,7 +1542,10 @@ export interface RecordCandidate {
   budget: RecordBudget[];
   /** The plan window whose runway is the candidate's, null where the gate read none. */
   binding: string | null;
-  /** The share of each plan window the sessions on the account burn per hour, empty on a version 1 record. */
+  /**
+   * The share of each plan window the sessions on the account burn per hour, empty for an API-key member and for one of
+   * no priced tier.
+   */
   burn: Record<string, number>;
   /**
    * The line that closes the member to the request: the line's word, the line's window, that window's reset or null,
@@ -1578,10 +1574,10 @@ export interface RecordCandidate {
   overage: { observedAt: string; reset: string | null; since: string; source: string } | null;
   /**
    * `score` is the spare rate: the remaining share less `fableReservation` per hour, less `burn`, the burn on `window`
-   * of the pins the reservation does not stand for. `burn` is null on a version 1 record, which read none.
+   * of the pins the reservation does not stand for.
    */
   pace: {
-    burn: number | null;
+    burn: number;
     deadline: string | null;
     end: string | null;
     /**
@@ -1613,11 +1609,11 @@ export interface RecordCandidate {
   tier: [number, number, number];
   verdict: string;
   /**
-   * `projection` and `horizon` are null where nothing is projected, and `reserved` sums the live reservations, null on
-   * a version 1 record, which booked none. `demand` is the 5-hour window's unpaced burn per hour on an OAuth candidate,
-   * null elsewhere and on a record from before the member.
+   * `projection` and `horizon` are null where nothing is projected, and `reserved` sums the live reservations. `demand`
+   * is the 5-hour window's unpaced burn per hour on an OAuth candidate, null elsewhere and on a record from before the
+   * member.
    */
-  windows: Record<string, { ageMs: number; ahead: number | null; demand: number | null; horizon: string | null; observedAt: string; projection: number | null; reserved: number | null; reset: string | null; source: string; utilization: number }>;
+  windows: Record<string, { ageMs: number; ahead: number | null; demand: number | null; horizon: string | null; observedAt: string; projection: number | null; reserved: number; reset: string | null; source: string; utilization: number }>;
 }
 
 /** One step of the rule walk in the engine's order, with the facts it read. */
@@ -1725,10 +1721,8 @@ export interface RecordOutcome {
 }
 
 /**
- * A record as the record route answers it, every block in camelCase: version 2 or later, or version 1 for a decision
- * made before the projection, whose settings read the old names and whose walk carries the cool reading. `raw` is the
- * route's answer as it arrived, kept for the card's Copy as JSON, and `settings` null for a refusal under a key or pool
- * the registry no longer held.
+ * A record as the record route answers it, every block in camelCase. `raw` is the route's answer as it arrived, kept
+ * for the card's Copy as JSON, and `settings` null for a refusal under a key or pool the registry no longer held.
  */
 export interface DecisionRecord {
   candidates: RecordCandidate[];

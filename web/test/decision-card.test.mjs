@@ -135,7 +135,7 @@ test("each Pace cell is described by its hover through the host the card sits un
   const placed = await mock.getDecision(row.requestId, row.seq);
   const [first] = placed.candidates;
   const pace = { burn: 0.001, deadline: null, end: null, fableReservation: null, hours: 168, remaining: 1, reset: null, score: 1 / 168 - 0.001, window: 'seven_day' };
-  const key = { ...first, accountId: 'overflow', kind: 'api_key', pace: { ...pace, burn: null, hours: null, score: 1, window: null }, planTier: null, windows: {} };
+  const key = { ...first, accountId: 'overflow', kind: 'api_key', pace: { ...pace, burn: 0, hours: null, score: 1, window: null }, planTier: null, windows: {} };
   api.getDecision = async () => ({ ...placed, candidates: [{ ...first, accountId: 'primary', kind: 'oauth', pace }, key] });
   const container = document.createElement('div');
   document.body.append(container);
@@ -173,7 +173,7 @@ test("a long hover's description id is its host's base and eight hex digits, and
   const placed = await mock.getDecision(row.requestId, row.seq);
   const [first] = placed.candidates;
   const pace = { burn: 0.001, deadline: null, end: null, fableReservation: null, hours: 168, remaining: 1, reset: null, score: 1 / 168 - 0.001, window: 'seven_day' };
-  const key = { ...first, accountId: 'overflow', kind: 'api_key', pace: { ...pace, burn: null, hours: null, score: 1, window: null }, planTier: null, windows: {} };
+  const key = { ...first, accountId: 'overflow', kind: 'api_key', pace: { ...pace, burn: 0, hours: null, score: 1, window: null }, planTier: null, windows: {} };
   api.getDecision = async () => ({ ...placed, candidates: [{ ...first, accountId: 'primary', kind: 'oauth', pace }, { ...first, accountId: 'secondary', kind: 'oauth', pace }, key] });
   const container = document.createElement('div');
   document.body.append(container);
@@ -529,7 +529,7 @@ test("a story card's candidate table leads with the member the decision placed, 
   assert.notEqual(record.candidates[0].accountId, record.outcome.accountId, "the fast failover's record leads with another member");
 });
 
-test('the settings fold lists the twenty-six settings with Load shedding on or off, and a version 1 record its three removed after them', async () => {
+test('the settings fold lists the twenty-six settings with Load shedding on or off', async () => {
   const { record, row } = await storyRecord('req_ef099b34-453', 1);
   const fold = async (settings) => {
     const container = await cardOf({ ...record, settings }, row);
@@ -541,16 +541,6 @@ test('the settings fold lists the twenty-six settings with Load shedding on or o
   assert.equal(on.length, 26);
   assert.deepEqual([on[8], on[9], on[10], on[11]], [['5-hour ceiling', '75%'], ['Weekly ceiling', '78%'], ['Protect Fable allowance', 'steer'], ['Load shedding', 'on']]);
   assert.deepEqual((await fold({ ...record.settings, loadShedding: false }))[11], ['Load shedding', 'off']);
-  // A version 1 record carried neither the switch and the ceilings nor the slow-down's and the return mode's five, and
-  // the option comes in the place of the switch.
-  const before = { protectFableAllowance: null, returnToPlan: null, returnToPlanDwellSeconds: null, slowDown: null, slowDownHoldSeconds: null, slowDownStretchSeconds: null };
-  const legacy = await fold({ ...record.settings, ...before, fiveHourCeiling: null, legacy: { paceFloor: 0.05, selectBelowUtilization: 0.6, shedAheadOfPace: null }, loadShedding: null, weeklyCeiling: null });
-  assert.deepEqual(legacy.map(([label]) => label), [...on.filter(([label]) => label !== 'Protect Fable allowance').map(([label]) => label), 'Shed above (then)', 'Select below (then)', 'Pace floor (then)']);
-  assert.deepEqual(
-    [legacy[8], legacy[9], legacy[10], ...legacy.slice(-3)],
-    [['5-hour ceiling', 'not recorded'], ['Weekly ceiling', 'not recorded'], ['Load shedding', 'not recorded'], ['Shed above (then)', 'off'], ['Select below (then)', '60%'], ['Pace floor (then)', '5%']],
-  );
-  assert.equal(legacy.filter(([, value]) => value === 'not recorded').length, 8);
 });
 
 test('the verdict line and the Outcome read a hold for the reset and a reservation, and the foot the record version', async () => {
@@ -569,8 +559,6 @@ test('the verdict line and the Outcome read a hold for the reset and a reservati
   assert.ok(chips(booked).includes('reserved 10.4% of 5h'), chips(booked).join(' / '));
   assert.deepEqual(rowsOf(booked, '.decision-card__outcome').find(([label]) => label === 'Reservation'), ['Reservation', `onprimary / 5h10.4% / 7d1.2% / expires${formatFact(expires, 'time', Date.parse(placed.row.at))}`]);
   assert.equal(booked.querySelector('.decision-card__record')?.textContent, 'Record v3');
-  const legacy = await cardOf({ ...placed.record, version: 1 }, placed.row);
-  assert.equal(legacy.querySelector('.decision-card__record')?.textContent, 'Record v1');
 });
 
 test("a long cache-map row's control lists every entry on a click and folds them on the next, in its own card alone", async () => {

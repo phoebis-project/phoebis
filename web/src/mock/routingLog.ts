@@ -242,7 +242,6 @@ function settingsNow(pool: PoolSeed): RecordSettings {
     fableReservationShedding: null,
     fiveHourCeiling: pool.fiveHourCeiling,
     inFlightCap: pool.inFlightCap,
-    legacy: null,
     loadShedding: pool.fiveHourShedding,
     migrateWhenSpent: pool.migrateWhenSpent,
     minSharedPrefixTokens: pool.minSharedPrefixTokens,
@@ -3195,7 +3194,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
     // stay as the decision left them.
     const book = () => {
       const booked = planned.get(chosen.base.accountId) ?? structuredClone(chosen.base);
-      for (const [w, x] of Object.entries(rewrite)) if (booked.windows[w]) booked.windows[w].reserved = round5((booked.windows[w].reserved ?? 0) + x);
+      for (const [w, x] of Object.entries(rewrite)) if (booked.windows[w]) booked.windows[w].reserved = round5(booked.windows[w].reserved + x);
       booked.burn = { ...booked.burn, [window]: (booked.burn[window] ?? 0) + (p.burn ?? 0) };
       planned.set(booked.accountId, booked);
     };
@@ -4177,7 +4176,7 @@ const WIDE_ANSWERED: Omit<DecisionRecord, 'raw'> = {
   requestId: WIDE_ID,
   seq: 1,
   settings: {
-    affinityMode: 'always', affinityTtlSeconds: 600, burnAverageSeconds: 1_800, fableReservationShedding: false, fiveHourCeiling: 0.95, inFlightCap: 16, legacy: null, loadShedding: true, migrateWhenSpent: true,
+    affinityMode: 'always', affinityTtlSeconds: 600, burnAverageSeconds: 1_800, fableReservationShedding: false, fiveHourCeiling: 0.95, inFlightCap: 16, loadShedding: true, migrateWhenSpent: true,
     minSharedPrefixTokens: 20_000, overageMoveGraceMinutes: 30, overagePolicy: 'prefer_plan', poolUpdatedAt: iso(WIDE_AT - 9 * DAY), preferSubscription: true, protectFableAllowance: null, retryInPlaceSeconds: 60, returnToPlan: 'always',
     returnToPlanDwellSeconds: 900, sessionPlacement: 'by_warm_prefix', shedCap: 0.2, shedDwellSeconds: 900, slowDown: false, slowDownHoldSeconds: 120, slowDownStretchSeconds: 9_000, strategy: 'pace',
     subagentPlacement: 'by_strategy', warmSessions: 'when_needed', weeklyCeiling: 1, windDownMinutes: 30,

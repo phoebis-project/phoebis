@@ -555,10 +555,9 @@ export function decodeStreamCut(raw: unknown): StreamCut | null {
 }
 
 const decisionKindOf = (v: unknown): DecisionKind | null => oneOf(DECISION_KIND_VALUES, v);
-/** A hold with no reason is a version 1 record's, which held for a slot alone. */
 const holdOf = (v: unknown): RecordHold | null =>
   orNull(v, (h) => ({
-    accountId: str(h.account_id), boundMs: num(h.bound_ms), cohort: strOrNull(h.cohort), cycleMs: numOrNull(h.cycle_ms), factor: numOrNull(h.factor), reason: str(h.reason, 'cap'), speed: numOrNull(h.speed),
+    accountId: str(h.account_id), boundMs: num(h.bound_ms), cohort: strOrNull(h.cohort), cycleMs: numOrNull(h.cycle_ms), factor: numOrNull(h.factor), reason: str(h.reason), speed: numOrNull(h.speed),
     stretchMs: numOrNull(h.stretch_ms), thresholdMs: numOrNull(h.threshold_ms), until: isoOrNull(h.until), waitsFor: strOrNull(h.waits_for),
   }));
 /** Both shapes the router writes read through one object, the other shape's members null. */
@@ -636,7 +635,7 @@ function decodeRecordCandidate(v: unknown): RecordCandidate {
     enabled: bool(c.enabled), factor: numOrNull(c.factor), fit: strOrNull(c.fit), inFlight: num(c.in_flight), inFlightCap: num(c.in_flight_cap), inOverage: bool(c.in_overage), incarnation: num(c.incarnation), kind: accountKind(c.kind),
     obstacle: orNull(c.obstacle, (o) => ({ name: str(o.name), reason: strOrNull(o.reason), scope: strOrNull(o.scope), until: isoOrNull(o.until), window: strOrNull(o.window) })),
     overage: orNull(c.overage, (o) => ({ observedAt: isoOr(o.observed_at, epoch), reset: isoOrNull(o.reset), since: isoOr(o.since, epoch), source: str(o.source) })),
-    pace: orNull(c.pace, (p) => ({ burn: numOrNull(p.burn), deadline: isoOrNull(p.deadline), end: isoOrNull(p.end), fableReservation: numOrNull(p.fable_reservation), hours: numOrNull(p.hours), remaining: num(p.remaining), reset: isoOrNull(p.reset), score: num(p.score), window: strOrNull(p.window) })),
+    pace: orNull(c.pace, (p) => ({ burn: num(p.burn), deadline: isoOrNull(p.deadline), end: isoOrNull(p.end), fableReservation: numOrNull(p.fable_reservation), hours: numOrNull(p.hours), remaining: num(p.remaining), reset: isoOrNull(p.reset), score: num(p.score), window: strOrNull(p.window) })),
     partition: strOrNull(c.partition), planTier: strOrNull(c.plan_tier),
     prefix: { content: prefixEntryOf(prefix.content), contentMatch: prefixEntryOf(prefix.content_match), static: prefixEntryOf(prefix.static), staticMatch: prefixEntryOf(prefix.static_match), withMain: bool(prefix.with_main) },
     priority: num(c.priority), rank: numOrNull(c.rank), runwayMs: numOrNull(c.runway_ms), score: numOrNull(c.score), state: str(c.state),
@@ -645,7 +644,7 @@ function decodeRecordCandidate(v: unknown): RecordCandidate {
     windows: Object.fromEntries(
       Object.entries(rec(c.windows)).map(([name, w]) => {
         const x = rec(w);
-        return [name, { ageMs: num(x.age_ms), ahead: numOrNull(x.ahead), demand: numOrNull(x.demand), horizon: isoOrNull(x.horizon), observedAt: isoOr(x.observed_at, epoch), projection: numOrNull(x.projection), reserved: numOrNull(x.reserved), reset: isoOrNull(x.reset), source: str(x.source), utilization: num(x.utilization) }];
+        return [name, { ageMs: num(x.age_ms), ahead: numOrNull(x.ahead), demand: numOrNull(x.demand), horizon: isoOrNull(x.horizon), observedAt: isoOr(x.observed_at, epoch), projection: numOrNull(x.projection), reserved: num(x.reserved), reset: isoOrNull(x.reset), source: str(x.source), utilization: num(x.utilization) }];
       }),
     ),
   };
@@ -671,44 +670,27 @@ function decodeRecordOutcome(v: unknown): RecordOutcome {
   };
 }
 
-/**
- * The settings by the record's version: a record names the switch, the two ceilings, the cap, the average and the
- * dwell, and a version 1 record the three old names of the last three with its three removed settings, which `legacy`
- * keeps so an old record still shows what it read. The slow-down's three and the return-to-plan's two read null on a
- * record written before them, so the card draws them as not recorded.
- */
-function decodeRecordSettings(x: Rec, version: number): RecordSettings {
-  const shared = {
-    affinityMode: str(x.affinity_mode), affinityTtlSeconds: num(x.affinity_ttl_seconds), fableReservationShedding: boolOrNull(x.fable_reservation_shedding), inFlightCap: num(x.in_flight_cap),
-    migrateWhenSpent: bool(x.migrate_when_spent),
-    minSharedPrefixTokens: num(x.min_shared_prefix_tokens), overageMoveGraceMinutes: num(x.overage_move_grace_minutes), overagePolicy: str(x.overage_policy), poolUpdatedAt: isoOr(x.pool_updated_at, epoch),
-    preferSubscription: bool(x.prefer_subscription), protectFableAllowance: strOrNull(x.protect_fable_allowance), retryInPlaceSeconds: num(x.retry_in_place_seconds), returnToPlan: strOrNull(x.return_to_plan), returnToPlanDwellSeconds: numOrNull(x.return_to_plan_dwell_seconds),
-    sessionPlacement: str(x.session_placement), slowDown: boolOrNull(x.slow_down), slowDownHoldSeconds: numOrNull(x.slow_down_hold_seconds),
-    slowDownStretchSeconds: numOrNull(x.slow_down_stretch_seconds), strategy: str(x.strategy), subagentPlacement: str(x.subagent_placement), warmSessions: str(x.warm_sessions), windDownMinutes: num(x.wind_down_minutes),
-  };
-  if (version === 1) {
-    return {
-      ...shared, burnAverageSeconds: num(x.burn_window_seconds), legacy: { paceFloor: num(x.pace_floor), selectBelowUtilization: numOrNull(x.select_below_utilization), shedAheadOfPace: numOrNull(x.shed_ahead_of_pace) },
-      fiveHourCeiling: null, loadShedding: null, shedCap: num(x.shed_share), shedDwellSeconds: num(x.source_dwell_seconds), weeklyCeiling: null,
-    };
-  }
+function decodeRecordSettings(x: Rec): RecordSettings {
   // A record stored while the pool held one ceiling for every window carries `window_ceiling` alone, and its decision
-  // read that fraction on both kinds.
+  // read that fraction on both kinds of window.
   const single = num(x.window_ceiling);
   return {
-    ...shared, burnAverageSeconds: num(x.burn_average_seconds), fiveHourCeiling: num(x.five_hour_ceiling, single), legacy: null, loadShedding: bool(x.load_shedding), shedCap: num(x.shed_cap),
-    shedDwellSeconds: num(x.shed_dwell_seconds), weeklyCeiling: num(x.weekly_ceiling, single),
+    affinityMode: str(x.affinity_mode), affinityTtlSeconds: num(x.affinity_ttl_seconds), burnAverageSeconds: num(x.burn_average_seconds), fableReservationShedding: boolOrNull(x.fable_reservation_shedding),
+    fiveHourCeiling: num(x.five_hour_ceiling, single), inFlightCap: num(x.in_flight_cap), loadShedding: bool(x.load_shedding), migrateWhenSpent: bool(x.migrate_when_spent),
+    minSharedPrefixTokens: num(x.min_shared_prefix_tokens), overageMoveGraceMinutes: num(x.overage_move_grace_minutes), overagePolicy: str(x.overage_policy), poolUpdatedAt: isoOr(x.pool_updated_at, epoch),
+    preferSubscription: bool(x.prefer_subscription), protectFableAllowance: strOrNull(x.protect_fable_allowance), retryInPlaceSeconds: num(x.retry_in_place_seconds), returnToPlan: str(x.return_to_plan), returnToPlanDwellSeconds: num(x.return_to_plan_dwell_seconds),
+    sessionPlacement: str(x.session_placement), shedCap: num(x.shed_cap), shedDwellSeconds: num(x.shed_dwell_seconds), slowDown: bool(x.slow_down), slowDownHoldSeconds: num(x.slow_down_hold_seconds),
+    slowDownStretchSeconds: num(x.slow_down_stretch_seconds), strategy: str(x.strategy), subagentPlacement: str(x.subagent_placement), warmSessions: str(x.warm_sessions), weeklyCeiling: num(x.weekly_ceiling, single),
+    windDownMinutes: num(x.wind_down_minutes),
   };
 }
 
 export function decodeDecisionRecord(v: unknown): DecisionRecord {
   const r = rec(v);
-  const version = num(r.version);
   const q = rec(r.request);
   const lane = rec(q.lane);
   const flags = rec(q.flags);
   const chain = rec(q.chain);
-  const s = r.settings;
   return {
     candidates: list(r.candidates).map(decodeRecordCandidate),
     outcome: decodeRecordOutcome(r.outcome),
@@ -728,13 +710,12 @@ export function decodeDecisionRecord(v: unknown): DecisionRecord {
       keyGeneration: num(q.key_generation), keyId: str(q.key_id), lane: { effort: str(lane.effort), speed: str(lane.speed), thinking: str(lane.thinking) }, parentAgentId: strOrNull(q.parent_agent_id), poolId: str(q.pool_id),
       registryRevision: num(q.registry_revision), requestClass: strOrNull(q.request_class), requestId: str(q.request_id),
       seq: num(q.seq, 1),
-      // A record before version 3 wrote the session under `routing_session_id`.
-      sessionId: strOrNull(q.session_id ?? (version !== null && version <= 2 ? q.routing_session_id : null)),
+      sessionId: strOrNull(q.session_id),
     },
     requestId: str(r.request_id),
     seq: num(r.seq, 1),
-    settings: orNull(s, (x) => decodeRecordSettings(x, version)),
-    version,
+    settings: orNull(r.settings, decodeRecordSettings),
+    version: num(r.version),
     walk: list(r.walk).map(rec).map((w) => ({ facts: list(w.facts).map(rec).map((f) => ({ accountId: strOrNull(f.account_id), key: str(f.key), unit: strOrNull(f.unit), value: f.value ?? null })), step: str(w.step), verdict: str(w.verdict) })),
   };
 }

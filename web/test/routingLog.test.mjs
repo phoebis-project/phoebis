@@ -110,11 +110,11 @@ const failover = (reason, status) => [
   decision({ accountId: 'primary', at: iso(at + 300), attempt: 2, attemptCount: 2, by: strategy('pace', [0, 0, 0]), fromAccountId: 'secondary', requestId: `req_${reason}`, seq: 2, sessionId: 's-moved', status: 200, tier: [0, 0, 0] }),
   decision({ accountId: 'secondary', at: iso(at - 1_200), attempt: 1, attemptCount: 2, by: strategy('pace', [0, 0, 0]), requestId: `req_${reason}`, seq: 1, sessionId: 's-moved', status, tier: [0, 0, 0] }),
 ];
-/** A pool's whole row under the names it carried before the renames: each field's value, with no old one beside it. */
+/** A pool's row as its creation records it: each field's value, with no old one beside it. */
 const WHOLE_POOL_ROW = {
-  label: 'All', enabled: true, strategy: 'pace', affinity_ttl_seconds: 600, overage_policy: 'prefer_plan', shed_ahead_of_pace: 0.9, select_below_utilization: null, model_rules: [],
-  body_capture_hours: 24, prefer_subscription: true, shed_share: 0.5, burn_window_seconds: 600, source_dwell_seconds: 900, migrate_when_spent: true, warm_sessions: 'when_needed',
-  retry_in_place_seconds: 60, in_flight_cap: 16, pace_floor: 0.05, overage_move_grace_minutes: 30, wind_down_minutes: 30, cache_ttl: {}, cache_diagnostics: false, affinity_mode: 'always',
+  label: 'All', enabled: true, strategy: 'pace', affinity_ttl_seconds: 600, overage_policy: 'prefer_plan', five_hour_ceiling: 0.95, weekly_ceiling: 1, model_rules: [],
+  body_capture_hours: 24, prefer_subscription: true, shed_cap: 0.5, burn_average_seconds: 1_800, shed_dwell_seconds: 900, migrate_when_spent: true, warm_sessions: 'when_needed',
+  retry_in_place_seconds: 60, in_flight_cap: 16, overage_move_grace_minutes: 30, wind_down_minutes: 30, cache_ttl: {}, cache_diagnostics: false, affinity_mode: 'always',
   subagent_placement: 'by_cohort', session_placement: 'by_strategy', min_shared_prefix_tokens: 20_000,
 };
 
@@ -145,9 +145,9 @@ const EVENTS = [
   ['overage ended', event('overage_ended', { since: at - (24 + 4) * HOUR }), '7d reset', ['lasted 1 d 4 h']],
   ['model rejected', event('model_rejected', { attempt: 1, request_id: 'req_011', source_request_id: 'req_1', wire_model: 'claude-haiku-4-5' }), '404', []],
   ['model permitted', event('model_permitted', { attempt: 2, rejected_by: ['primary'], request_id: 'req_012', source_request_id: 'req_1', wire_model: 'claude-haiku-4-5' }), 'after 404', ['attempt 2 of 2']],
-  ['registry changed, one field', event('registry_changed', { diff: { shed_ahead_of_pace: { from: null, to: 0.9 } }, kind: 'pool_updated', target: 'all' }, { accountId: null, actor: 'admin', poolId: 'all' }), 'pool edited', ['field shed ahead of pace (removed)', 'to 90%']],
-  ['registry changed, several fields', event('registry_changed', { diff: { in_flight_cap: { from: 16, to: 8 }, pace_floor: { from: 0, to: 0.1 }, strategy: { from: 'pace', to: 'priority' } }, kind: 'pool_updated', target: 'all' }, { accountId: null, actor: 'admin', poolId: 'all' }), 'pool edited', ['fields 3']],
-  ['registry changed, the whole pool row', event('registry_changed', { diff: WHOLE_POOL_ROW, kind: 'pool_updated', target: 'all' }, { accountId: null, actor: 'admin', poolId: 'all' }), 'pool edited', []],
+  ['registry changed, one field', event('registry_changed', { diff: { weekly_ceiling: { from: 1, to: 0.9 } }, kind: 'pool_updated', target: 'all' }, { accountId: null, actor: 'admin', poolId: 'all' }), 'pool edited', ['field weekly ceiling', 'to 90%']],
+  ['registry changed, several fields', event('registry_changed', { diff: { five_hour_ceiling: { from: 0.95, to: 0.9 }, in_flight_cap: { from: 16, to: 8 }, strategy: { from: 'pace', to: 'priority' } }, kind: 'pool_updated', target: 'all' }, { accountId: null, actor: 'admin', poolId: 'all' }), 'pool edited', ['fields 3']],
+  ['registry changed, the whole pool row', event('registry_changed', { diff: WHOLE_POOL_ROW, kind: 'pool_created', target: 'all' }, { accountId: null, actor: 'admin', poolId: 'all' }), 'pool created', []],
   ['registry changed, a key revoked', event('registry_changed', { diff: {}, kind: 'key_revoked', target: 'ci' }, { accountId: null, actor: 'admin', keyId: 'ci' }), 'key revoked', []],
   ['registry changed, an account edit of one field', event('registry_changed', { diff: { label: { from: 'annex', to: 'Studio annex' } }, kind: 'account_updated', target: 'annex' }, { accountId: null, actor: 'admin' }), 'account edited', ['field label', 'to Studio annex']],
   ['registry changed, a field beside a replaced secret', event('registry_changed', { diff: { label: { from: 'annex', to: 'Studio annex' }, secret_replaced: true }, kind: 'account_updated', target: 'annex' }, { accountId: null, actor: 'admin' }), 'account edited', ['field label', 'to Studio annex']],
@@ -478,7 +478,7 @@ const candidate = (o) => ({
   kind: 'oauth',
   obstacle: null,
   overage: null,
-  pace: { burn: null, deadline: null, end: null, fableReservation: null, hours: 120, remaining: 0.91, reset: null, score: 0.0076, window: null },
+  pace: { burn: 0, deadline: null, end: null, fableReservation: null, hours: 120, remaining: 0.91, reset: null, score: 0.0076, window: null },
   partition: null,
   planTier: 'default_claude_max_20x',
   prefix: NO_PREFIX,
@@ -494,18 +494,11 @@ const candidate = (o) => ({
 });
 const completion = (o) => ({ cacheMapWritten: null, cacheReadTokens: null, cacheWriteTokens: null, completedAt: null, freed: false, heldMs: null, hit: null, inputTokens: null, inputTransformations: null, promisedTokens: null, status: null, ...o });
 const SETTINGS = {
-  affinityMode: 'when_cached', affinityTtlSeconds: 600, burnAverageSeconds: 1_800, fableReservationShedding: true, fiveHourCeiling: 0.95, inFlightCap: 16, legacy: null, loadShedding: true, migrateWhenSpent: true, minSharedPrefixTokens: 20_000,
+  affinityMode: 'when_cached', affinityTtlSeconds: 600, burnAverageSeconds: 1_800, fableReservationShedding: true, fiveHourCeiling: 0.95, inFlightCap: 16, loadShedding: true, migrateWhenSpent: true, minSharedPrefixTokens: 20_000,
   overageMoveGraceMinutes: 30, overagePolicy: 'prefer_plan', poolUpdatedAt: iso(ms(9, 5, 12)), preferSubscription: true, protectFableAllowance: null, retryInPlaceSeconds: 60, returnToPlan: 'when_cold', returnToPlanDwellSeconds: 900,
   sessionPlacement: 'by_warm_prefix', shedCap: 0.5, shedDwellSeconds: 900, slowDown: true, slowDownHoldSeconds: 120, slowDownStretchSeconds: 1_800, strategy: 'pace', subagentPlacement: 'by_cohort', warmSessions: 'when_needed',
   weeklyCeiling: 1, windDownMinutes: 30,
 };
-/** The five settings a record written before the slow-down and the return mode carries no value for. */
-const BEFORE_SLOW_DOWN = { returnToPlan: null, returnToPlanDwellSeconds: null, slowDown: null, slowDownHoldSeconds: null, slowDownStretchSeconds: null };
-/**
- * The settings a version 1 record read: the three renamed under their new members, no switch, no ceilings, and the
- * three removed.
- */
-const LEGACY_SETTINGS = { ...SETTINGS, ...BEFORE_SLOW_DOWN, fiveHourCeiling: null, legacy: { paceFloor: 0.05, selectBelowUtilization: null, shedAheadOfPace: 0.9 }, loadShedding: null, weeklyCeiling: null };
 const record = (o = {}) => ({
   candidates: [],
   outcome: {
@@ -524,7 +517,7 @@ const record = (o = {}) => ({
   requestId: 'req_f8085653-422',
   seq: 1,
   settings: SETTINGS,
-  version: 2,
+  version: 3,
   walk: [],
   ...o,
   ...(o.outcome ? { outcome: { ...record().outcome, ...o.outcome } } : {}),
@@ -1413,32 +1406,6 @@ test('the pin moved, shedding round, cleared mark and expired reservation detail
   // The share floor a sliver is weighed against reads beside the cap.
   assert.deepEqual(round({ mark_share: 0.1 })['Mark share'], ['10%']);
 
-  // A round written before the projection trigger carries per-second rates in its own unit and a threshold in place of
-  // a ceiling: it keeps its conversion and its reading, so a burn of 0.0001 a second reads 36 %/h or $0.36/h.
-  const legacy = (unit) =>
-    Object.fromEntries(
-      d.detailPairs(
-        event(
-          'shedding_round',
-          {
-            ahead: 0.91, burn_sum: 0.0005, burn_window_seconds: 600, dwell_seconds: 900, dwell_until: ms(14, 15), elapsed_share: 0.06, margin: 0.01, marks: [], persisted: true,
-            pins: [{ agent_id: 'c21e', burn: 0.0001, cold: true, key_id: 'desktop', last_input_tokens: 48_100, marked: true, model: 'claude-sonnet-5', note: null, per_rewrite: 0.0001 / 48_100, session_id: 's1' }],
-            shed_share: 0.5, target: 0.00025, threshold: 0.9, unit, utilization: 0.97, warm_sessions: 'when_needed', window: 'five_hour',
-          },
-          { requestId: 'req_1', sessionId: 's1-0000-4000' },
-        ),
-        NOW,
-        [],
-        PRO,
-        NO_TIERS,
-      ).map((p) => [p.label, p.table ? p.table.rows.map((r) => r.map(chipText)) : texts(p.chips)]),
-    );
-  const share = legacy('window_share');
-  assert.deepEqual(Object.keys(share), ['When', 'Account', 'Started by', 'Reading', 'Unit', 'Burn window', 'Share', 'Warm sessions', 'Pins', 'Marks kept until', 'Dwell', 'Survive a restart']);
-  assert.deepEqual([share.Reading, share.Share, share.Pins], [['5h 97%', 'threshold 90%'], ['share 50%', 'burn 180.0 %/h', 'to shed 90.0 %/h'], [['s1', 'c21e', 'cold', '36.0 %/h', '48.1K', 'marked']]]);
-  const dollars = legacy('usd');
-  assert.deepEqual([dollars.Share, dollars.Pins[0][3]], [['share 50%', 'burn $1.80/h', 'to shed $0.90/h'], '$0.36/h']);
-
   const cleared = (more) => pairs('mark_cleared', { agent_id: 'main', marked_at: ms(13, 0), marked_on: 'primary', marked_window: 'five_hour', projection: null, ...more }, { keyId: 'desktop', model: 'claude-sonnet-5' });
   const healed = cleared({ projection: 0.91, reason: 'healed' });
   assert.deepEqual([healed.Reason, healed.Marked, healed['Standing for']], [['healed: the 5h projection read 91% at or under the ceiling'], ['13:00', 'on primary'], ['1 h']]);
@@ -1527,7 +1494,7 @@ test('a placement that created its pin draws no chip where its answer lists an a
   assert.equal(note, undefined, 'the account key stands on each answer from the move to the next compaction');
 });
 
-test('the settings fold lists twenty-six rows, draws the five as not recorded on a record from before, and a return dwell of 0 as at once', () => {
+test('the settings fold lists twenty-six rows and draws a return dwell of 0 as at once', () => {
   const rows = (settings) => d.settingsRows(record({ settings })).map((r) => [r.label, texts(r.chips)]);
   assert.deepEqual(rows(SETTINGS).flatMap(([, chips]) => chips), [
     'Pace', 'subscriptions first', 'prefer plan', '10 min', 'when cached', 'by warm prefix', '20K', 'by cohort', '95%', '100%', 'on', 'on', '30 min', 'when cold', '15 min', '30 min', '50%', '30 min', '15 min',
@@ -1538,12 +1505,6 @@ test('the settings fold lists twenty-six rows, draws the five as not recorded on
   const atOnce = rows({ ...SETTINGS, returnToPlan: 'always', returnToPlanDwellSeconds: 0, shedDwellSeconds: 0 });
   assert.deepEqual(['Return to plan', 'Return dwell', 'Shed dwell'].map((label) => atOnce.find(([l]) => l === label)), [['Return to plan', ['always']], ['Return dwell', ['at once']], ['Shed dwell', ['off']]]);
   assert.deepEqual(rows({ ...SETTINGS, slowDown: false }).find(([label]) => label === 'Slow-down'), ['Slow-down', ['off']]);
-  const before = rows({ ...SETTINGS, ...BEFORE_SLOW_DOWN });
-  assert.deepEqual(['Return to plan', 'Return dwell', 'Slow-down', 'Stretch', 'Hold'].map((label) => before.find(([l]) => l === label)), ['Return to plan', 'Return dwell', 'Slow-down', 'Stretch', 'Hold'].map((label) => [label, ['not recorded']]));
-  assert.equal(before.filter(([, [value]]) => value === 'not recorded').length, 5, 'the switch and the ceilings a record from version 2 on carries read as recorded');
-  const legacy = rows(LEGACY_SETTINGS);
-  assert.deepEqual(legacy.slice(8, 11), [['5-hour ceiling', ['not recorded']], ['Weekly ceiling', ['not recorded']], ['Load shedding', ['not recorded']]]);
-  assert.deepEqual(legacy.slice(-3), [['Shed above (then)', ['90%']], ['Select below (then)', ['off']], ['Pace floor (then)', ['5%']]]);
   assert.equal(rows(SETTINGS).length, 26);
   const unwritten = rows({ ...SETTINGS, fableReservationShedding: null });
   assert.deepEqual([unwritten.length, unwritten.some(([label]) => label === 'Shed on the Fable reservation')], [25, false], 'a record stored before the option draws no row for it, since its pool may have held the option on');
@@ -1563,10 +1524,9 @@ test('the event detail draws the pairs its event carries: the effect, the meanin
   const missing = pairs('ledger_gap', { reason: 'attempt_missing', request_id: 'req_1' }, { requestId: 'req_1' });
   assert.deepEqual([missing.Meaning, missing.Effect], [['the bus dropped an account selection and the trail is short an attempt row'], undefined]);
   for (const reason of ['attempt_missing', 'capture_budget', 'chunk_dropped', 'chunk_skipped', 'expired', 'in_flight_cap', 'poison']) assert.ok(pairs('ledger_gap', { reason }).Meaning?.[0], reason);
-  const edit = pairs('registry_changed', { diff: { pace_floor: { from: 0.05, to: 0.1 }, shed_ahead_of_pace: { from: null, to: 0.9 } }, kind: 'pool_updated', target: 'all' }, { accountId: null, actor: 'admin', at: iso(ms(9, 5, 12)), poolId: 'all' });
-  // A null old value reads one word in the field's own row and in the reading.
-  assert.deepEqual(edit['shed ahead of pace (removed)'], ['from none', 'to 90%']);
-  assert.deepEqual(edit['Reading it'], ['decisions before 09:05 carry pace floor (removed) 5%', 'decisions before 09:05 carry shed ahead of pace (removed) none']);
+  const edit = pairs('registry_changed', { diff: { in_flight_cap: { from: 16, to: 8 }, weekly_ceiling: { from: 1, to: 0.9 } }, kind: 'pool_updated', target: 'all' }, { accountId: null, actor: 'admin', at: iso(ms(9, 5, 12)), poolId: 'all' });
+  assert.deepEqual(edit['weekly ceiling'], ['from 100%', 'to 90%']);
+  assert.deepEqual(edit['Reading it'], ['decisions before 09:05 carry in flight cap 16', 'decisions before 09:05 carry weekly ceiling 100%']);
   assert.deepEqual(pairs('poll_backoff_ended', { attempts: 3, duration_ms: 25 * MINUTE, resumed_at: ms(8, 15, 3) })['Backed off'], ['from 07:50', 'to 08:15']);
 });
 
@@ -1608,23 +1568,15 @@ test("an account edit's drawer reads each pair and the replaced secret beside th
   assert.deepEqual(listed[2], ['guardrails', ['from none', 'to no-secrets, size-cap']], 'a list reads its items where the count stood');
 });
 
-test('a registry change reads the renamed pool settings by their new word, marks the removed ones and reads each fraction as a percent', () => {
+test('a registry change reads each fraction of a pool as a percent, the one ceiling of an earlier row among them, and a null old value as none', () => {
   const pool = { accountId: null, actor: 'admin', at: iso(ms(9, 5, 12)), poolId: 'all' };
   const change = (diff) => event('registry_changed', { diff, kind: 'pool_updated', target: 'all' }, pool);
   const pairs = (diff) => Object.fromEntries(d.detailPairs(change(diff), NOW, [], PRO, NO_TIERS).map((p) => [p.label, texts(p.chips)]));
   // A row written while the pool held one ceiling for every window keeps its name, and its share reads as a percent.
   assert.deepEqual(read(change({ window_ceiling: { from: 0.95, to: 0.9 } })), { by: 'pool edited', facts: ['field window ceiling', 'to 90%'] });
   assert.deepEqual(read(change({ shed_cap: { from: 0.5, to: 0.2 } })), { by: 'pool edited', facts: ['field shed cap', 'to 20%'] });
-  assert.deepEqual(read(change({ shed_share: { from: 0.5, to: 0.25 } })), { by: 'pool edited', facts: ['field shed cap (then shed_share)', 'to 25%'] });
-  assert.deepEqual(read(change({ pace_floor: { from: 0.05, to: 0.1 } })), { by: 'pool edited', facts: ['field pace floor (removed)', 'to 10%'] });
-  const renamed = pairs({ burn_window_seconds: { from: 1_800, to: 900 }, shed_share: { from: 0.5, to: 0.25 }, source_dwell_seconds: { from: 900, to: 600 } });
-  assert.deepEqual(renamed['burn average seconds (then burn_window_seconds)'], ['from 1800', 'to 900']);
-  assert.deepEqual(renamed['shed cap (then shed_share)'], ['from 50%', 'to 25%']);
-  assert.deepEqual(renamed['shed dwell seconds (then source_dwell_seconds)'], ['from 900', 'to 600']);
-  const removed = pairs({ pace_floor: { from: 0.05, to: 0.1 }, select_below_utilization: { from: null, to: 0.8 }, shed_ahead_of_pace: { from: 0.9, to: 0.85 } });
-  assert.deepEqual(removed['pace floor (removed)'], ['from 5%', 'to 10%']);
-  assert.deepEqual(removed['select below utilization (removed)'], ['from none', 'to 80%']);
-  assert.deepEqual(removed['shed ahead of pace (removed)'], ['from 90%', 'to 85%']);
+  const policy = pairs({ 'keepalive.max_idle_seconds': { from: null, to: 43_200 } });
+  assert.deepEqual(policy['keepalive idle window seconds'], ['from none', 'to 43200']);
   const current = pairs({ five_hour_ceiling: { from: 0.95, to: 0.9 }, shed_cap: { from: 0.5, to: 0.2 }, weekly_ceiling: { from: 1, to: 0.8 } });
   assert.deepEqual([current['five hour ceiling'], current['shed cap'], current['weekly ceiling']], [['from 95%', 'to 90%'], ['from 50%', 'to 20%'], ['from 100%', 'to 80%']]);
   assert.deepEqual(current['Reading it'], ['decisions before 09:05 carry five hour ceiling 95%', 'decisions before 09:05 carry shed cap 50%', 'decisions before 09:05 carry weekly ceiling 100%']);
@@ -1717,19 +1669,16 @@ test("the Pace cell's title names the share, the hours, the deadline, the burn a
   assert.equal(title({ ...read, hours: 0.42 }), `66% of the 7-day window left over 25 min to its reset at Sep 19 08:30, less 0.40 %/h of burn: 0.60 %/h${tail}`);
   assert.equal(title({ ...read, hours: 1.4 }), `66% of the 7-day window left over 1 h to its reset at Sep 19 08:30, less 0.40 %/h of burn: 0.60 %/h${tail}`);
   assert.equal(title({ ...read, hours: 0.2 }), `66% of the 7-day window left over 12 min to its reset at Sep 19 08:30, less 0.40 %/h of burn: 0.60 %/h${tail}`);
-  // A version 1 record read no burn, and its score was the share left an hour above the pace floor.
-  assert.equal(title({ ...read, burn: null, score: 0.01 }), '66% of the 7-day window left over 66 h to its reset at Sep 19 08:30: 1.00 %/h. Inside its tier, the highest above the pace floor wins.');
-  const keyPace = { burn: null, deadline: null, end: null, fableReservation: null, hours: null, remaining: 0.45, reset: null, score: 0.45, window: null };
+  const keyPace = { burn: 0, deadline: null, end: null, fableReservation: null, hours: null, remaining: 0.45, reset: null, score: 0.45, window: null };
   const key = candidate({ accountId: 'overflow', kind: 'api_key', pace: keyPace, planTier: null, tier: [2, 0, 0], windows: { worst_bucket: window5h(0.55, ms(14, 28, 8)) } });
   assert.equal(d.candidateCells(key, record(), NOW).paceTitle, '45% of its worst live bucket left. Scored by the remaining share alone, with no division by hours.');
   assert.equal(title(null), null);
 
-  const header = (window, pace = read) => d.paceHeader(record({ candidates: [key, candidate({ pace: { ...pace, window } })] }));
+  const header = (window) => d.paceHeader(record({ candidates: [key, candidate({ pace: { ...read, window } })] }));
   assert.equal(header('seven_day_fable'), 'Spare rate, 7-day Fable per hour', 'the first subscription member names it, past a key');
   assert.equal(header('seven_day'), 'Spare rate, 7-day per hour');
   assert.equal(header('seven_day_opus'), 'Spare rate, seven day opus per hour');
   assert.equal(header(null), 'Pace');
-  assert.equal(header('seven_day', { ...read, burn: null }), 'Pace, 7-day left per hour', 'a version 1 record names the share left per hour');
   assert.equal(d.paceHeader(record({ candidates: [key] })), 'Pace', 'API key members alone name no window');
 });
 
@@ -1811,7 +1760,7 @@ test('the Pace header passes over a subscription candidate whose pace names no w
   const pace = { burn: 0.004, deadline: null, end: null, fableReservation: null, hours: 66, remaining: 0.66, reset: null, score: 0.006 };
   const lapsed = candidate({ accountId: 'lapsed', pace: { ...pace, window: null } });
   const plan = candidate({ accountId: 'secondary', pace: { ...pace, window: 'seven_day' } });
-  assert.equal(d.paceHeader(record({ candidates: [lapsed, plan] })), 'Spare rate, 7-day per hour', "the second candidate's version 3 pace heads the column");
+  assert.equal(d.paceHeader(record({ candidates: [lapsed, plan] })), 'Spare rate, 7-day per hour', "the second candidate's pace heads the column");
   assert.equal(d.paceHeader(record({ candidates: [lapsed] })), 'Pace', 'no subscription candidate names a window');
 });
 
@@ -1850,9 +1799,4 @@ test("a Pace cell reads the score in the unit the record's pick step gives it, e
   assert.deepEqual([planBare.pace, planBare.paceTitle.includes(': 0.60 %/h.')], ['0.60 %/h', true], 'a plan member on a record with no pick step reads the plan unit off its hours and window');
   const bare = d.candidateCells(lapsed, record({ candidates: [lapsed] }), NOW);
   assert.deepEqual([bare.pace, bare.paceTitle], ['42%', allowance], 'a lapsed seat on a record with no pick step reads the percent its pace names');
-  // A version 1 record as the decoder gives one: no burn, the pace's hours always written, and no window on a record
-  // from before the engine named it.
-  const old = candidate({ pace: { burn: null, deadline: null, end: null, fableReservation: null, hours: 66, remaining: 0.66, reset: null, score: 0.01, window: null } });
-  const v1 = d.candidateCells(old, record({ candidates: [old], settings: LEGACY_SETTINGS, version: 1 }), NOW);
-  assert.deepEqual([v1.pace, v1.paceTitle.includes(': 1.00 %/h.')], ['1.00 %/h', true], 'a version 1 plan member reads the plan unit');
 });

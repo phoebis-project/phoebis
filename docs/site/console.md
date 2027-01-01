@@ -2046,62 +2046,59 @@ gate did not read, and Runway a dash for a member that has no allowance left, st
 wind-down. The Projection cell's hover names the demand where it differs from the burn the window sees, `demand 12.86
 %/h over burn 6.43 %/h at 0.5x`, with the candidate's slow-down factor. The Pace score stands under a header naming the
 window it read, `Spare rate, 7-day per hour` or `Spare rate, 7-day Fable per hour` (`Pace` where no subscription
-candidate names one, and `Pace, 7-day left per hour` on a version 1 record), each cell's hover reading `{pct} of the
-7-day window left over {n} h to its reset at {time}, less {burn} of burn: {rate}.` (or `to its subscription's end at
-{time}`), or `{pct} of the 7-day window left, less {share} reserved for Fable, over {n} h to its reset at {time}, less
-{burn} of burn: {rate}.` where the candidate carries a reservation, followed by `Inside its tier, the highest spare rate
-wins.` The Pick station names the accounts whose scores tied, the runway that narrowed them where it did, and whether
-the draw chose among more than one, over a table with a row per scored account. On a request of a model without a week
-of its own, the table carries a "Fable reservation" column, a whole percent such as `12%` on each first-tier member that
-holds a reservation. Verdict carries the one chip that decided it (`429 on 5h until 14:55`, `model 404 until 15:24 for
-claude-opus-5`, `budget $1.10 of $5.00`, `5h spent until 15:42`, `spend cap reached until 00:00`), whose hover says why
-the member was passed over, on a spent member with the reset it waits for (`its 5h window spent until 15:42`, `at its
-spend cap until 00:00`), and beside it a badge for a member whose fit fell short, on a placement's own member and on a
-move's destination alike, `rewrite only`, `least bad` or `Fable reserved` in the warning tone and `ending` neutral, or
-`window spent` or `at ceiling` in the Pools card's tone for a placement's member that has no allowance left or stands at
-the ceiling line. A member that a line closed to the request reads the line's word until the line's window resets in
-place of the partition's or the fit's word, `at ceiling until Sep 18 08:42` or `Fable reserved until Sep 18 08:42`, with
-what the line read and the instant of the close on hover, `7d 91%, ceiling 90%, closed since 14:09 until Sep 18 08:42`
-at the ceiling line and `7d room 27%, Fable room 30%, closed since 10:47 until Sep 18 08:42` at the Fable line, and so
-does a member at a line that nothing else decided, such as a pin renewed under a steering line or the account a move
-left ([The ceiling line and the Fable line](routing.md#the-ceiling-line-and-the-fable-line)). A record of a release up
-to 0.3.3 holds no close. A cooldown chip names the scope its words leave out after the reset, the model a cooldown
-holds. On the walk's exhausted line a chip reads its member's row words and hover where the member's own obstacle
-carries the chip's name, such as `429 on 5h until 15:42`, a chip whose member's obstacle is another reads the member's
-close where its name is the word of the line that closed the member, as the Verdict column draws it, the partition's
-word where its name is a partition's, such as `window spent` where a plan window or a model's week passed the member
-over, and the obstacle's label otherwise, and an operator chip reads its member's state words whatever the row's
-obstacle is. Three folds, "Request facts", "Pin and warmth" (a record that pins nothing reads why: classifier, not
-looked up or pinning off, and a pin that carries them reads Cycle and Slowed until) and `Settings in force since {time}`
-(which a guardrail's attach to or detach from the pool moves too, since the fence re-reads the pool's settings), stay
-closed until opened. In Pin and warmth, a stamped pin's Shed mark names the account it left, `shed from` after a
-shedding round and `failed over from` after a failover's landing, with the instant. The settings fold lists the pool's
-twenty-six settings in the card's order with Protect Fable allowance reading `off`, `steer` or `refuse`, Load shedding
-(the pool's `five_hour_shedding`, which a record names `load_shedding`) and Slow-down reading `on` or `off`, Stretch and
-Hold as spans, Return to plan as its word and Return dwell as a span or `at once` at 0, or "The key and its pool had
-left the registry". A refused record, which no pool setting entered, draws no settings fold, a guardrail block's among
-them, whose Admission line and Answer row carry `guardrail blocked` and the guardrail's name as a second chip. A record
-written before a setting existed reads `not recorded` for it, Load shedding, 5-hour ceiling and Weekly ceiling on a
-version 1 record and the five slow-down and return-to-plan settings on an older version 2 record. A record of a release
-up to 0.3.3 lists Shed on the Fable reservation in place of Protect Fable allowance, and one written before the router
-recorded Shed on the Fable reservation lists neither, so twenty-five. A version 1 record lists after its twenty-five,
-each marked `(then)`, the three settings it carried that a later record does not. A record that carries the one ceiling
-a pool held before its 5-hour and weekly ceilings split reads that fraction on both the 5-hour ceiling and the Weekly
-ceiling rows. "Outcome" lists the pin written, the reservation (the account, the share per window and the expiry), the
-cache-map entries the answer wrote (`pending` until it ends), the cache read with the TTL tier of its deepest entry,
-over the promised prefix where the rung promised one and over the whole prompt, the read, the write and the input, where
-it promised none, the hold, reading `for the reset at {time}` where the request waited for a reset, or `for the
-slow-down until {time}` with the chips `speed 0.5x`, `stretch 42 min of 30 min`, `bound 2 min` and `cycle 20 s` where
-the slow-down held it, or `for the rewrite in flight of {request} until {time}` with `bound 2 min` where it waited for a
-moved pin's first head, a Cause on a failover's landing or a move with a cause (`429 on 5h` or `fast lane 429` for a
-cooldown, `re-auth required by credential refused` for a mark), the answer an exhaustion or a refusal gave, with the
-line's word after the window where a line refused the request (`status 429`, `window 7d`, `line at ceiling`, `retry
-after Sep 18 08:42`), and the spend against a budget. With four entries or more, the cache-map row draws one chip per
-tier with its count and depth range, such as `message ×11 depth 1 to 11`, then its three deepest message depths, and its
-control "All {n} entries" lists every entry until "Latest 3" folds them again. The foot offers the three widenings after
-"Widen to", this minute, this session and this account, names the record's version as `Record v{n}`, and "Copy as JSON"
-copies the record route's answer whole. A record the retention purged reads "The record left with the retention", and
-one still loading "Loading the record".
+candidate names one), each cell's hover reading `{pct} of the 7-day window left over {n} h to its reset at {time}, less
+{burn} of burn: {rate}.` (or `to its subscription's end at {time}`), or `{pct} of the 7-day window left, less {share}
+reserved for Fable, over {n} h to its reset at {time}, less {burn} of burn: {rate}.` where the candidate carries a
+reservation, followed by `Inside its tier, the highest spare rate wins.` The Pick station names the accounts whose
+scores tied, the runway that narrowed them where it did, and whether the draw chose among more than one, over a table
+with a row per scored account. On a request of a model without a week of its own, the table carries a "Fable
+reservation" column, a whole percent such as `12%` on each first-tier member that holds a reservation. Verdict carries
+the one chip that decided it (`429 on 5h until 14:55`, `model 404 until 15:24 for claude-opus-5`, `budget $1.10 of
+$5.00`, `5h spent until 15:42`, `spend cap reached until 00:00`), whose hover says why the member was passed over, on a
+spent member with the reset it waits for (`its 5h window spent until 15:42`, `at its spend cap until 00:00`), and beside
+it a badge for a member whose fit fell short, on a placement's own member and on a move's destination alike, `rewrite
+only`, `least bad` or `Fable reserved` in the warning tone and `ending` neutral, or `window spent` or `at ceiling` in
+the Pools card's tone for a placement's member that has no allowance left or stands at the ceiling line. A member that a
+line closed to the request reads the line's word until the line's window resets in place of the partition's or the fit's
+word, `at ceiling until Sep 18 08:42` or `Fable reserved until Sep 18 08:42`, with what the line read and the instant of
+the close on hover, `7d 91%, ceiling 90%, closed since 14:09 until Sep 18 08:42` at the ceiling line and `7d room 27%,
+Fable room 30%, closed since 10:47 until Sep 18 08:42` at the Fable line, and so does a member at a line that nothing
+else decided, such as a pin renewed under a steering line or the account a move left ([The ceiling line and the Fable
+line](routing.md#the-ceiling-line-and-the-fable-line)). A record of a release up to 0.3.3 holds no close. A cooldown
+chip names the scope its words leave out after the reset, the model a cooldown holds. On the walk's exhausted line a
+chip reads its member's row words and hover where the member's own obstacle carries the chip's name, such as `429 on 5h
+until 15:42`, a chip whose member's obstacle is another reads the member's close where its name is the word of the line
+that closed the member, as the Verdict column draws it, the partition's word where its name is a partition's, such as
+`window spent` where a plan window or a model's week passed the member over, and the obstacle's label otherwise, and an
+operator chip reads its member's state words whatever the row's obstacle is. Three folds, "Request facts", "Pin and
+warmth" (a record that pins nothing reads why: classifier, not looked up or pinning off, and a pin that carries them
+reads Cycle and Slowed until) and `Settings in force since {time}` (which a guardrail's attach to or detach from the
+pool moves too, since the fence re-reads the pool's settings), stay closed until opened. In Pin and warmth, a stamped
+pin's Shed mark names the account it left, `shed from` after a shedding round and `failed over from` after a failover's
+landing, with the instant. The settings fold lists the pool's twenty-six settings in the card's order with Protect Fable
+allowance reading `off`, `steer` or `refuse`, Load shedding (the pool's `five_hour_shedding`, which a record names
+`load_shedding`) and Slow-down reading `on` or `off`, Stretch and Hold as spans, Return to plan as its word and Return
+dwell as a span or `at once` at 0, or "The key and its pool had left the registry". A refused record, which no pool
+setting entered, draws no settings fold, a guardrail block's among them, whose Admission line and Answer row carry
+`guardrail blocked` and the guardrail's name as a second chip. A record of a release up to 0.3.3 lists Shed on the Fable
+reservation in place of Protect Fable allowance, and one written before the router recorded Shed on the Fable
+reservation lists neither, so twenty-five. A record that carries the one ceiling a pool held before its 5-hour and
+weekly ceilings split reads that fraction on both the 5-hour ceiling and the Weekly ceiling rows. "Outcome" lists the
+pin written, the reservation (the account, the share per window and the expiry), the cache-map entries the answer wrote
+(`pending` until it ends), the cache read with the TTL tier of its deepest entry, over the promised prefix where the
+rung promised one and over the whole prompt, the read, the write and the input, where it promised none, the hold,
+reading `for the reset at {time}` where the request waited for a reset, or `for the slow-down until {time}` with the
+chips `speed 0.5x`, `stretch 42 min of 30 min`, `bound 2 min` and `cycle 20 s` where the slow-down held it, or `for the
+rewrite in flight of {request} until {time}` with `bound 2 min` where it waited for a moved pin's first head, a Cause on
+a failover's landing or a move with a cause (`429 on 5h` or `fast lane 429` for a cooldown, `re-auth required by
+credential refused` for a mark), the answer an exhaustion or a refusal gave, with the line's word after the window where
+a line refused the request (`status 429`, `window 7d`, `line at ceiling`, `retry after Sep 18 08:42`), and the spend
+against a budget. With four entries or more, the cache-map row draws one chip per tier with its count and depth range,
+such as `message ×11 depth 1 to 11`, then its three deepest message depths, and its control "All {n} entries" lists
+every entry until "Latest 3" folds them again. The foot offers the three widenings after "Widen to", this minute, this
+session and this account, names the record's version as `Record v{n}`, and "Copy as JSON" copies the record route's
+answer whole. A record the retention purged reads "The record left with the retention", and one still loading "Loading
+the record".
 
 An event row opens to a panel of pairs: When to the second, the account and the pool as links, then the kind's own
 pairs. An event that names a request ends with "Source request", which opens the log on that request a quarter hour

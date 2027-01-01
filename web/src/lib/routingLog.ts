@@ -177,7 +177,6 @@ export const STEP_NAME: Record<string, string> = {
   admission: 'Admission',
   bound: 'Bound',
   cap_filter: 'Cap filter',
-  cool: 'Cool reading',
   eligible: 'Eligible',
   exhausted: 'Exhausted',
   fit: 'Fit',
@@ -200,7 +199,7 @@ export const STEP_NAME: Record<string, string> = {
 };
 
 const GOOD = new Set(['booked', 'bound', 'chosen', 'fits', 'match', 'passed', 'placed', 'renewed']);
-const WARNING = new Set(['blocked', 'dropped', 'fell_through', 'fired', 'held', 'least_bad', 'moved', 'preferred', 'released', 'rewrite_only']);
+const WARNING = new Set(['blocked', 'dropped', 'fell_through', 'fired', 'held', 'least_bad', 'moved', 'released', 'rewrite_only']);
 const CRITICAL = new Set(['answered', 'exhausted', 'refused']);
 
 /**
@@ -392,26 +391,16 @@ const resetOutcome = (v: unknown): string | null => {
   return outcome === null ? null : RESET_OUTCOME_WORD[oneOf(RESET_OUTCOME_VALUES, outcome) ?? 'unsettled'];
 };
 /**
- * The pool fields a registry edit reads as a share rather than a bare number, a row written before the rename among
- * them, and the one ceiling a row written before the split into a ceiling per kind of window names.
+ * The pool fields a registry edit reads as a share rather than a bare number, among them the one ceiling a row written
+ * before the split into a ceiling per kind of window names.
  */
-const SHARE_FIELDS = new Set(['five_hour_ceiling', 'pace_floor', 'select_below_utilization', 'shed_ahead_of_pace', 'shed_cap', 'shed_share', 'weekly_ceiling', 'window_ceiling']);
-/**
- * The fields whose label is not their words: a row written before the rename keeps the old field names, so a renamed
- * field reads its new word and a removed one says so, and a pool's keepalive policy member, written under its dotted
- * name, reads its label.
- */
+const SHARE_FIELDS = new Set(['five_hour_ceiling', 'shed_cap', 'weekly_ceiling', 'window_ceiling']);
+/** The fields whose label is not their words: the members of a pool's keepalive policy, written under dotted names. */
 const FIELD_LABEL: Record<string, string> = {
-  burn_window_seconds: 'burn average seconds (then burn_window_seconds)',
   'keepalive.enabled': 'keepalive',
   'keepalive.max_idle_seconds': 'keepalive idle window seconds',
   'keepalive.max_parked_seconds': 'keepalive parked seconds',
   'keepalive.scheduled_horizon_seconds': 'keepalive scheduled horizon seconds',
-  pace_floor: 'pace floor (removed)',
-  select_below_utilization: 'select below utilization (removed)',
-  shed_ahead_of_pace: 'shed ahead of pace (removed)',
-  shed_share: 'shed cap (then shed_share)',
-  source_dwell_seconds: 'shed dwell seconds (then source_dwell_seconds)',
 };
 const fieldLabel = (field: string) => wordOf(FIELD_LABEL, field);
 
@@ -870,14 +859,12 @@ export const plain = (value: string, label?: string): Chip => (label === undefin
 
 /** Why a member could not take the request, the hover of the candidate table's verdict chip. */
 const OBSTACLE_HINT: Record<string, string> = {
-  above_ceiling: 'above the utilization ceiling',
   at_cap: 'at its in-flight cap',
   attempted: 'already tried by this request',
   budget: 'at its spend budget for the period',
   budget_unknown: 'its spend unknown while the ledger is degraded, or its budget closed to a model that the price list lacks',
   cooldown: 'in a cooldown',
   credits: 'its usage credits unavailable for fast mode',
-  floor: 'at the Pace floor',
   no_fit: 'behind an account that fits the request better',
   operator: 'held by an operator',
   overage: 'in overage',
@@ -931,10 +918,7 @@ export const verdictWord = (verdict: string) => wordOf(VERDICT_WORD, verdict);
  * its underscores as spaces until it has one here.
  */
 const WALK_KEY: Record<string, string> = {
-  above_ceiling: 'above ceiling',
   age_five_hour: 'age 5h',
-  ahead_five_hour: '5h ahead',
-  ahead_seven_day: '7d ahead',
   at_cap: 'at cap',
   at_ceiling: LINE_LABEL.at_ceiling,
   attempt: 'attempt',
@@ -952,8 +936,6 @@ const WALK_KEY: Record<string, string> = {
   credit: 'credit issuer',
   cycle_ms: 'cycle',
   deadline: 'deadline',
-  deadline_five_hour: "5h to its subscription's end at",
-  deadline_seven_day: "7d to its subscription's end at",
   demand_five_hour: 'demand',
   depth: 'depth',
   destinations: 'destinations',
@@ -961,8 +943,6 @@ const WALK_KEY: Record<string, string> = {
   drawn: 'drawn',
   dwell_age_ms: 'dwell age',
   dwell_ms: 'dwell',
-  elapsed_five_hour: '5h elapsed',
-  elapsed_seven_day: '7d elapsed',
   end: 'end',
   ending: 'ending',
   epoch: 'epoch',
@@ -991,7 +971,6 @@ const WALK_KEY: Record<string, string> = {
   kind: 'kind',
   ladder: 'ladder',
   lane: 'lane',
-  last_shed_age_ms: 'last round',
   line: 'line',
   marked: 'marked',
   marks: 'marks',
@@ -1407,11 +1386,9 @@ export function verdictChips(record: DecisionRecord, row: DecisionSummary): Chip
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 const VERDICT_BADGE: Record<string, string> = { held_on: 'held on', not_needed: 'not needed' };
 const PARTITION_WORD: Record<string, string> = {
-  above_ceiling: 'above the ceiling',
   at_cap: 'at its cap',
   at_ceiling: LINE_LABEL.at_ceiling,
   fable_reserved: LINE_LABEL.fable_reserved,
-  floor: 'at the Pace floor',
   spent: 'window spent',
   winding_down: 'winding down',
 };
@@ -1595,14 +1572,11 @@ const hasSpendEntry = (c: RecordCandidate): boolean => c.kind === 'oauth' && has
 /**
  * The Pace column's header in its parts, which the candidate table's head draws a line each: the window the score read
  * of the first subscription candidate that is no spend seat and whose pace names a window, so a lapsed seat listed
- * first leaves the header to the next one. It reads "Pace" when no such candidate stands. A version 1 record read no
- * burn, so its score was the share left per hour.
+ * first leaves the header to the next one. It reads "Pace" when no such candidate stands.
  */
 export function paceHeaderParts(record: DecisionRecord): string[] {
-  const pace = record.candidates.find((c) => c.kind === 'oauth' && !isSpendSeat(c) && (c.pace?.window ?? null) !== null)?.pace;
-  const id = pace?.window ?? null;
-  if (id === null) return ['Pace'];
-  return (pace?.burn ?? null) === null ? ['Pace', `${paceWindowWord(id)} left per hour`] : ['Spare rate', `${paceWindowWord(id)} per hour`];
+  const id = record.candidates.find((c) => c.kind === 'oauth' && !isSpendSeat(c) && (c.pace?.window ?? null) !== null)?.pace?.window ?? null;
+  return id === null ? ['Pace'] : ['Spare rate', `${paceWindowWord(id)} per hour`];
 }
 
 /** The Pace column's header whole, its parts joined behind their commas. */
@@ -1614,8 +1588,7 @@ export function paceHeader(record: DecisionRecord): string {
  * The score's unit is the record's: the pick step's `score` fact about the candidate where one names it, else the
  * pace's own shape. The engine writes score facts for the pick's first tier alone, so a seat on a renewal, a rung
  * placement or a lower tier finds none, and its paid arm writes a pace with neither hours nor window (`percent`) where
- * a plan pace carries both (`percent_per_hour`). A version 1 record reads the plan unit, since its plan pace always
- * carried its hours.
+ * a plan pace carries both (`percent_per_hour`).
  */
 const scoreUnit = (c: RecordCandidate, record: DecisionRecord): FactUnit => {
   const fact = record.walk.find((s) => s.step === 'pick')?.facts.find((f) => f.key === 'score' && f.accountId === c.accountId);
@@ -1642,10 +1615,7 @@ function paceTitle(c: RecordCandidate, record: DecisionRecord, now: number): str
   // The deadline is the earlier of the two, so one equal to the reset is the reset whatever the end reads.
   const deadline = p.deadline === null ? ' with no reset read' : ` to ${p.reset !== null && msOf(p.reset) === msOf(p.deadline) ? 'its reset' : "its subscription's end"} at ${formatFact(p.deadline, 'time', now)}`;
   const score = formatFact(p.score, scoreUnit(c, record), now);
-  // A version 1 record read no burn, and its score was the share left an hour above the pace floor.
-  const burn = p.burn;
-  if (burn === null) return `${left}${over}${deadline}: ${score}. Inside its tier, the highest above the pace floor wins.`;
-  return `${left}${over}${deadline}, less ${formatFact(burn, 'percent_per_hour', now)} of burn: ${score}. Inside its tier, the highest spare rate wins.`;
+  return `${left}${over}${deadline}, less ${formatFact(p.burn, 'percent_per_hour', now)} of burn: ${score}. Inside its tier, the highest spare rate wins.`;
 }
 
 /**
@@ -1753,13 +1723,10 @@ export function rankCandidates(candidates: RecordCandidate[]): RecordCandidate[]
   return [...candidates].sort((a, b) => group(a) - group(b) || rank(a) - rank(b) || a.priority - b.priority || a.accountId.localeCompare(b.accountId));
 }
 
-/**
- * A setting the card can draw a row of: every member of the record's settings but a version 1 record's `legacy`. The
- * rows leave out the pool's edit instant, which the fold's head reads.
- */
-type SettingKey = Exclude<keyof RecordSettings, 'legacy'>;
+type SettingKey = keyof RecordSettings;
 
-/** The settings of the card in its order, Strategy to Retry in place. */
+/** The settings of the card in its order, Strategy to Retry in place. The pool's edit instant draws no row, since the
+ *  fold's head reads it. */
 const SETTINGS_ROWS: { key: SettingKey; label: string }[] = [
   { key: 'strategy', label: 'Strategy' },
   { key: 'preferSubscription', label: 'Tier order' },
@@ -1793,8 +1760,6 @@ const SETTINGS_ROWS: { key: SettingKey; label: string }[] = [
 const SECONDS: readonly SettingKey[] = ['affinityTtlSeconds', 'burnAverageSeconds', 'retryInPlaceSeconds', 'returnToPlanDwellSeconds', 'shedDwellSeconds', 'slowDownHoldSeconds', 'slowDownStretchSeconds'];
 const MINUTES: readonly SettingKey[] = ['overageMoveGraceMinutes', 'windDownMinutes'];
 const SHARES: readonly SettingKey[] = ['fiveHourCeiling', 'shedCap', 'weeklyCeiling'];
-/** The settings a record from before carries no value for, since its pool had none of them when it was written. */
-const UNRECORDED: readonly SettingKey[] = ['fiveHourCeiling', 'loadShedding', 'returnToPlan', 'returnToPlanDwellSeconds', 'slowDown', 'slowDownHoldSeconds', 'slowDownStretchSeconds', 'weeklyCeiling'];
 /** The settings for which a record stored before the router wrote them draws no row, where `settingValue` would read
  *  the null as off. A record of a release up to 0.3.3 holds the Fable reservation's switch and no option to protect
  *  the Fable allowance, and a later one the option alone. */
@@ -2283,43 +2248,6 @@ export function detailPairs(row: RoutingEvent, now: number, rows: readonly Routi
       break;
     case 'shedding_round': {
       const w = window === null ? 'window' : windowTagWord(window);
-      // A round written before the projection trigger carries per-second rates in its own unit and a threshold in
-      // place of a ceiling: it keeps its conversion and its reading, as the version 1 record keeps its own maps.
-      if (d.ceiling === undefined && d.threshold !== undefined) {
-        const unit = str(d.unit);
-        const perHour = (v: unknown, label?: string) => figure(v, (n) => (unit === 'usd' ? `${fmtUsd(n * 3_600)}/h` : hourlyShare(n * 3_600)), label);
-        add('Started by', request, session, agent === null ? null : plain(agent, 'agent'));
-        add('Reading', pct(d.utilization, w), pct(d.threshold, 'threshold'));
-        add('Unit', text(d.unit));
-        add('Burn window', seconds(d.burn_window_seconds));
-        add('Share', pct(d.shed_share, 'share'), perHour(d.burn_sum, 'burn'), perHour(d.target, 'to shed'));
-        add('Warm sessions', text(d.warm_sessions));
-        const legacyPins = list(d.pins).map(rec);
-        if (legacyPins.length > 0) {
-          pairs.push({
-            chips: [],
-            label: 'Pins',
-            table: {
-              head: ['Session', 'Agent', 'Warmth', 'Burn', 'Last prompt', 'Mark'],
-              rows: legacyPins.map((p) => {
-                const last = num(p.last_input_tokens);
-                return [
-                  sessionChip(str(p.session_id) ?? ''),
-                  plain(str(p.agent_id) ?? '-'),
-                  plain(p.cold === true ? 'cold' : 'warm'),
-                  perHour(p.burn) ?? plain('-'),
-                  plain(last === null ? '-' : fmtCompact(last)),
-                  plain(p.marked === true ? 'marked' : (str(p.note) ?? '-')),
-                ];
-              }),
-            },
-          });
-        }
-        add('Marks kept until', time(d.dwell_until));
-        add('Dwell', seconds(d.dwell_seconds));
-        if (typeof d.persisted === 'boolean') add('Survive a restart', plain(d.persisted ? 'persisted' : 'not persisted'));
-        break;
-      }
       const at = atOf(row);
       const projection = num(d.projection);
       const horizon = num(d.horizon);
@@ -2617,28 +2545,19 @@ export function pinRows(record: DecisionRecord, now: number): CardRow[] {
   if (p.cycleMs !== null) rows.push({ chips: [plain(span(p.cycleMs))], label: 'Cycle' });
   if (p.slowDownUntil !== null) rows.push({ chips: [plain(formatFact(p.slowDownUntil, 'time', now))], label: 'Slowed until' });
   if (p.marked || p.shed !== null) {
-    // A version 1 record carried the mark alone, with no account, instant or window.
     const trigger = p.markedWindow === null ? [] : [plain(triggerPhrase(p.markedWindow))];
-    const marked = p.markedOn !== null && p.markedAt !== null ? [accountChip(p.markedOn, 'marked on'), plain(formatFact(p.markedAt, 'time', now), 'at'), ...trigger] : [plain('marked by a round')];
-    rows.push({ chips: [...(p.marked ? marked : []), ...(p.shed !== null ? [accountChip(p.shed.from, shedOrigin(p.shed.reason)), plain(formatFact(p.shed.at, 'time', now), 'at')] : [])], label: 'Shed mark' });
+    const marked = p.marked && p.markedOn !== null && p.markedAt !== null ? [accountChip(p.markedOn, 'marked on'), plain(formatFact(p.markedAt, 'time', now), 'at'), ...trigger] : [];
+    rows.push({ chips: [...marked, ...(p.shed !== null ? [accountChip(p.shed.from, shedOrigin(p.shed.reason)), plain(formatFact(p.shed.at, 'time', now), 'at')] : [])], label: 'Shed mark' });
   }
   return [...rows, ...released];
 }
 
 /**
- * The Settings in force grid. A refusal draws none, since no setting entered it. A version 1 record reads the
- * switch and the ceiling as not recorded and its three removed settings after the list. A record stored before the
- * router wrote the Fable reservation option draws no row for it, where `settingValue` would read the null as off.
+ * The Settings in force grid. A refusal draws none, since no setting entered it. A record stored before the router
+ * wrote the Fable reservation option draws no row for it, where `settingValue` would read the null as off.
  */
 export function settingsRows(record: DecisionRecord): CardRow[] | null {
   const s = record.settings;
   if (s === null || record.outcome.kind === 'refused') return null;
-  const rows = SETTINGS_ROWS.filter((r) => !(UNWRITTEN.includes(r.key) && s[r.key] === null)).map((r) => ({ chips: [plain(UNRECORDED.includes(r.key) && s[r.key] === null ? 'not recorded' : settingValue(r.key, s))], label: r.label }));
-  const share = (v: number | null) => (v === null ? 'off' : fmtPct(v));
-  const legacy = s.legacy === null ? [] : [
-    { chips: [plain(share(s.legacy.shedAheadOfPace))], label: 'Shed above (then)' },
-    { chips: [plain(share(s.legacy.selectBelowUtilization))], label: 'Select below (then)' },
-    { chips: [plain(fmtPct(s.legacy.paceFloor))], label: 'Pace floor (then)' },
-  ];
-  return [...rows, ...legacy];
+  return SETTINGS_ROWS.filter((r) => !(UNWRITTEN.includes(r.key) && s[r.key] === null)).map((r) => ({ chips: [plain(settingValue(r.key, s))], label: r.label }));
 }
