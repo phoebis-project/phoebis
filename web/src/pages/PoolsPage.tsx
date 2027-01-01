@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useId, useMemo, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { Bar, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { api, ApiError, CACHE_TTL_DEFAULTS, KEEPALIVE_DEFAULTS } from '@/api';
@@ -1098,6 +1098,9 @@ function WordedBadge({ badge, tone }: { badge: StandingBadge; tone: 'serious' | 
 /** The engine's settings as the dialog holds them, each number as its field reports it. */
 type EngineForm = { [K in keyof PoolEngineFields]: PoolEngineFields[K] extends number ? number | null : PoolEngineFields[K] };
 
+/** A field's own input props, and the label of the field that shares its row. */
+type EngineInput = Omit<ComponentPropsWithoutRef<typeof NumberInput>, 'onNumber' | 'value'> & { mate?: string };
+
 /** The engine's settings, each number through `numberOf`, by default as the save reads it, an emptied entry as NaN. */
 const engineInput = (e: EngineForm, numberOf: (key: WholeEngineKey) => number = (key) => held(e[key])): PoolEngineFields => ({
   ...e,
@@ -1575,6 +1578,17 @@ function PoolDialog({
         <NumberInput min={CEILING_PERCENT.min} max={CEILING_PERCENT.max} value={percentField(form.engine[key])} onNumber={(v) => setEngine(key, shareField(v))} aria-label={SHARE_FIELD_LABELS[key]} aria-invalid={invalid(SHARE_FIELD_LABELS[key])} />
       </Field>
     );
+    /** An expert half halves its row while its mate draws, in the expert view or under the mate's refusal. */
+    const engineField = (key: keyof typeof ENGINE_BOUNDS, hint: ReactNode, { mate, ...input }: EngineInput = {}) => {
+      const label = ENGINE_FIELD_LABELS[key];
+      return (
+        <Expert refused={refusedFields.has(label)}>
+          <Field label={label} className={mate !== undefined && (expertView || refusedFields.has(mate)) ? 'cell--half' : undefined} hint={hint}>
+            <NumberInput min={ENGINE_BOUNDS[key].min} value={form.engine[key]} onNumber={(v) => setEngine(key, v)} aria-invalid={invalid(label)} {...input} />
+          </Field>
+        </Expert>
+      );
+    };
     // The open dialog's members stand in for this pool's stored ones, so an account taken out reads its pool at once.
     const ownName = pool?.name ?? draftName;
     const poolNameOf = (account: Account) => (account.id in form.members ? ownName : (otherPools.find((p) => p.members.some((m) => m.accountId === account.id))?.name ?? null));
@@ -1997,25 +2011,13 @@ function PoolDialog({
         <>
           <p className="dialog-group__intro">The span each session&apos;s burn is averaged over, which both window groups read.</p>
           <div className="cells">
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.burnAverageSeconds)}>
-              <Field
-                label={ENGINE_FIELD_LABELS.burnAverageSeconds}
-                hint={
-                  <>
-                    The time constant of each session&apos;s burn average, which the fit of each new session and each move, Pace, the slow-down, the 5-hour shedding and the projections on the <PageLink to="/quota">Quota page</PageLink> read. A 5-hour window younger than twice it fires no round, and a slowed member&apos;s holds reach their full length over it. Editable under the Custom preset of <GroupLink id="fiveHour">5-hour shedding</GroupLink>.
-                  </>
-                }
-              >
-                <NumberInput
-                  min={ENGINE_BOUNDS.burnAverageSeconds.min}
-                  step={60}
-                  value={form.engine.burnAverageSeconds}
-                  onNumber={(v) => setEngine('burnAverageSeconds', v)}
-                  disabled={sheddingPill !== 'custom'}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.burnAverageSeconds)}
-                />
-              </Field>
-            </Expert>
+            {engineField(
+              'burnAverageSeconds',
+              <>
+                The time constant of each session&apos;s burn average, which the fit of each new session and each move, Pace, the slow-down, the 5-hour shedding and the projections on the <PageLink to="/quota">Quota page</PageLink> read. A 5-hour window younger than twice it fires no round, and a slowed member&apos;s holds reach their full length over it. Editable under the Custom preset of <GroupLink id="fiveHour">5-hour shedding</GroupLink>.
+              </>,
+              { disabled: sheddingPill !== 'custom', step: 60 },
+            )}
           </div>
         </>
       ),
@@ -2038,33 +2040,15 @@ function PoolDialog({
                 <Toggle checked={form.engine.slowDown} onChange={(v) => setEngine('slowDown', v)} label="Slow-down" />
               </Field>
             </Expert>
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.slowDownStretchSeconds)}>
-              <Field
-                label={ENGINE_FIELD_LABELS.slowDownStretchSeconds}
-                className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.slowDownHoldSeconds) ? 'cell--half' : undefined}
-                hint="The time the slow-down may add to a session before a round moves sessions off the member, with 5-hour shedding on. Under it the slow-down holds alone."
-              >
-                <NumberInput
-                  min={ENGINE_BOUNDS.slowDownStretchSeconds.min}
-                  max={ENGINE_BOUNDS.slowDownStretchSeconds.max}
-                  step={60}
-                  value={form.engine.slowDownStretchSeconds}
-                  onNumber={(v) => setEngine('slowDownStretchSeconds', v)}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.slowDownStretchSeconds)}
-                />
-              </Field>
-            </Expert>
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.slowDownHoldSeconds)}>
-              <Field label={ENGINE_FIELD_LABELS.slowDownHoldSeconds} className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.slowDownStretchSeconds) ? 'cell--half' : undefined} hint="The longest one request waits. 120 s leaves 60 s of the client's 180 s first-byte window for the upstream's head.">
-                <NumberInput
-                  min={ENGINE_BOUNDS.slowDownHoldSeconds.min}
-                  max={ENGINE_BOUNDS.slowDownHoldSeconds.max}
-                  value={form.engine.slowDownHoldSeconds}
-                  onNumber={(v) => setEngine('slowDownHoldSeconds', v)}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.slowDownHoldSeconds)}
-                />
-              </Field>
-            </Expert>
+            {engineField('slowDownStretchSeconds', 'The time the slow-down may add to a session before a round moves sessions off the member, with 5-hour shedding on. Under it the slow-down holds alone.', {
+              mate: ENGINE_FIELD_LABELS.slowDownHoldSeconds,
+              max: ENGINE_BOUNDS.slowDownStretchSeconds.max,
+              step: 60,
+            })}
+            {engineField('slowDownHoldSeconds', "The longest one request waits. 120 s leaves 60 s of the client's 180 s first-byte window for the upstream's head.", {
+              mate: ENGINE_FIELD_LABELS.slowDownStretchSeconds,
+              max: ENGINE_BOUNDS.slowDownHoldSeconds.max,
+            })}
             <Expert>
               <Field label="Preview" plain>
                 {/* Drawn as the weekly preview is, under a class of its own so a check reads the one it means. */}
@@ -2085,8 +2069,7 @@ function PoolDialog({
                 <PresetPills label="5-hour shedding preset" value={sheddingPill} onPick={pickShedding} hints={SHEDDING_HINT} />
               </Field>
             </Expert>
-            {/* An expert half halves its row only while its mate draws, in the expert view or under the mate's refusal,
-                so a refused half drawn alone in the plain view spans its row. */}
+            {/* The cap reads a percent, so it draws its own input. It halves its row by the rule of `engineField`. */}
             <Expert refused={refusedFields.has(SHARE_FIELD_LABELS.shedCap)}>
               <Field label={SHARE_FIELD_LABELS.shedCap} className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.shedDwellSeconds) ? 'cell--half' : undefined} hint="The most of the member's burn one round removes. The round removes what brings the window under the ceiling, up to this.">
                 <NumberInput
@@ -2099,18 +2082,11 @@ function PoolDialog({
                 />
               </Field>
             </Expert>
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.shedDwellSeconds)}>
-              <Field label={ENGINE_FIELD_LABELS.shedDwellSeconds} className={expertView || refusedFields.has(SHARE_FIELD_LABELS.shedCap) ? 'cell--half' : undefined} hint="The least time between two rounds on one member, and how long a moved session stays off it.">
-                <NumberInput
-                  min={ENGINE_BOUNDS.shedDwellSeconds.min}
-                  step={60}
-                  value={form.engine.shedDwellSeconds}
-                  onNumber={(v) => setEngine('shedDwellSeconds', v)}
-                  disabled={sheddingPill !== 'custom'}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.shedDwellSeconds)}
-                />
-              </Field>
-            </Expert>
+            {engineField('shedDwellSeconds', 'The least time between two rounds on one member, and how long a moved session stays off it.', {
+              disabled: sheddingPill !== 'custom',
+              mate: SHARE_FIELD_LABELS.shedCap,
+              step: 60,
+            })}
             <Expert refused={refusedFields.has('Warm sessions')}>
               <Field
                 label="Warm sessions"
@@ -2167,33 +2143,15 @@ function PoolDialog({
                 <PresetPills label="Failover preset" value={failoverPill} onPick={pickFailover} hints={FAILOVER_HINT} />
               </Field>
             </Expert>
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.inFlightCap)}>
-              <Field
-                label={ENGINE_FIELD_LABELS.inFlightCap}
-                className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.retryInPlaceSeconds) ? 'cell--half' : undefined}
-                hint="Requests one member serves at once. A member at the cap takes no fresh session while a sibling has room. With every member full, a request waits up to Retry in place for a slot."
-              >
-                <NumberInput
-                  min={ENGINE_BOUNDS.inFlightCap.min}
-                  value={form.engine.inFlightCap}
-                  onNumber={(v) => setEngine('inFlightCap', v)}
-                  disabled={failoverPill !== 'custom'}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.inFlightCap)}
-                />
-              </Field>
-            </Expert>
-            <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.retryInPlaceSeconds)}>
-              <Field label={ENGINE_FIELD_LABELS.retryInPlaceSeconds} className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.inFlightCap) ? 'cell--half' : undefined} hint="The longest throttle a request waits out on its member before failing over, and the longest wait for a free slot. At 0 a request fails over at once. Claude Code gives up on a request that has waited about 180 seconds without an answer and retries it on its own, so a longer wait is spent for nothing.">
-                <NumberInput
-                  min={ENGINE_BOUNDS.retryInPlaceSeconds.min}
-                  max={ENGINE_BOUNDS.retryInPlaceSeconds.max}
-                  value={form.engine.retryInPlaceSeconds}
-                  onNumber={(v) => setEngine('retryInPlaceSeconds', v)}
-                  disabled={failoverPill !== 'custom'}
-                  aria-invalid={invalid(ENGINE_FIELD_LABELS.retryInPlaceSeconds)}
-                />
-              </Field>
-            </Expert>
+            {engineField('inFlightCap', 'Requests one member serves at once. A member at the cap takes no fresh session while a sibling has room. With every member full, a request waits up to Retry in place for a slot.', {
+              disabled: failoverPill !== 'custom',
+              mate: ENGINE_FIELD_LABELS.retryInPlaceSeconds,
+            })}
+            {engineField('retryInPlaceSeconds', 'The longest throttle a request waits out on its member before failing over, and the longest wait for a free slot. At 0 a request fails over at once. Claude Code gives up on a request that has waited about 180 seconds without an answer and retries it on its own, so a longer wait is spent for nothing.', {
+              disabled: failoverPill !== 'custom',
+              mate: ENGINE_FIELD_LABELS.inFlightCap,
+              max: ENGINE_BOUNDS.retryInPlaceSeconds.max,
+            })}
           </div>
         </>
       ),
@@ -2210,55 +2168,26 @@ function PoolDialog({
           >
             <ChoiceList choices={OVERAGE_CHOICES} label="Overage policy" name={`overage-${pool?.id ?? 'new'}`} onChange={(v) => set('overage', v)} value={form.overage} />
           </Field>
-          <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.overageMoveGraceMinutes)}>
-            <Field label={ENGINE_FIELD_LABELS.overageMoveGraceMinutes} hint="Under Prefer plan quota, a session stays on an account in overage while its window resets within this many minutes. At 0 it moves at once.">
-              <NumberInput
-                min={ENGINE_BOUNDS.overageMoveGraceMinutes.min}
-                max={ENGINE_BOUNDS.overageMoveGraceMinutes.max}
-                value={form.engine.overageMoveGraceMinutes}
-                onNumber={(v) => setEngine('overageMoveGraceMinutes', v)}
-                aria-invalid={invalid(ENGINE_FIELD_LABELS.overageMoveGraceMinutes)}
-              />
-            </Field>
-          </Expert>
+          {engineField('overageMoveGraceMinutes', 'Under Prefer plan quota, a session stays on an account in overage while its window resets within this many minutes. At 0 it moves at once.', { max: ENGINE_BOUNDS.overageMoveGraceMinutes.max })}
           <Expert refused={refusedFields.has('Return to plan')}>
             <Field label="Return to plan" plain hint="When a session on an API-key member returns to a subscription member. Under Never it leaves the metered member on expiry, a cooldown or a mark alone.">
               <ChoiceList choices={RETURN_CHOICES} invalid={invalid('Return to plan')} label="Return to plan" name={`return-${pool?.id ?? 'new'}`} onChange={(v) => setEngine('returnToPlan', v)} value={form.engine.returnToPlan} />
             </Field>
           </Expert>
-          <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.returnToPlanDwellSeconds)}>
-            <Field label={ENGINE_FIELD_LABELS.returnToPlanDwellSeconds} hint="Under Always, how long a warm session stays on the API-key member before it returns. 0 returns it at once.">
-              <NumberInput
-                min={ENGINE_BOUNDS.returnToPlanDwellSeconds.min}
-                max={ENGINE_BOUNDS.returnToPlanDwellSeconds.max}
-                value={form.engine.returnToPlanDwellSeconds}
-                onNumber={(v) => setEngine('returnToPlanDwellSeconds', v)}
-                onFocus={() => setDwellFocused(true)}
-                onBlur={() => setDwellFocused(false)}
-                // A refused dwell stays editable whatever the mode, or its hold on the save could not be cleared.
-                disabled={form.engine.returnToPlan !== 'always' && !refusedFields.has(ENGINE_FIELD_LABELS.returnToPlanDwellSeconds) && !dwellFocused}
-                aria-invalid={invalid(ENGINE_FIELD_LABELS.returnToPlanDwellSeconds)}
-              />
-            </Field>
-          </Expert>
-          <Expert refused={refusedFields.has(ENGINE_FIELD_LABELS.windDownMinutes)}>
-            <Field
-              label={ENGINE_FIELD_LABELS.windDownMinutes}
-              hint={
-                <>
-                  This long before a canceled subscription ends, its account takes new sessions only as the last resort and cold sessions move off once another account can serve. Inside it the account is no destination for a move. The end is set on the <PageLink to="/accounts">Accounts page</PageLink>.
-                </>
-              }
-            >
-              <NumberInput
-                min={ENGINE_BOUNDS.windDownMinutes.min}
-                max={ENGINE_BOUNDS.windDownMinutes.max}
-                value={form.engine.windDownMinutes}
-                onNumber={(v) => setEngine('windDownMinutes', v)}
-                aria-invalid={invalid(ENGINE_FIELD_LABELS.windDownMinutes)}
-              />
-            </Field>
-          </Expert>
+          {engineField('returnToPlanDwellSeconds', 'Under Always, how long a warm session stays on the API-key member before it returns. 0 returns it at once.', {
+            // A refused dwell stays editable whatever the mode, or its hold on the save could not be cleared.
+            disabled: form.engine.returnToPlan !== 'always' && !refusedFields.has(ENGINE_FIELD_LABELS.returnToPlanDwellSeconds) && !dwellFocused,
+            max: ENGINE_BOUNDS.returnToPlanDwellSeconds.max,
+            onBlur: () => setDwellFocused(false),
+            onFocus: () => setDwellFocused(true),
+          })}
+          {engineField(
+            'windDownMinutes',
+            <>
+              This long before a canceled subscription ends, its account takes new sessions only as the last resort and cold sessions move off once another account can serve. Inside it the account is no destination for a move. The end is set on the <PageLink to="/accounts">Accounts page</PageLink>.
+            </>,
+            { max: ENGINE_BOUNDS.windDownMinutes.max },
+          )}
         </div>
       ),
       cacheTtl: (
