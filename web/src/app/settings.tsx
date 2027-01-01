@@ -10,8 +10,6 @@ export type ThemeChoice = 'dark' | 'light' | 'system';
 
 interface AppSettings {
   expertView: boolean;
-  /** Bumped by every time-format change, so a component that only formats times has something to depend on. */
-  formatVersion: number;
   /** The days before a limit reset's end inside which the Quota card warns. Null until the settings answer, and where
    *  that read failed. */
   limitResetWarningDays: number | null;
@@ -59,10 +57,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
   const modelTiers = useMemo(() => (answer === null ? NO_TIERS : { modelTier: answer.subscriptionCosts.modelTier, tierOrder: answer.subscriptionCosts.tierOrder }), [answer]);
   const limitResetWarningDays = answer?.usage.limitResetWarningDays ?? null;
   // Applied while the first render is still being built, so the timestamps below are already in the stored format.
-  const [formatVersion, setFormatVersion] = useState(() => {
-    applyTimeFormat(storedFormat);
-    return 0;
-  });
+  useState(() => applyTimeFormat(storedFormat));
   const prefersDark = useMediaQuery('(prefers-color-scheme: dark)');
   const resolvedTheme: 'dark' | 'light' = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme;
 
@@ -76,14 +71,13 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     (f: TimeFormat) => {
       applyTimeFormat(f);
       storeFormat(f);
-      setFormatVersion((v) => v + 1);
     },
     [storeFormat],
   );
 
   const value = useMemo<AppSettings>(
-    () => ({ expertView, formatVersion, limitResetWarningDays, modelTiers, palette, resolvedTheme, setExpertView, setPalette, setSettingsAnswer, setTheme, setTimeFormat, setUnit, setWeek, theme, timeFormat: storedFormat, unit, week }),
-    [expertView, formatVersion, limitResetWarningDays, modelTiers, palette, resolvedTheme, setExpertView, setPalette, setSettingsAnswer, setTheme, setTimeFormat, setUnit, setWeek, storedFormat, theme, unit, week],
+    () => ({ expertView, limitResetWarningDays, modelTiers, palette, resolvedTheme, setExpertView, setPalette, setSettingsAnswer, setTheme, setTimeFormat, setUnit, setWeek, theme, timeFormat: storedFormat, unit, week }),
+    [expertView, limitResetWarningDays, modelTiers, palette, resolvedTheme, setExpertView, setPalette, setSettingsAnswer, setTheme, setTimeFormat, setUnit, setWeek, storedFormat, theme, unit, week],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -93,8 +87,3 @@ export function useAppSettings(): AppSettings {
   if (!v) throw new Error('useAppSettings outside AppSettingsProvider');
   return v;
 }
-
-/**
- * For a component that formats times and reads no other setting: it re-renders on the preference, not on a clock tick.
- */
-export const useFormatVersion = (): number => useAppSettings().formatVersion;

@@ -1,6 +1,6 @@
 import { Fragment, useMemo } from 'react';
 import type { SubscriptionCosts } from '@/api/types';
-import { useFormatVersion } from '@/app/settings';
+import { useAppSettings } from '@/app/settings';
 import { Card } from '@/components/ui/primitives';
 import { bandCaption, bandNow, bandSentence, bandWeek, COST_WINDOWS, hhmm, nextLocalChange, partsIn, regimeNames, regimeWord, zoneCity } from '@/lib/costs';
 import { figure, fmtPct, fmtShortTime, formatIn, getTimeFormat, viewingZone } from '@/lib/format';
@@ -43,18 +43,18 @@ const atMinute = (minutes: number) => `${(minutes / 1440) * 100}%`;
  *  today's band (the next band day's on a day the band is off) falls in it, with the zone the file defines it in, now,
  *  and its weight per window. */
 export function PeakBand({ costs, now }: { costs: SubscriptionCosts; now: number }) {
-  const version = useFormatVersion();
+  const { timeFormat } = useAppSettings();
   const zone = viewingZone();
   const week = useMemo(() => bandWeek(costs, now, zone), [costs, now, zone]);
-  // The clock reads the time format from module state, so the setting's version is what redraws these two lines. The
-  // memo reads the version so its dependency list can name it.
+  // The clock reads the time format from module state, so the setting is what redraws these two lines. The memo reads
+  // the setting so its dependency list can name it.
   const { caption, change } = useMemo(() => {
-    void version;
+    void timeFormat;
     return {
       caption: bandCaption(costs, now, zone, minuteClock),
       change: nextLocalChange(costs, now, zone, minuteClock),
     };
-  }, [costs, now, zone, version]);
+  }, [costs, now, zone, timeFormat]);
   const nowMinute = useMemo(() => partsIn(now, zone).minute, [now, zone]);
   const { fiveHour } = costs.peak.capacityFactor;
   // The band and its factors are the base regime's. A regime that holds a window differently adds its own row.
