@@ -1,4 +1,4 @@
-import { encodeMembers, encodeModelRules, encodeTtlRules, isoOrNull } from '@/api/decode';
+import { encodeMembers, isoOrNull } from '@/api/decode';
 import type {
   Account, AllowanceReset, Attempt, AttemptWindow, CohortHold, DecisionKind, DecisionRecord, DecisionSummary, Exhaustion, MoveCause, PinReason, Placement, PrefixEntry, RecordCandidate, RecordClosed, RecordCompletion, RecordCooldown, RecordHold, RecordOutcome,
   PoolKeepalive, RecordPin, RecordRequest, RecordSettings, Refusal, RequestLog, ResetOutcome, RoutingEvent, RoutingLogPage, RoutingLogQuery, Subscription, SummaryFact, WalkFact, WalkStep,
@@ -3075,58 +3075,6 @@ function expiries(): EventSeed[] {
 }
 
 /**
- * A pool edit's diff as the store writes it: each field the save changed under its column name, with the value
- * `before` names and the one the pool holds now.
- */
-function poolDiff(p: PoolSeed, before: Record<string, unknown>): Record<string, unknown> {
-  const row = poolRow(p);
-  return Object.fromEntries(Object.entries(before).map(([field, from]) => [field, { from, to: row[field] }]));
-}
-
-/** A pool's row as the store's `pool_diff` writes it on a creation, under its column names, its policy dotted. */
-function poolRow(p: PoolSeed): Record<string, unknown> {
-  return {
-    affinity_mode: p.affinityMode,
-    affinity_ttl_seconds: p.affinityTtlSeconds,
-    body_capture_hours: p.bodyCaptureHours,
-    burn_average_seconds: p.burnAverageSeconds,
-    cache_diagnostics: p.cacheDiagnostics,
-    cache_ttl: { enabled: p.cacheTtl.enabled, inject_when_absent: p.cacheTtl.injectWhenAbsent, metered: encodeTtlRules(p.cacheTtl.metered), plan: encodeTtlRules(p.cacheTtl.plan) },
-    enabled: p.status !== 'disabled',
-    five_hour_ceiling: p.fiveHourCeiling,
-    in_flight_cap: p.inFlightCap,
-    'keepalive.enabled': p.keepalive.enabled,
-    'keepalive.max_idle_seconds': p.keepalive.maxIdleSeconds,
-    'keepalive.max_parked_seconds': p.keepalive.maxParkedSeconds,
-    'keepalive.scheduled_horizon_seconds': p.keepalive.scheduledHorizonSeconds,
-    label: p.name,
-    load_shedding: p.fiveHourShedding,
-    migrate_when_spent: p.migrateWhenSpent,
-    min_shared_prefix_tokens: p.minSharedPrefixTokens,
-    model_rules: encodeModelRules(p.modelRules),
-    overage_move_grace_minutes: p.overageMoveGraceMinutes,
-    overage_policy: p.overagePolicy,
-    prefer_subscription: p.preferSubscription,
-    protect_fable_allowance: p.protectFableAllowance,
-    retry_in_place_seconds: p.retryInPlaceSeconds,
-    return_to_plan: p.returnToPlan,
-    return_to_plan_dwell_seconds: p.returnToPlanDwellSeconds,
-    session_placement: p.sessionPlacement,
-    shed_cap: p.shedCap,
-    shed_dwell_seconds: p.shedDwellSeconds,
-    slow_down: p.slowDown,
-    slow_down_hold_seconds: p.slowDownHoldSeconds,
-    slow_down_stretch_seconds: p.slowDownStretchSeconds,
-    strategy: p.strategy,
-    subagent_placement: p.subagentPlacement,
-    thinking_diagnostics: p.thinkingDiagnostics,
-    warm_sessions: p.warmSessions,
-    weekly_ceiling: p.weeklyCeiling,
-    wind_down_minutes: p.windDownMinutes,
-  };
-}
-
-/**
  * A round's `shedding_round` event off the decision that ran it: the window that fired with its projection and horizon
  * from the shed line and the line its trigger read as the ceiling, the wall where the projection fired at a reset or an
  * end horizon, the round's figures, and each pin that the pick's walk read, a mark or not, with the rewrite and the
@@ -3908,7 +3856,11 @@ function buildEvents(): RoutingEvent[] {
       actor: 'admin',
       at: iso(BEFORE_EDIT.all.at),
       detail: {
-        diff: poolDiff(pool, { min_shared_prefix_tokens: BEFORE_EDIT.all.settings.minSharedPrefixTokens, slow_down_hold_seconds: BEFORE_EDIT.all.settings.slowDownHoldSeconds, 'keepalive.max_idle_seconds': BEFORE_EDIT.all.keepalive.maxIdleSeconds }),
+        diff: {
+          min_shared_prefix_tokens: { from: BEFORE_EDIT.all.settings.minSharedPrefixTokens, to: pool.minSharedPrefixTokens },
+          slow_down_hold_seconds: { from: BEFORE_EDIT.all.settings.slowDownHoldSeconds, to: pool.slowDownHoldSeconds },
+          'keepalive.max_idle_seconds': { from: BEFORE_EDIT.all.keepalive.maxIdleSeconds, to: pool.keepalive.maxIdleSeconds },
+        },
         kind: 'pool_updated',
         target: 'all',
       },
