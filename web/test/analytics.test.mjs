@@ -45,7 +45,6 @@ test("the burn fold reads every token and dollar figure per minute of its bucket
   assert.equal(rows[1].equivalent[0], 0, 'a bucket with no traffic reads zero on a line that priced');
   assert.equal(lines[0].peak, rows[0].equivalent[0]);
   assert.ok(Math.abs(lines[0].perHour - 0.005) < 1e-12, 'the range average spreads the figure over both buckets');
-  assert.ok(Math.abs(lines[0].tokensPerMinute - 55) < 1e-9, 'the range average spreads the tokens over both buckets');
 });
 
 test('a range ending now, twenty minutes into the running hour, rates that bucket over 1,200 seconds', () => {
@@ -70,9 +69,8 @@ test('a range ending now, twenty minutes into the running hour, rates that bucke
   assert.ok(Math.abs(rows[1].usd[overflowLine] - 0.2) < 1e-12, 'four dollars over twenty minutes');
   assert.ok(Math.abs(rows[1].equivalent[primary] - 0.6) < 1e-12, 'a figure of 20% over a third of an hour is 60% an hour');
   assert.ok(Math.abs(rows[1].planUsd[primary] - 0.6) < 1e-12, 'plan dollars of $0.20 over a third of an hour are $0.60 an hour');
-  // Weighed 3:1 by the seconds each bucket covers: (100 x 3 + 200) / 4 and (0.3 x 3 + 0.6) / 4.
-  assert.ok(Math.abs(lines[primary].tokensPerMinute - 125) < 1e-9, 'the legend weighs each bucket by the time it covers');
-  assert.ok(Math.abs(lines[primary].perHour - 0.375) < 1e-12, 'and the figure');
+  // Weighed 3:1 by the seconds each bucket covers: (0.3 x 3 + 0.6) / 4.
+  assert.ok(Math.abs(lines[primary].perHour - 0.375) < 1e-12, 'the legend weighs each bucket by the time it covers');
   assert.ok(Math.abs(lines[primary].planUsdPerHour - 0.375) < 1e-12, 'and the plan dollars');
   assert.ok(Math.abs(lines[overflowLine].usdPerMinute - 0.125) < 1e-12, 'and the dollars');
 });

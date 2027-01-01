@@ -121,7 +121,6 @@ export interface BurnLine {
   planUsdPeak: number | null;
   /** The range's mean of the plan side's list dollars per hour. */
   planUsdPerHour: number;
-  tokensPerMinute: number;
   /**
    * The unit the line is charted in: under the account grouping a subscription account burns plan share and an
    * API-key one dollars; every other grouping mixes both, so it charts dollars.
@@ -781,7 +780,6 @@ export function foldBurn(
       perHour: priced ? weighedMean(figures) : null,
       planUsdPeak: planPeaks.length ? Math.max(...planPeaks) : null,
       planUsdPerHour: mean((r) => r.planUsd[i]),
-      tokensPerMinute: mean((r) => r.cached[i] + r.uncached[i]),
       unpriced: rows.some((_, k) => fold(k).unpriced),
       unsized: rows.some((_, k) => fold(k).unsized),
       usdPerMinute: mean((r) => r.usd[i]),
