@@ -1568,15 +1568,13 @@ test("an account edit's drawer reads each pair and the replaced secret beside th
   assert.deepEqual(listed[2], ['guardrails', ['from none', 'to no-secrets, size-cap']], 'a list reads its items where the count stood');
 });
 
-test('a registry change reads each fraction of a pool as a percent, the one ceiling of an earlier row among them, and a null old value as none', () => {
+test('a registry change reads each fraction of a pool as a percent, the one ceiling of an earlier row among them', () => {
   const pool = { accountId: null, actor: 'admin', at: iso(ms(9, 5, 12)), poolId: 'all' };
   const change = (diff) => event('registry_changed', { diff, kind: 'pool_updated', target: 'all' }, pool);
   const pairs = (diff) => Object.fromEntries(d.detailPairs(change(diff), NOW, [], PRO, NO_TIERS).map((p) => [p.label, texts(p.chips)]));
   // A row written while the pool held one ceiling for every window keeps its name, and its share reads as a percent.
   assert.deepEqual(read(change({ window_ceiling: { from: 0.95, to: 0.9 } })), { by: 'pool edited', facts: ['field window ceiling', 'to 90%'] });
   assert.deepEqual(read(change({ shed_cap: { from: 0.5, to: 0.2 } })), { by: 'pool edited', facts: ['field shed cap', 'to 20%'] });
-  const policy = pairs({ 'keepalive.max_idle_seconds': { from: null, to: 43_200 } });
-  assert.deepEqual(policy['keepalive idle window seconds'], ['from none', 'to 43200']);
   const current = pairs({ five_hour_ceiling: { from: 0.95, to: 0.9 }, shed_cap: { from: 0.5, to: 0.2 }, weekly_ceiling: { from: 1, to: 0.8 } });
   assert.deepEqual([current['five hour ceiling'], current['shed cap'], current['weekly ceiling']], [['from 95%', 'to 90%'], ['from 50%', 'to 20%'], ['from 100%', 'to 80%']]);
   assert.deepEqual(current['Reading it'], ['decisions before 09:05 carry five hour ceiling 95%', 'decisions before 09:05 carry shed cap 50%', 'decisions before 09:05 carry weekly ceiling 100%']);

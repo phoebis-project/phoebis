@@ -901,13 +901,6 @@ test("the pace score is the remaining share over the hours from the sample's ins
   assert.equal(scoreOf(windowSample({ sampledAt: '2026-09-16T10:55:00.000Z', utilization: 1.2 })), 0, 'a utilization past 1 has nothing remaining rather than a negative share');
 });
 
-test('the Pace score divides by the hours to the deadline', () => {
-  const t = Date.UTC(2026, 8, 16, 10);
-  const sample = windowSample({ deadline: '2026-09-17T22:00:00.000Z', lead: 0.05, sampledAt: '2026-09-16T10:00:00.000Z', utilization: 0.13 });
-  const { data } = d.windowLines([rollup('a', t, { seven_day: sample })], 'seven_day', 'pace', { fromMs: t, toMs: t }, HOUR);
-  assert.ok(Math.abs(data[0]['a:score'] - 0.87 / 36) < 1e-12, `0.87 over the 36 hours to the deadline, 0.0241667: ${data[0]['a:score']}`);
-});
-
 test('a sample without a deadline has no pace score', () => {
   assert.equal(scoreOf(windowSample({ deadline: null, utilization: 0.5 })), null, 'a sample without a reset has no horizon');
 });

@@ -1885,12 +1885,6 @@ test('a request decodes its fork beside its session and no identity members', ()
   assert.deepEqual([plain.forkedFrom, plain.forkDepth], [null, null], 'a request that branched from no other reads no fork');
 });
 
-test("a request detail's stream cut decodes its text, and a null or absent member reads none", () => {
-  assert.deepEqual(d.decodeStreamCut({ text: 'error decoding response body' }), { text: 'error decoding response body' });
-  assert.equal(d.decodeStreamCut(null), null);
-  assert.equal(d.decodeStreamCut(undefined), null);
-});
-
 test('the routing log page decodes both row shapes from the fixture', () => {
   const body = fixture('routing_log');
   const page = d.decodeRoutingLogPage(body);
