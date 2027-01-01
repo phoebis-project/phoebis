@@ -2144,7 +2144,7 @@ function CostDonut({ center, cost, figureTitle, format = fmtUsd, label = 'cost',
   const total = parts.reduce((s, p) => s + values[p.key], 0);
   return (
     <div className="split-row">
-      <Donut slices={parts.map((p) => ({ id: p.key, label: p.label, value: values[p.key], color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} onHover={setHover} />
+      <Donut slices={parts.map((p) => ({ id: p.key, label: p.label, value: values[p.key], color: ink.series[p.slot] }))} total={total} centerLabel={label} centerValue={(center ?? format)(total)} hover={hover} onHover={setHover} />
       <DonutLegend
         hover={hover}
         items={parts.map((p) => ({

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { fmtPct } from '@/lib/format';
 
 export interface DonutSlice {
@@ -16,10 +16,10 @@ const SIZE = 148;
  * Part-to-whole ring. Each slice is drawn as `value / total` of the ring and
  * the gray remainder is `total - sum(values)`. For quota, a slice is an
  * account's remaining share weighed by its tier's capacity, the total the
- * pooled capacity, and the gray arc what has been spent.
+ * pooled capacity, and the gray arc what has been spent. `hover` is the id
+ * that `onHover` last reported, which the caller also hands to `DonutLegend`.
  */
-export function Donut({ slices, total, centerLabel, centerValue, onHover }: { centerLabel: string; centerValue: string; onHover?: (id: string | null) => void; slices: DonutSlice[]; total: number }) {
-  const [hover, setHover] = useState<string | null>(null);
+export function Donut({ slices, total, centerLabel, centerValue, hover, onHover }: { centerLabel: string; centerValue: string; hover: string | null; onHover: (id: string | null) => void; slices: DonutSlice[]; total: number }) {
   const r = SIZE / 2 - 10;
   const c = 2 * Math.PI * r;
   const gap = 2;
@@ -47,14 +47,8 @@ export function Donut({ slices, total, centerLabel, centerValue, onHover }: { ce
               strokeDashoffset={-offset}
               opacity={hover && hover !== s.id ? 0.45 : 1}
               style={{ transition: 'stroke-width var(--motion-base), opacity var(--motion-base)' }}
-              onMouseEnter={() => {
-                setHover(s.id);
-                onHover?.(s.id);
-              }}
-              onMouseLeave={() => {
-                setHover(null);
-                onHover?.(null);
-              }}
+              onMouseEnter={() => onHover(s.id)}
+              onMouseLeave={() => onHover(null)}
             >
               <title>{s.title ?? `${s.label}: ${fmtPct(share)}`}</title>
             </circle>

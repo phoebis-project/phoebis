@@ -295,6 +295,7 @@ function WeighedRing({ figures, slotOf }: { figures: RingFigures; slotOf: (id: s
         total={capacity}
         centerLabel="of capacity left"
         centerValue={fmtPct(left / capacity)}
+        hover={hover}
         onHover={setHover}
       />
       <DonutLegend hover={hover} items={rows.map((r) => ({ color: accountColor(ink, slotOf(r.id)), id: r.id, label: <Link to={accountHref(r.id)}>{r.label}</Link>, title: titleOf(r), value: fmtPct(r.remaining) }))} />
