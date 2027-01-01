@@ -3,15 +3,15 @@ import type { SubscriptionCosts } from '@/api/types';
 import { useAppSettings } from '@/app/settings';
 import { Card } from '@/components/ui/primitives';
 import { bandCaption, bandNow, bandSentence, bandWeek, COST_WINDOWS, hhmm, nextLocalChange, partsIn, regimeNames, regimeWord, zoneCity, type BandNow } from '@/lib/costs';
-import { figure, fmtPct, fmtShortTime, formatIn, getTimeFormat, viewingZone } from '@/lib/format';
+import { figure, fmtPct, fmtShortTime, formatIn, type TimeFormat, viewingZone } from '@/lib/format';
 import { MINUTE } from '@/lib/time';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** A minute of the day on the console's 12-hour or 24-hour clock. */
-export const minuteClock = (minutes: number): string => {
+export const minuteClock = (minutes: number, format: TimeFormat): string => {
   // The band's end at the day's last minute reads 24:00, which no formatter prints.
-  if (getTimeFormat() === '24h') return hhmm(minutes);
+  if (format === '24h') return hhmm(minutes);
   return formatIn({ hour: '2-digit', hourCycle: 'h12', minute: '2-digit', timeZone: 'UTC' }, Date.UTC(2000, 0, 1, 0, minutes));
 };
 
@@ -45,14 +45,9 @@ export function PeakBand({ costs, now }: { costs: SubscriptionCosts; now: number
   const { timeFormat } = useAppSettings();
   const zone = viewingZone();
   const week = useMemo(() => bandWeek(costs, now, zone), [costs, now, zone]);
-  // The clock reads the time format from module state, so the setting is what redraws these two lines. The memo reads
-  // the setting so its dependency list can name it.
   const { caption, change } = useMemo(() => {
-    void timeFormat;
-    return {
-      caption: bandCaption(costs, now, zone, minuteClock),
-      change: nextLocalChange(costs, now, zone, minuteClock),
-    };
+    const clock = (minutes: number) => minuteClock(minutes, timeFormat);
+    return { caption: bandCaption(costs, now, zone, clock), change: nextLocalChange(costs, now, zone, clock) };
   }, [costs, now, zone, timeFormat]);
   const nowMinute = useMemo(() => partsIn(now, zone).minute, [now, zone]);
   const { fiveHour } = costs.peak.capacityFactor;
@@ -85,7 +80,7 @@ export function PeakBand({ costs, now }: { costs: SubscriptionCosts; now: number
                         key={r.from}
                         className="cost-ref__band-run"
                         style={{ left: atMinute(r.from), width: atMinute(r.to - r.from) }}
-                        title={`${day.label}, ${minuteClock(r.from)} to ${minuteClock(r.to)} here. A 5-hour share costs ${shareCost(fiveHour)}.`}
+                        title={`${day.label}, ${minuteClock(r.from, timeFormat)} to ${minuteClock(r.to, timeFormat)} here. A 5-hour share costs ${shareCost(fiveHour)}.`}
                       />
                     ))}
                     {day.today && <span className={`cost-ref__band-now${nowMinute > LATE ? ' is-late' : ''}`} style={{ left: atMinute(nowMinute) }} title={`Now, ${fmtShortTime(now)}`} />}

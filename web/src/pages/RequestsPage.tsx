@@ -187,9 +187,7 @@ function HeldBadge({ held }: { held: CohortHold }) {
   );
 }
 
-/** A token count's cell, a component of its own so the expression-bodied row map reads the count once. */
-function OrderedTokensCell({ kind, request }: { kind: 'input' | 'output'; request: RequestLog }) {
-  const count = request.storedTokens[kind];
+function OrderedTokensCell({ count }: { count: number | null }) {
   return <td className="right num col-fit">{count === null ? <span className="muted" title="No count stored for this request">-</span> : fmtCompact(count)}</td>;
 }
 
@@ -533,8 +531,8 @@ export function RequestsPage() {
                                   <span className="sub">{r.usage.cacheRead > 0 ? `${fmtCompact(r.usage.cacheRead)} cached` : 'uncached'}</span>
                                 </td>
                               )}
-                              {shown.has('input') && <OrderedTokensCell kind="input" request={r} />}
-                              {shown.has('output') && <OrderedTokensCell kind="output" request={r} />}
+                              {shown.has('input') && <OrderedTokensCell count={r.storedTokens.input} />}
+                              {shown.has('output') && <OrderedTokensCell count={r.storedTokens.output} />}
                               {shown.has('cost') && <CostCell context={context} request={r} unit={unit} />}
                               <td className="right col-fit">
                                 <span className="requests__links">

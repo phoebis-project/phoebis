@@ -121,10 +121,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const session = sessionOf(probe);
   const notice = ended ? 'Your session ended, so log in again.' : null;
-  const value = useMemo<SessionState | null>(
-    () => (session ? { done, logout, notify, notifyFailure } : null),
-    [done, logout, notify, notifyFailure, session],
-  );
+  const value = useMemo<SessionState>(() => ({ done, logout, notify, notifyFailure }), [done, logout, notify, notifyFailure]);
 
   if (probe === 'pending')
     return (

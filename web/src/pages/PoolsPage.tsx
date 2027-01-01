@@ -1579,11 +1579,12 @@ function PoolDialog({
       </Field>
     );
     /** An expert half halves its row while its mate draws, in the expert view or under the mate's refusal. */
+    const halfBeside = (mate: string | undefined) => (mate !== undefined && (expertView || refusedFields.has(mate)) ? 'cell--half' : undefined);
     const engineField = (key: keyof typeof ENGINE_BOUNDS, hint: ReactNode, { mate, ...input }: EngineInput = {}) => {
       const label = ENGINE_FIELD_LABELS[key];
       return (
         <Expert refused={refusedFields.has(label)}>
-          <Field label={label} className={mate !== undefined && (expertView || refusedFields.has(mate)) ? 'cell--half' : undefined} hint={hint}>
+          <Field label={label} className={halfBeside(mate)} hint={hint}>
             <NumberInput min={ENGINE_BOUNDS[key].min} value={form.engine[key]} onNumber={(v) => setEngine(key, v)} aria-invalid={invalid(label)} {...input} />
           </Field>
         </Expert>
@@ -2069,9 +2070,9 @@ function PoolDialog({
                 <PresetPills label="5-hour shedding preset" value={sheddingPill} onPick={pickShedding} hints={SHEDDING_HINT} />
               </Field>
             </Expert>
-            {/* The cap reads a percent, so it draws its own input. It halves its row by the rule of `engineField`. */}
+            {/* The cap reads a percent, so it draws its own input. */}
             <Expert refused={refusedFields.has(SHARE_FIELD_LABELS.shedCap)}>
-              <Field label={SHARE_FIELD_LABELS.shedCap} className={expertView || refusedFields.has(ENGINE_FIELD_LABELS.shedDwellSeconds) ? 'cell--half' : undefined} hint="The most of the member's burn one round removes. The round removes what brings the window under the ceiling, up to this.">
+              <Field label={SHARE_FIELD_LABELS.shedCap} className={halfBeside(ENGINE_FIELD_LABELS.shedDwellSeconds)} hint="The most of the member's burn one round removes. The round removes what brings the window under the ceiling, up to this.">
                 <NumberInput
                   min={CAP_PERCENT.min}
                   max={CAP_PERCENT.max}

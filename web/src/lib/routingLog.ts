@@ -1101,7 +1101,7 @@ function skipChip(session: string, reason: string, title: string, label?: string
 }
 
 /** A drift refusal's client version: the summary's `client` fact carries it, the record's reason the trigger alone. */
-export function clientVersionOf(row: DecisionSummary | undefined): string | null {
+function clientVersionOf(row: DecisionSummary | undefined): string | null {
   const value = row?.fact.find((f) => f.key === 'client')?.value;
   return typeof value === 'string' ? value : null;
 }
@@ -1109,10 +1109,11 @@ export function clientVersionOf(row: DecisionSummary | undefined): string | null
 /** A refusal's reason: a contract's missing item, a drift's trigger beside the client's version, a guardrail's block
  *  beside the guardrail's name, or a key refusal's words by its code, its sentence for a code the console has no words
  *  for. */
-export function refusalChips(refusal: Refusal, version: string | null): Chip[] {
+export function refusalChips(refusal: Refusal, row: DecisionSummary | undefined): Chip[] {
   if (refusal.kind === 'guardrail') return [plain('guardrail blocked'), plain(refusal.reason, 'guardrail')];
   if (refusal.kind !== 'client') return [plain(lookup(KEY_REFUSAL_WORD, refusal.code) ?? refusal.reason)];
   if (refusal.code === 'contract') return [plain(words(refusal.reason), 'contract')];
+  const version = clientVersionOf(row);
   return [plain(words(refusal.reason || 'client'), 'drift'), ...(version ? [plain(version, 'client')] : [])];
 }
 
@@ -1187,7 +1188,7 @@ export function factChips(f: WalkFact, record: DecisionRecord, now: number): Chi
   return [plain(value, keyWord(f.key))];
 }
 
-const RUNG_OF: Record<string, 'content' | 'static' | 'with_main'> = { 'rung:content': 'content', 'rung:static': 'static', 'rung:with_main': 'with_main' };
+const RUNG_OF: Record<string, 'content' | 'static'> = { 'rung:content': 'content', 'rung:static': 'static' };
 
 /**
  * A rung line's entry: on a match the one the rung accepted on the member it took, on any other line the deepest entry
@@ -1195,7 +1196,7 @@ const RUNG_OF: Record<string, 'content' | 'static' | 'with_main'> = { 'rung:cont
  */
 export function rungEntry(s: WalkStep, record: DecisionRecord): PrefixEntry | null {
   const rung = lookup(RUNG_OF, s.step);
-  if (rung === undefined || rung === 'with_main' || s.verdict === 'not_run') return null;
+  if (rung === undefined || s.verdict === 'not_run') return null;
   if (s.verdict === 'match') {
     const took = s.facts.find((f) => f.key === 'account_id');
     const member = record.candidates.find((c) => c.accountId === (took?.accountId ?? took?.value));
@@ -1498,11 +1499,11 @@ const hasSpendEntry = (c: RecordCandidate): boolean => c.kind === 'oauth' && has
 
 /**
  * The Pace column's header in its parts, which the candidate table's head draws a line each: the window the score read
- * of the first subscription candidate that is no spend seat and whose pace names a window, so a lapsed seat listed
- * first leaves the header to the next one. It reads "Pace" when no such candidate stands.
+ * of the first subscription candidate whose pace names a window, so a lapsed seat listed first leaves the header to the
+ * next one. It reads "Pace" when no such candidate stands.
  */
 export function paceHeaderParts(record: DecisionRecord): string[] {
-  const id = record.candidates.find((c) => c.kind === 'oauth' && !isSpendSeat(c) && (c.pace?.window ?? null) !== null)?.pace?.window ?? null;
+  const id = record.candidates.find((c) => c.kind === 'oauth' && c.pace !== null && c.pace.window !== null)?.pace?.window ?? null;
   return id === null ? ['Pace'] : ['Spare rate', `${paceWindowWord(id)} per hour`];
 }
 
@@ -1687,17 +1688,11 @@ const SETTINGS_ROWS: { key: SettingKey; label: string }[] = [
 const SECONDS: readonly SettingKey[] = ['affinityTtlSeconds', 'burnAverageSeconds', 'retryInPlaceSeconds', 'returnToPlanDwellSeconds', 'shedDwellSeconds', 'slowDownHoldSeconds', 'slowDownStretchSeconds'];
 const MINUTES: readonly SettingKey[] = ['overageMoveGraceMinutes', 'windDownMinutes'];
 const SHARES: readonly SettingKey[] = ['fiveHourCeiling', 'shedCap', 'weeklyCeiling'];
-/** The settings for which a record stored before the router wrote them draws no row, where `settingValue` would read
- *  the null as off. A record of a release up to 0.3.3 holds the Fable reservation's switch and no option to protect
- *  the Fable allowance, and a later one the option alone. */
-const UNWRITTEN: readonly SettingKey[] = ['fableReservationShedding', 'protectFableAllowance'];
 
 /** One setting's value as the grid draws it: a span, a share, `on` or `off`, or the setting's word. */
-function settingValue(key: SettingKey, settings: RecordSettings): string {
-  const v = settings[key];
+function settingValue(key: SettingKey, v: NonNullable<RecordSettings[SettingKey]>): string {
   if (key === 'strategy') return wordOf(STRATEGY_WORD, String(v));
   if (key === 'preferSubscription') return v ? 'subscriptions first' : 'priority alone';
-  if (v === null) return 'off';
   if (typeof v === 'boolean') return v ? 'on' : 'off';
   if (typeof v === 'number') {
     // Under `always` a return dwell of 0 returns a warm pin at once, where a zero span elsewhere turns its rule off.
@@ -1847,8 +1842,7 @@ export function outcomeRows(record: DecisionRecord, now: number, row?: DecisionS
     });
   }
   if (o.refusal !== null) {
-    const version = clientVersionOf(row);
-    const said = o.refusal.kind === 'client' ? [plain(o.refusal.code === 'contract' ? 'client contract' : 'client drift'), ...refusalChips(o.refusal, version).filter((ch) => ch.label === 'client' || ch.label === 'contract')] : refusalChips(o.refusal, version);
+    const said = o.refusal.kind === 'client' ? [plain(o.refusal.code === 'contract' ? 'client contract' : 'client drift'), ...refusalChips(o.refusal, row).filter((ch) => ch.label === 'client' || ch.label === 'contract')] : refusalChips(o.refusal, row);
     rows.push({ chips: [...said, ...(record.request.keyId ? [{ entity: { id: record.request.keyId, kind: 'key' as const }, label: 'key', value: record.request.keyId }] : [])], label: 'Answer' });
   }
   const budget = (b: RecordCandidate['budget'][number]) => (b.spentUsd === null ? `${fmtUsd(b.budgetUsd)} spend unknown` : `${fmtUsd(b.spentUsd)} of ${fmtUsd(b.budgetUsd)}`);
@@ -2496,12 +2490,14 @@ export function pinRows(record: DecisionRecord, now: number): CardRow[] {
   return [...rows, ...released];
 }
 
-/**
- * The Settings in force grid. A refusal draws none, since no setting entered it. A record stored before the router
- * wrote the Fable reservation option draws no row for it, where `settingValue` would read the null as off.
- */
+/** The Settings in force grid. A refusal draws none, since no setting entered it. */
 export function settingsRows(record: DecisionRecord): CardRow[] | null {
   const s = record.settings;
   if (s === null || record.outcome.kind === 'refused') return null;
-  return SETTINGS_ROWS.filter((r) => !(UNWRITTEN.includes(r.key) && s[r.key] === null)).map((r) => ({ chips: [plain(settingValue(r.key, s))], label: r.label }));
+  return SETTINGS_ROWS.flatMap(({ key, label }) => {
+    const v = s[key];
+    // A record draws no row for a setting that it does not hold: one of a release up to 0.3.3 has no option to protect
+    // the Fable allowance, and a later one has no switch for the Fable reservation.
+    return v === null ? [] : [{ chips: [plain(settingValue(key, v))], label }];
+  });
 }

@@ -314,7 +314,7 @@ export function fmtDayTick(ms: number): string {
   const day = fmtDayShort(ms);
   // Midnight is read on the 24-hour clock whatever the time format, so it compares as one string.
   const clock = formatIn({ hour: '2-digit', hourCycle: 'h23', minute: '2-digit' }, ms);
-  return clock === '00:00' ? day : `${day} ${formatIn({ hour: '2-digit', hourCycle: hourCycle(), minute: '2-digit' }, ms)}`;
+  return clock === '00:00' ? day : `${day} ${fmtShortTime(ms)}`;
 }
 
 /**

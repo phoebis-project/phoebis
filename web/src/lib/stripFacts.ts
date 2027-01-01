@@ -3,7 +3,7 @@ import { lookup } from '@/lib/counts';
 import { PARTITION_FACTS, type Leaf, type Renderer, type Station, type StripAnchor, type StripModel, type Terminus } from '@/lib/decisionStrip';
 import { fmtCompact, fmtInt, fmtPct } from '@/lib/format';
 import type { BadgeTone } from '@/lib/quota';
-import { accountChip, ageWord, candidateCells, type Chip, clientVersionOf, cutShortRules, factChips, formatFact, hashTitle, keyWord, notRunReasonChips, outcomeRows, paceHeader, plain, refusalChips, ruleWord, rungEntry, shortHash, valueText, verdictTone, type VerdictTone, verdictWord, warmUntil, words } from '@/lib/routingLog';
+import { accountChip, ageWord, candidateCells, type Chip, cutShortRules, factChips, formatFact, hashTitle, keyWord, notRunReasonChips, outcomeRows, paceHeader, plain, refusalChips, ruleWord, rungEntry, shortHash, valueText, verdictTone, type VerdictTone, verdictWord, warmUntil, words } from '@/lib/routingLog';
 import { knownWindowsFirst, WINDOW_KEYS, windowTag, windowTagOf } from '@/lib/windows';
 
 // A popover's plan: the facts of one station, leaf or terminus as plain data in the console's words, which
@@ -130,7 +130,7 @@ function listOf(s: Station, step: WalkStep, record: DecisionRecord, row: Decisio
   const gate = gates[gates.length - 1];
   const rowsFor = (f: WalkFact): PlanRow[] => {
     placed.add(f);
-    if (refusal !== null && f.key === 'reason') return [{ chips: refusalChips(refusal, clientVersionOf(row)), label: keyWord(f.key) }];
+    if (refusal !== null && f.key === 'reason') return [{ chips: refusalChips(refusal, row), label: keyWord(f.key) }];
     if (gate !== undefined && f.key === 'no_fit') return [{ chips: [plain(`by the gate's ${verdictWord(gate.verdict)} order`, keyWord(f.key))], label: keyWord(f.key), ...(f.key === marked ? { marked: true } : {}) }];
     const worded = notRunReasonChips(step, f);
     if (worded !== undefined) return [{ chips: worded, label: keyWord(f.key) }];
