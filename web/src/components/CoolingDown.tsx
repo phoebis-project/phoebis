@@ -1,18 +1,13 @@
 import { type ReactNode, useState } from 'react';
-import { Link } from 'react-router-dom';
+import type { Cooldown } from '@/api/types';
 import { Button, Card } from '@/components/ui/primitives';
 import { fmtAbsolute, fmtRelative, plural } from '@/lib/format';
 import { scopeLabel } from '@/lib/quota';
-import { entityHref } from '@/lib/routingLog';
 
-/** One scope an account cools under: an account's own cooldown row with its id. */
-export type CoolingRow = { accountId: string; reason: string; scope: string; until: string };
+type CoolingRow = Pick<Cooldown, 'reason' | 'scope' | 'until'>;
 
-/**
- * The rows an account is cooling under, with a clear button per row when `onClear` is given. `showAccount` names the
- * account each row belongs to where the rows span several accounts.
- */
-export function CoolingDown({ busy = false, now, onClear, rows, showAccount = false, title }: { busy?: boolean; now: number; onClear?: (row: CoolingRow) => void; rows: CoolingRow[]; showAccount?: boolean; title: ReactNode }): JSX.Element {
+/** The scopes one account is cooling under, one row each, with a clear button per row. */
+export function CoolingDown({ busy, now, onClear, rows, title }: { busy: boolean; now: number; onClear: (row: CoolingRow) => void; rows: CoolingRow[]; title: ReactNode }): JSX.Element {
   // Null until the operator toggles, so a block that was empty when it mounted still opens once a row arrives.
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? rows.length > 0;
@@ -43,36 +38,28 @@ export function CoolingDown({ busy = false, now, onClear, rows, showAccount = fa
               <table className="table">
                 <thead>
                   <tr>
-                    {showAccount && <th className="col-fit">Account</th>}
                     <th className="col-fit">Scope</th>
                     <th className="col-fill">Reason</th>
                     <th className="col-fit">Until</th>
-                    {onClear && <th className="col-fit" />}
+                    <th className="col-fit" />
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => {
                     const scope = scopeLabel(r.scope);
                     return (
-                      <tr key={`${r.accountId}/${r.scope}`}>
-                        {showAccount && (
-                          <td className="col-fit">
-                            <Link to={entityHref('account', r.accountId)}>{r.accountId}</Link>
-                          </td>
-                        )}
+                      <tr key={r.scope}>
                         <td className="col-fit">{scope.mono ? <span className="mono">{scope.label}</span> : scope.label}</td>
                         <td className="mono col-fill" title={r.reason}>{r.reason}</td>
                         <td className="num col-fit">
                           {fmtAbsolute(r.until)}
                           <span className="sub">{fmtRelative(r.until, now)}</span>
                         </td>
-                        {onClear && (
-                          <td className="right col-fit">
-                            <Button size="sm" busy={busy} onClick={() => onClear(r)}>
-                              Clear
-                            </Button>
-                          </td>
-                        )}
+                        <td className="right col-fit">
+                          <Button size="sm" busy={busy} onClick={() => onClear(r)}>
+                            Clear
+                          </Button>
+                        </td>
                       </tr>
                     );
                   })}

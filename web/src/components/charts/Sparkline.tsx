@@ -1,7 +1,10 @@
 import { useMemo } from 'react';
 
+const HEIGHT = 36;
+const WIDTH = 160;
+
 /** A null value is an hour with no figure to draw, which the line leaves as a gap rather than reading it as zero. */
-export function Sparkline({ values, width = 160, height = 36, color, fill = true }: { color: string; fill?: boolean; height?: number; values: (number | null)[]; width?: number }) {
+export function Sparkline({ values, color }: { color: string; values: (number | null)[] }) {
   const drawn = values.filter((v): v is number => v !== null);
   // The floor at 1 keeps `v / max` finite on an all-zero series, and keeps a series under 1 (the Dashboard's cost spark
   // in dollars per hour) from rescaling to its own peak.
@@ -9,11 +12,11 @@ export function Sparkline({ values, width = 160, height = 36, color, fill = true
   const path = useMemo(() => {
     // One y for the line and the dot, so the dot sits on the line, read ahead of the early return since a single value
     // still draws its dot.
-    const yOf = (v: number) => height - 2 - (v / max) * (height - 4);
+    const yOf = (v: number) => HEIGHT - 2 - (v / max) * (HEIGHT - 4);
     const last = values[values.length - 1] ?? null;
     const dot = last === null ? null : yOf(last);
     if (values.length < 2) return { area: '', dot, line: '' };
-    const stepX = width / (values.length - 1);
+    const stepX = WIDTH / (values.length - 1);
     const runs: (readonly [number, number])[][] = [];
     values.forEach((v, i) => {
       if (v === null) return;
@@ -23,14 +26,14 @@ export function Sparkline({ values, width = 160, height = 36, color, fill = true
     });
     const lineOf = (run: (readonly [number, number])[]) => run.map(([x, y], i) => `${i === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
     const line = runs.map(lineOf).join(' ');
-    const area = runs.map((run) => `${lineOf(run)} L${run[run.length - 1][0].toFixed(1)} ${height} L${run[0][0].toFixed(1)} ${height} Z`).join(' ');
+    const area = runs.map((run) => `${lineOf(run)} L${run[run.length - 1][0].toFixed(1)} ${HEIGHT} L${run[0][0].toFixed(1)} ${HEIGHT} Z`).join(' ');
     return { area, dot, line };
-  }, [values, width, height, max]);
+  }, [values, max]);
   return (
-    <svg className="sparkline" viewBox={`0 0 ${width} ${height}`} width="100%" height={height} preserveAspectRatio="none" aria-hidden>
-      {fill && <path d={path.area} fill={color} opacity={0.1} />}
+    <svg className="sparkline" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} width="100%" height={HEIGHT} preserveAspectRatio="none" aria-hidden>
+      <path d={path.area} fill={color} opacity={0.1} />
       <path d={path.line} fill="none" stroke={color} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-      {path.dot !== null && <circle cx={width} cy={path.dot} r={3} fill={color} />}
+      {path.dot !== null && <circle cx={WIDTH} cy={path.dot} r={3} fill={color} />}
     </svg>
   );
 }

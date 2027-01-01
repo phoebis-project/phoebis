@@ -51,7 +51,6 @@
   white-space: nowrap;
 }
 
-.wbar__reset.is-soon,
 .qwin__reset.is-soon {
   color: var(--accent-ink);
   font-weight: 500;

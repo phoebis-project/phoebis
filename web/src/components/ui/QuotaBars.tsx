@@ -11,7 +11,7 @@ import { SpeedChip } from './SpeedChip';
  * A window with no reset or no share names its state muted on the reset line, under the hover the Quota card's row
  * gives it, and one with no share draws no figure and the absent meter.
  */
-export function WindowBar({ window: w, now, soon = false, showLabel = true, compact = false, slowDown = null }: { compact?: boolean; now: number; showLabel?: boolean; slowDown?: SlowedDown | null; soon?: boolean; window: RateLimitWindow }) {
+export function WindowBar({ window: w, now, compact = false, slowDown = null }: { compact?: boolean; now: number; slowDown?: SlowedDown | null; window: RateLimitWindow }) {
   const remaining = remainingOf(w);
   const word = noResetWord(w);
   const reset = word ?? (compact ? fmtRelative(w.resetsAt, now) : `resets ${fmtRelative(w.resetsAt, now)}`);
@@ -20,7 +20,7 @@ export function WindowBar({ window: w, now, soon = false, showLabel = true, comp
   return (
     <div className="wbar">
       <div className="wbar__head">
-        {showLabel && <span className="wbar__label ellipsis">{w.label}</span>}
+        <span className="wbar__label ellipsis">{w.label}</span>
         <SpeedChip {...slowDownChip(slowDown, now)} />
         {remaining !== null && <span className="wbar__pct num">{fmtPct(remaining)}</span>}
       </div>
@@ -31,7 +31,7 @@ export function WindowBar({ window: w, now, soon = false, showLabel = true, comp
           a third of a card holds one of the two, and breaks it between its
           share and its horizon where even that is too wide. A whole bar keeps
           both and breaks between them where it is too narrow. */}
-      <div className={`wbar__reset ${projection !== null ? 'wbar__reset--split' : ''} ${soon ? 'is-soon' : ''}`} title={word === null || burn === null ? stateWordTitle(w) : `${stateWordTitle(w)}, ${burn}`}>
+      <div className={`wbar__reset ${projection !== null ? 'wbar__reset--split' : ''}`} title={word === null || burn === null ? stateWordTitle(w) : `${stateWordTitle(w)}, ${burn}`}>
         {projection === null ? (
           word === null ? (
             reset

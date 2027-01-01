@@ -1,4 +1,4 @@
-import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type CSSProperties, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type MouseEventHandler, type ReactNode, type SelectHTMLAttributes } from 'react';
+import { createContext, forwardRef, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type MouseEventHandler, type ReactNode, type SelectHTMLAttributes } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useRouteError } from 'react-router-dom';
 import type { ToastItem } from '@/app/session';
@@ -8,7 +8,7 @@ import { fmtAbsolute, fmtDate, plural } from '@/lib/format';
 import { typedNumber, typedOf, type TypedField } from '@/lib/forms';
 import { fnv1a } from '@/lib/hash';
 import { useKeyedMap, useLatest } from '@/lib/hooks';
-import { floatAt, menuPlacement, type MenuAlign, type MenuPlacement } from '@/lib/menu';
+import { floatAt, menuPlacement, type MenuPlacement } from '@/lib/menu';
 import type { BadgeTone } from '@/lib/quota';
 import { IconCheck, IconChevron, IconCopy, IconSearch, IconWarning, IconX } from './icons';
 import { walkFocus } from './OptionList';
@@ -199,9 +199,9 @@ export function Pill({ children, active, onClick, busy = false, title, icon }: {
 
 /** An option's `title` replaces the tooltip its `name` sets, so a disabled option says why without a screen reader
  *  hearing the reason as its name. */
-export function Segmented<T extends string>({ value, options, onChange, ariaLabel, title }: { ariaLabel: string; onChange: (v: T) => void; options: { disabled?: boolean; label: ReactNode; name?: string; title?: string; value: T }[]; title?: string; value: T }) {
+export function Segmented<T extends string>({ value, options, onChange, ariaLabel }: { ariaLabel: string; onChange: (v: T) => void; options: { disabled?: boolean; label: ReactNode; name?: string; title?: string; value: T }[]; value: T }) {
   return (
-    <div className="segmented" role="group" aria-label={ariaLabel} title={title}>
+    <div className="segmented" role="group" aria-label={ariaLabel}>
       {options.map((o) => (
         <button key={o.value} type="button" className={o.value === value ? 'is-active' : ''} aria-label={o.name} title={o.title ?? o.name} aria-pressed={o.value === value} disabled={o.disabled} onClick={() => onChange(o.value)}>
           {o.label}
@@ -537,23 +537,18 @@ export function Toggle({ checked, onChange, label, disabled }: { checked: boolea
  * disables the switch and the number together, and with it off the switch alone gates the number. The number is a
  * `NumberInput`, so `input` hands it the value and `onNumber`.
  */
-export function SwitchedNumber({ checked, disabled, hint, input, label, numberLabel, onChange }: { checked: boolean; disabled?: boolean; hint?: ReactNode; input: NumberInputProps; label: string; numberLabel?: string; onChange: (v: boolean) => void }) {
-  // After the spread, so a `disabled` the caller put in `input` can never reopen a gated number.
-  const number = <NumberInput {...input} disabled={disabled || !checked} />;
+export function SwitchedNumber({ checked, disabled, hint, input, label, onChange }: { checked: boolean; disabled?: boolean; hint?: ReactNode; input: NumberInputProps; label: string; onChange: (v: boolean) => void }) {
   return (
     <div className="switched">
       <Field label={label} beside>
         <Toggle label={label} checked={checked} onChange={onChange} disabled={disabled} />
       </Field>
-      {numberLabel ? (
-        <Field label={numberLabel} hint={hint}>
-          {number}
-        </Field>
-      ) : (
-        <div className="field">
-          <Hinted hint={hint}>{number}</Hinted>
-        </div>
-      )}
+      <div className="field">
+        <Hinted hint={hint}>
+          {/* After the spread, so a `disabled` the caller put in `input` can never reopen a gated number. */}
+          <NumberInput {...input} disabled={disabled || !checked} />
+        </Hinted>
+      </div>
     </div>
   );
 }
@@ -981,7 +976,6 @@ export function GroupedDialog({
   notice,
   busy = false,
   unsaved = false,
-  width = 1040,
 }: {
   /** The dialog's own write is out, and no way out closes the dialog until its answer lands. */
   busy?: boolean;
@@ -1012,7 +1006,6 @@ export function GroupedDialog({
   title: ReactNode;
   /** The form differs from the values it opened with: an outside click or Escape asks before discarding. */
   unsaved?: boolean;
-  width?: number;
 }) {
   const { onBackdrop, question, ref } = useModalDialog(open, onClose, unsaved, busy);
   const titleId = useId();
@@ -1114,13 +1107,7 @@ export function GroupedDialog({
 
   return (
     <GroupChoice.Provider value={(id) => choose(id)}>
-      <dialog
-        ref={ref}
-        className="dialog dialog--grouped dialog--fixed"
-        aria-labelledby={titleId}
-        style={{ '--dialog-w': `${width}px` } as CSSProperties}
-        onClick={onBackdrop}
-      >
+      <dialog ref={ref} className="dialog dialog--grouped dialog--fixed" aria-labelledby={titleId} onClick={onBackdrop}>
         <DialogInner>
           <DialogHead busy={busy} onClose={onClose} title={title} titleId={titleId} />
           <div className="dialog__rail-split">
@@ -1275,12 +1262,8 @@ export function RowExpander({ children, label, onToggle, open }: { children: Rea
 const IN_FLOW: MenuPlacement = { kind: 'down' };
 const CLIPPING = new Set(['auto', 'clip', 'hidden', 'scroll']);
 
-/**
- * A row's actions behind a trigger. `align` names the trigger edge the list lines up with: a menu in a row's
- * first column opens rightward, since a list aligned to its right edge would run past the table wrap's left edge,
- * which clips it.
- */
-export function Menu({ align = 'right', items, label }: { align?: MenuAlign; items: { danger?: boolean; disabled?: boolean; label: string; onClick: () => void; title?: string }[]; label: string }) {
+/** A row's actions behind a trigger at the row's end, whose right edge the list lines up with. */
+export function Menu({ items, label }: { items: { danger?: boolean; disabled?: boolean; label: string; onClick: () => void; title?: string }[]; label: string }) {
   const [open, setOpen] = useState(false);
   useHold(open, 'menu');
   const [placement, setPlacement] = useState<MenuPlacement>(IN_FLOW);
@@ -1305,10 +1288,10 @@ export function Menu({ align = 'right', items, label }: { align?: MenuAlign; ite
     // A wrap bounds the list only while it clips: the pool dialog's key table sets its wrap `overflow: visible`.
     const wrap = ref.current.closest<HTMLElement>('.table-wrap');
     const clip = wrap && CLIPPING.has(getComputedStyle(wrap).overflowY) ? wrap : null;
-    const next = menuPlacement(trigger, clip, { height: listRef.current?.offsetHeight ?? 0, width: listRef.current?.offsetWidth ?? 0 }, window.innerHeight, align);
+    const next = menuPlacement(trigger, clip, { height: listRef.current?.offsetHeight ?? 0, width: listRef.current?.offsetWidth ?? 0 }, window.innerHeight);
     setPlacement(next.kind === 'down' ? IN_FLOW : next);
     setHost(ref.current.closest<HTMLElement>('dialog[open]') ?? document.body);
-  }, [align, open]);
+  }, [open]);
   const floating = open && placement.kind === 'float';
   // The list in flow can overflow a clipping wrap and give it a scrollbar that pushes the trigger aside; leaving for
   // the portal takes the scrollbar away. So the layer is placed again from the trigger at rest, measured once it
@@ -1317,9 +1300,9 @@ export function Menu({ align = 'right', items, label }: { align?: MenuAlign; ite
     if (!floating || !ref.current) return;
     const trigger = ref.current.getBoundingClientRect();
     anchor.current = trigger;
-    const at = floatAt(trigger, { height: listRef.current?.offsetHeight ?? 0, width: listRef.current?.offsetWidth ?? 0 }, window.innerHeight, align);
+    const at = floatAt(trigger, { height: listRef.current?.offsetHeight ?? 0, width: listRef.current?.offsetWidth ?? 0 }, window.innerHeight);
     setPlacement((p) => (p.kind === 'float' && p.left === at.left && p.top === at.top ? p : at));
-  }, [align, floating]);
+  }, [floating]);
   useLeaveOnMove(floating, ref, anchor, () => setOpen(false));
   // Focus enters the list as it opens, so the list's keys reach it, and returns to the trigger when the list closes;
   // focus already elsewhere by then stays. A list that floats draws in flow first and moves into the portal, taking the
@@ -1357,7 +1340,7 @@ export function Menu({ align = 'right', items, label }: { align?: MenuAlign; ite
   const list = open && (
     <div
       ref={listRef}
-      className={`menu__list${placement.kind === 'down' ? '' : ` menu__list--${placement.kind}`}${align === 'left' ? ' menu__list--left' : ''}`}
+      className={`menu__list${placement.kind === 'down' ? '' : ` menu__list--${placement.kind}`}`}
       role="menu"
       style={placement.kind === 'float' ? { left: placement.left, top: placement.top } : undefined}
       // Safari, and Firefox on macOS, give a clicked button no focus, so a click on an item blurs the list naming no

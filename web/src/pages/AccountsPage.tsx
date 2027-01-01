@@ -758,7 +758,7 @@ function AccountDetail({ account, afterDelete, awaitingReading, generation, now,
           title="Cooling down"
           busy={busy}
           now={now}
-          rows={account.cooldowns.map((c) => ({ accountId: account.id, reason: c.reason, scope: c.scope, until: c.until }))}
+          rows={account.cooldowns}
           onClear={(row) =>
             act(
               'Clear cooldown',

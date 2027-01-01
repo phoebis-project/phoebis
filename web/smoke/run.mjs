@@ -33848,7 +33848,7 @@ await forView(['/guardrails', '/keys', '/pools'], async () => {
   function Switched({ disabled, initial = false }) {
     const [checked, setChecked] = useState(initial);
     // The caller's own `disabled: false` must lose to the switch's gate.
-    return h(SwitchedNumber, { checked, disabled, input: { 'aria-label': 'Cap amount', disabled: false, value: 5, onNumber() {} }, label: 'Cap', numberLabel: 'Amount', onChange: setChecked });
+    return h(SwitchedNumber, { checked, disabled, input: { 'aria-label': 'Cap amount', disabled: false, value: 5, onNumber() {} }, label: 'Cap', onChange: setChecked });
   }
   const parts = (c) => ({ input: c.querySelector('input[aria-label="Cap amount"]'), toggle: c.querySelector('button[role="switch"]') });
   f = await mountNode(h(Switched));
@@ -33862,7 +33862,7 @@ await forView(['/guardrails', '/keys', '/pools'], async () => {
     await f.settle(100);
     const on = parts(c).input?.disabled === false;
     const labels = texts(c, '.field__label').join();
-    results.push({ name: 'grouped dialog: the switch over a number keeps the number drawn and turns it on with the switch', ok: off && on && labels === 'Cap,Amount', missing: [`off disabled ${off}`, `on enabled ${on}`, labels] });
+    results.push({ name: 'grouped dialog: the switch over a number keeps the number drawn and turns it on with the switch', ok: off && on && labels === 'Cap', missing: [`off disabled ${off}`, `on enabled ${on}`, labels] });
   }
   f.unmount();
   f = await mountNode(h(Switched, { disabled: true, initial: true }));
