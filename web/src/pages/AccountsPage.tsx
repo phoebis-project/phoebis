@@ -1091,7 +1091,7 @@ const ID_UNNAMED = 'none yet, the label needs a letter or digit';
 // The id line reads a state after `Id:`, where the customized field's hint leads with it as a sentence of its own.
 const sentence = (fragment: string) => `${upperFirst(fragment)}.`;
 
-function AddAccountDialog({ open, existingIds, onClose, onDone }: { existingIds: ReadonlySet<string>; onClose: () => void; onDone: (done: { kind: 'api_key'; created: Account } | { id: string; kind: 'oauth'; label: string; session: PairingSession }) => void; open: boolean }) {
+function AddAccountDialog({ open, existingIds, onClose, onDone }: { existingIds: ReadonlySet<string>; onClose: () => void; onDone: (done: { kind: 'api_key' } | { id: string; kind: 'oauth'; label: string; session: PairingSession }) => void; open: boolean }) {
   const [kind, setKind] = useState<'api_key' | 'oauth'>('oauth');
   const [label, setLabel] = useState('');
   // Null while the id follows the label. A string once customize revealed the input, '' following the label again.
@@ -1132,8 +1132,8 @@ function AddAccountDialog({ open, existingIds, onClose, onDone }: { existingIds:
         const session = await api.startPairing({ id, label: label.trim() });
         onDone({ id, kind: 'oauth', label: label.trim(), session });
       } else {
-        const created = await api.createAccount({ id, kind: 'api_key', label: label.trim(), secret });
-        onDone({ kind: 'api_key', created });
+        await api.createAccount({ id, kind: 'api_key', label: label.trim(), secret });
+        onDone({ kind: 'api_key' });
       }
     } catch (e) {
       setError(messageOf(e));

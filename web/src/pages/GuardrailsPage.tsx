@@ -349,7 +349,7 @@ type ListRead<T> = Pick<Loaded<T[]>, 'data' | 'error' | 'reload'>;
  * source's version. `existingIds` are the listed guardrails' ids, which a create's derived id is checked against before
  * the route's 409.
  */
-function GuardrailDialog({ existing, existingIds, keysRead, onClose, onSaved, open, poolsRead, presets, source }: { existing: Guardrail | null; existingIds: ReadonlySet<string>; keysRead: ListRead<ApiKey>; onClose: () => void; onSaved: (g: Guardrail) => void; open: boolean; poolsRead: ListRead<Pool>; presets: GuardrailPreset[]; source?: Guardrail }): JSX.Element {
+function GuardrailDialog({ existing, existingIds, keysRead, onClose, onSaved, open, poolsRead, presets, source }: { existing: Guardrail | null; existingIds: ReadonlySet<string>; keysRead: ListRead<ApiKey>; onClose: () => void; onSaved: () => void; open: boolean; poolsRead: ListRead<Pool>; presets: GuardrailPreset[]; source?: Guardrail }): JSX.Element {
   const keys = keysRead.data ?? [];
   const pools = poolsRead.data ?? [];
   const [chosen, setChosen] = useState<GuardrailGroup>('identity');
@@ -432,7 +432,6 @@ function GuardrailDialog({ existing, existingIds, keysRead, onClose, onSaved, op
     setStale(null);
     const fields = { conditions: form.conditions, description: form.description, enabled: form.enabled, mode: form.mode, name };
     try {
-      let saved: Guardrail;
       if (existing) {
         // The guardrail's side appends a newly named subject and detaches one left out, so an untouched picker sends
         // nothing and leaves an attachment made meanwhile from the subject's side in place.
@@ -442,12 +441,12 @@ function GuardrailDialog({ existing, existingIds, keysRead, onClose, onSaved, op
           ...(sameMembers(form.keys, opened.keys) ? {} : { keys: form.keys }),
           ...(presetVersion === null ? {} : { presetVersion }),
         };
-        saved = await api.updateGuardrail(existing.id, input, existing.revision);
+        await api.updateGuardrail(existing.id, input, existing.revision);
       } else {
-        saved = await api.createGuardrail({ ...fields, keys: form.keys, pools: form.pools, ...(source?.preset ? { preset: source.preset.id, presetVersion: source.preset.version } : {}) });
+        await api.createGuardrail({ ...fields, keys: form.keys, pools: form.pools, ...(source?.preset ? { preset: source.preset.id, presetVersion: source.preset.version } : {}) });
       }
       setBusy(false);
-      onSaved(saved);
+      onSaved();
     } catch (e) {
       setBusy(false);
       if (isStaleEdit(e)) {
