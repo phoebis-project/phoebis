@@ -1955,7 +1955,6 @@ test('the routing log page decodes both row shapes from the fixture', () => {
   const placed = page.rows.find((r) => r.type === 'decision' && r.requestId === 'r-static');
   assert.ok(isIso(placed.at), 'a decision time decodes to ISO');
   assert.deepEqual(placed.fact, [{ entity: null, key: 'prefix', unit: 'tokens', value: 31200 }, { entity: null, key: 'depth', unit: 'count', value: 1 }]);
-  assert.deepEqual(placed.rung, { depth: 1, prefixTokens: 31200, rung: 'static' });
   assert.deepEqual(placed.cache, { hit: true, inputTokens: 1000, promisedTokens: 31200, readTokens: 500 });
   const refused = page.rows.find((r) => r.type === 'decision' && r.kind === 'refused');
   assert.deepEqual(refused.fact, [{ entity: { id: 'retired', kind: 'key' }, key: 'key', unit: null, value: 'retired' }], 'a fact names its entity');
@@ -1968,8 +1967,6 @@ test('the routing log page decodes both row shapes from the fixture', () => {
   assert.deepEqual(exhausted.exhaustion, { deadline: new Date(wireDeadline).toISOString(), kind: 'timed', obstacle: null, reason: null, status: 429, window: 'five_hour' });
   const declined = d.decodeDecisionSummary({ ...body.rows.find((r) => r.kind === 'exhausted'), exhaustion: { deadline: null, kind: 'credits', obstacle: 'credits', reason: 'declined', window: null } });
   assert.equal(declined.exhaustion.reason, 'declined', "an exhaustion's reason is kept, the Fact a credits exhaustion draws");
-  const held = page.rows.find((r) => r.type === 'decision' && r.kind === 'held');
-  assert.deepEqual([held.hold, held.score.unit], [{ accountId: 'business', boundMs: 60_000, cohort: null, cycleMs: null, factor: null, reason: 'cap', speed: null, stretchMs: null, thresholdMs: null, until: null, waitsFor: null }, 'percent_per_hour']);
   const round = page.rows.find((r) => r.type === 'event' && r.kind === 'shedding_round');
   assert.ok(isIso(round.at));
   assert.deepEqual([round.accountId, round.agentId, round.poolId, round.requestId, round.sessionId], ['business', 'main', 'main', 'r-failover', 's1']);
@@ -2039,11 +2036,11 @@ test("a decision record's completion reads the attempt's dropped thinking blocks
 test('a row with null optionals decodes to nulls', () => {
   const s = d.decodeDecisionSummary({
     account_id: null, agent_id: null, at: 1_000, attempt: 1, attempt_count: null, by: { kind: 'none', tier: null, value: '' }, cache: null, exhaustion: null, fact: [{ entity: null, key: 'pick', unit: null, value: true }, { entity: null, key: 'idle', unit: 'ms', value: 5 }],
-    fast: false, from_account_id: null, hold: null, key_id: null, kind: 'renewed', model: null, pool_id: null, probe: false, refusal: null, request_id: 'r', rule: null, rung: null, runner_up: null, score: null, seq: 1, session_id: null, skipped: 0, status: null, strategy: 'pace', tier: null, type: 'decision', warmth: null,
+    from_account_id: null, key_id: null, kind: 'renewed', model: null, pool_id: null, probe: false, refusal: null, request_id: 'r', seq: 1, session_id: null, status: null, strategy: 'pace', tier: null, type: 'decision',
   });
   assert.deepEqual(
-    [s.accountId, s.agentId, s.attemptCount, s.cache, s.exhaustion, s.fromAccountId, s.hold, s.keyId, s.model, s.poolId, s.refusal, s.rule, s.rung, s.runnerUp, s.score, s.sessionId, s.status, s.tier, s.warmth, s.by.tier],
-    Array(20).fill(null),
+    [s.accountId, s.agentId, s.attemptCount, s.cache, s.exhaustion, s.fromAccountId, s.keyId, s.model, s.poolId, s.refusal, s.sessionId, s.status, s.tier, s.by.tier],
+    Array(14).fill(null),
   );
   assert.deepEqual(s.fact, [{ entity: null, key: 'idle', unit: 'ms', value: 5 }], 'a fact whose value is neither a number nor a string is dropped');
   const e = d.decodeRoutingEvent({ account_id: null, actor: null, agent_id: null, at: 1_000, detail: null, id: 3, key_id: null, kind: 'router_started', model: null, pool_id: null, request_id: null, session_id: null, type: 'event' });

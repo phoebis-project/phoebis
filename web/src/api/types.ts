@@ -1321,12 +1321,6 @@ export interface DecisionBy {
   value: string;
 }
 
-export interface Score {
-  accountId: string;
-  score: number;
-  unit: string;
-}
-
 /**
  * The exhaustion that answered the request. The kind `protected` is a refusing line's: `deadline` is the reset of
  * `window`, the line's window, and `obstacle` the line's word, `at_ceiling` or `fable_reserved`.
@@ -1351,9 +1345,7 @@ export interface DecisionSummary {
   exhaustion: Exhaustion | null;
   /** One pair, or two at the most. */
   fact: SummaryFact[];
-  fast: boolean;
   fromAccountId: string | null;
-  hold: RecordHold | null;
   keyId: string | null;
   kind: DecisionKind;
   model: string | null;
@@ -1361,18 +1353,12 @@ export interface DecisionSummary {
   probe: boolean;
   refusal: Refusal | null;
   requestId: string;
-  rule: string | null;
-  rung: Placement | null;
-  runnerUp: Score | null;
-  score: Score | null;
   /** The decision's place within its request, counted from 1: a hold and the placement after it share an attempt. */
   seq: number;
   sessionId: string | null;
-  skipped: number;
   status: number | null;
   strategy: string;
   tier: [number, number, number] | null;
-  warmth: { cause: string; verdict: string } | null;
 }
 
 /** An event row of the routing log, every kind of the ledger's events table. */

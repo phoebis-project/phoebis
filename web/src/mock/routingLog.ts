@@ -1,7 +1,7 @@
 import { encodeMembers, encodeModelRules, encodeTtlRules, isoOrNull } from '@/api/decode';
 import type {
   Account, AllowanceReset, Attempt, AttemptWindow, CohortHold, DecisionKind, DecisionRecord, DecisionSummary, Exhaustion, MoveCause, PinReason, Placement, PrefixEntry, RecordCandidate, RecordClosed, RecordCompletion, RecordCooldown, RecordHold, RecordOutcome,
-  PoolKeepalive, RecordPin, RecordRequest, RecordSettings, Refusal, RequestLog, ResetOutcome, RoutingEvent, RoutingLogPage, RoutingLogQuery, Score, Subscription, SummaryFact, WalkFact, WalkStep,
+  PoolKeepalive, RecordPin, RecordRequest, RecordSettings, Refusal, RequestLog, ResetOutcome, RoutingEvent, RoutingLogPage, RoutingLogQuery, Subscription, SummaryFact, WalkFact, WalkStep,
 } from '@/api/types';
 import { DECISION_KIND_VALUES } from '@/api/types';
 import { modelWeeks } from '@/lib/costs';
@@ -1297,6 +1297,12 @@ const tierKey = (t: [number, number, number]) => t.join('/');
 /** The unit a member's score reads in: a paid source's remaining share, any other's share per hour. */
 const scoreUnitOf = (c: RecordCandidate) => (isPaidSource(accountOf(c.accountId)) ? 'percent' : 'percent_per_hour');
 
+interface Score {
+  accountId: string;
+  score: number;
+  unit: string;
+}
+
 /**
  * The pick among the members the partitions kept in the chosen account's tier, the set the engine's `choose` orders:
  * the chosen account first, the rest by score. Under Pace each of them ranks by the figures `reserve` gives it, which
@@ -2145,9 +2151,7 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
     // Where the router held the request out, the row names the hold that ran out ahead of the exhaustion's own fact,
     // then the status it answered with, from the function that gives the record its status.
     fact: exhaustion !== null && ranOut !== undefined ? [summaryFact('held', ranOut.heldMs, 'ms'), ...facts, summaryFact('answer', exhaustion.status, null)] : facts,
-    fast,
     fromAccountId: outcome.fromAccountId,
-    hold,
     keyId: r.keyId,
     kind: spec.kind,
     model: r.canonicalModel,
@@ -2155,18 +2159,11 @@ function build(spec: Spec, messageRows: number): { record: DecisionRecord; summa
     probe: r.kind === 'probe',
     refusal: outcome.refusal,
     requestId: r.id,
-    rule: outcome.rule,
-    rung: outcome.rung,
-    runnerUp: pick.runnerUp,
-    score: pick.score,
     seq: spec.seq,
     sessionId: r.sessionId,
-    // A hold dispatches nothing, so its row counts the members kept out and none its pick ranked.
-    skipped: spec.kind === 'renewed' ? 0 : candidates.filter((c) => c.accountId !== spec.accountId && (c.obstacle !== null || (spec.kind !== 'held' && c.rank !== null))).length,
     status: dispatched ? (attempt?.upstreamStatus ?? null) : null,
     strategy: pool.strategy,
     tier,
-    warmth: pin?.warmth && pin.warmthCause ? { cause: pin.warmthCause, verdict: pin.warmth } : null,
   };
   return { record, summary };
 }
@@ -4208,7 +4205,7 @@ export const WIDE_RECORD: DecisionRecord = { ...WIDE_ANSWERED, raw: WIDE_ANSWERE
 /** The routing log's row of `WIDE_RECORD`. */
 export const WIDE_SUMMARY: DecisionSummary = {
   type: 'decision', accountId: WIDE_ACCOUNT, agentId: 'main', at: iso(WIDE_AT), attempt: 1, attemptCount: 1, by: { kind: 'strategy', tier: [0, 0, 0], value: 'pace' },
-  cache: WIDE_CACHE, exhaustion: null, fact: [summaryFact('pick', 'only candidate', 'text')], fast: false, fromAccountId: null, hold: null,
-  keyId: WIDE_KEY, kind: 'placed', model: WIDE_MODEL, poolId: WIDE_POOL, probe: false, refusal: null, requestId: WIDE_ID, rule: null, rung: null, runnerUp: null,
-  score: { accountId: WIDE_ACCOUNT, score: WIDE_SCORE, unit: 'percent_per_hour' }, seq: 1, sessionId: WIDE_SESSION, skipped: 0, status: 200, strategy: 'pace', tier: [0, 0, 0], warmth: null,
+  cache: WIDE_CACHE, exhaustion: null, fact: [summaryFact('pick', 'only candidate', 'text')], fromAccountId: null,
+  keyId: WIDE_KEY, kind: 'placed', model: WIDE_MODEL, poolId: WIDE_POOL, probe: false, refusal: null, requestId: WIDE_ID,
+  seq: 1, sessionId: WIDE_SESSION, status: 200, strategy: 'pace', tier: [0, 0, 0],
 };

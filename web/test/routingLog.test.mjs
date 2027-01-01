@@ -32,9 +32,7 @@ const decision = (o) => ({
   cache: null,
   exhaustion: null,
   fact: [],
-  fast: false,
   fromAccountId: null,
-  hold: null,
   keyId: 'desktop',
   kind: 'placed',
   model: 'claude-sonnet-5',
@@ -42,17 +40,11 @@ const decision = (o) => ({
   probe: false,
   refusal: null,
   requestId: 'req_1d9c3e55-0b2',
-  rule: null,
-  rung: null,
-  runnerUp: null,
-  score: null,
   seq: 1,
   sessionId: '407dd39b-dd60-462e-ae66-63f766db9314',
-  skipped: 0,
   status: 200,
   strategy: 'pace',
   tier: null,
-  warmth: null,
   ...o,
 });
 const event = (kind, detail, o = {}) => ({ type: 'event', accountId: 'primary', actor: null, agentId: null, at: iso(ms(14, 0)), detail, id: 7, keyId: null, kind, model: null, poolId: null, requestId: null, sessionId: null, ...o });
@@ -65,7 +57,7 @@ const read = (row, page = []) => ({ by: d.byOf(row, page).value, facts: d.factsO
 /** One case per row of the decision table: the summary as the router writes it, and the words the row draws. */
 const DECISIONS = [
   ['renewed, warm', decision({ kind: 'renewed', fact: [fact('idle', 161_000, 'ms')] }), 'no rule fired', ['idle 2 min 41 s']],
-  ['renewed, cold', decision({ kind: 'renewed', fact: [fact('cause', 'compacted', 'text')], warmth: { cause: 'compacted', verdict: 'cold' } }), 'no rule fired', ['cause compacted']],
+  ['renewed, cold', decision({ kind: 'renewed', fact: [fact('cause', 'compacted', 'text')] }), 'no rule fired', ['cause compacted']],
   ['renewed on a hot account', decision({ kind: 'renewed', fact: [fact('five_hour', 0.98, 'percent')] }), 'no rule fired', ['5h 98%']],
   ['renewed on a hot 7-day window', decision({ kind: 'renewed', fact: [fact('seven_day', 0.91, 'percent')] }), 'no rule fired', ['7d 91%']],
   ['renewed on a hot 7-day Fable window', decision({ kind: 'renewed', fact: [fact('seven_day_fable', 0.9, 'percent')] }), 'no rule fired', ['Fable 90%']],
@@ -80,13 +72,13 @@ const DECISIONS = [
   ['placed, a failover attempt', decision({ attempt: 2, attemptCount: 3, by: by('rung', 'static'), fact: [fact('prefix', 31_200, 'tokens'), fact('depth', 2, 'count')], fromAccountId: 'secondary' }), 'static rung', ['prefix 31.2K', 'depth 2']],
   ["placed, a failover's one candidate", decision({ attempt: 2, attemptCount: 2, by: strategy('pace', [0, 1, 0]), fact: [fact('pick', 'only candidate', 'text')] }), 'Pace P1', ['pick only candidate']],
   ['placed, the last attempt', decision({ attempt: 3, attemptCount: 3, by: strategy('pace', [0, 1, 0]), fact: [fact('pick', 'last account', 'text')] }), 'Pace P1', ['pick last account']],
-  ['moved to a cool destination', decision({ by: by('rule', 'spent'), fact: [fact('prefix', 31_200, 'tokens'), fact('depth', 2, 'count')], fromAccountId: 'secondary', kind: 'moved', rule: 'spent' }), 'spent rule', ['prefix 31.2K', 'depth 2']],
+  ['moved to a cool destination', decision({ by: by('rule', 'spent'), fact: [fact('prefix', 31_200, 'tokens'), fact('depth', 2, 'count')], fromAccountId: 'secondary', kind: 'moved' }), 'spent rule', ['prefix 31.2K', 'depth 2']],
   ['moved, Pace among the cool', decision({ by: by('rule', 'shed'), fact: [fact('gap', 0.0134, 'percent_per_hour'), fact('over', 'nightly', null, { id: 'nightly', kind: 'account' })], fromAccountId: 'secondary', kind: 'moved' }), 'shed rule', ['gap 1.34 %/h', 'over nightly']],
   ['moved, none cool', decision({ by: by('rule', 'overage'), fact: [fact('pick', 'none cool', 'text')], kind: 'moved' }), 'overage rule', ['pick none cool']],
   ['moved back to plan quota', decision({ by: by('rule', 'return_to_plan'), fact: [fact('pick', 'only candidate', 'text')], kind: 'moved' }), 'return to plan rule', ['pick only candidate']],
   ['moved off a winding-down account', decision({ by: by('rule', 'drain'), fact: [fact('prefix', 18_400, 'tokens'), fact('depth', 1, 'count')], kind: 'moved' }), 'drain rule', ['prefix 18.4K', 'depth 1']],
-  ['moved, the runway the gate read on the destination', decision({ by: by('rule', 'spent'), fact: [fact('runway', 7_800_000, 'ms'), fact('prefix', 31_200, 'tokens')], fromAccountId: 'secondary', kind: 'moved', rule: 'spent' }), 'spent rule', ['runway 2 h 10 min', 'prefix 31.2K']],
-  ['moved, no destination fit', decision({ by: by('rule', 'shed'), fact: [fact('runway', 'none', 'text'), fact('fit', 'least bad', 'text')], fromAccountId: 'secondary', kind: 'moved', rule: 'shed' }), 'shed rule', ['runway none', 'fit least bad']],
+  ['moved, the runway the gate read on the destination', decision({ by: by('rule', 'spent'), fact: [fact('runway', 7_800_000, 'ms'), fact('prefix', 31_200, 'tokens')], fromAccountId: 'secondary', kind: 'moved' }), 'spent rule', ['runway 2 h 10 min', 'prefix 31.2K']],
+  ['moved, no destination fit', decision({ by: by('rule', 'shed'), fact: [fact('runway', 'none', 'text'), fact('fit', 'least bad', 'text')], fromAccountId: 'secondary', kind: 'moved' }), 'shed rule', ['runway none', 'fit least bad']],
   ["held at its cohort's account", decision({ by: by('hold', 'cohort'), fact: [fact('in_flight', '16/16', 'text')], kind: 'held' }), 'cohort', ['in flight 16/16']],
   ["held on the session's pin", decision({ by: by('hold', 'session_pin'), fact: [fact('in_flight', '1/1', 'text')], kind: 'held' }), 'session pin', ['in flight 1/1']],
   ["held on the strategy's pick", decision({ by: by('hold', 'strategy_pick'), fact: [fact('in_flight', '16/16', 'text')], kind: 'held', tier: [0, 0, 0] }), 'Pace P0', ['in flight 16/16']],
@@ -115,8 +107,8 @@ const placement = decision({ at: iso(at + 400), by: by('rung', 'static'), fact: 
  * second's on primary in the move's own second.
  */
 const failover = (reason, status) => [
-  decision({ accountId: 'primary', at: iso(at + 300), attempt: 2, attemptCount: 2, by: strategy('pace', [0, 0, 0]), fast: reason === 'fast_lane', fromAccountId: 'secondary', requestId: `req_${reason}`, seq: 2, sessionId: 's-moved', status: 200, tier: [0, 0, 0] }),
-  decision({ accountId: 'secondary', at: iso(at - 1_200), attempt: 1, attemptCount: 2, by: strategy('pace', [0, 0, 0]), fast: reason === 'fast_lane', requestId: `req_${reason}`, seq: 1, sessionId: 's-moved', status, tier: [0, 0, 0] }),
+  decision({ accountId: 'primary', at: iso(at + 300), attempt: 2, attemptCount: 2, by: strategy('pace', [0, 0, 0]), fromAccountId: 'secondary', requestId: `req_${reason}`, seq: 2, sessionId: 's-moved', status: 200, tier: [0, 0, 0] }),
+  decision({ accountId: 'secondary', at: iso(at - 1_200), attempt: 1, attemptCount: 2, by: strategy('pace', [0, 0, 0]), requestId: `req_${reason}`, seq: 1, sessionId: 's-moved', status, tier: [0, 0, 0] }),
 ];
 /** A pool's whole row under the names it carried before the renames: each field's value, with no old one beside it. */
 const WHOLE_POOL_ROW = {
