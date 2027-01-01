@@ -136,12 +136,11 @@ export interface BurnLine {
 }
 
 /**
- * One bucket, indexed like the lines: the cached and uncached tokens and the dollars per minute of the time it covers,
- * its raw token count, and the card's figure per hour.
+ * One bucket, indexed like the lines: the dollars per minute of the time it covers, its raw token count, and the card's
+ * figure per hour.
  */
 export interface BurnRow {
   at: number;
-  cached: number[];
   /**
    * The figure per hour the card handed in under the chosen tier. Null where the slot holds a gap and on a line that
    * never priced traffic. An idle slot reads zero on a line that priced.
@@ -166,7 +165,6 @@ export interface BurnRow {
    * attribute.
    */
   tokens: number[];
-  uncached: number[];
   /** Whether the slot holds a bucket with the tier's gap, so its tooltip names that cause. */
   unsized: boolean[];
   usd: number[];
@@ -181,11 +179,9 @@ interface FigureFold {
 }
 
 interface Sum {
-  cached: number;
   equivalent: FigureFold;
   planUsd: number;
   tokens: number;
-  uncached: number;
   usd: number;
 }
 
@@ -716,13 +712,11 @@ export function foldBurn(
   const byAt = new Map<number, Sum[]>();
   for (const p of points) {
     const at = Date.parse(p.at);
-    const sums = byAt.get(at) ?? Array.from({ length: slots }, (): Sum => ({ cached: 0, equivalent: { sum: null, unpriced: false, unsized: false }, planUsd: 0, tokens: 0, uncached: 0, usd: 0 }));
+    const sums = byAt.get(at) ?? Array.from({ length: slots }, (): Sum => ({ equivalent: { sum: null, unpriced: false, unsized: false }, planUsd: 0, tokens: 0, usd: 0 }));
     byAt.set(at, sums);
     const s = sums[slotOf(p.group)];
-    s.cached += p.cachedTokens;
     s.planUsd += p.planUsd;
     s.tokens += p.tokens;
-    s.uncached += p.uncachedTokens;
     s.usd += p.usd;
     if (p.figure !== null) s.equivalent.sum = (s.equivalent.sum ?? 0) + p.figure;
     if (p.gap === 'unpriced') s.equivalent.unpriced = true;
@@ -742,14 +736,12 @@ export function foldBurn(
       const hours = seconds / 3_600;
       return {
         at,
-        cached: sums.map((s) => s.cached / minutes),
         equivalent: sums.map((s) => perHour(s.equivalent, hours)),
         partial: seconds < bucketSeconds,
         planUsd: sums.map((s) => s.planUsd / hours),
         seconds,
         setsScale: seconds >= bucketSeconds * SCALE_FLOOR,
         tokens: sums.map((s) => s.tokens),
-        uncached: sums.map((s) => s.uncached / minutes),
         unsized: sums.map((s) => s.equivalent.unsized),
         usd: sums.map((s) => s.usd / minutes),
       };

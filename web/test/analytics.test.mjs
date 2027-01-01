@@ -24,23 +24,23 @@ test('a conversation class and an overhead class split as the legend says', () =
 
   // The burn fold draws the two legend entries whatever classes the range holds, and sums each side.
   const { lines, rows } = d.foldBurn(
-    [point(0, 'main', { cachedTokens: 600 }), point(0, 'subagent', { uncachedTokens: 60 }), point(0, 'auxiliary', { cachedTokens: 120 }), point(0, '-', { uncachedTokens: 60 })],
+    [point(0, 'main', { usd: 600 }), point(0, 'subagent', { usd: 60 }), point(0, 'auxiliary', { usd: 120 }), point(0, '-', { usd: 30 })],
     'request_class',
     60,
     NONE,
   );
   assert.deepEqual(lines.map((l) => l.key), ['conversation', 'overhead']);
-  assert.deepEqual([rows[0].cached, rows[0].uncached], [[600, 120], [60, 60]], 'a one-minute bucket reads its tokens as they are');
+  assert.deepEqual(rows[0].usd, [660, 150], 'a one-minute bucket reads its dollars as they are');
 });
 
-test("the burn fold reads every token and dollar figure per minute of its bucket and the card's figure per hour", () => {
+test("the burn fold reads the dollars per minute of its bucket and the card's figure per hour", () => {
   const { lines, rows } = d.foldBurn(
-    [point(0, 'primary', { cachedTokens: 36_000, figure: 0.06, uncachedTokens: 3_600, unit: 'window_share' }), point(6 * HOUR, 'primary', { unit: 'window_share' })],
+    [point(0, 'primary', { cachedTokens: 36_000, figure: 0.06, uncachedTokens: 3_600, unit: 'window_share', usd: 36 }), point(6 * HOUR, 'primary', { unit: 'window_share' })],
     'account',
     6 * 3_600,
     new Set(['primary']),
   );
-  assert.deepEqual([rows[0].cached[0], rows[0].uncached[0], rows[0].usd[0]], [100, 10, 0], 'six hours of tokens over 360 minutes');
+  assert.equal(rows[0].usd[0], 0.1, 'six hours of dollars over 360 minutes');
   assert.ok(Math.abs(rows[0].equivalent[0] - 0.01) < 1e-12, 'a figure of 6% of a Pro week over six hours is 1% an hour');
   assert.equal(rows[1].equivalent[0], 0, 'a bucket with no traffic reads zero on a line that priced');
   assert.equal(lines[0].peak, rows[0].equivalent[0]);
@@ -65,7 +65,7 @@ test('a range ending now, twenty minutes into the running hour, rates that bucke
   );
   assert.deepEqual(rows.map((r) => r.seconds), [3_600, 1_200], 'the full first hour, and the twenty minutes the second has run');
   const [primary, overflowLine] = [lines.findIndex((l) => l.key === 'primary'), lines.findIndex((l) => l.key === 'overflow')];
-  assert.deepEqual([rows[0].uncached[primary], rows[1].uncached[primary]], [100, 200], 'tokens per minute of the time each bucket covers');
+  assert.equal(rows[0].usd[overflowLine], 0.1, 'six dollars over the full hour');
   assert.ok(Math.abs(rows[1].usd[overflowLine] - 0.2) < 1e-12, 'four dollars over twenty minutes');
   assert.ok(Math.abs(rows[1].equivalent[primary] - 0.6) < 1e-12, 'a figure of 20% over a third of an hour is 60% an hour');
   assert.ok(Math.abs(rows[1].planUsd[primary] - 0.6) < 1e-12, 'plan dollars of $0.20 over a third of an hour are $0.60 an hour');
@@ -78,18 +78,18 @@ test('a range ending now, twenty minutes into the running hour, rates that bucke
 test('a past range ending twenty minutes into an hour rates that hour in full', () => {
   // The route reads whole hours through the hour ceiling of the range's end, so it answered the whole 14:00 hour.
   const at13 = Date.UTC(2026, 8, 16, 13);
-  const { rows } = d.foldBurn([point(at13, 'overflow', { uncachedTokens: 600 }), point(at13 + HOUR, 'overflow', { uncachedTokens: 600 })], 'key', 3_600, NONE, at13 + HOUR + 20 * 60_000, at13 + 3 * HOUR);
+  const { rows } = d.foldBurn([point(at13, 'overflow', { usd: 600 }), point(at13 + HOUR, 'overflow', { usd: 600 })], 'key', 3_600, NONE, at13 + HOUR + 20 * 60_000, at13 + 3 * HOUR);
   assert.deepEqual(rows.map((r) => r.seconds), [3_600, 3_600]);
-  assert.deepEqual(rows.map((r) => r.uncached[0]), [10, 10]);
+  assert.deepEqual(rows.map((r) => r.usd[0]), [10, 10]);
 });
 
 test('a past range ending inside a 6-hour bucket rates it over the hours read', () => {
   // The bucket at 12:00 holds the hours 12:00 to 15:00, the hour ceiling of an end at 14:20.
   const at12 = Date.UTC(2026, 8, 16, 12);
   const end = at12 + 2 * HOUR + 20 * 60_000;
-  const { rows } = d.foldBurn([point(at12 - 6 * HOUR, 'overflow', { uncachedTokens: 3_600 }), point(at12, 'overflow', { uncachedTokens: 1_800 })], 'key', 6 * 3_600, NONE, end, end + 24 * HOUR);
+  const { rows } = d.foldBurn([point(at12 - 6 * HOUR, 'overflow', { usd: 3_600 }), point(at12, 'overflow', { usd: 1_800 })], 'key', 6 * 3_600, NONE, end, end + 24 * HOUR);
   assert.deepEqual(rows.map((r) => r.seconds), [21_600, 10_800]);
-  assert.deepEqual(rows.map((r) => r.uncached[0]), [10, 10]);
+  assert.deepEqual(rows.map((r) => r.usd[0]), [10, 10]);
 });
 
 test('a range ending on a bucket boundary rates every bucket over the full width', () => {
@@ -103,8 +103,8 @@ test('a range ending on a bucket boundary rates every bucket over the full width
 
 test('a range that ended inside the running hour, read ten minutes later, rates that hour up to the read', () => {
   const at14 = Date.UTC(2026, 8, 16, 14);
-  const { rows } = d.foldBurn([point(at14, 'overflow', { uncachedTokens: 1_800 })], 'key', 3_600, NONE, at14 + 20 * 60_000, at14 + 30 * 60_000);
-  assert.deepEqual([rows[0].seconds, rows[0].uncached[0]], [1_800, 60], 'the route answered the hour as it stood at the read, 14:00 to 14:30');
+  const { rows } = d.foldBurn([point(at14, 'overflow', { usd: 1_800 })], 'key', 3_600, NONE, at14 + 20 * 60_000, at14 + 30 * 60_000);
+  assert.deepEqual([rows[0].seconds, rows[0].usd[0]], [1_800, 60], 'the route answered the hour as it stood at the read, 14:00 to 14:30');
 });
 
 test('a running bucket sets the peak and the axis only once it covers a tenth of its width', () => {
@@ -190,11 +190,11 @@ test('an account the cost model no longer sizes charts as a plan line where its 
 });
 
 test('the burn fold keeps the groups that burn the most tokens and sums the rest as other', () => {
-  const answered = Array.from({ length: 9 }, (_, i) => point(0, `s${i}`, { cachedTokens: (i + 1) * 60, usd: 0.6 }));
+  const answered = Array.from({ length: 9 }, (_, i) => point(0, `s${i}`, { cachedTokens: (i + 1) * 60, usd: i + 1 }));
   const { lines, rows } = d.foldBurn(answered, 'session', 60, NONE);
   assert.deepEqual(lines.map((l) => l.key), ['s8', 's7', 's6', 's5', 's4', 's3', 's2', 'other']);
   assert.equal(lines.at(-1).label, 'Other');
-  assert.deepEqual([rows[0].cached.at(-1), rows[0].usd.at(-1)], [60 + 120, 1.2], 'the two smallest sessions, summed');
+  assert.equal(rows[0].usd.at(-1), 3, 'the two smallest sessions, summed');
   assert.equal(rows[0].equivalent.at(-1), null, 'a rest of sessions with no plan figure has none');
   assert.deepEqual(d.foldBurn([point(0, '-', { cachedTokens: 60 })], 'key', 60, NONE).lines.map((l) => l.label), ['unattributed']);
 });
@@ -227,7 +227,7 @@ test('under the account grouping the rest folds into one other per unit, so no d
   const rest = lines.slice(7);
   assert.deepEqual(rest.map((l) => [l.label, l.unit, l.other]), [['Other (plan)', 'window_share', true], ['Other (tier unknown)', 'unknown', true], ['Other (dollars)', 'usd', true]]);
   assert.equal(new Set(lines.map((l) => l.key)).size, lines.length, 'each line keeps a key of its own');
-  assert.deepEqual([rows[0].cached[7], rows[0].cached[8], rows[0].cached[9]], [120, 90, 60], 'each rest carries its own unit\'s accounts');
+  assert.deepEqual([rows[0].tokens[7], rows[0].tokens[8], rows[0].tokens[9]], [120, 90, 60], 'each rest carries its own unit\'s accounts');
   assert.deepEqual([rows[0].usd[7], rows[0].usd[8], rows[0].usd[9]], [0, 0, 0.6], 'the dollar side keeps the API-key account\'s dollars');
   assert.ok(Math.abs(rows[0].equivalent[7] - 0.12) < 1e-12, 'the plan rest reads a figure of 0.2% over one minute as 12% an hour');
   const oneUnit = d.foldBurn([...kept, point(0, 'small-key', { cachedTokens: 60, unit: 'usd', usd: 0.6 }), point(0, 'tiny-key', { cachedTokens: 30, unit: 'usd', usd: 0.3 })], 'account', 60, sized);
