@@ -1,6 +1,6 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { RadioRow } from '@/components/ui/OptionList';
-import { Popover } from '@/components/ui/Popover';
+import { Popover, useOpener } from '@/components/ui/Popover';
 import { Button } from '@/components/ui/primitives';
 import { sortAddressOf, sortDirOf, type SortDir, type SortFields, type SortKey } from '@/lib/address';
 
@@ -35,28 +35,20 @@ function DirectionArrow({ dir }: { dir: SortDir }): JSX.Element {
  * disabled and unchecked.
  */
 export function SortControl<K extends string>({ disabledTitle, keys, onChange, value }: SortControlProps<K>): JSX.Element {
-  const boxId = useId();
+  const opener = useOpener();
   const headId = useId();
-  // Held in state through the ref callback, since the hooks lint refuses a ref read while rendering.
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
   const key = keys.find((k) => k.id === value.sort);
   const label = key?.label ?? value.sort;
   const none = key?.defaultDir === 'none';
   const dir = sortDirOf(keys, value);
-  // The pick unmounts the radio that holds the focus, so the focus goes back to the button first, as Add filter's does.
-  const pick = (next: SortFields<K>) => {
-    anchor?.focus({ preventScroll: true });
-    setOpen(false);
-    onChange(next);
-  };
+  const pick = (next: SortFields<K>) => opener.pick(() => onChange(next));
   return (
     <>
-      <Button ref={setAnchor} size="sm" aria-label="Sort" aria-haspopup="dialog" aria-expanded={open} disabled={disabledTitle !== undefined} title={disabledTitle ?? (none ? `Sorted by ${label}` : `Sorted by ${label}, ${dir === 'asc' ? 'ascending' : 'descending'}`)} onClick={() => setOpen((v) => !v)}>
+      <Button {...opener.button} size="sm" aria-label="Sort" aria-haspopup="dialog" disabled={disabledTitle !== undefined} title={disabledTitle ?? (none ? `Sorted by ${label}` : `Sorted by ${label}, ${dir === 'asc' ? 'ascending' : 'descending'}`)}>
         {`Sort: ${label}`}
         {!none && <DirectionArrow dir={dir} />}
       </Button>
-      <Popover anchor={anchor} id={boxId} labelledBy={headId} onClose={() => setOpen(false)} open={open}>
+      <Popover {...opener.box} labelledBy={headId}>
         <span className="sr-only" id={headId}>
           Sort
         </span>

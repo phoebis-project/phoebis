@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { api } from '@/api';
 import type { GuardrailPatch } from '@/api/client';
 import { isStaleEdit } from '@/api/http';
@@ -8,7 +8,7 @@ import { blankCondition, ConditionsEditor } from '@/components/ConditionsEditor'
 import { FilterBar } from '@/components/FilterBar';
 import { SortControl } from '@/components/SortControl';
 import { OptionList, type Option, walkFocus } from '@/components/ui/OptionList';
-import { Popover, PopoverHost, useHoldHost } from '@/components/ui/Popover';
+import { Popover, PopoverHost, useHoldHost, useOpener } from '@/components/ui/Popover';
 import { IconChevron, IconInfo, IconPlus } from '@/components/ui/icons';
 import { Badge, Button, Card, ConfirmDialog, EmptyState, ErrorRow, Field, GroupedDialog, Input, Menu, PageLink, ReadNotice, Refusal, Segmented, Select, Skeleton, StaleRefusal, StampSub, Toggle, type DialogGroup } from '@/components/ui/primitives';
 import { GUARDRAIL_SORT_KEYS, GUARDRAILS_CODEC, poolKeysHref, requestHref, sortDirOf, type GuardrailsAddress } from '@/lib/address';
@@ -62,11 +62,10 @@ const duplicateOf = (g: Guardrail): Guardrail => ({ ...g, keys: [], name: `${g.n
 
 /** The "Create guardrail" menu: a blank guardrail, then one row per preset this build ships. */
 function CreateMenu({ onBlank, onPreset, presets }: { onBlank: () => void; onPreset: (p: GuardrailPreset) => void; presets: GuardrailPreset[] }) {
-  const menuId = useId();
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
+  const opener = useOpener();
+  // The dialog that `act` opens takes the focus, so the menu hands none back.
   const choose = (act: () => void) => {
-    setOpen(false);
+    opener.box.onClose();
     act();
   };
   // The menus' one key map, so the arrows wrap and Home and End jump to either end as the Menu primitive's items do.
@@ -76,10 +75,10 @@ function CreateMenu({ onBlank, onPreset, presets }: { onBlank: () => void; onPre
   };
   return (
     <>
-      <Button ref={setAnchor} variant="primary" icon={<IconPlus size={14} />} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+      <Button {...opener.button} variant="primary" icon={<IconPlus size={14} />} aria-haspopup="menu">
         Create guardrail
       </Button>
-      <Popover anchor={anchor} id={menuId} label="Create guardrail" onClose={() => setOpen(false)} open={open} role="menu">
+      <Popover {...opener.box} label="Create guardrail" role="menu">
         <div className="guardrails__create" onKeyDown={walk}>
           <button type="button" role="menuitem" className="mselect__option" onClick={() => choose(onBlank)}>
             Blank guardrail
@@ -328,16 +327,14 @@ function formOf(existing: Guardrail | null, source: Guardrail | undefined): Guar
 
 /** A pool or key picker: the button reads the count and opens the filter bar's list, as Add filter opens its own. */
 function Picker({ empty, label, one, onChange, options, value }: { empty: string; label: string; one: string; onChange: (next: string[]) => void; options: Option[]; value: string[] }) {
-  const boxId = useId();
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
+  const opener = useOpener();
   return (
     <>
-      <Button ref={setAnchor} aria-haspopup="dialog" aria-expanded={open} aria-label={`${label}: ${value.length === 0 ? empty : plural(value.length, one)}`} onClick={() => setOpen((o) => !o)}>
+      <Button {...opener.button} aria-haspopup="dialog" aria-label={`${label}: ${value.length === 0 ? empty : plural(value.length, one)}`}>
         {value.length === 0 ? empty : plural(value.length, one)}
         <IconChevron size={12} strokeWidth={1.5} />
       </Button>
-      <Popover anchor={anchor} id={boxId} label={label} onClose={() => setOpen(false)} open={open}>
+      <Popover {...opener.box} label={label}>
         <OptionList autoFocus label={label} onChange={onChange} options={options} searchable value={value} />
       </Popover>
     </>

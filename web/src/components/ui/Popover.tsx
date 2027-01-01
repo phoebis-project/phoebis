@@ -1,4 +1,4 @@
-import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { type FocusEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLatest, useResizeObserver } from '@/lib/hooks';
 import { useHold, useOutsidePress } from './overlay';
@@ -108,6 +108,33 @@ export interface PopoverProps {
    */
   placeKey?: unknown;
   role?: 'dialog' | 'menu';
+}
+
+/**
+ * What a button and the popover that it opens share: the anchor, the box's id and the open state. The anchor is held in
+ * state through the ref callback, since the hooks lint refuses a ref read while rendering.
+ */
+export function useOpener(): {
+  box: Pick<PopoverProps, 'anchor' | 'id' | 'onClose' | 'open'>;
+  button: { 'aria-expanded': boolean; onClick: () => void; ref: (el: HTMLButtonElement | null) => void };
+  /** Hands the focus back to the button, closes the box and runs `act`, for a pick that unmounts the focused row. */
+  pick: (act: () => void) => void;
+} {
+  const id = useId();
+  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
+  const [open, setOpen] = useState(false);
+  // The Popover hands the focus back to the anchor on Escape itself, and a focus move here would also pull the focus
+  // back when it leaves the box for another control.
+  const onClose = () => setOpen(false);
+  return {
+    box: { anchor, id, onClose, open },
+    button: { 'aria-expanded': open, onClick: () => setOpen((o) => !o), ref: setAnchor },
+    pick: (act) => {
+      anchor?.focus({ preventScroll: true });
+      onClose();
+      act();
+    },
+  };
 }
 
 /**

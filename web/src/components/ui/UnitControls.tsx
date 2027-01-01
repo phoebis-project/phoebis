@@ -1,7 +1,6 @@
-import { useId, useState } from 'react';
 import { positionOf, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, UNIT_POSITIONS, UNIT_SHORT, WEEK_LABEL, WEEK_POSITIONS, WEEK_SHORT, weekOf, type UnitPosition, type WeekPosition } from '@/lib/unit';
 import { IconInfo } from './icons';
-import { Popover } from './Popover';
+import { Popover, useOpener } from './Popover';
 import { Select } from './primitives';
 
 /**
@@ -43,15 +42,13 @@ const LEGEND_LABEL = 'What the units mean';
 
 /** The unit positions explained, in a popover hung from the info button beside the switch. */
 export function UnitLegend() {
-  const [open, setOpen] = useState(false);
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const id = useId();
+  const opener = useOpener();
   return (
     <>
-      <button ref={setAnchor} type="button" className="unit-legend__button" aria-label={LEGEND_LABEL} title={LEGEND_LABEL} aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen((v) => !v)}>
+      <button {...opener.button} type="button" className="unit-legend__button" aria-label={LEGEND_LABEL} title={LEGEND_LABEL} aria-controls={opener.box.open ? opener.box.id : undefined}>
         <IconInfo size={15} />
       </button>
-      <Popover anchor={anchor} className="unit-legend" id={id} label={LEGEND_LABEL} onClose={() => setOpen(false)} open={open}>
+      <Popover {...opener.box} className="unit-legend" label={LEGEND_LABEL}>
         {UNIT_POSITIONS.map((p) => (
           <p key={p} className="unit-legend__line">
             <b>{UNIT_LABEL[p]}</b> {UNIT_LEGEND[p]}

@@ -1,6 +1,6 @@
-import { type KeyboardEvent, useId, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { RadioRow, walkFocus } from '@/components/ui/OptionList';
-import { Popover } from '@/components/ui/Popover';
+import { Popover, useOpener } from '@/components/ui/Popover';
 import { IconChevron, IconRefresh } from '@/components/ui/icons';
 import { PAUSE_CAUSE, type PauseCause, RELOAD_INTERVALS } from '@/lib/follow';
 import { useDocumentHidden } from '@/lib/hooks';
@@ -33,30 +33,22 @@ function walk(e: KeyboardEvent<HTMLButtonElement>) {
  * a pause or a hidden tab.
  */
 export function RefreshControl({ disabled, intervalMs, note, onIntervalChange, onRefresh, paused, refreshTitle }: RefreshControlProps): JSX.Element {
-  const menuId = useId();
-  // Held in state through the ref callback, since the hooks lint refuses a ref read while rendering.
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
+  const opener = useOpener();
   // A span that ends while the menu is open leaves nothing to choose, so the menu closes with the part disabled.
-  if (open && disabled !== undefined) setOpen(false);
+  if (opener.box.open && disabled !== undefined) opener.box.onClose();
   const hidden = useDocumentHidden();
   const ms = disabled === undefined ? intervalMs : 0;
   const word = RELOAD_INTERVALS.find((i) => i.ms === ms)?.label ?? 'Off';
   const cause = paused ?? (hidden ? 'hidden' : null);
   const state = ms === 0 ? 'off' : cause === null ? 'on' : 'paused';
   const title = disabled ?? (ms === 0 ? (note === undefined ? 'Auto reload off' : `Auto reload off, ${note}`) : cause === null ? `Auto reload every ${word}` : `Auto reload every ${word}, ${PAUSE_CAUSE[cause]}`);
-  const choose = (next: number) => {
-    anchor?.focus({ preventScroll: true });
-    setOpen(false);
-    onIntervalChange(next);
-  };
 
   return (
     <div className="refresh-control" data-state={state}>
       <button type="button" className="refresh-control__body" aria-label="Refresh" title={refreshTitle} onClick={onRefresh}>
         <IconRefresh size={14} />
       </button>
-      <button ref={setAnchor} type="button" className="refresh-control__part" aria-label="Auto reload interval" aria-haspopup="menu" aria-expanded={open} title={title} disabled={disabled !== undefined} onClick={() => setOpen((o) => !o)}>
+      <button {...opener.button} type="button" className="refresh-control__part" aria-label="Auto reload interval" aria-haspopup="menu" title={title} disabled={disabled !== undefined}>
         {/* The widest word sits under the shown one in one grid cell, so the part keeps its width as the word
             changes. */}
         <span className="refresh-control__word">
@@ -67,9 +59,9 @@ export function RefreshControl({ disabled, intervalMs, note, onIntervalChange, o
         </span>
         <IconChevron size={12} strokeWidth={1.5} />
       </button>
-      <Popover anchor={anchor} id={menuId} label="Auto reload interval" onClose={() => setOpen(false)} open={open} role="menu">
+      <Popover {...opener.box} label="Auto reload interval" role="menu">
         {RELOAD_INTERVALS.map((i) => (
-          <RadioRow key={i.ms} checked={i.ms === ms} className="mselect__option" onClick={() => choose(i.ms)} onKeyDown={walk} role="menuitemradio">
+          <RadioRow key={i.ms} checked={i.ms === ms} className="mselect__option" onClick={() => opener.pick(() => onIntervalChange(i.ms))} onKeyDown={walk} role="menuitemradio">
             {i.label}
           </RadioRow>
         ))}

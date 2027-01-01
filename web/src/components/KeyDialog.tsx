@@ -1,11 +1,11 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { api } from '@/api';
 import { isStaleEdit, slug } from '@/api/http';
 import type { Account, ApiKey, CreatedApiKey, Guardrail, GuardrailRef, KeyModels, KeyStatus, ModelRulesMode, Pool } from '@/api/types';
 import { FEATURE_WORD_VALUES } from '@/api/types';
 import { PatternEditor, useCatalogSuggestions } from '@/components/PatternEditor';
 import { OptionList } from '@/components/ui/OptionList';
-import { Popover } from '@/components/ui/Popover';
+import { Popover, useOpener } from '@/components/ui/Popover';
 import { IconPlus } from '@/components/ui/icons';
 import { Badge, Button, CopyButton, Dialog, ErrorState, Expert, Field, GroupedDialog, Input, NumberInput, PageLink, ReadNotice, Refusal, RowActions, Segmented, Select, Skeleton, StaleRefusal, Toggle, Warning, type DialogGroup } from '@/components/ui/primitives';
 import { clock } from '@/lib/clock';
@@ -81,10 +81,8 @@ function GuardrailWords({ guardrail: g }: { guardrail: ListedGuardrail }) {
  * a subject not saved yet reads in place of its own list and the control, since the create routes take no attachment.
  */
 export function GuardrailList({ inherited = [], onChange, pending, refs, registry, value }: { inherited?: GuardrailRef[]; onChange: (ids: string[]) => void; pending?: string; refs: GuardrailRef[]; registry: Loaded<Guardrail[] | null>; value: string[] }): JSX.Element {
-  const boxId = useId();
+  const opener = useOpener();
   const handOn = useHandOn();
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
   const fromPool = [...inherited].sort((a, b) => a.position - b.position);
   const own = pending === undefined ? value : [];
   const listed = (id: string): ListedGuardrail => refs.find((r) => r.id === id) ?? registry.data?.find((g) => g.id === id) ?? { enabled: true, id, mode: null, name: id };
@@ -96,7 +94,7 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
     onChange(next);
   };
   const remove = (id: string) => {
-    handOn(() => anchor);
+    handOn(() => opener.box.anchor);
     onChange(value.filter((x) => x !== id));
   };
   // A pick attaches at once and lands at the end of the order, where the guardrail dialog's attach lands too, and an
@@ -106,9 +104,6 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
     const added = options.map((o) => o.value).filter((id) => next.includes(id) && !value.includes(id));
     onChange([...kept, ...added]);
   };
-  // The Popover hands the focus back to the anchor on Escape itself, and a focus move here would also pull the focus
-  // back when it leaves the box for another control.
-  const close = () => setOpen(false);
   return (
     <div className="pattern-editor guardrail-list" role="group" aria-label="Guardrails">
       {fromPool.length + own.length > 0 && (
@@ -140,12 +135,12 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
         <>
           {fromPool.length + own.length === 0 && <p className="muted">No guardrails attached.</p>}
           <div>
-            <Button ref={setAnchor} size="sm" icon={<IconPlus size={13} />} aria-haspopup="dialog" aria-expanded={open} busy={held !== undefined} title={held} onClick={() => setOpen((o) => !o)}>
+            <Button {...opener.button} size="sm" icon={<IconPlus size={13} />} aria-haspopup="dialog" busy={held !== undefined} title={held}>
               Attach guardrail
             </Button>
           </div>
           {/* Each pick adds an own row above the anchor and each uncheck removes one, so the box is placed again. */}
-          <Popover anchor={anchor} id={boxId} label="Attach guardrail" onClose={close} open={open} placeKey={value.length}>
+          <Popover {...opener.box} label="Attach guardrail" placeKey={value.length}>
             <OptionList autoFocus label="Guardrails" onChange={pick} options={options} searchable value={value} />
           </Popover>
         </>

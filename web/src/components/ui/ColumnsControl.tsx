@@ -1,6 +1,6 @@
-import { useId, useState } from 'react';
+import { useId } from 'react';
 import { IconColumns } from './icons';
-import { Popover } from './Popover';
+import { Popover, useOpener } from './Popover';
 import { Button } from './primitives';
 
 /**
@@ -9,17 +9,14 @@ import { Button } from './primitives';
  * the container needs nothing of its own.
  */
 export function ColumnsControl<C extends string>({ columns, onChange, visible }: { columns: readonly { id: C; label: string }[]; onChange: (next: Set<C>) => void; visible: ReadonlySet<C> }): JSX.Element {
-  const boxId = useId();
+  const opener = useOpener();
   const headId = useId();
-  // Held in state through the ref callback, since the hooks lint refuses a ref read while rendering.
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
   return (
     <>
-      <Button ref={setAnchor} size="sm" icon={<IconColumns size={14} />} aria-label="Columns" aria-haspopup="dialog" aria-expanded={open} title={`Columns: ${visible.size} of ${columns.length} shown`} onClick={() => setOpen((v) => !v)}>
+      <Button {...opener.button} size="sm" icon={<IconColumns size={14} />} aria-label="Columns" aria-haspopup="dialog" title={`Columns: ${visible.size} of ${columns.length} shown`}>
         {visible.size}
       </Button>
-      <Popover anchor={anchor} id={boxId} labelledBy={headId} onClose={() => setOpen(false)} open={open}>
+      <Popover {...opener.box} labelledBy={headId}>
         <span className="sr-only" id={headId}>
           Columns
         </span>

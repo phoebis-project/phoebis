@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Popover } from '@/components/ui/Popover';
+import { Popover, useOpener } from '@/components/ui/Popover';
 import { Button, Field, Select } from '@/components/ui/primitives';
 import { useCommittedText } from '@/lib/hooks';
 
@@ -64,11 +64,8 @@ export interface GroupsButtonProps {
  * boundPatterns and PATTERN_BOUND_HINT, committing on blur, on the 400 ms pause and as the popover closes.
  */
 export function GroupsButton({ disabledTitle, onCommit, value }: GroupsButtonProps): JSX.Element {
-  const boxId = useId();
+  const opener = useOpener();
   const labelId = useId();
-  // Held in state through the ref callback, since the hooks lint refuses a ref read while rendering.
-  const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
-  const [open, setOpen] = useState(false);
   // Held by the button rather than the popover's content, so the draft outlives the field. Enter inserts a line, so the
   // field commits on the pause and on blur.
   const text = useCommittedText(value, onCommit);
@@ -76,16 +73,16 @@ export function GroupsButton({ disabledTitle, onCommit, value }: GroupsButtonPro
   // button and its pending draft with it, so the draft commits as the popover closes.
   const close = () => {
     text.onBlur();
-    setOpen(false);
+    opener.box.onClose();
   };
   const [cut, setCut] = useState(false);
   const count = value.split('\n').filter((line) => line.trim()).length;
   return (
     <>
-      <Button ref={setAnchor} size="sm" aria-haspopup="dialog" aria-expanded={open} disabled={disabledTitle !== undefined} title={disabledTitle} onClick={() => (open ? close() : setOpen(true))}>
+      <Button {...opener.button} size="sm" aria-haspopup="dialog" disabled={disabledTitle !== undefined} title={disabledTitle} onClick={opener.box.open ? close : opener.button.onClick}>
         Groups ({count})
       </Button>
-      <Popover anchor={anchor} id={boxId} labelledBy={labelId} onClose={close} open={open}>
+      <Popover {...opener.box} labelledBy={labelId} onClose={close}>
         <div className="groups-popover">
           <Field label={<span id={labelId}>User agent groups</span>} hint={cut ? PATTERN_BOUND_HINT : undefined}>
             <textarea
