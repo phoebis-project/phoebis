@@ -241,7 +241,7 @@ function Card({ now, onWiden, record, row }: { now: number; onWiden: (link: LogL
           </button>
         ))}
         <span className="decision-card__record muted">Record v{record.version}</span>
-        <CopyButton text={JSON.stringify(record.raw, null, 2)} label="Copy as JSON" />
+        <CopyButton text={() => JSON.stringify(record.raw, null, 2)} label="Copy as JSON" />
       </footer>
     </div>
   );
