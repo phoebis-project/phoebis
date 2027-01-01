@@ -545,12 +545,12 @@ test('a reload settles when its read lands and not before', async () => {
 });
 
 /**
- * Under the session provider: the toast queue at each render, beside the session's id, its `logout`, its `notify` and a
- * row's `useRun`. It draws an element, since the last entry of `seen` outlives an unmount.
+ * Under the session provider: the toast queue at each render, beside the session's `logout`, its `notify` and a row's
+ * `useRun`. It draws an element, since the last entry of `seen` outlives an unmount.
  */
 function QueueProbe({ seen }) {
-  const { logout, notify, sessionId } = useSession();
-  seen.push({ logout, notify, queue: useToastQueue(), run: useRun(() => undefined), sessionId });
+  const { logout, notify } = useSession();
+  seen.push({ logout, notify, queue: useToastQueue(), run: useRun(() => undefined) });
   return h('p', { className: 'probe' });
 }
 
@@ -603,7 +603,6 @@ async function toastQueue(...children) {
       await settled();
       await running;
     },
-    sessionId: () => seen.at(-1).sessionId,
     showing: () => seen.at(-1).queue[0].id,
   };
 }
@@ -687,7 +686,7 @@ test('a write that useRun sees refused with 401 leaves no toast for the session 
     await queue.run(() => call('POST', '/admin/keys/ci/rotate'));
     api.login = async () => ({ persistent: false, sessionId: 'next' });
     await queue.logIn('admin');
-    assert.deepEqual([queue.sessionId(), queue.pairs()], ['next', []], 'the session that the login starts shows none of the toasts queued for the one that ended');
+    assert.deepEqual(queue.pairs(), [], 'the session that the login starts shows none of the toasts queued for the one that ended');
   }));
 
 test('a logout that the router did not answer keeps the view open, with one failure that says so', () =>

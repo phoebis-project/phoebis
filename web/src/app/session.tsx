@@ -17,7 +17,6 @@ export interface SessionState {
    * Puts a page's refusal on the shell's queue as a failure that names no route, so no read's recovery takes it down.
    */
   notifyFailure: (message: string) => void;
-  sessionId: string;
 }
 
 const Ctx = createContext<SessionState | null>(null);
@@ -123,7 +122,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const session = sessionOf(probe);
   const notice = ended ? 'Your session ended, so log in again.' : null;
   const value = useMemo<SessionState | null>(
-    () => (session ? { done, logout, notify, notifyFailure, sessionId: session.sessionId } : null),
+    () => (session ? { done, logout, notify, notifyFailure } : null),
     [done, logout, notify, notifyFailure, session],
   );
 
