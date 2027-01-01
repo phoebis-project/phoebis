@@ -142,6 +142,11 @@ const KEEPALIVE_RANGES: [NumericKeepaliveKey, string, number, number][] = [
 const textRefusal = (field: string, value: string | null | undefined): string | null =>
   value != null && new TextEncoder().encode(value).length > 256 ? `${field} is at most 256 bytes` : null;
 
+/** Refuses a write with the sentence of a check, in the 400 that the routes answer it with. */
+const refuse = (sentence: string | null): void => {
+  if (sentence !== null) throw new ApiError(400, sentence, null);
+};
+
 /**
  * The rule list's refusals in the routes' order and wording. A list the body leaves out is the routes' "keep
  * what is stored", never a refusal; a list that is present is judged the way the form's own editor judges it.
@@ -727,32 +732,30 @@ export class MockApi implements Api {
   }
 
   /**
-   * The refusals of a pool body the create and the edit share, the first in the route's order: the fields, the body
-   * capture bound, a doubled member and the member writes. Null where none applies.
+   * Throws the first refusal of a pool body that the create and the edit share, in the route's order: the fields, the
+   * body capture bound, a doubled member and the member writes.
    */
-  private poolBodyRefusal(input: PoolInput): ApiError | null {
-    const refusal = poolRefusal(input);
-    if (refusal) return new ApiError(400, refusal, null);
-    if (input.bodyCaptureHours > this.settings.retention.bodyCaptureMaxHours) return new ApiError(400, 'body_capture_hours exceeds stats.body_capture_max_hours', null);
+  private poolBodyRefusal(input: PoolInput): void {
+    refuse(poolRefusal(input));
+    if (input.bodyCaptureHours > this.settings.retention.bodyCaptureMaxHours) throw new ApiError(400, 'body_capture_hours exceeds stats.body_capture_max_hours', null);
     const repeated = repeatedId(input.members.map((m) => m.accountId));
-    if (repeated) return new ApiError(409, `members name account ${repeated} twice`, null);
-    const members = memberRefusal(input.members);
-    return members ? new ApiError(400, members, null) : null;
+    if (repeated) throw new ApiError(409, `members name account ${repeated} twice`, null);
+    refuse(memberRefusal(input.members));
   }
 
   /**
-   * The route's refusal of a feature account it cannot hold: an id no account holds, which a later account of that id
-   * would take over, or an API-key account, which holds no claude.ai token. A word the body leaves out is not read.
+   * Throws the route's refusal of a feature account it cannot hold: an id no account holds, which a later account of
+   * that id would take over, or an API-key account, which holds no claude.ai token. A word the body leaves out is not
+   * read.
    */
-  private featureAccountRefusal(words: Partial<FeatureAccountIds> | undefined): ApiError | null {
+  private featureAccountRefusal(words: Partial<FeatureAccountIds> | undefined): void {
     for (const feature of FEATURE_WORD_VALUES) {
       const id = words?.[feature];
       if (id == null) continue;
       const account = this.accounts.find((a) => a.id === id);
-      if (!account) return new ApiError(400, `feature_accounts names account ${id}, which does not exist`, null);
-      if (account.kind === 'api_key') return new ApiError(400, `feature_accounts names account ${id}, which is an API-key account`, null);
+      if (!account) throw new ApiError(400, `feature_accounts names account ${id}, which does not exist`, null);
+      if (account.kind === 'api_key') throw new ApiError(400, `feature_accounts names account ${id}, which is an API-key account`, null);
     }
-    return null;
   }
 
   /** The keepalive figures a saved body resolves to, composed from its members' fundings as the router does. */
@@ -1074,8 +1077,7 @@ export class MockApi implements Api {
   }
 
   async createAccount(input: AccountInput): Promise<Account> {
-    const refusal = textRefusal('label', input.label);
-    if (refusal) throw new ApiError(400, refusal, null);
+    refuse(textRefusal('label', input.label));
     const account = this.newAccountRow(input, input.kind === 'oauth' ? 'unpaired' : 'ready', null);
     this.accounts = [...this.accounts, account];
     return latency(this.withPool(account), 300);
@@ -1095,18 +1097,15 @@ export class MockApi implements Api {
     if (GUARDRAIL_RESERVED_IDS.includes(id)) throw new ApiError(400, 'id is reserved', null);
     if (this.guardrails.some((g) => g.id === id)) throw new ApiError(409, GUARDRAIL_TAKEN, null);
     if (input.preset !== undefined && preset === undefined) throw new ApiError(400, `unknown preset ${input.preset}`, null);
-    const versionRefusal = preset === undefined || input.presetVersion === undefined ? null : presetVersionRefusal(preset.id, input.presetVersion);
-    if (versionRefusal !== null) throw new ApiError(400, versionRefusal, null);
+    if (preset !== undefined && input.presetVersion !== undefined) refuse(presetVersionRefusal(preset.id, input.presetVersion));
     const name = input.name ?? preset?.name;
     if (name === undefined) throw new ApiError(400, 'name is required', null);
-    const fields = this.guardrailFieldRefusal({ ...input, name });
-    if (fields !== null) throw new ApiError(400, fields, null);
+    refuse(this.guardrailFieldRefusal({ ...input, name }));
     // The shipped table's own tests hold every preset to the rules, so a preset's conditions stand as they are.
-    const refusal = (input.conditions === undefined && preset !== undefined ? null : conditionsRefusal(input.conditions)) ?? subjectsTwice(input);
-    if (refusal !== null) throw new ApiError(400, refusal, null);
+    if (input.conditions !== undefined || preset === undefined) refuse(conditionsRefusal(input.conditions));
+    refuse(subjectsTwice(input));
     const conditions = input.conditions ?? preset?.conditions ?? [];
-    const attach = this.sideBoundRefusal(id, input.pools, input.keys);
-    if (attach !== null) throw new ApiError(400, attach, null);
+    refuse(this.sideBoundRefusal(id, input.pools, input.keys));
     const missing = this.missingSubject(input.pools, input.keys);
     if (missing !== null) throw new ApiError(404, missing, null);
     const at = iso(NOW);
@@ -1132,8 +1131,7 @@ export class MockApi implements Api {
   }
 
   async createKey(input: CreateKeyInput): Promise<CreatedApiKey> {
-    const shape = unknownKeyMember(input);
-    if (shape) throw new ApiError(400, shape, null);
+    refuse(unknownKeyMember(input));
     // A new key starts with none of its own, so once the body's shape passes, the route refuses the member before it
     // reads anything else.
     if (input.guardrails !== undefined) throw new ApiError(400, 'guardrails applies on edit', null);
@@ -1141,12 +1139,10 @@ export class MockApi implements Api {
     const id = slug(input.name);
     if (this.keys.some((k) => k.id === id)) throw new ApiError(409, KEY_TAKEN, null);
     if (!this.pools.some((p) => p.id === input.poolId)) throw new ApiError(404, 'pool not found', null);
-    const refusal = keyFieldRefusal(input);
-    if (refusal) throw new ApiError(400, refusal, null);
+    refuse(keyFieldRefusal(input));
     // A new key starts at inherit for each word the body leaves out.
     const featureAccounts = { ...INHERITED_FEATURE_ACCOUNTS, ...input.featureAccounts };
-    const unselectable = this.featureAccountRefusal(namedFeatureAccounts(featureAccounts));
-    if (unselectable) throw unselectable;
+    this.featureAccountRefusal(namedFeatureAccounts(featureAccounts));
     const body = this.token(40);
     const secret = `phoebis-${body}`;
     const key: KeyRow = {
@@ -1178,10 +1174,8 @@ export class MockApi implements Api {
     if (input.guardrails !== undefined) throw new ApiError(400, 'guardrails applies on edit', null);
     const id = slug(input.name);
     if (this.pools.some((p) => p.id === id)) throw new ApiError(409, POOL_TAKEN, null);
-    const refused = this.poolBodyRefusal(input);
-    if (refused) throw refused;
-    const unselectable = this.featureAccountRefusal(input.featureAccounts);
-    if (unselectable) throw unselectable;
+    this.poolBodyRefusal(input);
+    this.featureAccountRefusal(input.featureAccounts);
     const held = heldElsewhere(input.members, this.pools, id);
     if (held) throw new ApiError(409, held, null);
     const pool: PoolSeed = {
@@ -1255,7 +1249,7 @@ export class MockApi implements Api {
 
   async deletePool(id: string) {
     // A key reaches only its own pool's members, so a pool cannot leave while keys still point at it.
-    if (this.keys.some((k) => k.poolId === id)) return Promise.reject(new ApiError(409, 'pool still has keys', null));
+    if (this.keys.some((k) => k.poolId === id)) throw new ApiError(409, 'pool still has keys', null);
     const pool = this.pools.find((p) => p.id === id);
     if (pool) this.buriedPools.set(id, Math.floor(pool.revision / INCARNATION_STAMP));
     this.pools = this.pools.filter((p) => p.id !== id);
@@ -1614,18 +1608,15 @@ export class MockApi implements Api {
   }
 
   async renameAccount(accountId: string, label: string, revision?: number) {
-    const refusal = textRefusal('label', label);
-    if (refusal) throw new ApiError(400, refusal, null);
+    refuse(textRefusal('label', label));
     const a = this.account(accountId);
-    if (revision !== undefined && revision !== a.revision) {
-      return Promise.reject(new ApiError(409, ACCOUNT_STALE, 'stale_edit'));
-    }
+    if (revision !== undefined && revision !== a.revision) throw new ApiError(409, ACCOUNT_STALE, 'stale_edit');
     return latency(this.withPool(this.putAccount(revised({ ...a, label }))), 250);
   }
 
   /** The first replay lands the story's parked count to zero, and a later one finds nothing to land. */
   async replayParked() {
-    if (heldWriter()) return Promise.reject(new ApiError(503, 'the ledger writer is held, try again', null));
+    if (heldWriter()) throw new ApiError(503, 'the ledger writer is held, try again', null);
     const parked = this.parkedLanded ? [] : ledger().attention.filter((i) => i.kind === 'ledger_record_parked');
     if (parked.length > 0) this.parkedLanded = true;
     return latency({ landed: parked.reduce((n, i) => n + (typeof i.detail.count === 'number' ? i.detail.count : 0), 0), remaining: 0 }, 250);
@@ -1645,8 +1636,8 @@ export class MockApi implements Api {
 
   async rotateKey(id: string): Promise<CreatedApiKey> {
     const key = this.keys.find((k) => k.id === id);
-    if (!key) return Promise.reject(new ApiError(404, 'key not found', null));
-    if (key.status === 'revoked') return Promise.reject(new ApiError(409, 'a revoked key cannot be rotated', null));
+    if (!key) throw new ApiError(404, 'key not found', null);
+    if (key.status === 'revoked') throw new ApiError(409, 'a revoked key cannot be rotated', null);
     const secret = `phoebis-${this.token(40)}`;
     // The route counts the sessions whose newest request presented the retired secret under this rotation, and the mock
     // draws no request behind one.
@@ -1657,8 +1648,7 @@ export class MockApi implements Api {
 
   async startPairing(start: PairingStart): Promise<PairingSession> {
     const accountId = 'accountId' in start ? start.accountId : start.id;
-    const refusal = 'id' in start ? textRefusal('label', start.label) : null;
-    if (refusal) throw new ApiError(400, refusal, null);
+    if ('id' in start) refuse(textRefusal('label', start.label));
     // A new account's id is refused while a row holds it, as the route refuses it before the session starts.
     if ('id' in start && this.accounts.some((a) => a.id === start.id)) throw new ApiError(409, ACCOUNT_TAKEN, null);
     const state = this.token(24);
@@ -1696,8 +1686,7 @@ export class MockApi implements Api {
       if (!saved) throw new ApiError(404, 'no such guardrail', null);
       conditions = saved.conditions;
     } else {
-      const refusal = conditionsRefusal(input.conditions);
-      if (refusal !== null) throw new ApiError(400, refusal, null);
+      refuse(conditionsRefusal(input.conditions));
     }
     if (input.poolId !== undefined && !pools.some((p) => p.id === input.poolId)) throw new ApiError(404, 'no such pool', null);
     if (input.keyId !== undefined && !keys.some((k) => k.id === input.keyId)) throw new ApiError(404, 'no such key', null);
@@ -1714,9 +1703,7 @@ export class MockApi implements Api {
   async updateAccount(accountId: string, patch: AccountPatch, revision?: number): Promise<Account> {
     const a = this.account(accountId);
     if (patch.canceled && a.kind === 'api_key') throw new ApiError(400, 'only an oauth account is canceled', null);
-    if (revision !== undefined && revision !== a.revision) {
-      return Promise.reject(new ApiError(409, ACCOUNT_STALE, 'stale_edit'));
-    }
+    if (revision !== undefined && revision !== a.revision) throw new ApiError(409, ACCOUNT_STALE, 'stale_edit');
     // The route answers a subscription block for a canceled OAuth row even before it pairs, so its end has a place. The
     // flag alone holds that block, which names no organization, so it leaves with the flag.
     const blank: Subscription = { billingType: '', endsAt: null, organizationType: '', plan: null, planDisplayName: null, rateLimitTier: '', since: null, trialEndsAt: null };
@@ -1737,15 +1724,14 @@ export class MockApi implements Api {
     let stamp = current.preset;
     if (input.presetVersion !== undefined) {
       if (stamp === null) throw new ApiError(400, 'guardrail has no preset', null);
-      const versionRefusal = presetVersionRefusal(stamp.id, input.presetVersion);
-      if (versionRefusal !== null) throw new ApiError(400, versionRefusal, null);
+      refuse(presetVersionRefusal(stamp.id, input.presetVersion));
       stamp = { ...stamp, version: input.presetVersion };
     }
-    const refusal = this.guardrailFieldRefusal(input) ?? (input.conditions === undefined ? null : conditionsRefusal(input.conditions)) ?? subjectsTwice(input);
-    if (refusal !== null) throw new ApiError(400, refusal, null);
+    refuse(this.guardrailFieldRefusal(input));
+    if (input.conditions !== undefined) refuse(conditionsRefusal(input.conditions));
+    refuse(subjectsTwice(input));
     if (revision !== undefined && revision !== current.revision) throw new ApiError(409, GUARDRAIL_STALE, 'stale_edit');
-    const attach = input.pools === undefined && input.keys === undefined ? null : this.sideBoundRefusal(id, input.pools, input.keys);
-    if (attach !== null) throw new ApiError(400, attach, null);
+    refuse(this.sideBoundRefusal(id, input.pools, input.keys));
     const missing = this.missingSubject(input.pools, input.keys);
     if (missing !== null) throw new ApiError(404, missing, null);
     const conditions = input.conditions ?? current.conditions;
@@ -1777,32 +1763,28 @@ export class MockApi implements Api {
    * stamp, a feature account that cannot be selected, the bound refusal, the unknown guardrail.
    */
   async updateKey(id: string, input: KeyInput, revision?: number): Promise<ApiKey> {
-    const shape = unknownKeyMember(input);
-    if (shape) return Promise.reject(new ApiError(400, shape, null));
+    refuse(unknownKeyMember(input));
     const idx = this.keys.findIndex((k) => k.id === id);
-    if (idx < 0) return Promise.reject(new Error(`Unknown key ${id}`));
+    if (idx < 0) throw new Error(`Unknown key ${id}`);
     const { expiresAt: expiry, guardrails: ownIds, ...rest } = input;
     const current = this.keys[idx];
     // The route reads the pool before the key's texts, the rule list and the guardrail list, and before it compares the
     // edit's stamp, so an edit onto a missing pool answers 404 ahead of their refusals.
-    if (!this.pools.some((p) => p.id === rest.poolId)) return Promise.reject(new ApiError(404, 'pool not found', null));
-    const refusal = keyFieldRefusal(input);
-    if (refusal) return Promise.reject(new ApiError(400, refusal, null));
+    if (!this.pools.some((p) => p.id === rest.poolId)) throw new ApiError(404, 'pool not found', null);
+    refuse(keyFieldRefusal(input));
     const twice = repeatedId(ownIds);
-    if (twice !== null) return Promise.reject(new ApiError(400, `guardrails lists ${twice} twice`, null));
-    if (revision !== undefined && revision !== current.revision) return Promise.reject(new ApiError(409, KEY_STALE, 'stale_edit'));
+    if (twice !== null) throw new ApiError(400, `guardrails lists ${twice} twice`, null);
+    if (revision !== undefined && revision !== current.revision) throw new ApiError(409, KEY_STALE, 'stale_edit');
     // A word the body leaves out keeps its stored choice, and a move keeps both.
     const featureAccounts = { ...current.featureAccounts, ...rest.featureAccounts };
     // Behind the stamp, over the choices the write would store, so a save from before an account's deletion answers
     // stale_edit, never this refusal.
-    const unselectable = this.featureAccountRefusal(namedFeatureAccounts(featureAccounts));
-    if (unselectable) return Promise.reject(unselectable);
+    this.featureAccountRefusal(namedFeatureAccounts(featureAccounts));
     // The pool the key lands in, a new one on a move, with the key's own list as the edit leaves it.
     const own = ownIds ?? this.guardrailRefs('keys', id).map((r) => r.id);
-    const bound = boundRefusal(rest.poolId, this.guardrailRefs('pools', rest.poolId).map((r) => r.id), [[id, own]]);
-    if (bound !== null) return Promise.reject(new ApiError(400, bound, null));
+    refuse(boundRefusal(rest.poolId, this.guardrailRefs('pools', rest.poolId).map((r) => r.id), [[id, own]]));
     const unknown = (ownIds ?? []).find((g) => !this.guardrails.some((x) => x.id === g));
-    if (unknown !== undefined) return Promise.reject(new ApiError(404, `guardrail ${unknown} not found`, null));
+    if (unknown !== undefined) throw new ApiError(404, `guardrail ${unknown} not found`, null);
     const expiresAt = expiry === undefined ? current.expiresAt : expiry;
     // The status is the decoder's fold of the stored flags, so a key switched off or lapsed reads that way at once.
     const status = keyStatusOf(current.status === 'revoked', expiresAt, rest.enabled, Date.now());
@@ -1814,21 +1796,19 @@ export class MockApi implements Api {
 
   async updatePool(id: string, input: PoolInput, revision?: number): Promise<Pool> {
     const idx = this.pools.findIndex((p) => p.id === id);
-    if (idx < 0) return Promise.reject(new Error(`Unknown pool ${id}`));
+    if (idx < 0) throw new Error(`Unknown pool ${id}`);
     // The route refuses a repeat and a budget before the store looks any member up, and the store checks every member
     // inside the one transaction that writes the pool, so a refusal stores nothing.
-    const refused = this.poolBodyRefusal(input);
-    if (refused) return Promise.reject(refused);
+    this.poolBodyRefusal(input);
     const { guardrails: guardrailIds, ...fields } = input;
     const twice = repeatedId(guardrailIds);
-    if (twice !== null) return Promise.reject(new ApiError(400, `guardrails lists ${twice} twice`, null));
+    if (twice !== null) throw new ApiError(400, `guardrails lists ${twice} twice`, null);
     // In the route's order: the stamp after the list's own shape and ahead of the member lookups, so a stale edit that
     // names an unknown or a held member answers `stale_edit`.
     const current = this.pools[idx];
-    if (revision !== undefined && revision !== current.revision) return Promise.reject(new ApiError(409, POOL_STALE, 'stale_edit'));
+    if (revision !== undefined && revision !== current.revision) throw new ApiError(409, POOL_STALE, 'stale_edit');
     // Behind the stamp, so a save from before an account's deletion answers stale_edit, never this refusal.
-    const unselectable = this.featureAccountRefusal(input.featureAccounts);
-    if (unselectable) return Promise.reject(unselectable);
+    this.featureAccountRefusal(input.featureAccounts);
     // The store counts the guardrail list against every key of the pool first in its transaction, then writes the
     // members and looks each guardrail up last.
     if (guardrailIds !== undefined) {
@@ -1836,15 +1816,14 @@ export class MockApi implements Api {
         .filter((k) => k.poolId === id)
         .sort((a, b) => a.id.localeCompare(b.id))
         .map((k): [string, string[]] => [k.id, this.guardrailRefs('keys', k.id).map((r) => r.id)]);
-      const bound = boundRefusal(id, guardrailIds, keyLists);
-      if (bound !== null) return Promise.reject(new ApiError(400, bound, null));
+      refuse(boundRefusal(id, guardrailIds, keyLists));
     }
     const unknown = input.members.find((m) => !this.accounts.some((a) => a.id === m.accountId));
-    if (unknown) return Promise.reject(new ApiError(404, `account ${unknown.accountId} not found`, null));
+    if (unknown) throw new ApiError(404, `account ${unknown.accountId} not found`, null);
     const held = heldElsewhere(input.members, this.pools, id);
-    if (held) return Promise.reject(new ApiError(409, held, null));
+    if (held) throw new ApiError(409, held, null);
     const missing = guardrailIds?.find((g) => !this.guardrails.some((x) => x.id === g));
-    if (missing !== undefined) return Promise.reject(new ApiError(404, `guardrail ${missing} not found`, null));
+    if (missing !== undefined) throw new ApiError(404, `guardrail ${missing} not found`, null);
     const next: PoolSeed = {
       ...current,
       ...fields,
