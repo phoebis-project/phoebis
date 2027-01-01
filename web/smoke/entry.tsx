@@ -40,7 +40,7 @@ export { WindowsByTier } from '@/components/costs/WindowsByTier';
 export { Expert, Field, GroupedDialog, GroupLink, Input, PageLink, SwitchedNumber, Toggle } from '@/components/ui/primitives';
 // The figures and the model form a Dashboard check computes its expectation from, so the check and the page read one
 // derivation; the cost reference's and the About card's checks read theirs the same way.
-export { anchorTier, bandSentence, fullWindowsAWeek, inBand, nextLocalChange, ratesOf, regimeClients, regimeNames, regimeTitle, regimeWord, revisionAt, shareIn, smallestTier, tierCapacity, tierGroups, tierOrder, weekScale, weightOf, windowMultiple, withRegime } from '@/lib/costs';
+export { anchorTier, bandSentence, fullWindowsAWeek, inBand, nextLocalChange, ratesOf, regimeClients, regimeNames, regimeTitle, regimeWord, revisionAt, shareIn, smallestTier, tierCapacity, tierGroups, tierOrder, weekScale, weightOf, withRegime } from '@/lib/costs';
 // The Cache miss reasons, their labels and short words in the page's order, so the filter and Analytics table checks
 // read the words the pages draw.
 export { CACHE_MISS_REASONS, missLabel, missShort } from '@/lib/cache';
@@ -54,7 +54,7 @@ export { ALL_KINDS } from '@/lib/kinds';
 export { remainingTimeShare } from '@/lib/quota';
 // The projection's phrase, its burn and the span it spells, so a check computes the words a window draws from the one
 // derivation the pages draw them from, at the instant the page read.
-export { burnWords, minuteSpan, projectionWords } from '@/lib/quota';
+export { burnWords, minuteSpan, projectionParts, projectionWords } from '@/lib/quota';
 // A request's native unit, so a check picks the rows it reads by the rule the Cost cell draws them by.
 export { costUnitOf } from '@/lib/requests';
 // The drawer's widenings, so a check reads the drawer's links against the addresses the page builds them from.

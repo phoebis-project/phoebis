@@ -65,7 +65,7 @@ class PinnedDate extends WallClock {
 }
 globalThis.Date = PinnedDate;
 
-const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_END, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, planLabel, PlanRates, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, STATION_KINDS, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, windowMultiple, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
+const { ALL_KINDS, anchorTier, api, AttemptCount, AttemptTrail, attentionDetail, AttentionRows, bandSentence, burnWords, CACHE_MISS_REASONS, call, costUnitOf, countCalls, decodeSettings, deferNextCall, DELETED_HOLDER_END, DELETED_HOLDER_GENERATION, earlierHolderLabel, effectiveLabel, Expert, failCalls, failNextCall, Field, fmtAbsolute, fmtCompact, fmtInt, fmtPct, fmtPeriodEnd, fmtRelative, fmtShare, fmtUsd, fmtWeek, fmtWindows, fullWindowsAWeek, GroupedDialog, GroupLink, inBand, Input, keyWord, leafName, MAX_BURN_LINES, minuteSpan, mismatchBuild, missLabel, missShort, MOCK_VERSION, mount, mountNode, NATIVE_SUBSET, nextLocalChange, PageLink, PeakBand, planLabel, PlanRates, projectionParts, projectionWords, React, recordedCalls, regimeNames, regimeTitle, regimeWord, remainingTimeShare, requestEvents, requests, requestsWiden, revisionAt, ringFigures, rollups, SessionNotKept, SESSIONS_CODEC, SETTINGS_WIRE, shareHint, shareIn, shortModel, smallestTier, spanText, STATION_KINDS, stationModel, stationName, STEP_NAME, sumGroups, SwitchedNumber, terminusName, tick, tierCapacity, tierGroups, tierOrder, undatedModel, UNIT_LABEL, UNIT_LEGEND, UNIT_LEGEND_NOTE, weightOf, weekShort, WindowsByTier, withRegime, words } = await import('./dist/entry.js');
 
 /** The dash's title where a plan row priced nothing, the words a tile and its hover carry. */
 const UNPRICED_TITLE = 'No subscription request priced: its model has no weight in the cost model';
@@ -411,7 +411,7 @@ const barPhrases = (bars, account, at, compact) =>
       const expired = w !== null && w.resetsAt !== null && Date.parse(w.resetsAt) < at;
       const state = w === null ? null : w.utilization === null ? 'not reported' : w.resetsAt !== null ? null : w.utilization === 0 ? 'not open' : 'not reported';
       const reset = w === null ? null : (state ?? (compact ? fmtRelative(w.resetsAt, at) : `resets ${fmtRelative(w.resetsAt, at)}`));
-      return { compact, label, reset, text: b.querySelector('.wbar__reset')?.textContent ?? '', want: w === null || expired || state === 'not open' ? null : projectionWords(w, at, compact) };
+      return { compact, label, reset, text: b.querySelector('.wbar__reset')?.textContent ?? '', want: w === null || expired || state === 'not open' ? null : (projectionParts(w, at, compact)?.join(' ') ?? null) };
     });
 /**
  * The bars of `barPhrases` that misread their line: a compact bar reads its phrase alone in the reset's place, a whole
@@ -32392,8 +32392,9 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
     // A bar's label is its multiple; the week's figure leads its cell, the share each window takes after it.
     const vals = (col) => rows.map((r) => (col === 3 ? r.children[col]?.querySelector('.cost-ref__val')?.firstChild?.textContent?.trim() : r.children[col]?.querySelector('.cost-ref__val')?.textContent?.trim()));
     const segs = () => rows.map((r) => r.children[3]?.querySelectorAll('.cost-ref__segs span').length);
-    const smallest = tiers.find((tier) => windowMultiple(costs, tier, 'five_hour') === 1);
-    const wantMultiples = (w) => tiers.map((tier) => `${figure(windowMultiple(costs, tier, w))}x`);
+    const smallest = smallestTier(costs, 'five_hour');
+    const multipleText = (over, tier, w) => `${figure(tierCapacity(over, tier, w) / tierCapacity(costs, smallestTier(costs, w), w))}x`;
+    const wantMultiples = (w) => tiers.map((tier) => multipleText(costs, tier, w));
     const wantWeeks = (inside) => tiers.map((tier) => figure(fullWindowsAWeek(costs, tier, inside)));
     const before = { five: vals(1), seven: vals(2), weeks: vals(3), segs: segs() };
     results.push({
@@ -32417,7 +32418,6 @@ await forView(['/', '/analytics', '/pools', '/sessions', '/settings'], async () 
       const SHORT = { five_hour: '5-hour', seven_day: '7-day' };
       const namedBy = (name) => Object.keys(costs.regimes[name].capacity);
       const largest = (w) => Math.max(0, ...tiers.map((tier) => tierCapacity(costs, tier, w) ?? 0), ...regimeNames(costs).flatMap((name) => namedBy(name).map((tier) => tierCapacity(withRegime(costs, name), tier, w) ?? 0)));
-      const multipleText = (over, tier, w) => `${figure(tierCapacity(over, tier, w) / tierCapacity(costs, smallestTier(costs, w), w))}x`;
       // A base row's hover names no regime and carries no one-percent sentence.
       const titleOf = (name, tier, w) => {
         const over = withRegime(costs, name);

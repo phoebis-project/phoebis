@@ -344,7 +344,7 @@ export interface BandRun { from: number; to: number }
 /** A day of the week in the viewing zone: its date, its label ("Wed 16 Sep") and the band's runs on it. */
 export interface BandDay { date: string; label: string; runs: BandRun[]; today: boolean }
 /** The band's interval on one band day, in UTC milliseconds. */
-export interface BandSpan { end: number; start: number }
+interface BandSpan { end: number; start: number }
 /** The peak zone, which this browser cannot read. */
 export interface Unresolved { unresolved: string }
 
@@ -394,6 +394,9 @@ const firstReading = (wall: number, zone: string): number => {
   return firstMinute(late, early, (at) => wallIn(at, zone) >= wall);
 };
 
+/** The band on `date`, a calendar day in the peak zone, null on a day the band does not cover. It runs from the first
+ *  instant that day whose hour there is `from_hour` or later to the first whose hour reaches `to_hour` (24 the next
+ *  midnight), which is how the ledger reads the band through a clock change too. */
 const spanOn = (peak: SubscriptionCosts['peak'], date: string): BandSpan | null => {
   if (peak.weekdays && ['Sat', 'Sun'].includes(weekdayOf(date))) return null;
   const start = firstReading(dayStart(date) + peak.fromHour * HOUR, peak.zone);
@@ -401,12 +404,6 @@ const spanOn = (peak: SubscriptionCosts['peak'], date: string): BandSpan | null 
   // A clock change can skip every hour of a short band.
   return start < end ? { end, start } : null;
 };
-
-/** The band on `date`, a calendar day in the peak zone: from the first instant that day whose hour there is
- *  `from_hour` or later to the first whose hour reaches `to_hour` (24 the next midnight), which is how the ledger reads
- *  the band through a clock change too; null on a day the band does not cover; the zone when this browser cannot read
- *  it. Every reader below builds on it. */
-export const bandSpan = (costs: SubscriptionCosts, date: string): BandSpan | null | Unresolved => (readable(costs.peak.zone) ? spanOn(costs.peak, date) : { unresolved: costs.peak.zone });
 
 /** The band days' spans from `first` to `last`, two band days, those that abut joined into one. */
 const spansBetween = (peak: SubscriptionCosts['peak'], first: string, last: string): BandSpan[] => {
@@ -668,14 +665,6 @@ export const smallestTier = (costs: SubscriptionCosts, window: CostWindow): stri
     if (capacity !== null && capacity > 0 && capacity < least) [smallest, least] = [tier, capacity];
   }
   return smallest;
-};
-
-/** The tier's capacity on `window` over the smallest tier's; null where either is unsized. */
-export const windowMultiple = (costs: SubscriptionCosts, tier: string, window: CostWindow): number | null => {
-  const smallest = smallestTier(costs, window);
-  const capacity = tierCapacity(costs, tier, window);
-  const base = smallest === null ? null : tierCapacity(costs, smallest, window);
-  return capacity === null || base === null ? null : capacity / base;
 };
 
 /** `(seven_day x f7) / (five_hour x f5)`, each factor its window's `peak.capacityFactor` inside the band and 1

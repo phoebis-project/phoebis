@@ -301,20 +301,20 @@ export function fmtDate(isoTime: string): string {
   return formatIn({ day: '2-digit', month: 'short', year: 'numeric' }, isoTime);
 }
 
-/** The day in `timeZone`, or in the browser's zone when none is named. */
-export function fmtDayShort(ms: number, timeZone?: string): string {
-  return formatIn({ day: '2-digit', month: 'short', timeZone }, ms);
+/** The day in the browser's zone. */
+export function fmtDayShort(ms: number): string {
+  return formatIn({ day: '2-digit', month: 'short' }, ms);
 }
 
 /**
- * A day tick in `timeZone` (the browser's when none is named): the date, and the time beside it where the instant
- * is not midnight there, so a bucket boundary that is not local midnight says when it falls.
+ * A day tick in the browser's zone: the date, and the time beside it where the instant is not midnight there, so a
+ * bucket boundary that is not local midnight says when it falls.
  */
-export function fmtDayTick(ms: number, timeZone?: string): string {
-  const day = fmtDayShort(ms, timeZone);
+export function fmtDayTick(ms: number): string {
+  const day = fmtDayShort(ms);
   // Midnight is read on the 24-hour clock whatever the time format, so it compares as one string.
-  const clock = formatIn({ hour: '2-digit', hourCycle: 'h23', minute: '2-digit', timeZone }, ms);
-  return clock === '00:00' ? day : `${day} ${formatIn({ hour: '2-digit', hourCycle: hourCycle(), minute: '2-digit', timeZone }, ms)}`;
+  const clock = formatIn({ hour: '2-digit', hourCycle: 'h23', minute: '2-digit' }, ms);
+  return clock === '00:00' ? day : `${day} ${formatIn({ hour: '2-digit', hourCycle: hourCycle(), minute: '2-digit' }, ms)}`;
 }
 
 /**

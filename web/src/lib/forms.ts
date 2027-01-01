@@ -621,7 +621,7 @@ export function subscriptionEndFormOf(
 }
 
 /** The viewer's zone as the end editor names it beside its label, `Ends (Europe/Berlin)`. */
-export const endZoneLabel = (zone = viewingZone()): string => `Ends (${zone})`;
+export const endZoneLabel = (): string => `Ends (${viewingZone()})`;
 
 /**
  * Ticking leaves the field as it stands, since the end is the date the provider's billing page shows and nothing the

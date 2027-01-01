@@ -29,19 +29,23 @@ test('a placement is a hit when the cache read what it promised: a content one i
   assert.equal(placementHit(main, 0), false);
 });
 
-test('a day tick prints the date in the zone named, and the local time where the boundary is not midnight there', () => {
+test("a day tick prints the date in the browser's zone, and the local time where the boundary is not midnight there", () => {
   // The day buckets start at 00:00 UTC, so a tick on that boundary is the date alone where the day turns there and
   // carries the local clock where it does not.
   const at = Date.parse('2026-09-16T00:00Z');
-  assert.equal(fmtDayTick(at, 'UTC'), 'Sep 16');
-  assert.equal(fmtDayTick(at, 'America/Los_Angeles'), 'Sep 15 17:00', 'the zone passed is the zone printed, with the hour the boundary falls at there');
-  assert.equal(fmtDayTick(at, 'Asia/Kolkata'), 'Sep 16 05:30');
-  assert.equal(fmtDayTick(at), 'Sep 16', "the browser's zone when none is named, UTC here");
-  setTimeFormat('12h');
+  assert.equal(fmtDayTick(at), 'Sep 16');
+  const zone = process.env.TZ;
   try {
-    assert.match(fmtDayTick(at, 'America/Los_Angeles'), /^Sep 15 05:00\sPM$/, 'the time format reaches the tick where the boundary carries a clock');
-    assert.equal(fmtDayTick(at, 'UTC'), 'Sep 16', 'a boundary at midnight stays the date alone on either clock');
+    process.env.TZ = 'Asia/Kolkata';
+    assert.equal(fmtDayTick(at), 'Sep 16 05:30');
+    process.env.TZ = 'America/Los_Angeles';
+    assert.equal(fmtDayTick(at), 'Sep 15 17:00', 'the day and the hour the boundary falls at there');
+    setTimeFormat('12h');
+    assert.match(fmtDayTick(at), /^Sep 15 05:00\sPM$/, 'the time format reaches the tick where the boundary carries a clock');
+    process.env.TZ = zone;
+    assert.equal(fmtDayTick(at), 'Sep 16', 'a boundary at midnight stays the date alone on either clock');
   } finally {
+    process.env.TZ = zone;
     setTimeFormat('24h');
   }
 });
@@ -142,17 +146,6 @@ test("the shift reads the formatted instant's own offset, across a zone's daylig
     process.env.TZ = 'America/New_York';
     assert.equal(fmtAbsolute('2026-01-15T12:00:00Z'), 'Jan 15, 2026, 07:00:00');
     assert.equal(fmtAbsolute('2026-07-15T12:00:00Z'), 'Jul 15, 2026, 08:00:00');
-  } finally {
-    process.env.TZ = zone;
-  }
-});
-
-test('a named zone takes the instant unshifted while the machine sits off UTC', () => {
-  // The suite runs under UTC, where a shift of a named zone's instant would be a shift by nothing.
-  const zone = process.env.TZ;
-  try {
-    process.env.TZ = 'America/Lima';
-    assert.equal(fmtDayTick(Date.parse('2026-09-16T00:00:00Z'), 'UTC'), 'Sep 16', "the named zone's own clock, never Lima's offset applied to it");
   } finally {
     process.env.TZ = zone;
   }

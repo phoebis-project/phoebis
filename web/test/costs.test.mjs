@@ -134,20 +134,25 @@ test('a peak zone the browser cannot read leaves the band state unknown, so a sh
 });
 
 test("a band day's interval is its hours in the band's own zone, read through that day's clock change", () => {
-  const span = (peak, date) => d.bandSpan({ ...costs, peak: { ...costs.peak, ...peak } }, date);
+  const now = (peak, at) => d.bandNow({ ...costs, peak: { ...costs.peak, ...peak } }, Date.parse(at));
   // Los Angeles leaves summer time on Sunday 1 November 2026 at 02:00: 5 to 11 there reads at UTC-8,
   // 13:00 to 19:00 UTC.
-  assert.deepEqual(span({ weekdays: false }, '2026-11-01'), { end: Date.parse('2026-11-01T19:00:00Z'), start: Date.parse('2026-11-01T13:00:00Z') });
+  assert.deepEqual(now({ weekdays: false }, '2026-11-01T12:59:00Z'), { at: Date.parse('2026-11-01T13:00:00Z'), inside: false });
+  assert.deepEqual(now({ weekdays: false }, '2026-11-01T13:00:00Z'), { at: Date.parse('2026-11-01T19:00:00Z'), inside: true });
   // It enters summer time on Sunday 14 March 2027, 02:00 becoming 03:00 at 10:00 UTC: 5 to 11 reads at UTC-7.
-  assert.deepEqual(span({ weekdays: false }, '2027-03-14'), { end: Date.parse('2027-03-14T18:00:00Z'), start: Date.parse('2027-03-14T12:00:00Z') });
+  assert.deepEqual(now({ weekdays: false }, '2027-03-14T11:59:00Z'), { at: Date.parse('2027-03-14T12:00:00Z'), inside: false });
+  assert.deepEqual(now({ weekdays: false }, '2027-03-14T12:00:00Z'), { at: Date.parse('2027-03-14T18:00:00Z'), inside: true });
   // A band from 2 starts at the change, 03:00 at UTC-7, since 02:00 never reads that day.
-  assert.deepEqual(span({ fromHour: 2, toHour: 4, weekdays: false }, '2027-03-14'), { end: Date.parse('2027-03-14T11:00:00Z'), start: Date.parse('2027-03-14T10:00:00Z') });
+  const skipped = { fromHour: 2, toHour: 4, weekdays: false };
+  assert.deepEqual(now(skipped, '2027-03-14T09:59:00Z'), { at: Date.parse('2027-03-14T10:00:00Z'), inside: false });
+  assert.deepEqual(now(skipped, '2027-03-14T10:00:00Z'), { at: Date.parse('2027-03-14T11:00:00Z'), inside: true });
   // On 7 November 2027 01:00 to 02:00 reads twice, at UTC-7 from 08:00 UTC and at UTC-8 from 09:00 UTC: the band from 1
   // to 2 holds both and ends at 02:00 at UTC-8.
-  assert.deepEqual(span({ fromHour: 1, toHour: 2, weekdays: false }, '2027-11-07'), { end: Date.parse('2027-11-07T10:00:00Z'), start: Date.parse('2027-11-07T08:00:00Z') });
-  assert.equal(span({}, '2026-09-19'), null, 'a Saturday under weekdays');
-  assert.deepEqual(span({ fromHour: 0, toHour: 24, weekdays: false }, '2026-09-19'), { end: Date.parse('2026-09-20T07:00:00Z'), start: Date.parse('2026-09-19T07:00:00Z') }, 'to 24 is the next midnight');
-  assert.deepEqual(d.bandSpan({ ...costs, peak: { ...costs.peak, zone: 'Not/AZone' } }, '2026-09-16'), { unresolved: 'Not/AZone' });
+  const repeated = { fromHour: 1, toHour: 2, weekdays: false };
+  assert.deepEqual(now(repeated, '2027-11-07T07:59:00Z'), { at: Date.parse('2027-11-07T08:00:00Z'), inside: false });
+  assert.deepEqual(now(repeated, '2027-11-07T08:00:00Z'), { at: Date.parse('2027-11-07T10:00:00Z'), inside: true });
+  // Saturday 19 September 2026 at 12:00 in Los Angeles: the band runs next on Monday, from 12:00 UTC.
+  assert.deepEqual(now({}, '2026-09-19T19:00:00Z'), { at: Date.parse('2026-09-21T12:00:00Z'), inside: false }, 'a Saturday under weekdays');
 });
 
 // The band in a zone. Wednesday 16 September 2026 at 14:30 UTC, 07:30 in Los Angeles: inside the test table's band of
@@ -350,14 +355,10 @@ test('a weekday band of whole days still names the next change of the hour its d
   assert.deepEqual(d.nextLocalChange(wholeDays, NOW, 'Europe/Berlin'), { from: 'Mon 26 Oct', lasting: false, moved: false, text: '08:00 to 08:00 the next day', to: 'Fri 30 Oct' });
 });
 
-test("a tier's window reads as a multiple of the smallest sized tier's on that window", () => {
+test('the smallest tier of a window is the one with the least capacity among the tiers sized there', () => {
   assert.equal(d.smallestTier(costs, 'five_hour'), 'default_claude_ai');
   // Team's week has no capacity, so the week's smallest is Pro's 50.
   assert.equal(d.smallestTier(costs, 'seven_day'), 'default_claude_ai');
-  const multiples = (window) => ['default_claude_ai', 'default_claude_max_5x', MAX_20X, 'default_claude_team'].map((tier) => d.windowMultiple(costs, tier, window));
-  // 5, 25, 100 and 10 over 5; 50, 250 and 1000 over 50, Team's week unsized.
-  assert.deepEqual(multiples('five_hour'), [1, 5, 20, 2]);
-  assert.deepEqual(multiples('seven_day'), [1, 5, 20, null]);
 });
 
 test('the full 5-hour windows a week are the week over the window, each at its own band factor inside the band', () => {
@@ -390,9 +391,6 @@ test('every reader prices through the overlay', () => {
   close(d.fullWindowsAWeek(over, MAX_20X, false), 6.25, 'Ultra under the regime, 1250 / 200');
   close(d.fullWindowsAWeek(costs, MAX_20X, false), 10, 'Ultra at the base, 1000 / 100');
   assert.equal(d.smallestTier(over, 'five_hour'), 'default_claude_ai');
-  // The overlay's own smallest is the regime's Pro row of 10, so a card that compares a regime's tier with the base's
-  // reads its multiple against the base's smallest tier instead.
-  assert.equal(d.windowMultiple(over, MAX_20X, 'five_hour'), 20, '200 / 10');
 });
 
 // The shipped regime's key and tokens over the test tables' base, whose 5-hour band factor is 0.5.

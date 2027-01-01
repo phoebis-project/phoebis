@@ -193,11 +193,9 @@ test('the projection reads at the reset where its horizon lies within a minute o
   const window = (horizon, reset) => ({ burn: 0.085, horizon: at(horizon), projection: 0.81, resetsAt: at(reset), utilization: 0.62 });
   const reset = 2 * HOUR + 13 * MINUTE;
   assert.equal(d.projectionWords(window(reset - 500, reset), now), '19% left at the reset', 'a horizon 500 ms before its reset');
-  assert.equal(d.projectionWords(window(reset - 500, reset), now, true), '19% left at reset', 'the compact form');
   assert.equal(d.projectionWords(window(reset, reset), now), '19% left at the reset', 'a horizon on its reset');
   assert.equal(d.projectionWords(window(reset - 2 * MINUTE, reset), now), '19% left in 2 h 11 min', 'an end two minutes before the reset');
   assert.equal(d.projectionWords(window(5 * HOUR, 3 * DAY), now), '19% left in 5 h', 'a weekly horizon five hours out');
-  assert.equal(d.projectionWords(window(5 * HOUR, 3 * DAY), now, true), '19% left in 5 h', 'the compact form of a weekly horizon');
   // A bar too narrow for the compact words breaks between the share and the horizon, each whole.
   assert.deepEqual(d.projectionParts(window(reset, reset), now, true), ['19% left', 'at reset']);
   assert.deepEqual(d.projectionParts(window(5 * HOUR, 3 * DAY), now, true), ['19% left', 'in 5 h']);
@@ -213,7 +211,6 @@ test('a span under a minute reads one minute, and a horizon at or before now rea
   const window = (horizon) => ({ burn: 0, horizon: at(horizon), projection: 0.41, resetsAt: at(3 * DAY), utilization: 0.41 });
   assert.equal(d.projectionWords(window(0), now), '59% left now', 'a horizon at now, an end that has come');
   assert.equal(d.projectionWords(window(-MINUTE), now), '59% left now', 'a horizon a minute past');
-  assert.equal(d.projectionWords(window(-MINUTE), now, true), '59% left now', 'the compact form');
   assert.deepEqual(d.projectionParts(window(-MINUTE), now, true), ['59% left', 'now']);
 });
 
@@ -223,7 +220,6 @@ test('a window the projection spends before its horizon reads the instant it run
   // 85% used at 12% an hour reaches 109% at a reset two hours out, and the last 15% runs out in an hour and a quarter.
   const spent = { burn: 0.12, horizon: at(2 * HOUR), projection: 1.09, resetsAt: at(2 * HOUR), utilization: 0.85 };
   assert.equal(d.projectionWords(spent, now), 'spent in 1 h 15 min');
-  assert.equal(d.projectionWords(spent, now, true), 'spent in 1 h 15 min', 'the compact form');
   assert.equal(d.projectionWords({ ...spent, resetsAt: at(3 * DAY) }, now), 'spent in 1 h 15 min', 'a weekly horizon before its reset');
   assert.deepEqual(d.projectionParts(spent, now, true), ['spent', 'in 1 h 15 min']);
 });
@@ -241,7 +237,7 @@ test("a spent window reads the instant the router's forecast reaches the whole w
   assert.equal(d.projectionWords(weekly, now), 'spent in 30 min', 'a weekly horizon before its reset');
   assert.equal(d.projectionWords(weekly, now + 20 * MINUTE), 'spent in 10 min', 'the span shortens on the clock between reads');
   assert.equal(d.projectionWords({ ...weekly, projection: 1.45 }, now), '0% left now', 'a forecast that reached the whole window before now');
-  assert.equal(d.projectionWords({ ...weekly, horizon: at(-MINUTE) }, now, true), '0% left now', 'a horizon past with the forecast over the window');
+  assert.equal(d.projectionWords({ ...weekly, horizon: at(-MINUTE) }, now), '0% left now', 'a horizon past with the forecast over the window');
 });
 
 test('a projection past the window without a burn reads no share left, and a window already used up reads none now', () => {
@@ -249,11 +245,11 @@ test('a projection past the window without a burn reads no share left, and a win
   const at = (ms) => new Date(now + ms).toISOString();
   const over = { burn: null, horizon: at(2 * HOUR), projection: 1.09, resetsAt: at(2 * HOUR), utilization: 0.85 };
   assert.equal(d.projectionWords(over, now), '0% left at the reset', 'a projection past the window with no burn to run out along');
-  assert.equal(d.projectionWords({ ...over, burn: 0 }, now, true), '0% left at reset', 'a burn of zero, in the compact form');
+  assert.equal(d.projectionWords({ ...over, burn: 0 }, now), '0% left at the reset', 'a burn of zero');
   assert.equal(d.projectionWords({ ...over, resetsAt: at(3 * DAY) }, now), '0% left in 2 h', 'a horizon before the reset');
   const full = { burn: 0.12, horizon: at(2 * HOUR), projection: 1.24, resetsAt: at(2 * HOUR), utilization: 1 };
   assert.equal(d.projectionWords(full, now), '0% left now', 'a window whose used share already reads 1');
-  assert.equal(d.projectionWords({ ...full, utilization: 1.02 }, now, true), '0% left now', 'past 1, in the compact form');
+  assert.equal(d.projectionWords({ ...full, utilization: 1.02 }, now), '0% left now', 'past 1');
   assert.equal(d.projectionWords({ ...full, projection: null }, now), null, 'a window without a projection');
 });
 

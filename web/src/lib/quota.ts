@@ -218,21 +218,21 @@ export function minuteSpan(ms: number): string {
 /**
  * The share left at the window's horizon: `19% left at the reset` where the horizon is the reset (within a minute),
  * `56% left in 5 h` where it comes earlier, `59% left now` once it has come, the share `1 - projection` floored at
- * zero, and `19% left at reset` in the compact form the bars draw. A window the projection spends before its horizon
- * (`projection` at 1 or more) reads the instant it runs out instead, `spent in 2 h 10 min` in both forms, the span
- * `(horizon - now) - (projection - 1) / burn` hours through `minuteSpan`, and `0% left now` once that instant has
- * come. With `burn` null or zero it reads `0% left` in the horizon's form, and a utilization already at 1 or more reads
- * `0% left now`. Null without a projection or a share, and for a window past its reset or not yet open.
+ * zero. A window the projection spends before its horizon (`projection` at 1 or more) reads the instant it runs out
+ * instead, `spent in 2 h 10 min`, the span `(horizon - now) - (projection - 1) / burn` hours through `minuteSpan`, and
+ * `0% left now` once that instant has come. With `burn` null or zero it reads `0% left` in the horizon's form, and a
+ * utilization already at 1 or more reads `0% left now`. Null without a projection or a share, and for a window past its
+ * reset or not yet open.
  */
-export function projectionWords(w: Pick<RateLimitWindow, 'burn' | 'horizon' | 'projection' | 'resetsAt' | 'utilization'>, now: number, compact = false): string | null {
-  const parts = projectionParts(w, now, compact);
+export function projectionWords(w: Pick<RateLimitWindow, 'burn' | 'horizon' | 'projection' | 'resetsAt' | 'utilization'>, now: number): string | null {
+  const parts = projectionParts(w, now);
   return parts === null ? null : parts.join(' ');
 }
 
 /** `projectionWords` as its two parts, the share left (or `spent`) and the horizon, so a window bar too narrow for the
- *  words on one line breaks between the two and keeps each whole. A window past its reset says nothing until its next
- *  reading, as the Quota cell's expired line does, and one that has not opened has nothing to project, though the
- *  router answers its horizon five hours out. */
+ *  words on one line breaks between the two and keeps each whole. `compact` reads `at reset` for `at the reset`, as the
+ *  compact bars draw it. A window past its reset says nothing until its next reading, as the Quota cell's expired line
+ *  does, and one that has not opened has nothing to project, though the router answers its horizon five hours out. */
 export function projectionParts(w: Pick<RateLimitWindow, 'burn' | 'horizon' | 'projection' | 'resetsAt' | 'utilization'>, now: number, compact = false): [string, string] | null {
   if (windowStateOf(w) === 'not_open' || isExpired(w, now)) return null;
   if (w.projection === null || w.horizon === null || w.utilization === null) return null;

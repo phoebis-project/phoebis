@@ -110,14 +110,3 @@ export function processRules(keyRules: ModelRule[], mode: ModelRulesMode, poolRu
   if (mode === 'replace') return key;
   return [...key, ...poolRules.map((r): LevelledRule => ({ not: r.not, pattern: r.pattern, level: 'pool' }))];
 }
-
-/**
- * Top to bottom, first match wins: a matching `not` entry denies, a matching plain entry allows, and a name no
- * entry matches is allowed.
- */
-export function allowsModel(processed: LevelledRule[], name: string): boolean {
-  for (const entry of processed) {
-    if (matchesPattern(entry.pattern, name)) return !entry.not;
-  }
-  return true;
-}

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import * as d from './dist/api.js';
 
-const { allowsModel, checkPattern, matchesPattern, processRules } = d.modelPatterns;
+const { checkPattern, matchesPattern, processRules } = d.modelPatterns;
 
 const CASES = JSON.parse(readFileSync(new URL('../../crates/routing/tests/fixtures/model_rules_cases.json', import.meta.url), 'utf8'));
 
@@ -44,12 +44,11 @@ test('the pattern check answers what the route answers, in its words', () => {
 });
 
 function assertEvaluatorCase(c) {
-  const processed = processRules(c.key, c.mode, c.pool);
-  assert.equal(allowsModel(processed, c.name), c.allowed, `name ${JSON.stringify(c.name)}`);
-  if (c.levels) assert.deepEqual(processed.map((p) => p.level), c.levels, `processed levels for ${JSON.stringify(c.name)}`);
+  assert.deepEqual(processRules(c.key, c.mode, c.pool).map((p) => p.level), c.levels, `processed levels for ${JSON.stringify(c.name)}`);
 }
 
-for (const [name, cases] of Object.entries(CASES.evaluator)) {
+// The router alone judges a name, so a group that holds verdicts and no `levels` has nothing for the console to read.
+for (const [name, cases] of Object.entries(CASES.evaluator).filter(([, group]) => group.some((c) => c.levels))) {
   test(name, () => {
     for (const c of cases) assertEvaluatorCase(c);
   });

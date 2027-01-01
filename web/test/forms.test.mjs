@@ -249,9 +249,8 @@ test('ticking canceled leaves the end as typed, unticking clears it, and the for
   assert.equal(reopened.revision, saved.revision, 'the reopened editor fences on the revision of the row it opened with');
 });
 
-test("the end editor names the zone its field reads in, the browser's own by default", () => {
-  assert.equal(d.endZoneLabel('Europe/Berlin'), 'Ends (Europe/Berlin)');
-  assert.equal(d.endZoneLabel(), `Ends (${Intl.DateTimeFormat().resolvedOptions().timeZone})`, "the default reads the runtime's zone");
+test("the end editor names the zone its field reads in, the browser's own", () => {
+  assert.equal(d.endZoneLabel(), `Ends (${Intl.DateTimeFormat().resolvedOptions().timeZone})`);
 });
 
 const rules = (...patterns) => patterns.map((p) => (p.startsWith('NOT ') ? { not: true, pattern: p.slice(4) } : { not: false, pattern: p }));
