@@ -264,18 +264,17 @@ const HELD_TODAY: Readonly<Record<string, { held: number; heldMs: number }>> = {
  * to now, each span clamped to the day and one with no part inside it not counted. It holds once the account's held
  * time of the day passes the bar, twice the stretch threshold the newest span's start row read and at least an hour,
  * from the own start of the oldest span, with the day's held time, the held count and the stretch threshold of the
- * newest span's pool. Null where no span falls inside the day or it does not hold. `held` is the day's held count and
- * held time, which the ledger sums from the hourly rollups.
+ * newest span's pool. Null where no span falls inside the day or it does not hold.
  */
-function slowedLongOf(rows: readonly SpanRow[], accountId: string, now: number, held: { held: number; heldMs: number }): Pick<AttentionItem, 'detail' | 'since'> | null {
-  const from = now - DAY;
+function slowedLongOf(accountId: string): Pick<AttentionItem, 'detail' | 'since'> | null {
+  const from = NOW - DAY;
   const spans: { open: boolean; pool: string; since: number; thresholdMs: number | null }[] = [];
   const count = (pool: string, since: number, end: number, open: boolean, thresholdMs: number | null) => {
-    const slowedMs = Math.min(end, now) - Math.max(since, from);
+    const slowedMs = Math.min(end, NOW) - Math.max(since, from);
     if (slowedMs > 0) spans.push({ open, pool, since, thresholdMs });
   };
   const thresholdOf = (e: SpanRow) => (typeof e.detail.threshold_ms === 'number' ? e.detail.threshold_ms : null);
-  const own = rows.filter((e) => e.kind === 'router_started' || (e.accountId === accountId && e.poolId !== null)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const own = ROUTING_EVENTS.filter((e) => e.kind === 'router_started' || (e.accountId === accountId && e.poolId !== null)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   // A span that started before the cutoff and ends inside the day names no start the day holds, so the state at the
   // cutoff opens it: per pool the newest start or end before the cutoff, where that row is a start newer than the
   // newest restart before it.
@@ -285,7 +284,7 @@ function slowedLongOf(rows: readonly SpanRow[], accountId: string, now: number, 
   for (const e of before) if (e.kind === 'slow_down_started' || e.kind === 'slow_down_ended') lastBefore.set(e.poolId ?? '', e);
   const standing = new Map<string, { since: number; thresholdMs: number | null }>();
   for (const [pool, e] of lastBefore) if (e.kind === 'slow_down_started' && Date.parse(e.at) > restart) standing.set(pool, { since: Date.parse(e.at), thresholdMs: thresholdOf(e) });
-  for (const e of own.filter((x) => Date.parse(x.at) >= from && Date.parse(x.at) <= now)) {
+  for (const e of own.filter((x) => Date.parse(x.at) >= from && Date.parse(x.at) <= NOW)) {
     const pool = e.poolId ?? '';
     if (e.kind === 'router_started') {
       for (const [open, span] of standing) count(open, span.since, Date.parse(e.at), false, span.thresholdMs);
@@ -301,16 +300,17 @@ function slowedLongOf(rows: readonly SpanRow[], accountId: string, now: number, 
       count(pool, since, end, false, span.thresholdMs);
     }
   }
-  for (const [pool, span] of standing) count(pool, span.since, now, true, span.thresholdMs);
+  for (const [pool, span] of standing) count(pool, span.since, NOW, true, span.thresholdMs);
   if (spans.length === 0) return null;
   const newest = spans.reduce((a, b) => (b.since > a.since ? b : a));
   const barMs = Math.max(SLOWED_LONG_STRETCHES * (newest.thresholdMs ?? 0), SLOWED_LONG_FLOOR_MS);
-  if (held.heldMs <= barMs) return null;
+  const { held, heldMs } = lookup(HELD_TODAY, accountId) ?? { held: 0, heldMs: 0 };
+  if (heldMs <= barMs) return null;
   return {
     detail: {
       bar_ms: barMs,
-      held: held.held,
-      held_ms: held.heldMs,
+      held,
+      held_ms: heldMs,
       open: spans.some((x) => x.open),
       ...settingsOf(newest.pool, ['slow_down_stretch_seconds']),
       spans: spans.length,
@@ -345,7 +345,7 @@ const ACCOUNT_CONDITIONS: [AttentionItem['kind'], (accountId: string) => Pick<At
   ['meter_drift', drift],
   ['wall_reached', walls],
   ['destination_spent', spentDestination],
-  ['slowed_long', (id) => slowedLongOf(ROUTING_EVENTS, id, NOW, lookup(HELD_TODAY, id) ?? { held: 0, heldMs: 0 })],
+  ['slowed_long', slowedLongOf],
 ];
 
 /**
