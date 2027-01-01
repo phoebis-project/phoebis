@@ -6,14 +6,14 @@ import { clientLeft } from '@/api/fold';
 import { ApiError, catalogUnion, NO_ANSWER, noteBuild, slug } from '@/api/http';
 import type {
   Account, AccountCatalog, AccountInput, AccountRollup, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, DecisionRecord, FeatureAccountIds, FeatureCall, FeatureCallPage, FeatureCallQuery, FeatureWord, KeepaliveOverview, KeyFeatureAccount, KeyModels, LimitResetsRead,
-  ModelRule, Overview, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
+  ModelRule, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
   Subscription,
 } from '@/api/types';
 import type { Guardrail, GuardrailAttachment, GuardrailCounts, GuardrailRef, GuardrailTestResult } from '@/api/types';
 import { AFFINITY_MODE_VALUES, COMPANION_PERMISSION_VALUES, FEATURE_WORD_VALUES, GUARDRAIL_MODE_VALUES, REQUEST_ORDER_VALUES, RETURN_TO_PLAN_VALUES, SESSION_PLACEMENT_VALUES, SUBAGENT_PLACEMENT_VALUES, WARM_SESSIONS_VALUES } from '@/api/types';
 import { keyFeaturesNaming, poolFeaturesNaming } from '@/lib/accountUses';
 import { type Clock, wallClock } from '@/lib/clock';
-import { has, lookup } from '@/lib/counts';
+import { addCount, emptyCounts, groupInto, has, lookup } from '@/lib/counts';
 import { foldClassifier, foldEffort, foldRequestClass, foldSpeed, servedMissReason, servingResponse } from '@/lib/dimensions';
 import { byteOrder, keyGenerationOf, tokensTotal } from '@/lib/format';
 import { modelRulesRefusal, poolWarnings, type NumericKeepaliveKey } from '@/lib/forms';
@@ -486,6 +486,33 @@ const writtenMember = (m: PoolInput['members'][number], stored?: MemberSeed): Me
  * reads none of the old keys' pins. A pin on a member that left the pool counts here and in no member's cell.
  */
 const poolPins = (p: Pick<Pool, 'id'>, keys: readonly Pick<ApiKey, 'id' | 'poolId'>[]): number => pinsUnderPool(keyIdsOf(keys, p.id));
+
+/**
+ * The traffic of a list of the day's rows, as the ledger folds it. An error is a request that did not succeed, the
+ * router's cut answered with a 200 among them, and a client that hung up is none.
+ */
+function trafficOf(rows: RequestLog[]) {
+  const traffic = { ...requestSidesOf(rows), cached: 0, cost: 0, errors: 0, refused: 0, requests: 0, tokens: 0 };
+  for (const r of rows) {
+    if (!r.refused) traffic.cost += r.costUsd;
+    // The day's rows hold a billed probe for its dollars, and nothing else of it counts, as the route skips a probe
+    // ahead of its refusals.
+    if (r.kind === 'probe') continue;
+    // The ledger's fold books a refused request under its refusals map and nothing else.
+    if (r.refused) {
+      traffic.refused += 1;
+      continue;
+    }
+    traffic.cached += r.usage.cacheRead;
+    traffic.requests += 1;
+    traffic.tokens += tokensTotal(r.usage);
+    if (r.outcome !== 'succeeded' && !clientLeft(r)) traffic.errors += 1;
+  }
+  return traffic;
+}
+
+/** The most frequent code, the first one met at a tie, or null for no code. */
+const topOf = (counts: Record<string, number>): string | null => Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
 
 /** The store's order of its pools and of its keys: the name, then the id. */
 const byName = (a: { id: string; name: string }, b: { id: string; name: string }) => byteOrder(a.name, b.name) || byteOrder(a.id, b.id);
@@ -1378,74 +1405,33 @@ export class MockApi implements Api {
     // The route answers its 25 hourly points, the 24 whole hours before the current one and the current hour so far,
     // over an empty ledger too, at zero, so each spark draws a flat line.
     const last24h = ledger().dayRows;
-    const byHour = new Map<number, RequestLog[]>();
+    const byHour = groupInto(last24h, (r) => startOfHour(Date.parse(r.at)));
+    const hourly = Array.from({ length: 25 }, (_, i) => {
+      const hour = startOfHour(NOW - (24 - i) * HOUR);
+      const { billedUsd, cached: _cached, ...traffic } = trafficOf(byHour.get(hour) ?? []);
+      return { ...traffic, at: iso(hour), billed: billedUsd };
+    });
+    const errorCodes = emptyCounts();
+    const refusalCodes = emptyCounts();
     for (const r of last24h) {
-      const hour = startOfHour(Date.parse(r.at));
-      const rows = byHour.get(hour);
-      if (rows) rows.push(r);
-      else byHour.set(hour, [r]);
+      if (r.kind === 'probe' || r.errorCode === null) continue;
+      if (r.refused) addCount(refusalCodes, r.errorCode);
+      // A client that hung up is no error, so its code leaves "Most common" too.
+      else if (!clientLeft(r)) addCount(errorCodes, r.errorCode);
     }
-    const hourlyMap = new Map<number, Overview['hourly'][number]>();
-    for (let i = 24; i >= 0; i -= 1) {
-      const startMs = startOfHour(NOW - i * HOUR);
-      const { billedUsd, equivalent } = requestSidesOf(byHour.get(startMs) ?? []);
-      hourlyMap.set(startMs, { at: iso(startMs), billed: billedUsd, cost: 0, equivalent, errors: 0, refused: 0, requests: 0, tokens: 0 });
-    }
-    let tokens = 0;
-    let cached = 0;
-    let cost = 0;
-    let requests = 0;
-    let errors = 0;
-    let refused = 0;
-    const errorCodes = new Map<string, number>();
-    const refusalCodes = new Map<string, number>();
-    // The ledger's rate: a request that did not succeed is an error, the router's cut answered with a 200 among them,
-    // and a client that hung up is none, so its code leaves "Most common" too.
-    const erred = (r: RequestLog) => r.outcome !== 'succeeded' && !clientLeft(r);
-    for (const r of last24h) {
-      const bucket = hourlyMap.get(startOfHour(Date.parse(r.at)));
-      if (!r.refused) {
-        cost += r.costUsd;
-        if (bucket) bucket.cost += r.costUsd;
-      }
-      // The day's rows hold a billed probe for its dollars, and nothing else of it counts, as the route skips a probe
-      // ahead of its refusals.
-      if (r.kind === 'probe') continue;
-      // The ledger's fold books a refused request under its refusals map and nothing else.
-      if (r.refused) {
-        refused += 1;
-        if (r.errorCode) refusalCodes.set(r.errorCode, (refusalCodes.get(r.errorCode) ?? 0) + 1);
-        if (bucket) bucket.refused += 1;
-        continue;
-      }
-      const total = tokensTotal(r.usage);
-      tokens += total;
-      cached += r.usage.cacheRead;
-      if (r.errorCode && !clientLeft(r)) errorCodes.set(r.errorCode, (errorCodes.get(r.errorCode) ?? 0) + 1);
-      const failed = erred(r);
-      requests += 1;
-      if (failed) errors += 1;
-      if (bucket) {
-        bucket.requests += 1;
-        bucket.tokens += total;
-        if (failed) bucket.errors += 1;
-      }
-    }
-    const top = [...errorCodes.entries()].sort((a, b) => b[1] - a[1])[0];
-    const topRefusal = [...refusalCodes.entries()].sort((a, b) => b[1] - a[1])[0];
-    const day = requestSidesOf(last24h);
+    const day = trafficOf(last24h);
     return latency({
       // Counted off the pools, so the dashboard and the Pools view cannot disagree on the router's pins.
       activePins: this.registry().pools.reduce((n, p) => n + poolPins(p, this.keys), 0),
-      day24h: { billedUsd: day.billedUsd, cost, equivalent: day.equivalent },
-      errorRate24h: requests ? errors / requests : null,
-      hourly: [...hourlyMap.values()],
-      refused24h: refused,
-      requests24h: requests,
-      tokens24h: tokens,
-      tokensCached24h: cached,
-      topErrorCode: top ? top[0] : null,
-      topRefusalCode: topRefusal ? topRefusal[0] : null,
+      day24h: { billedUsd: day.billedUsd, cost: day.cost, equivalent: day.equivalent },
+      errorRate24h: day.requests ? day.errors / day.requests : null,
+      hourly,
+      refused24h: day.refused,
+      requests24h: day.requests,
+      tokens24h: day.tokens,
+      tokensCached24h: day.cached,
+      topErrorCode: topOf(errorCodes),
+      topRefusalCode: topOf(refusalCodes),
     });
   }
 
