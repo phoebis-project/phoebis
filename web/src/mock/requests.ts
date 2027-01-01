@@ -1,6 +1,6 @@
 import { agentTokenOf, clientLeft, couldNotCache, countDropped, emptySplit, latencyHistogramsOf, plus } from '@/api/fold';
 import type {
-  Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, Exhaustion, FeatureCall, InputTransformations, PinMigrationReason, Placement,
+  Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, Exhaustion, FeatureCall, InputTransformations, PinMigrationReason, PinReleaseReason, Placement,
   PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestKind, RequestLog, RequestOutcome, RequestShape, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
 } from '@/api/types';
 import type { GuardrailMatch } from '@/api/types';
@@ -2742,46 +2742,44 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
  */
 function storyEvents(): Map<string, RequestEvent[]> {
   const out = new Map<string, RequestEvent[]>();
-  const moved = (id: string, at: number, from: string, to: string, reason: PinMigrationReason) => {
-    const r = requestById.get(id);
-    if (!r) return;
-    const event: RequestEvent = { ...pinFieldsOf(r), accountId: to, at: iso(at), detail: { agent_id: r.agentId, epoch: 0, from_account: from, reason }, kind: 'pin_migrated' };
-    out.set(id, [...(out.get(id) ?? []), event]);
+  const add = (r: RequestLog, kind: string, accountId: string, at: string, detail: Record<string, unknown>) => {
+    out.set(r.id, [...(out.get(r.id) ?? []), { ...pinFieldsOf(r), accountId, at, detail, kind }]);
   };
-  moved('req_4b0e9d17-c31', clock(14, 27, 1), 'primary', 'nightly', 'fast_lane');
-  moved('req_2e7c90a1-6d4', clock(14, 24, 10), 'primary', 'nightly', 'cooldown');
-  moved(MOVED_PIN_CALL_ID, clock(14, 29, 1), 'primary', 'nightly', 'cooldown');
-  moved('req_da52d141-a5a', clock(14, 5, 12), 'secondary', 'primary', 'spent');
-  moved(FABLE_LINE_MOVE_ID, clock(10, 50, 30), 'primary', 'nightly', 'fable_reserved');
-  moved('req_b8c3e9d4-e61', clock(14, 7, 51), 'secondary', 'primary', 'cooldown');
-  moved('req_1d9c3e55-0b2', clock(14, 2, 11), 'secondary', 'primary', 'cooldown');
-  moved(TIE_STORY_ID, clock(8, 16, 21), 'overflow', 'primary', 'cooldown');
-  moved('req_868264bc-611', clock(11, 8, 30), 'secondary', 'primary', 'shed');
-  moved(FORCED_MOVE_ID, clock(11, 1, 50), 'overflow', 'nightly', 'return_to_plan');
+  // With no account named the move is a failover, which the second attempt lands off the first one's account.
+  const moved = (id: string, reason: PinMigrationReason | PinReleaseReason, from?: string, reasons?: PinReleaseReason[]) => {
+    const r = requestById.get(id)!;
+    const landing = r.attempts[from === undefined ? 1 : 0];
+    const detail = { agent_id: r.agentId, epoch: 0, from_account: from ?? r.attempts[0].accountId, reason, ...(reasons === undefined ? {} : { reasons }) };
+    add(r, 'pin_migrated', landing.accountId, landing.startedAt, detail);
+  };
+  moved('req_4b0e9d17-c31', 'fast_lane');
+  moved('req_2e7c90a1-6d4', 'cooldown');
+  moved(MOVED_PIN_CALL_ID, 'cooldown');
+  moved('req_da52d141-a5a', 'spent', 'secondary');
+  moved(FABLE_LINE_MOVE_ID, 'fable_reserved', 'primary');
+  moved('req_b8c3e9d4-e61', 'cooldown');
+  moved('req_1d9c3e55-0b2', 'cooldown');
+  moved(TIE_STORY_ID, 'cooldown');
+  moved('req_868264bc-611', 'shed', 'secondary');
+  moved(FORCED_MOVE_ID, 'return_to_plan', 'overflow');
   // The placement's release of the expired row on nightly, which it writes before the pin it creates, its reasons in
   // the router's order: the idle row, and nightly's overage under all's preference for a plan.
-  const replaced = requestById.get(REPLACED_PIN_ID);
-  if (replaced) out.set(replaced.id, [{ ...pinFieldsOf(replaced), accountId: 'nightly', at: replaced.at, detail: { agent_id: replaced.agentId, reasons: ['expired', 'overage'] }, kind: 'pin_expired' }]);
+  const replaced = requestById.get(REPLACED_PIN_ID)!;
+  add(replaced, 'pin_expired', 'nightly', replaced.at, { agent_id: replaced.agentId, reasons: ['expired', 'overage'] });
   // The release of the pin the 400's placement created, which the router writes once the answer ends the request.
-  const refused = requestById.get(CLIENT_ERROR_TURN_ID);
-  const refusedEnd = refused?.attempts[refused.attempts.length - 1];
-  if (refused && refusedEnd) out.set(refused.id, [{ ...pinFieldsOf(refused), accountId: refusedEnd.accountId, at: iso(attemptEnd(refusedEnd)), detail: { agent_id: refused.agentId, reasons: ['client_error'] }, kind: 'pin_expired' }]);
+  const refused = requestById.get(CLIENT_ERROR_TURN_ID)!;
+  const refusedEnd = refused.attempts[refused.attempts.length - 1];
+  add(refused, 'pin_expired', refusedEnd.accountId, iso(attemptEnd(refusedEnd)), { agent_id: refused.agentId, reasons: ['client_error'] });
   // The move the workspace's state forced, which carries the live pin's whole list and takes its word from it.
-  const caused = requestById.get(CAUSED_MOVE_ID);
-  if (caused) out.set(caused.id, [{ ...pinFieldsOf(caused), accountId: 'primary', at: caused.at, detail: { agent_id: caused.agentId, epoch: 0, from_account: 'overflow', reason: 'funding_required', reasons: ['funding_required'] }, kind: 'pin_migrated' }]);
+  moved(CAUSED_MOVE_ID, 'funding_required', 'overflow', ['funding_required']);
   // The move off the deleted account: the reload's purge kept the pin's trace with its word and its list, and the
   // session's next request lands on it.
-  const deletedMove = requestById.get(DELETED_MOVE_ID);
-  if (deletedMove) out.set(deletedMove.id, [{ ...pinFieldsOf(deletedMove), accountId: 'primary', at: deletedMove.at, detail: { agent_id: deletedMove.agentId, epoch: 0, from_account: RETIRED.account.id, reason: 'deleted', reasons: ['deleted'] }, kind: 'pin_migrated' }]);
-  const rejected = requestById.get('req_2e7c90a1-6d4');
-  if (rejected) {
-    const pin = pinFieldsOf(rejected);
-    const detail = { source_request_id: rejected.id, wire_model: 'claude-haiku-4-5' };
-    out.get(rejected.id)?.push(
-      { ...pin, accountId: 'primary', at: iso(clock(14, 24, 10)), detail: { attempt: 1, request_id: rejected.attempts[0].upstreamRequestId, ...detail }, kind: 'model_rejected' },
-      { ...pin, accountId: 'nightly', at: iso(clock(14, 24, 12)), detail: { attempt: 2, rejected_by: ['primary'], request_id: rejected.attempts[1].upstreamRequestId, ...detail }, kind: 'model_permitted' },
-    );
-  }
+  moved(DELETED_MOVE_ID, 'deleted', RETIRED.account.id, ['deleted']);
+  const rejected = requestById.get('req_2e7c90a1-6d4')!;
+  const [refusal, permit] = rejected.attempts;
+  const detail = { source_request_id: rejected.id, wire_model: 'claude-haiku-4-5' };
+  add(rejected, 'model_rejected', refusal.accountId, iso(attemptEnd(refusal)), { attempt: 1, request_id: refusal.upstreamRequestId, ...detail });
+  add(rejected, 'model_permitted', permit.accountId, iso(requestEnd(rejected)), { attempt: 2, rejected_by: [refusal.accountId], request_id: permit.upstreamRequestId, ...detail });
   return out;
 }
 
