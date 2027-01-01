@@ -914,114 +914,60 @@ const VERDICT_WORD: Record<string, string> = { dropped: 'all at cap' };
 export const verdictWord = (verdict: string) => wordOf(VERDICT_WORD, verdict);
 
 /**
- * The walk's fact keys in the console's words, one for every key the router writes. A key it gains later reads with
- * its underscores as spaces until it has one here.
+ * The walk's fact keys whose words differ from their spelling. Any other key reads with its underscores as spaces, a
+ * key the router gains later among them. The keys of the two lines stand here whatever their spelling, since
+ * `LINE_LABEL` is the one source of their words.
  */
 const WALK_KEY: Record<string, string> = {
   age_five_hour: 'age 5h',
-  at_cap: 'at cap',
   at_ceiling: LINE_LABEL.at_ceiling,
-  attempt: 'attempt',
-  binding: 'binding',
   bound_ms: 'bound',
-  burn: 'burn',
   burn_five_hour: 'burn 5h',
   burn_seven_day: 'burn 7d',
   burn_seven_day_fable: 'burn Fable',
-  by_runway: 'by runway',
-  cause: 'cause',
-  ceiling: 'ceiling',
-  cold: 'cold',
-  cooldown: 'cooldown',
   credit: 'credit issuer',
   cycle_ms: 'cycle',
-  deadline: 'deadline',
   demand_five_hour: 'demand',
-  depth: 'depth',
-  destinations: 'destinations',
   direction: 'sent to',
-  drawn: 'drawn',
   dwell_age_ms: 'dwell age',
   dwell_ms: 'dwell',
-  end: 'end',
-  ending: 'ending',
-  epoch: 'epoch',
-  excess: 'excess',
-  expires_at: 'expires at',
   fable_reservation: 'Fable reservation',
   fable_reserved: LINE_LABEL.fable_reserved,
   factor: 'speed',
-  fast: 'fast',
-  fired_by: 'fired by',
   five_hour_ceiling: 'ceiling 5h',
-  found: 'found',
   grace_ms: 'grace',
-  hashes_stamped: 'hashes stamped',
   hold_five_hour: 'age hold 5h',
-  holds_allowance: 'holds allowance',
   horizon_five_hour: 'horizon 5h',
   horizon_seven_day: 'horizon 7d',
   horizon_seven_day_fable: 'horizon Fable',
   idle_ms: 'idle',
-  in_flight: 'in flight',
-  in_overage: 'in overage',
   judged: 'judged account',
   judged_agent: 'judged turn',
-  judged_model: 'judged model',
-  kind: 'kind',
-  ladder: 'ladder',
-  lane: 'lane',
-  line: 'line',
-  marked: 'marked',
-  marks: 'marks',
   migrate_when_spent: 'move when spent',
-  mode: 'mode',
-  no_destination: 'no destination',
-  no_fit: 'no fit',
-  obstacle: 'obstacle',
-  obstacles: 'obstacles',
   over_ms: 'over for',
-  over_since: 'over since',
   over_since_fable_reservation: 'under since Fable reservation',
   over_since_five_hour: 'over since 5h',
   over_since_seven_day: 'over since 7d',
   over_since_seven_day_fable: 'over since Fable',
-  overage_policy: 'overage policy',
-  place: 'place',
   prefix_tokens: 'prefix',
   projection_five_hour: 'projection 5h',
   projection_seven_day: 'projection 7d',
   projection_seven_day_fable: 'projection Fable',
-  ramp: 'ramp',
-  reason: 'reason',
   refresh_age_ms: 'refresh age',
-  refresh_stamped: 'refresh stamped',
   reserved_five_hour: 'reserved 5h',
   reserved_seven_day: 'reserved 7d',
   reserved_seven_day_fable: 'reserved Fable',
-  reset: 'reset',
   reset_in_grace: 'reset in',
   rewrite_five_hour: 'rewrite 5h',
   rewrite_seven_day: 'rewrite 7d',
   rewrite_seven_day_fable: 'rewrite Fable',
-  round: 'round',
   runway_ms: 'runway',
-  skipped: 'skipped',
   slow_down: 'slow-down',
   slow_down_until: 'slowed until',
   speed: 'realized',
-  spend: 'spend',
-  spent: 'spent',
-  strategy: 'strategy',
   stretch_ms: 'stretch',
-  target: 'target',
   threshold_ms: 'threshold',
-  tier: 'tier',
   ties: 'tied',
-  tried: 'tried',
-  trigger: 'trigger',
-  turn: 'turn',
-  verdict: 'verdict',
   wait_fable_reservation: 'wait Fable reservation',
   wait_five_hour: 'wait 5h',
   wait_ms: 'wait',
@@ -1030,12 +976,7 @@ const WALK_KEY: Record<string, string> = {
   wall_five_hour: 'wall 5h',
   wall_seven_day: 'wall 7d',
   wall_seven_day_fable: 'wall Fable',
-  warmth: 'warmth',
   weekly_ceiling: 'ceiling weekly',
-  winding_down: 'winding down',
-  window: 'window',
-  window_share_fast: 'window share fast',
-  worst_bucket: 'worst bucket',
 };
 export const keyWord = (key: string) => wordOf(WALK_KEY, key);
 /** The keys whose value names itself, so a member's chip reads `primary eligible`, not `primary standing eligible`. */
@@ -1384,7 +1325,6 @@ export function verdictChips(record: DecisionRecord, row: DecisionSummary): Chip
 }
 
 const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
-const VERDICT_BADGE: Record<string, string> = { held_on: 'held on', not_needed: 'not needed' };
 const PARTITION_WORD: Record<string, string> = {
   at_cap: 'at its cap',
   at_ceiling: LINE_LABEL.at_ceiling,
@@ -1666,7 +1606,7 @@ const spendLines = (w: RecordCandidate['windows'][string], now: number): string[
  */
 export function candidateVerdict(c: RecordCandidate, now: number): { badge: string; badgeTone: 'accent' | 'neutral' | 'warning'; chip: Chip | null; chosen: boolean; tone: VerdictTone | null } {
   const atCap = c.verdict === 'out' && (c.partition === 'at_cap' || c.obstacle?.name === 'at_cap');
-  const badge = c.verdict === 'ranked' && c.rank !== null ? `ranked ${ordinal(c.rank)}` : atCap ? 'at cap' : wordOf(VERDICT_BADGE, c.verdict);
+  const badge = c.verdict === 'ranked' && c.rank !== null ? `ranked ${ordinal(c.rank)}` : atCap ? 'at cap' : words(c.verdict);
   const chosen = CHOSEN_VERDICTS.has(c.verdict);
   return { badge, badgeTone: chosen ? 'accent' : c.verdict === 'out' ? 'warning' : 'neutral', chosen, ...verdictChipOf(c, now) };
 }
@@ -1784,7 +1724,6 @@ function settingValue(key: SettingKey, settings: RecordSettings): string {
   return words(v);
 }
 
-export const PLACE_WORD: Record<string, string> = { strategy_pick: 'strategy pick' };
 /** A wait's reason as a held row's hover and the Hold row read it: `cap` waited for a slot the in-flight cap freed. */
 export const WAIT_REASON_WORD: Record<string, string> = { cap: 'for a slot', reset: 'for the reset', rewrite: 'for the rewrite in flight', slow_down: 'for the slow-down' };
 /** Where a hold waited: its cohort's account, else the last one it waited on. */
@@ -1866,7 +1805,7 @@ export function outcomeRows(record: DecisionRecord, now: number, row?: DecisionS
     rows.push({ chips: [accountChip(h.accountId, 'on'), ...rewriteWords(h, now), plain(span(h.boundMs), 'bound'), ...ranOutChip], label: 'Hold' });
   } else if (o.hold !== null) {
     const place = str(record.walk.find((s) => s.step === 'hold')?.facts.find((f) => f.key === 'place')?.value) ?? (o.hold.cohort !== null ? 'cohort' : 'strategy_pick');
-    rows.push({ chips: [accountChip(o.hold.accountId, 'on'), plain(wordOf(PLACE_WORD, place)), plain(span(o.hold.boundMs), 'bound'), ...ranOutChip], label: 'Hold', title: HOLD_HINT });
+    rows.push({ chips: [accountChip(o.hold.accountId, 'on'), plain(words(place)), plain(span(o.hold.boundMs), 'bound'), ...ranOutChip], label: 'Hold', title: HOLD_HINT });
   } else if (o.cohortHold !== null) {
     const h = o.cohortHold;
     const account = heldAccount(h);
