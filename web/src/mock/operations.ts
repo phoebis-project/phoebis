@@ -1381,9 +1381,9 @@ function partOf(rows: readonly RequestLog[]): SessionSpendPart {
 }
 
 /**
- * A session's `spend`, `day`, `agentRequests`, `userAgent`, `firstRequestAt` and `lastInferenceAt` folded from the
- * request seed's rows on it, as the route folds the ledger's: a refused row passed over, a probe's figures apart in the
- * probes, every other row a client request priced as the request log prices it (`costUsd`, `costShares`,
+ * A session's `spend`, `day`, `agentRequests`, `userAgent`, `firstRequestAt` and `lastInferenceAt` folded from `rows`,
+ * the session's own in the request seed, as the route folds the ledger's: a refused row passed over, a probe's figures
+ * apart in the probes, every other row a client request priced as the request log prices it (`costUsd`, `costShares`,
  * `costEquivalent`) under its serving attempt's funding and one with no token priced nothing, the day the client
  * requests of the hours from the one holding `now - 24 h` by class, one entry per agent, and the user agent the newest
  * client request's, or the newest refusal's where every request was refused. An agent's entry sums every model it ran
@@ -1391,10 +1391,10 @@ function partOf(rows: readonly RequestLog[]): SessionSpendPart {
  * alone its newest probe's model and none of the other three. The two instants and each entry's first request read the
  * refused rows too: the first request that is no probe and the newest of kind `inference`, null where none stands.
  */
-function foldSessionSpend(rows: readonly RequestLog[], session: Pick<Session, 'keyGeneration' | 'keyId' | 'sessionId'>, now: number): Pick<Session, 'agentRequests' | 'day' | 'firstRequestAt' | 'lastInferenceAt' | 'spend' | 'userAgent'> {
+function foldSessionSpend(rows: readonly RequestLog[], now: number): Pick<Session, 'agentRequests' | 'day' | 'firstRequestAt' | 'lastInferenceAt' | 'spend' | 'userAgent'> {
   // Newest first, the later id first where two share an instant, as the route folds them, so the first row of each list
   // below is its newest.
-  const own = rows.filter((r) => r.keyId === session.keyId && r.keyGeneration === session.keyGeneration && r.sessionId === session.sessionId).sort(compareRequests);
+  const own = [...rows].sort(compareRequests);
   const asked = own.filter((r) => r.kind !== 'probe');
   const served = own.filter((r) => !r.refused);
   const clients = served.filter((r) => r.kind !== 'probe');
@@ -1473,7 +1473,7 @@ export const sessionsListedAt = (now: number, sessions: readonly Session[], seco
   return sessions
     .filter((s) => s.companion !== 'none' || withinNonCompanionTimeout(listedThrough(s), seconds, now))
     .map((s) => {
-      const folded = { ...s, ...foldSessionSpend(bySession.get(activityOf(s.keyId, s.keyGeneration, s.sessionId)) ?? [], s, now), placements: placementsOf(s, mainPins.get(`${s.keyId}|${s.sessionId}`) ?? []) };
+      const folded = { ...s, ...foldSessionSpend(bySession.get(activityOf(s.keyId, s.keyGeneration, s.sessionId)) ?? [], now), placements: placementsOf(s, mainPins.get(`${s.keyId}|${s.sessionId}`) ?? []) };
       return s.companion !== 'none' ? folded : { ...folded, agentContexts: s.agentContexts.filter((c) => withinNonCompanionTimeout(c.lastUsedAt, seconds, now)) };
     });
 };
