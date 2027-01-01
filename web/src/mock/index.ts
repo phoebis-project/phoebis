@@ -1368,7 +1368,7 @@ export class MockApi implements Api {
     return this.accounts.flatMap((a) =>
       a.cooldowns
         .filter((c) => c.scope.startsWith(MODEL_SCOPE_PREFIX) && Date.parse(c.until) > Date.now())
-        .map((c) => ({ accountId: a.id, reason: c.reason, scope: c.scope, setAt: c.setAt, until: c.until, window: c.reason === 'model_rejected' ? 'model_rejection' : c.reason })),
+        .map((c) => ({ accountId: a.id, scope: c.scope })),
     );
   }
 
@@ -1387,7 +1387,7 @@ export class MockApi implements Api {
       not: r.not,
       pattern: r.pattern,
     }));
-    return latency({ keyId: key.id, longContextTwins: key.longContextTwins, modelRulesMode: key.modelRulesMode, poolId: key.poolId, rules });
+    return latency({ rules });
   }
 
   getOverview() {

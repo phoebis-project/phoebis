@@ -1078,19 +1078,6 @@ test('a paused account whose last cooldown clears stays paused', async () => {
   assert.equal((await storyAccount(api, 'primary')).status, 'paused');
 });
 
-test('a model-scoped cooldown reads its window from its reason, not a fixed model_rejection value', async () => {
-  const api = await signedIn();
-  const primary = api.accounts.find((a) => a.id === 'primary');
-  const sample = primary.cooldowns[0];
-  // laptop's rules allow both models among the four ahead of their closing deny, and primary is a member of laptop's
-  // pool.
-  primary.cooldowns = [...primary.cooldowns, { ...sample, reason: 'permission', scope: 'model:claude-sonnet-4-5' }];
-  const { rules } = await api.getKeyModels('laptop');
-  const windowOn = (pattern) => rules.find((r) => r.pattern === pattern && !r.not)?.cooldowns.find((c) => c.accountId === 'primary')?.window;
-  assert.equal(windowOn('claude-sonnet-4-5'), 'permission', 'a non-model_rejected reason reports its own text as the window');
-  assert.equal(windowOn('claude-haiku-4-5-20251001'), 'model_rejection', 'model_rejected still reports model_rejection');
-});
-
 test('the catalog union names each model once and a failed fetch contributes nothing', async () => {
   const api = await signedIn();
   const ids = (models) => models.map((m) => m.id);

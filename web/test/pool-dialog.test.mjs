@@ -66,7 +66,7 @@ beforeEach(() => {
   api.listGuardrails = async () => guardrails;
   api.listKeys = async () => [];
   api.listPools = async () => pools;
-  api.getKeyModels = async (keyId) => ({ keyId, longContextTwins: true, modelRulesMode: 'extend', poolId: '', rules: [] });
+  api.getKeyModels = async () => ({ rules: [] });
   api.getKeepaliveOverview = async ({ range }) => overviews[range];
 });
 afterEach(() => {

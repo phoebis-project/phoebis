@@ -349,11 +349,7 @@ export type ModelRulesMode = (typeof MODEL_RULES_MODE_VALUES)[number];
 /** A live model-scoped cooldown on one of a pool's members, attached to the rule entry whose pattern covers it. */
 export interface RuleCooldown {
   accountId: string;
-  reason: string;
   scope: string;
-  setAt: string;
-  until: string;
-  window: string;
 }
 
 /** One entry of a key's processed rule list, with the level it came from and the live cooldowns it covers. */
@@ -364,10 +360,6 @@ export interface ProcessedRule extends ModelRule {
 
 /** `GET /admin/keys/{id}/models`: the processed list a key is judged by, in the order it applies. */
 export interface KeyModels {
-  keyId: string;
-  longContextTwins: boolean;
-  modelRulesMode: ModelRulesMode;
-  poolId: string;
   rules: ProcessedRule[];
 }
 

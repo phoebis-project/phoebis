@@ -109,17 +109,12 @@ export function decodeModelRule(v: unknown): ModelRule {
 
 export function decodeRuleCooldown(v: unknown): RuleCooldown {
   const c = rec(v);
-  return { accountId: str(c.account_id), reason: str(c.reason), scope: str(c.scope), setAt: isoOr(c.set_at, epoch), until: isoOr(c.until, epoch), window: str(c.window) };
+  return { accountId: str(c.account_id), scope: str(c.scope) };
 }
 
 export function decodeKeyModels(v: unknown): KeyModels {
-  const k = rec(v);
   return {
-    keyId: str(k.key_id),
-    longContextTwins: bool(k.long_context_twins, true),
-    modelRulesMode: rulesMode(k.model_rules_mode),
-    poolId: str(k.pool_id),
-    rules: list(k.rules).map(rec).map((r) => ({ cooldowns: list(r.cooldowns).map(decodeRuleCooldown), level: str(r.level) === 'pool' ? 'pool' : 'key', ...decodeModelRule(r) })),
+    rules: list(rec(v).rules).map(rec).map((r) => ({ cooldowns: list(r.cooldowns).map(decodeRuleCooldown), level: str(r.level) === 'pool' ? 'pool' : 'key', ...decodeModelRule(r) })),
   };
 }
 

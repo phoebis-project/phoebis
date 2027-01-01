@@ -534,10 +534,6 @@ test('decodeKey reads the companion permissions and encodeKey writes the words t
 
 test('a key\'s processed rule list decodes with the level, the rule, and the cooldowns each entry covers', () => {
   const km = d.decodeKeyModels(fixture('key_models'));
-  assert.equal(km.keyId, 'desktop');
-  assert.equal(km.poolId, 'main');
-  assert.equal(km.modelRulesMode, 'extend');
-  assert.equal(km.longContextTwins, true);
   assert.deepEqual(
     km.rules.map((r) => [r.level, r.pattern, r.not, r.cooldowns.length]),
     [['key', 'claude-opus-*', true, 0], ['pool', 'claude-haiku-*', true, 0]],
