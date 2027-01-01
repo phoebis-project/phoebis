@@ -172,9 +172,6 @@ test('a figure reads a dash where the plan is Free, the cost model sizes no capa
     assert.deepEqual(d.allowanceFigure(0.33, 'seven_day_fable', { plan: 'pro', tier: null }, COSTS, week).kind, 'unpriced', `${week}: no stored tier`);
     const none = d.allowanceFigure(null, 'seven_day', PRO, COSTS, week);
     assert.deepEqual([none.kind, none.text], ['none', '-'], week);
-    // An arm the pages never draw, since they hold the skeleton while the cost model loads.
-    const modelless = d.allowanceFigure(0.33, 'seven_day', PRO, null, week);
-    assert.deepEqual([modelless.kind, modelless.text], ['unpriced', '-'], `${week}: no cost model`);
   }
   const texts = [0, 0.004, 0.33, 0.999].flatMap((share) => WEEKS.flatMap((week) => [PRO, MAX_5X, FREE].flatMap((plan) => ['seven_day', 'seven_day_fable'].map((w) => d.allowanceFigure(share, w, plan, COSTS, week).text))));
   assert.deepEqual(texts.filter((t) => t.includes('~')), [], 'no model is priced here, so no figure is estimated');

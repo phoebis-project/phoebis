@@ -96,11 +96,10 @@ export const FREE_NOTE = 'Free has no priced capacity in the cost model, so a re
 /**
  * What one share of the account's own week weighs in Pro weeks: the tier's 7-day capacity times the window's capacity
  * factor (1 for the 7-day window, the model week's own for a model week) over the anchor's 7-day capacity, so a
- * Fable-week reset reads half its 7-day figure. Null with no cost model, for a plan the router prices no tier for, a
- * null tier, a window that is no week of the 7-day window, and where the cost model sizes either side at nothing.
+ * Fable-week reset reads half its 7-day figure. Null for a plan the router prices no tier for, a null tier, a window
+ * that is no week of the 7-day window, and where the cost model sizes either side at nothing.
  */
-function capacityWeight(account: Pick<AllowanceAccount, 'plan' | 'tier'>, window: string, costs: SubscriptionCosts | null): number | null {
-  if (costs === null) return null;
+function capacityWeight(account: Pick<AllowanceAccount, 'plan' | 'tier'>, window: string, costs: SubscriptionCosts): number | null {
   const gate = pricedTier(account.plan, account.tier, costs);
   if (gate.tier === null) return null;
   const priced = pricedWindow(costs, window);
@@ -131,22 +130,20 @@ export const drawsFreeNote = (account: AllowanceAccount): boolean =>
 const unpricedTitle = (account: Pick<AllowanceAccount, 'plan' | 'tier'>, pair: Pick<AllowanceAccount, 'plan' | 'tier'>): string =>
   pair.plan === null || (pair.plan === account.plan && pair.tier === account.tier) ? ALLOWANCE_UNPRICED_TITLE : `Unpriced: the cost model holds no capacity for the ${planWordLabel(pair.plan)} plan`;
 
-/** With no cost model a figure reads the unpriced dash, an arm the pages never draw, since they hold the skeleton
- *  while the model loads. */
-export function allowanceFigure(share: number | null, window: string, account: Pick<AllowanceAccount, 'plan' | 'tier'>, costs: SubscriptionCosts | null, week: WeekPosition, reset?: Pick<AllowanceReset, 'plan' | 'tier'>): AllowanceFigure {
+export function allowanceFigure(share: number | null, window: string, account: Pick<AllowanceAccount, 'plan' | 'tier'>, costs: SubscriptionCosts, week: WeekPosition, reset?: Pick<AllowanceReset, 'plan' | 'tier'>): AllowanceFigure {
   if (share === null) return { kind: 'none', text: '-', title: NO_READING_TITLE };
   const scale = weekScale(costs, week);
   // No figure reads in a week whose tier the cost model does not size, so the dash names that week, not the plan.
-  if (costs !== null && scale === null) return { kind: 'unpriced', text: '-', title: weekUnpricedTitle(week) };
+  if (scale === null) return { kind: 'unpriced', text: '-', title: weekUnpricedTitle(week) };
   const pair = pairOf(account, reset);
   const weight = capacityWeight(pair, window, costs);
-  if (weight === null || scale === null) return { kind: 'unpriced', text: '-', title: unpricedTitle(account, pair) };
+  if (weight === null) return { kind: 'unpriced', text: '-', title: unpricedTitle(account, pair) };
   const figure = share * weight * scale;
   return { kind: 'equivalent', share: figure, text: weekShort(figure, week) };
 }
 
 /** The resets' figures, each at its own pair, added, or the dash of the first that prices nothing. */
-function summedFigure(resets: readonly AllowanceReset[], window: string, account: Pick<AllowanceAccount, 'plan' | 'tier'>, costs: SubscriptionCosts | null, week: WeekPosition): AllowanceFigure {
+function summedFigure(resets: readonly AllowanceReset[], window: string, account: Pick<AllowanceAccount, 'plan' | 'tier'>, costs: SubscriptionCosts, week: WeekPosition): AllowanceFigure {
   let sum = 0;
   for (const reset of resets) {
     const figure = allowanceFigure(reset.shareLeft, window, account, costs, week, reset);
@@ -163,7 +160,7 @@ function summedFigure(resets: readonly AllowanceReset[], window: string, account
  * The rows are read in the order their column draws them (`drawnRows`), so a total that prices nothing explains its
  * dash by the first dash that the reader sees.
  */
-export function weeksFigure(window: AllowanceWindow, account: Pick<AllowanceAccount, 'plan' | 'tier'>, costs: SubscriptionCosts | null, week: WeekPosition): AllowanceFigure {
+export function weeksFigure(window: AllowanceWindow, account: Pick<AllowanceAccount, 'plan' | 'tier'>, costs: SubscriptionCosts, week: WeekPosition): AllowanceFigure {
   const { rows, total } = newestResets(window);
   if (rows.length === 0) return allowanceFigure(total, window.window, account, costs, week);
   return summedFigure(drawnRows(rows), window.window, account, costs, week);
@@ -233,7 +230,7 @@ const valueOf = (figure: AllowanceFigure | undefined): number | null => (figure 
 /** One row of the Analytics card per account over `range`: its 7-day resets in the range counted, each weekly window's
  *  last and range figures, the term-ended mark of its last reset where one is, sorted with an unpriced account last,
  *  then most left first on the range's 7-day figure in the chosen week, then the Fable figure, then the id. */
-export function allowanceRows(answer: UnusedAllowanceAnswer, costs: SubscriptionCosts | null, week: WeekPosition, range: { fromMs: number; toMs: number }): AllowanceRow[] {
+export function allowanceRows(answer: UnusedAllowanceAnswer, costs: SubscriptionCosts, week: WeekPosition, range: { fromMs: number; toMs: number }): AllowanceRow[] {
   const rows = answer.accounts.map((account): AllowanceRow => {
     const figures: AllowanceRow['figures'] = {};
     const claims: AllowanceRow['claims'] = [];

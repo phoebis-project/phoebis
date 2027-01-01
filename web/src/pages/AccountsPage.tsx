@@ -996,7 +996,7 @@ const SOURCE_BADGE = new Map([
 ]);
 const sourceWord = (reset: AllowanceReset): string | null => SOURCE_BADGE.get(reset.source) ?? null;
 
-function AllowanceColumn({ account, costs, holder, week, window: w }: { account: AllowanceAccount; costs: SubscriptionCosts | null; holder: Pick<Account, 'subscription'>; week: WeekPosition; window: AllowanceWindow }) {
+function AllowanceColumn({ account, costs, holder, week, window: w }: { account: AllowanceAccount; costs: SubscriptionCosts; holder: Pick<Account, 'subscription'>; week: WeekPosition; window: AllowanceWindow }) {
   const { counted, drawn, used } = useMemo(() => {
     const kept = newestResets(w);
     return { counted: kept.counted, drawn: drawnRows(kept.rows), used: kept.used };
