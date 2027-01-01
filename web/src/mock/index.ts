@@ -29,7 +29,7 @@ import { ATTENTION, byKindThenSince, featureAccountUnavailableOf, pairingExpirin
 import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf, warmPinOn } from './operations';
-import { KEYS, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type Funding, type KeyRow, type MemberSeed, type PoolSeed } from './pools';
+import { KEYS, KEY_BASE, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type Funding, type KeyRow, type MemberSeed, type PoolSeed } from './pools';
 import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
@@ -37,7 +37,7 @@ import { createRng } from './rng';
 import { round } from './round';
 import { POLL_INTERVAL_MS, ROUTING_LOG_KINDS, WINDOW_DROP_MARGIN, claimDetail, cursorInteger, dropDetail, getDecision, inList, listRoutingLog, routingCursorOf, subscriptionPair, wholePoints } from './routingLog';
 import { ROUTING_EVENTS, SUMMARIES, WIDE_RECORD, WIDE_SUMMARY } from './routingLog';
-import { ACCOUNT_ROLLUP_SAMPLE, INHERITED_FEATURE_ACCOUNTS, KEEPALIVE_OVERVIEW_SAMPLE, KEY_SAMPLE, NO_FEATURE_ACCOUNTS, PAIRING_SAMPLE, POOL_SAMPLE } from './samples';
+import { ACCOUNT_ROLLUP_SAMPLE, INHERITED_FEATURE_ACCOUNTS, KEEPALIVE_OVERVIEW_SAMPLE, NO_FEATURE_ACCOUNTS, PAIRING_SAMPLE, POOL_SAMPLE } from './samples';
 import { DAY, HOUR, MINUTE, NOW, ago, ahead, hourCeil, iso, startOfHour } from './time';
 
 // Fixed, so a pass over the mock reads the same secrets every run.
@@ -1123,7 +1123,7 @@ export class MockApi implements Api {
     const body = this.token(40);
     const secret = `phoebis-${body}`;
     const key: KeyRow = {
-      ...KEY_SAMPLE,
+      ...KEY_BASE,
       id,
       name: input.name,
       prefix: secret.slice(0, 16),
@@ -1134,16 +1134,13 @@ export class MockApi implements Api {
       longContextTwins: input.longContextTwins ?? true,
       modelRules: input.modelRules ?? [],
       modelRulesMode: input.modelRulesMode ?? 'extend',
-      status: 'active',
       createdAt: iso(NOW),
       updatedAt: iso(NOW),
       revision: stampToken((this.buriedKeys.get(id) ?? 0) + 1, iso(NOW)),
       expiresAt: input.expiresAt ?? null,
-      lastUsedAt: null,
       notes: input.notes,
       bodyCaptureHours: input.bodyCaptureHours,
       usage7d: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0, tokens: 0 },
-      lifetime: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0 },
     };
     this.keys = [...this.keys, key];
     return latency({ key: this.keyView(key), secret }, 300);

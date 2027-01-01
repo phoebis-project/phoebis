@@ -599,27 +599,39 @@ export const affinityTtlMsOf = (poolId: string | null): number => (poolById.get(
  *  key view reads. */
 export type KeyRow = Omit<ApiKey, 'guardrails' | 'poolGuardrails'>;
 
+/**
+ * What a key starts from where its seed or the create route's body states nothing else, since the captured key's rules
+ * and lifetime are not the story's.
+ */
+export const KEY_BASE: ApiKey = {
+  ...KEY_SAMPLE,
+  enabled: true,
+  expiresAt: null,
+  lastUsedAt: null,
+  lifetime: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0 },
+  longContextTwins: true,
+  modelRules: [],
+  modelRulesMode: 'extend',
+  retiredSecretLastUsedAt: null,
+  sessionsOnRetiredSecret: 0,
+  status: 'active',
+};
+
 // Each key's 7-day usage derives from the rollups in `requests.ts`. A lifetime is the story's own where the key is
 // older than the month the rollups hold, raised there to their sum; a key created inside that month carries none,
-// so its lifetime is theirs.
+// so its lifetime is theirs. A key whose seed names no last use takes the one of its newest request row there.
 // MockApi restamps revision at construction, so the served figure is not this seed's.
 export const KEYS: KeyRow[] = [
   {
-    ...KEY_SAMPLE,
+    ...KEY_BASE,
     id: 'desktop',
     name: 'desktop',
     prefix: 'phoebis-8f2a1c4e',
     poolId: 'all',
-    modelRules: [],
-    modelRulesMode: 'extend',
-    longContextTwins: true,
-    enabled: true,
-    status: 'active',
     // Issued under the id an earlier key held, the hour that key's rows end.
     createdAt: iso(DELETED_HOLDER_END),
     // Its rotation, the key's last write.
     updatedAt: ago(12 * MINUTE),
-    expiresAt: null,
     // The router stamps each request the key sends, so the stamp is its newest, the auxiliary call of 14:29:00
     // (`MOVED_PIN_CALL_ID` in requests.ts). A keepalive probe presents no key.
     lastUsedAt: iso(clock(14, 29)),
@@ -632,10 +644,9 @@ export const KEYS: KeyRow[] = [
     companionPermissions: ['allowance', 'keepalive'],
     // Its pool's account for artifacts, and no connectors on this machine.
     featureAccounts: { artifacts: { accountId: null, mode: 'inherit' }, connectors: { accountId: null, mode: 'none' } },
-    lifetime: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0 },
   },
   {
-    ...KEY_SAMPLE,
+    ...KEY_BASE,
     id: 'laptop',
     name: 'laptop',
     prefix: 'phoebis-c41d7b09',
@@ -648,16 +659,10 @@ export const KEYS: KeyRow[] = [
       { not: false, pattern: 'claude-haiku-4-5-20251001' },
       { not: true, pattern: '*' },
     ],
-    modelRulesMode: 'extend',
-    longContextTwins: true,
-    enabled: true,
-    status: 'active',
     createdAt: daysAgo(34),
     updatedAt: daysAgo(5),
     expiresAt: ahead(60 * DAY),
     lastUsedAt: ago(18 * MINUTE),
-    retiredSecretLastUsedAt: null,
-    sessionsOnRetiredSecret: 0,
     notes: 'Travel laptop. Bodies captured while debugging the pre-commit hook.',
     bodyCaptureHours: 6,
     companionPermissions: ['allowance', 'keepalive'],
@@ -668,24 +673,18 @@ export const KEYS: KeyRow[] = [
     lifetime: { billedUsd: 0, cost: 38.6, equivalent: 0, requests: 1_012 },
   },
   {
-    ...KEY_SAMPLE,
+    ...KEY_BASE,
     id: 'batch',
     name: 'batch',
     prefix: 'phoebis-5b70e3a2',
     poolId: 'jobs',
-    modelRules: [],
-    modelRulesMode: 'extend',
-    longContextTwins: true,
     enabled: false,
     status: 'disabled',
     createdAt: daysAgo(58),
     // When it was switched off.
     updatedAt: daysAgo(20),
-    expiresAt: null,
     // The last nightly run before the switch-off.
     lastUsedAt: daysAgo(21),
-    retiredSecretLastUsedAt: null,
-    sessionsOnRetiredSecret: 0,
     notes: 'Nightly evaluation runs. Switched off between campaigns rather than revoked.',
     bodyCaptureHours: 0,
     companionPermissions: ['allowance'],
@@ -695,7 +694,7 @@ export const KEYS: KeyRow[] = [
     lifetime: { billedUsd: 31.8, cost: 31.8, equivalent: 0, requests: 2_204 },
   },
   {
-    ...KEY_SAMPLE,
+    ...KEY_BASE,
     id: 'ci',
     name: 'ci',
     prefix: 'phoebis-19e7f6d4',
@@ -704,19 +703,12 @@ export const KEYS: KeyRow[] = [
       { not: false, pattern: 'claude-haiku-4-5-20251001' },
       { not: true, pattern: '*' },
     ],
-    modelRulesMode: 'extend',
-    longContextTwins: true,
     // A revocation switches the key off with it.
     enabled: false,
     status: 'revoked',
     createdAt: daysAgo(120),
     // Its revocation, after the last request it reached selection with at 14:16:40.
     updatedAt: iso(KEY_REVOKED_AT),
-    expiresAt: null,
-    // The request log's newest row the key was let through with sets the last use, since the rows are drawn.
-    lastUsedAt: null,
-    retiredSecretLastUsedAt: null,
-    sessionsOnRetiredSecret: 0,
     notes: 'Rotated out after the runner image moved to its own key.',
     bodyCaptureHours: 0,
     companionPermissions: ['allowance'],
@@ -725,73 +717,40 @@ export const KEYS: KeyRow[] = [
     lifetime: { billedUsd: 21.4, cost: 21.4, equivalent: 0, requests: 960 },
   },
   {
-    ...KEY_SAMPLE,
+    ...KEY_BASE,
     id: 'notebook',
     name: 'notebook',
     prefix: 'phoebis-a07c2e58',
     poolId: 'work',
-    modelRules: [],
-    modelRulesMode: 'extend',
-    longContextTwins: true,
-    enabled: true,
-    status: 'active',
     createdAt: daysAgo(3),
     updatedAt: daysAgo(3),
-    expiresAt: null,
-    // The request log's newest notebook row sets the last use.
-    lastUsedAt: null,
-    retiredSecretLastUsedAt: null,
-    sessionsOnRetiredSecret: 0,
     notes: 'Handed out for the data notebooks, which call the Messages API through the SDK.',
     bodyCaptureHours: null,
     companionPermissions: ['allowance', 'keepalive'],
-    lifetime: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0 },
   },
   {
-    ...KEY_SAMPLE,
+    ...KEY_BASE,
     id: 'fleet',
     name: 'fleet',
     prefix: 'phoebis-6d2e9a14',
     poolId: 'contract',
-    modelRules: [],
-    modelRulesMode: 'extend',
-    longContextTwins: true,
-    enabled: true,
-    status: 'active',
     createdAt: daysAgo(30),
     updatedAt: daysAgo(30),
-    expiresAt: null,
-    // The request log's newest fleet row sets the last use.
-    lastUsedAt: null,
-    retiredSecretLastUsedAt: null,
-    sessionsOnRetiredSecret: 0,
     notes: 'Batch workers on the Enterprise contract seat, billed per token at API rates.',
     bodyCaptureHours: 0,
     companionPermissions: ['allowance', 'keepalive'],
-    lifetime: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0 },
   },
   {
-    ...KEY_SAMPLE,
+    ...KEY_BASE,
     id: 'bench',
     name: 'bench',
     prefix: 'phoebis-3b8d5f71',
     poolId: 'workshop',
-    modelRules: [],
-    modelRulesMode: 'extend',
-    longContextTwins: true,
-    enabled: true,
-    status: 'active',
     createdAt: daysAgo(20),
     updatedAt: daysAgo(20),
-    expiresAt: null,
-    // The request log's newest bench row sets the last use.
-    lastUsedAt: null,
-    retiredSecretLastUsedAt: null,
-    sessionsOnRetiredSecret: 0,
     notes: "The workshop's clients, on the approved Ultra seat.",
     bodyCaptureHours: 0,
     companionPermissions: ['allowance', 'keepalive'],
-    lifetime: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0 },
   },
 ];
 
