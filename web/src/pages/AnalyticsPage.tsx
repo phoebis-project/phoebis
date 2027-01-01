@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
-import { Area, AreaChart, Bar, BarChart, CartesianGrid, Dot, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Dot, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, type XAxisProps, type YAxisProps } from 'recharts';
 import { Link } from 'react-router-dom';
 import { api } from '@/api';
 import { iso } from '@/api/decode';
@@ -132,8 +132,10 @@ const usdAxis = (values: Iterable<number>) => {
   // The top tick can round up past the largest figure into the next power of ten, $9.20 to $10.00.
   const whole = max < 1 ? 1 : Math.floor(Math.log10(max)) + 2;
   const label = 7 + 7 * whole + (digits > 0 ? 3.5 + 7 * digits : 0) + (negative ? 4 : 0);
-  return { tickFormatter: (v: number) => fmtUsdTick(v, digits), width: Math.max(56, Math.ceil(label) + 8) };
+  return { axisLine: false, tickFormatter: (v: number) => fmtUsdTick(v, digits), tickLine: false, width: Math.max(56, Math.ceil(label) + 8) };
 };
+/** The axis of a Pro-week figure, its ticks a share of the chosen week through that week's `factor`. */
+const shareAxis = (factor: number) => ({ axisLine: false, tickFormatter: (v: number) => fmtShare(v * factor), tickLine: false, width: 60 });
 
 type NativeRatio = { figures: CostFigure[]; note: string };
 /**
@@ -864,10 +866,7 @@ export function AnalyticsPage() {
             <div className="grid-2 traffic-grid">
               <ChartCard title="Requests by outcome" subtitle={noted('Per bucket, stacked', partial)} loading={loading} legend={OUTCOME_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(totals[s.key]) }))}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  <YAxis {...COUNT_AXIS} />
-                  <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<Bucket>((p) => OUTCOME_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(p[s.key]) })))} />
+                  {frameOf(ink, { cursor: 'band', tip: timeTip<Bucket>((p) => OUTCOME_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(p[s.key]) }))), x: axis, y: COUNT_AXIS })}
                   {stackedBars(OUTCOME_SERIES, (s) => s.key, ink)}
                 </BarChart>
               </ChartCard>
@@ -900,10 +899,7 @@ export function AnalyticsPage() {
 
               <ChartCard title="Failovers" subtitle={noted('Attempts that moved to another member', partial)} loading={loading} legend={[{ color: ink.series[3], label: 'Failovers', shape: 'line', value: fmtInt(totals.failovers) }]}>
                 <LineChart data={buckets} margin={CHART_MARGIN}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  <YAxis {...COUNT_AXIS} />
-                  <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<Bucket>((p) => [{ color: ink.series[3], label: 'failovers', value: fmtInt(p.failovers) }])} />
+                  {frameOf(ink, { cursor: 'line', tip: timeTip<Bucket>((p) => [{ color: ink.series[3], label: 'failovers', value: fmtInt(p.failovers) }]), x: axis, y: COUNT_AXIS })}
                   <Line type="monotone" dataKey="failovers" stroke={ink.series[3]} strokeWidth={2} dot={false} isAnimationActive={false} />
                 </LineChart>
               </ChartCard>
@@ -1012,10 +1008,7 @@ export function AnalyticsPage() {
             <div className="grid-2">
               <ChartCard title="Tokens" subtitle="Per bucket, stacked by kind" loading={loading} legend={TOKEN_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtCompact(totals.tokens[s.key]) }))}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  <YAxis {...COUNT_AXIS} />
-                  <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<Bucket>((p) => TOKEN_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtCompact(p.tokens[s.key]) })))} />
+                  {frameOf(ink, { cursor: 'band', tip: timeTip<Bucket>((p) => TOKEN_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtCompact(p.tokens[s.key]) }))), x: axis, y: COUNT_AXIS })}
                   {stackedBars(TOKEN_SERIES, (s) => `tokens.${s.key}`, ink)}
                 </BarChart>
               </ChartCard>
@@ -1030,16 +1023,15 @@ export function AnalyticsPage() {
                 ]}
               >
                 <LineChart data={buckets} margin={CHART_MARGIN}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  <YAxis {...PCT_AXIS} />
-                  <Tooltip
-                    cursor={{ stroke: ink.axis }}
-                    content={timeTip<Bucket>((p) => [
+                  {frameOf(ink, {
+                    cursor: 'line',
+                    tip: timeTip<Bucket>((p) => [
                       { color: ink.series[0], label: 'cache hit ratio', value: pct(pct100(hitRatioOf(p))) },
                       { color: ink.series[2], label: 'cached share of input', value: pct(pct100(cachedShareOf(p))) },
-                    ])}
-                  />
+                    ]),
+                    x: axis,
+                    y: PCT_AXIS,
+                  })}
                   <Line type="monotone" dataKey={(b: Bucket) => pct100(hitRatioOf(b))} stroke={ink.series[0]} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
                   <Line type="monotone" dataKey={(b: Bucket) => pct100(cachedShareOf(b))} stroke={ink.series[2]} strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
                 </LineChart>
@@ -1066,18 +1058,13 @@ export function AnalyticsPage() {
               >
                 {/* The week's bars draw the Pro-week figure, so its axis and tooltip read it in the chosen week. */}
                 <BarChart data={costBuckets} margin={CHART_MARGIN} {...PAIRED_BAR_GAPS}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  {cacheScale === null ? (
-                    <YAxis {...usdAxis(costBuckets.flatMap((b) => CACHE_COST_SIDES.map((side) => cacheCostOf(b, side) ?? 0)))} tickLine={false} axisLine={false} />
-                  ) : (
-                    <YAxis tickFormatter={(v: number) => fmtShare(v * cacheScale)} tickLine={false} axisLine={false} width={60} />
-                  )}
-                  {/* A session view's bucket with no request sums to zero, so the week's dash tests the session. */}
-                  <Tooltip
-                    cursor={{ fill: ink.grid, opacity: 0.6 }}
-                    content={timeTip<Bucket>((p) => CACHE_COST_SIDES.map((side) => ({ color: ink.series[side.slot], label: side.label, value: cacheCostText(cacheScale !== null && sessionId !== null ? null : cacheCostOf(p, side)) })))}
-                  />
+                  {frameOf(ink, {
+                    cursor: 'band',
+                    // A session view's bucket with no request sums to zero, so the week's dash tests the session.
+                    tip: timeTip<Bucket>((p) => CACHE_COST_SIDES.map((side) => ({ color: ink.series[side.slot], label: side.label, value: cacheCostText(cacheScale !== null && sessionId !== null ? null : cacheCostOf(p, side)) }))),
+                    x: axis,
+                    y: cacheScale === null ? usdAxis(costBuckets.flatMap((b) => CACHE_COST_SIDES.map((side) => cacheCostOf(b, side) ?? 0))) : shareAxis(cacheScale),
+                  })}
                   {(cacheScale !== null || cacheSplit !== null) && CACHE_COST_SIDES.map((side) => <Bar key={side.label} dataKey={(b: Bucket) => cacheCostOf(b, side)} fill={ink.series[side.slot]} maxBarSize={12} {...TIME_BAR} />)}
                 </BarChart>
               </ChartCard>
@@ -1189,10 +1176,7 @@ export function AnalyticsPage() {
             <div className="grid-2 warming-grid">
               <ChartCard title="Probes by outcome" subtitle="Per bucket, stacked" failure={probeFailure} loading={probeLoading} legend={PROBE_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, title: s.hint, value: probesUnmeasured ? '-' : fmtInt(probeTotals[s.key]) }))}>
                 <BarChart data={probeBuckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  <YAxis {...COUNT_AXIS} />
-                  <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<Bucket>((p) => PROBE_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, title: s.hint, value: probesUnmeasured ? '-' : fmtInt(p.probes[s.key]) })))} />
+                  {frameOf(ink, { cursor: 'band', tip: timeTip<Bucket>((p) => PROBE_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, title: s.hint, value: probesUnmeasured ? '-' : fmtInt(p.probes[s.key]) }))), x: axis, y: COUNT_AXIS })}
                   {!probesUnmeasured && stackedBars(PROBE_SERIES, (s) => `probes.${s.key}`, ink)}
                 </BarChart>
               </ChartCard>
@@ -1223,20 +1207,14 @@ export function AnalyticsPage() {
 
               <ChartCard title="Kept-warm requests" subtitle="Requests whose cache read followed a probe" loading={loading} legend={[{ color: ink.series[0], label: 'Kept-warm requests', value: keptWarm === null ? '-' : fmtInt(keptWarm.requests) }]}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  <YAxis {...COUNT_AXIS} />
-                  <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<Bucket>((p) => [{ color: ink.series[0], label: 'kept-warm requests', value: keptWarm === null || p.keptWarm === null ? '-' : fmtInt(p.keptWarm.requests) }])} />
+                  {frameOf(ink, { cursor: 'band', tip: timeTip<Bucket>((p) => [{ color: ink.series[0], label: 'kept-warm requests', value: keptWarm === null || p.keptWarm === null ? '-' : fmtInt(p.keptWarm.requests) }]), x: axis, y: COUNT_AXIS })}
                   {keptWarm !== null && <Bar dataKey="keptWarm.requests" fill={ink.series[0]} maxBarSize={22} {...TIME_BAR} />}
                 </BarChart>
               </ChartCard>
 
               <ChartCard title="Kept-warm tokens" subtitle="Cache-read tokens on those requests" loading={loading} legend={[{ color: ink.series[2], label: 'Kept-warm tokens', value: keptWarm === null ? '-' : fmtCompact(keptWarmTokens(keptWarm)) }]}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-                  <CartesianGrid vertical={false} stroke={ink.grid} />
-                  <XAxis {...axis} />
-                  <YAxis {...COUNT_AXIS} />
-                  <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<Bucket>((p) => [{ color: ink.series[2], label: 'kept-warm tokens', value: keptWarm === null || p.keptWarm === null ? '-' : fmtCompact(keptWarmTokens(p.keptWarm)) }])} />
+                  {frameOf(ink, { cursor: 'band', tip: timeTip<Bucket>((p) => [{ color: ink.series[2], label: 'kept-warm tokens', value: keptWarm === null || p.keptWarm === null ? '-' : fmtCompact(keptWarmTokens(p.keptWarm)) }]), x: axis, y: COUNT_AXIS })}
                   {keptWarm !== null && <Bar dataKey={(p: Bucket) => (p.keptWarm === null ? null : keptWarmTokens(p.keptWarm))} fill={ink.series[2]} maxBarSize={22} {...TIME_BAR} />}
                 </BarChart>
               </ChartCard>
@@ -1863,10 +1841,7 @@ function SavingChart({ axis, billed, buckets, failure, loading, points, reading,
       ]}
     >
       <BarChart data={drawn} margin={CHART_MARGIN} {...PAIRED_BAR_GAPS}>
-        <CartesianGrid vertical={false} stroke={ink.grid} />
-        <XAxis {...axis} />
-        {equivalents ? <YAxis tickFormatter={(v: number) => fmtShare(v * factor)} tickLine={false} axisLine={false} width={60} /> : <YAxis {...usdAxis(drawn.flatMap((b) => [b.savingUsd, b.probeCostUsd]))} tickLine={false} axisLine={false} />}
-        <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<Bucket>(tip)} />
+        {frameOf(ink, { cursor: 'band', tip: timeTip<Bucket>(tip), x: axis, y: equivalents ? shareAxis(factor) : usdAxis(drawn.flatMap((b) => [b.savingUsd, b.probeCostUsd])) })}
         {!session && <Bar dataKey={gross} fill={ink.series[1]} maxBarSize={22} {...TIME_BAR} />}
         {!session && <Bar dataKey={cost} fill={ink.series[3]} maxBarSize={22} {...TIME_BAR} />}
       </BarChart>
@@ -1967,10 +1942,7 @@ function LatencyRow({ axis, metric, series, totals, loading }: { axis: TimeAxis;
         legend={PERCENTILES.map((p) => ({ color: ink.ramp[p.rampIndex], label: p.label, shape: 'line', title: PERCENTILE_HINT, value: fmt(overall[p.key]) }))}
       >
         <LineChart data={data} margin={CHART_MARGIN}>
-          <CartesianGrid vertical={false} stroke={ink.grid} />
-          <XAxis {...axis} />
-          <YAxis tickFormatter={(v: number) => (metric.unit === 'ms' ? fmtMs(v) : v.toFixed(0))} tickLine={false} axisLine={false} width={52} />
-          <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<{ at: number } & Pct>((p) => PERCENTILES.map((q) => ({ color: ink.ramp[q.rampIndex], label: q.label, title: PERCENTILE_HINT, value: fmt(p[q.key]) })))} />
+          {frameOf(ink, { cursor: 'line', tip: timeTip<{ at: number } & Pct>((p) => PERCENTILES.map((q) => ({ color: ink.ramp[q.rampIndex], label: q.label, title: PERCENTILE_HINT, value: fmt(p[q.key]) }))), x: axis, y: { axisLine: false, tickFormatter: (v: number) => (metric.unit === 'ms' ? fmtMs(v) : v.toFixed(0)), tickLine: false, width: 52 } })}
           {PERCENTILES.map((p) => (
             <Line key={p.key} type="monotone" dataKey={p.key} stroke={ink.ramp[p.rampIndex]} strokeWidth={p.key === 'p99' ? 2.5 : 1.5} dot={false} connectNulls isAnimationActive={false} />
           ))}
@@ -2235,10 +2207,7 @@ function CostByGroup({ axis, failure, points, groupBy, groupSlot, loading, parti
   const dollarCard = (s: Stack, cardTitle: string, subtitle: string) => (
     <ChartCard title={cardTitle} subtitle={subtitle} loading={loading} failure={failure} legend={s.keys.map((k) => ({ color: color(k), label: s.labels.get(k) ?? k }))}>
       <AreaChart data={s.data} margin={CHART_MARGIN}>
-        <CartesianGrid vertical={false} stroke={ink.grid} />
-        <XAxis {...axis} />
-        <YAxis {...usdAxis(s.data.map((row) => s.keys.reduce((n, k) => n + (row[k] ?? 0), 0)))} tickLine={false} axisLine={false} />
-        <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<Record<string, number | null> & { at: number }>((p) => s.keys.map((k) => ({ color: color(k), label: s.labels.get(k) ?? k, value: fmtUsd(p[k] ?? 0) })))} />
+        {frameOf(ink, { cursor: 'line', tip: timeTip<Record<string, number | null> & { at: number }>((p) => s.keys.map((k) => ({ color: color(k), label: s.labels.get(k) ?? k, value: fmtUsd(p[k] ?? 0) }))), x: axis, y: usdAxis(s.data.map((row) => s.keys.reduce((n, k) => n + (row[k] ?? 0), 0))) })}
         {areas(s)}
       </AreaChart>
     </ChartCard>
@@ -2273,16 +2242,15 @@ function CostByGroup({ axis, failure, points, groupBy, groupSlot, loading, parti
           >
             {weekFactor !== null && (
               <AreaChart data={data} margin={CHART_MARGIN}>
-                <CartesianGrid vertical={false} stroke={ink.grid} />
-                <XAxis {...axis} />
-                <YAxis tickFormatter={(v: number) => fmtShare(v * weekFactor)} tickLine={false} axisLine={false} width={60} />
-                {/* Recharts drops null entries by default, and a bucket whose every group the route priced nothing on
-                    would lose its tooltip and its dashes. */}
-                <Tooltip
-                  cursor={{ stroke: ink.axis }}
-                  filterNull={false}
-                  content={timeTip<Record<string, number | null> & { at: number }>((p) => keys.map((k) => ({ color: color(k), label: label(k), value: equivalentOrDash(p[k], week, weekFactor) })))}
-                />
+                {frameOf(ink, {
+                  cursor: 'line',
+                  // Recharts drops null entries by default, and a bucket whose every group the route priced nothing on
+                  // would lose its tooltip and its dashes.
+                  filterNull: false,
+                  tip: timeTip<Record<string, number | null> & { at: number }>((p) => keys.map((k) => ({ color: color(k), label: label(k), value: equivalentOrDash(p[k], week, weekFactor) }))),
+                  x: axis,
+                  y: shareAxis(weekFactor),
+                })}
                 {areas(stack)}
               </AreaChart>
             )}
@@ -2345,6 +2313,19 @@ const CHART_MARGIN = { top: 8, right: 8, bottom: 0, left: 0 };
  */
 const stackedBars = <S extends { key: string; slot: number }>(series: readonly S[], dataKeyOf: (s: S) => string, ink: ChartInk) =>
   series.map((s, i) => <Bar key={s.key} dataKey={dataKeyOf(s)} stackId="a" fill={ink.series[s.slot]} stroke={ink.surface} strokeWidth={1} maxBarSize={22} {...TIME_BAR} radius={i === series.length - 1 ? TIME_BAR.radius : 0} />);
+type Frame = { cursor: 'band' | 'line'; filterNull?: boolean; tip: JSX.Element; x: XAxisProps; y: YAxisProps };
+/**
+ * A time chart's grid, axes and tooltip, `cursor` a band behind a bar or a line beside a curve. A chart calls it as a
+ * function: recharts flattens a fragment and finds its elements by type, which a component in between would hide.
+ */
+const frameOf = (ink: ChartInk, { cursor, filterNull, tip, x, y }: Frame): JSX.Element => (
+  <>
+    <CartesianGrid vertical={false} stroke={ink.grid} />
+    <XAxis {...x} />
+    <YAxis {...y} />
+    <Tooltip cursor={cursor === 'band' ? { fill: ink.grid, opacity: 0.6 } : { stroke: ink.axis }} filterNull={filterNull} content={tip} />
+  </>
+);
 
 type SpeedRow = { at: number; fast: number; standard: number };
 const requestsIn = (p: AnalyticsPoint, key: string) => p.groups.find((g) => g.key === key)?.requests ?? 0;
@@ -2365,10 +2346,7 @@ function SpeedCard({ axis, points, error, loading, partial }: { axis: TimeAxis; 
       legend={SPEED_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(data.reduce((n, d) => n + d[s.key], 0)) }))}
     >
       <BarChart data={data} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-        <CartesianGrid vertical={false} stroke={ink.grid} />
-        <XAxis {...axis} />
-        <YAxis {...COUNT_AXIS} />
-        <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<SpeedRow>((p) => SPEED_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(p[s.key]) })))} />
+        {frameOf(ink, { cursor: 'band', tip: timeTip<SpeedRow>((p) => SPEED_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(p[s.key]) }))), x: axis, y: COUNT_AXIS })}
         {stackedBars(SPEED_SERIES, (s) => s.key, ink)}
       </BarChart>
     </ChartCard>
@@ -2463,10 +2441,7 @@ function RewritesCard({ answer, axis, error, inForce, partial }: { answer: Rewri
       }
     >
       <BarChart data={data} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-        <CartesianGrid vertical={false} stroke={ink.grid} />
-        <XAxis {...axis} />
-        <YAxis {...COUNT_AXIS} />
-        <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<{ at: number; rewriteTokens: number }>((p) => [{ color: ink.series[1], label: 'rewrite tokens', value: fmtCompact(p.rewriteTokens) }])} />
+        {frameOf(ink, { cursor: 'band', tip: timeTip<{ at: number; rewriteTokens: number }>((p) => [{ color: ink.series[1], label: 'rewrite tokens', value: fmtCompact(p.rewriteTokens) }]), x: axis, y: COUNT_AXIS })}
         <Bar dataKey="rewriteTokens" fill={ink.series[1]} maxBarSize={22} {...TIME_BAR} />
       </BarChart>
     </ChartCard>
@@ -2505,10 +2480,7 @@ function HeldChart({ answer, axis, note }: { answer: RewritesAnswer; axis: TimeA
         <div role="img" aria-label="Held by the slow-down">
           <ResponsiveContainer width="100%" height={120}>
             <BarChart data={data} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
-              <CartesianGrid vertical={false} stroke={ink.grid} />
-              <XAxis {...axis} />
-              <YAxis tickFormatter={(v: number) => fmtMs(v)} tickLine={false} axisLine={false} width={44} />
-              <Tooltip cursor={{ fill: ink.grid, opacity: 0.6 }} content={timeTip<HeldRow>((p) => [{ color: ink.warning, label: heldHover(p), value: null }])} />
+              {frameOf(ink, { cursor: 'band', tip: timeTip<HeldRow>((p) => [{ color: ink.warning, label: heldHover(p), value: null }]), x: axis, y: { axisLine: false, tickFormatter: (v: number) => fmtMs(v), tickLine: false, width: 44 } })}
               <Bar dataKey="heldMs" fill={ink.warning} maxBarSize={22} {...TIME_BAR} />
             </BarChart>
           </ResponsiveContainer>
@@ -2807,15 +2779,12 @@ function BurnCharts({
         legend={legend}
       >
         <LineChart data={cardRows} margin={CHART_MARGIN}>
-          <CartesianGrid vertical={false} stroke={ink.grid} />
-          <XAxis type="number" scale="time" domain={['dataMin', 'dataMax']} ticks={cardRows.map((r) => r.at)} {...axis} />
-          <YAxis tickFormatter={(v: number) => fmtShare(v)} tickLine={false} axisLine={false} width={52} {...scaleTo(cardRows.length, scaled.length, scaled.flatMap((r) => planned.map(({ i }) => r.equivalent[i] ?? 0)))} />
-          {/* Recharts drops null entries by default, and a bucket whose every figure is null would lose its date, its
-              dashes and the unpriced hint. */}
-          <Tooltip
-            cursor={{ stroke: ink.axis }}
-            filterNull={false}
-            content={timeTip<BurnRow>((r) =>
+          {frameOf(ink, {
+            cursor: 'line',
+            // Recharts drops null entries by default, and a bucket whose every figure is null would lose its date, its
+            // dashes and the unpriced hint.
+            filterNull: false,
+            tip: timeTip<BurnRow>((r) =>
               planned.flatMap(({ i, l }) => {
                 const v = r.equivalent[i];
                 const said = hint === null ? null : hint(l, r.at);
@@ -2823,8 +2792,10 @@ function BurnCharts({
                 const gapHint = r.unsized[i] ? TIER_UNSIZED_HINT : l.unpriced && slotUnpriced(v, r.tokens[i]) ? MODEL_UNLISTED_HINT : undefined;
                 return [{ color: colorOf(l), label: nameOf(l), title: gapHint, value: figureOf(v, 'full') }, ...(said === null ? [] : [{ label: said, value: null }])];
               }),
-            )}
-          />
+            ),
+            x: { type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], ticks: cardRows.map((r) => r.at), ...axis },
+            y: { axisLine: false, tickFormatter: (v: number) => fmtShare(v), tickLine: false, width: 52, ...scaleTo(cardRows.length, scaled.length, scaled.flatMap((r) => planned.map(({ i }) => r.equivalent[i] ?? 0))) },
+          })}
           {planned.map(({ i, l }) => (
             // A null slot draws no point, and the gap stays since the lines do not connect across it.
             <Line key={i} type="monotone" dataKey={(r: BurnRow) => r.equivalent[i]} stroke={colorOf(l)} strokeWidth={2} dot={isolatedDot(cardRows.map((r) => r.equivalent[i]), colorOf(l))} isAnimationActive={false} />
@@ -2849,10 +2820,12 @@ function BurnCharts({
         legend={planned.map(({ l }) => ({ color: colorOf(l), label: nameOf(l), shape: 'line' as const, title: sentences([titleOf(l) ?? null, l.planUsdPeak === null ? null : `Highest hour ${fmtUsd(l.planUsdPeak)}`]) || undefined, value: fmtUsd(l.planUsdPerHour) }))}
       >
         <LineChart data={rows} margin={CHART_MARGIN}>
-          <CartesianGrid vertical={false} stroke={ink.grid} />
-          <XAxis type="number" scale="time" domain={['dataMin', 'dataMax']} ticks={rows.map((r) => r.at)} {...axis} />
-          <YAxis {...dollarAxisOf((from) => from.flatMap((r) => planned.map(({ i }) => r.planUsd[i])))} tickLine={false} axisLine={false} />
-          <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<BurnRow>((r) => planned.map(({ i, l }) => ({ color: colorOf(l), label: nameOf(l), value: fmtUsd(r.planUsd[i]) })))} />
+          {frameOf(ink, {
+            cursor: 'line',
+            tip: timeTip<BurnRow>((r) => planned.map(({ i, l }) => ({ color: colorOf(l), label: nameOf(l), value: fmtUsd(r.planUsd[i]) }))),
+            x: { type: 'number', scale: 'time', domain: ['dataMin', 'dataMax'], ticks: rows.map((r) => r.at), ...axis },
+            y: dollarAxisOf((from) => from.flatMap((r) => planned.map(({ i }) => r.planUsd[i]))),
+          })}
           {planned.map(({ i, l }) => (
             <Line key={i} type="monotone" dataKey={(r: BurnRow) => r.planUsd[i]} stroke={colorOf(l)} strokeWidth={2} dot={false} isAnimationActive={false} />
           ))}
@@ -2875,10 +2848,7 @@ function BurnCharts({
         legend={spent.map(({ l }) => ({ color: colorOf(l), label: spendNameOf(l), shape: 'line' as const, title: titleOf(l), value: fmtUsd(l.usdPerMinute) }))}
       >
         <LineChart data={rows} margin={CHART_MARGIN}>
-          <CartesianGrid vertical={false} stroke={ink.grid} />
-          <XAxis {...axis} />
-          <YAxis {...dollarAxisOf((from) => from.flatMap((r) => spent.map(({ i }) => r.usd[i])))} tickLine={false} axisLine={false} />
-          <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<BurnRow>((r) => spent.map(({ i, l }) => ({ color: colorOf(l), label: spendNameOf(l), title: titleOf(l), value: fmtUsd(r.usd[i]) })))} />
+          {frameOf(ink, { cursor: 'line', tip: timeTip<BurnRow>((r) => spent.map(({ i, l }) => ({ color: colorOf(l), label: spendNameOf(l), title: titleOf(l), value: fmtUsd(r.usd[i]) }))), x: axis, y: dollarAxisOf((from) => from.flatMap((r) => spent.map(({ i }) => r.usd[i]))) })}
           {spent.map(({ i, l }) => (
             <Line key={i} type="monotone" dataKey={(r: BurnRow) => r.usd[i]} stroke={colorOf(l)} strokeWidth={2} dot={false} isAnimationActive={false} />
           ))}
@@ -3127,10 +3097,7 @@ function AccountsSection({
         legend={legendOf(peak.accounts)}
       >
         <LineChart data={peak.data} margin={CHART_MARGIN}>
-          <CartesianGrid vertical={false} stroke={ink.grid} />
-          <XAxis {...axis} />
-          <YAxis {...PCT_AXIS} />
-          <Tooltip cursor={{ stroke: ink.axis }} content={shareTipOf(peak.accounts)} />
+          {frameOf(ink, { cursor: 'line', tip: shareTipOf(peak.accounts), x: axis, y: PCT_AXIS })}
           {peak.accounts.map((a) => (
             <Line key={a} type="monotone" dataKey={a} stroke={colorOf(a)} strokeWidth={1.5} dot={false} connectNulls isAnimationActive={false} />
           ))}
@@ -3139,10 +3106,7 @@ function AccountsSection({
       <div className="grid-2">
         <ChartCard title="Window usage" subtitle="The window's utilization per bucket, from the quota samples" actions={toggle} loading={loading} legend={legendOf(usage.accounts)}>
           <LineChart data={usage.data} margin={CHART_MARGIN}>
-            <CartesianGrid vertical={false} stroke={ink.grid} />
-            <XAxis {...axis} />
-            <YAxis {...PCT_AXIS} />
-            <Tooltip cursor={{ stroke: ink.axis }} content={shareTipOf(usage.accounts)} />
+            {frameOf(ink, { cursor: 'line', tip: shareTipOf(usage.accounts), x: axis, y: PCT_AXIS })}
             {/* The lines leave a null bucket unconnected, so a bucket with no sample reads as a gap rather than a
                 slope, and a sampled bucket with a gap or the range's edge on both sides draws as a dot, as the share
                 chart draws one. */}
@@ -3153,11 +3117,13 @@ function AccountsSection({
         </ChartCard>
         <ChartCard title="Pace" subtitle="The lead over pace per bucket: above zero ahead, below behind, from the quota samples, before the router's burn projection" actions={toggle} loading={loading} legend={legendOf(pace.accounts)}>
           <LineChart data={pace.data} margin={CHART_MARGIN}>
-            <CartesianGrid vertical={false} stroke={ink.grid} />
-            <XAxis {...axis} />
-            <YAxis domain={[-paceTop, paceTop]} ticks={[-paceTop, -paceTop / 2, 0, paceTop / 2, paceTop]} tickFormatter={(v: number) => pct(v, true)} tickLine={false} axisLine={false} width={44} />
+            {frameOf(ink, {
+              cursor: 'line',
+              tip: timeTip<Record<string, number | null> & { at: number }>((p) => pace.accounts.flatMap((a) => [{ color: colorOf(a), label: a, value: pct(p[a], true) }, { label: `Pace score, ${a}`, title: "the remaining share over the hours from the sample's instant to the window's deadline, the earlier of its reset and the account's end", value: scoreOf(p, a) }])),
+              x: axis,
+              y: { axisLine: false, domain: [-paceTop, paceTop], tickFormatter: (v: number) => pct(v, true), tickLine: false, ticks: [-paceTop, -paceTop / 2, 0, paceTop / 2, paceTop], width: 44 },
+            })}
             <ReferenceLine y={0} stroke={ink.axis} />
-            <Tooltip cursor={{ stroke: ink.axis }} content={timeTip<Record<string, number | null> & { at: number }>((p) => pace.accounts.flatMap((a) => [{ color: colorOf(a), label: a, value: pct(p[a], true) }, { label: `Pace score, ${a}`, title: "the remaining share over the hours from the sample's instant to the window's deadline, the earlier of its reset and the account's end", value: scoreOf(p, a) }]))} />
             {pace.accounts.map((a) => (
               <Line key={a} type="monotone" dataKey={a} stroke={colorOf(a)} strokeWidth={1.5} dot={isolatedDot(pace.data.map((r) => r[a]), colorOf(a))} isAnimationActive={false} />
             ))}
