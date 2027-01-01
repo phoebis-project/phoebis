@@ -1086,7 +1086,6 @@ export class MockApi implements Api {
     if (missing !== null) throw new ApiError(404, missing, null);
     const at = iso(NOW);
     const blank: Guardrail = {
-      action: 'block',
       conditions: conditions.map((c) => ({ name: c.name, operator: c.operator, path: c.path, selector: c.selector, subject: c.subject, value: c.value })),
       createdAt: at,
       description: input.description ?? '',
@@ -1273,14 +1272,12 @@ export class MockApi implements Api {
   /**
    * The counts route over the story's rows: every match in the whole hours the range touches, the blocks' captured
    * request bytes, and the name the registry holds now, none for a guardrail deleted since it matched. The route turns
-   * the trailing day into two instants, which end at the story's own instant here as the dashboard's day does, counts
-   * the whole hours they touch as it does a custom range's, and echoes both instants.
+   * the trailing day into two instants, which end at the story's own instant here as the dashboard's day does, and
+   * counts the whole hours they touch as it does a custom range's.
    */
   getAnalyticsGuardrails(range: GuardrailRange): Promise<GuardrailCounts> {
-    const from = range === '24h' ? NOW - DAY : Date.parse(range.from);
-    const to = range === '24h' ? NOW : Date.parse(range.to);
-    const fromMs = startOfHour(from);
-    const toMs = hourCeil(to);
+    const fromMs = startOfHour(range === '24h' ? NOW - DAY : Date.parse(range.from));
+    const toMs = hourCeil(range === '24h' ? NOW : Date.parse(range.to));
     const counts = new Map<string, { blocked: number; blockedBytes: number; observed: number }>();
     for (const r of ledger().requests) {
       const at = Date.parse(r.at);
@@ -1297,7 +1294,7 @@ export class MockApi implements Api {
     const guardrails = [...counts]
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([id, c]) => ({ ...c, id, name: this.guardrails.find((g) => g.id === id)?.name ?? null }));
-    return latency({ from: iso(from), guardrails, to: iso(to) });
+    return latency({ guardrails });
   }
 
   getAnalyticsReconciliations(filters?: Pick<AnalyticsQuery, 'accountIds'>) {
@@ -1717,7 +1714,6 @@ export class MockApi implements Api {
     const limit = input.limit ?? 200;
     if (!(Number.isInteger(limit) && limit >= 1 && limit <= 500)) throw new ApiError(400, 'limit is 1 to 500', null);
     const windowHours = this.settings.retention.bodyCaptureMaxHours;
-    const sample = { keyId: input.keyId ?? null, limit, poolId: input.poolId ?? null, windowHours };
     const { guardrails, keys, pools } = this.registry();
     let conditions = input.conditions ?? [];
     if (input.guardrail !== undefined) {
@@ -1736,7 +1732,7 @@ export class MockApi implements Api {
       .slice(0, limit);
     const requests = rows.map((r) => ({ ...dryRunVerdict(conditions, r, GUARDRAIL_STORY_IDS.has(r.id)), id: r.id, receivedAt: r.at }));
     const count = (verdict: string) => requests.filter((r) => r.verdict === verdict).length;
-    return latency({ requests, sample, totals: { indeterminate: count('indeterminate'), matched: count('matched'), sampled: requests.length, unmatched: count('unmatched') } }, 300);
+    return latency({ requests, totals: { indeterminate: count('indeterminate'), matched: count('matched'), sampled: requests.length, unmatched: count('unmatched') } }, 300);
   }
 
   /** The account route's refusals in its order and words. The end is kept only while the flag stands. */

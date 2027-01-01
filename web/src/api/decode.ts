@@ -1275,7 +1275,6 @@ const presetStateOf = (v: unknown): GuardrailPresetState | null => {
 export function decodeGuardrail(v: unknown): Guardrail {
   const g = rec(v);
   return {
-    action: 'block',
     conditions: list(g.conditions).map(decodeCondition),
     createdAt: isoOr(g.created_at, epoch),
     description: str(g.description),
@@ -1298,7 +1297,6 @@ export function decodeGuardrailPreset(v: unknown): GuardrailPreset {
     conditions: list(p.conditions).map(decodeCondition),
     description: str(p.description),
     id: str(p.id),
-    measuredOn: str(p.measured_on),
     name: str(p.name),
     suggestedMode: guardrailMode(p.suggested_mode),
     version: num(p.version, 1),
@@ -1307,27 +1305,21 @@ export function decodeGuardrailPreset(v: unknown): GuardrailPreset {
 
 export function decodeGuardrailTest(v: unknown): GuardrailTestResult {
   const t = rec(v);
-  const sample = rec(t.sample);
   const totals = rec(t.totals);
   return {
     requests: list(t.requests)
       .map(rec)
       // A verdict this build does not know claims neither a match nor a miss.
       .map((r) => ({ condition: numOrNull(r.condition), id: str(r.id), receivedAt: isoOr(r.received_at, epoch), verdict: oneOf(TEST_VERDICT_VALUES, r.verdict) ?? 'indeterminate' })),
-    // The route writes the side it sampled and leaves the other out.
-    sample: { keyId: strOrNull(sample.key_id), limit: num(sample.limit), poolId: strOrNull(sample.pool_id), windowHours: num(sample.window_hours) },
     totals: { indeterminate: num(totals.indeterminate), matched: num(totals.matched), sampled: num(totals.sampled), unmatched: num(totals.unmatched) },
   };
 }
 
 export function decodeGuardrailCounts(v: unknown): GuardrailCounts {
-  const c = rec(v);
   return {
-    from: isoOr(c.from, epoch),
-    guardrails: list(c.guardrails)
+    guardrails: list(rec(v).guardrails)
       .map(rec)
       .map((g) => ({ blocked: num(g.blocked), blockedBytes: num(g.blocked_bytes), id: str(g.id), name: strOrNull(g.name), observed: num(g.observed) })),
-    to: isoOr(c.to, epoch),
   };
 }
 

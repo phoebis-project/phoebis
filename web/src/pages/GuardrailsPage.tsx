@@ -43,7 +43,6 @@ const byPosition = (list: GuardrailAttachment[]) => [...list].sort((a, b) => a.p
 
 /** A create from a preset, as the dialog fills it: the preset's name, mode and conditions, and no description. */
 const fromPreset = (p: GuardrailPreset): Guardrail => ({
-  action: 'block',
   conditions: p.conditions.map((c) => ({ ...c })),
   createdAt: '',
   description: '',

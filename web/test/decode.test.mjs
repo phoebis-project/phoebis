@@ -3343,7 +3343,7 @@ test('an attention kind the console does not know keeps its wire spelling and op
 test('a_guardrail_decodes_with_its_conditions_preset_and_attachments', () => {
   const raw = fixture('guardrail_show');
   const g = d.decodeGuardrail(raw);
-  assert.deepEqual([g.id, g.enabled, g.mode, g.action, g.keys], ['subagent-status-summary', true, raw.mode, 'block', []]);
+  assert.deepEqual([g.id, g.enabled, g.mode, g.keys], ['subagent-status-summary', true, raw.mode, []]);
   assert.equal(typeof g.name, 'string');
   assert.equal(typeof g.description, 'string');
   assert.deepEqual(g.preset, { currentVersion: raw.preset.current_version, customized: raw.preset.customized, id: raw.preset.id, version: raw.preset.version });
@@ -3375,16 +3375,14 @@ test('the_presets_the_test_answer_and_the_counts_decode', () => {
   const raw = raws.find((p) => p.id === 'subagent-status-summary');
   const preset = presets.find((p) => p.id === 'subagent-status-summary');
   assert.deepEqual(
-    [preset.version, preset.suggestedMode, preset.conditions.length, preset.name, preset.description, preset.measuredOn],
-    [raw.version, raw.suggested_mode, raw.conditions.length, raw.name, raw.description, raw.measured_on],
+    [preset.version, preset.suggestedMode, preset.conditions.length, preset.name, preset.description],
+    [raw.version, raw.suggested_mode, raw.conditions.length, raw.name, raw.description],
   );
   const run = d.decodeGuardrailTest(fixture('guardrail_test'));
-  assert.deepEqual(run.sample, { keyId: null, limit: 50, poolId: 'main', windowHours: 72 });
   assert.deepEqual(run.totals, { indeterminate: 0, matched: 0, sampled: 1, unmatched: 1 });
   assert.deepEqual(run.requests, [{ condition: 0, id: 'r-captured', receivedAt: new Date(fixture('guardrail_test').requests[0].received_at).toISOString(), verdict: 'unmatched' }]);
   assert.equal(d.decodeGuardrailTest({ ...fixture('guardrail_test'), requests: [{ condition: null, id: 'x', received_at: 0, verdict: 'maybe' }] }).requests[0].verdict, 'indeterminate', 'a verdict outside the three reads undecided');
   const counts = d.decodeGuardrailCounts(fixture('analytics_guardrails'));
-  assert.ok(isIso(counts.from) && isIso(counts.to));
   assert.deepEqual(counts.guardrails.map((c) => [c.id, c.observed, c.blocked, c.blockedBytes]), [['large-auxiliary', 0, 1, 48213], ['subagent-status-summary', 2, 0, 0]]);
   assert.equal(d.decodeGuardrailCounts({ ...fixture('analytics_guardrails'), guardrails: [{ id: 'gone', name: null }] }).guardrails[0].name, null, 'a guardrail deleted since it matched has no name');
 });

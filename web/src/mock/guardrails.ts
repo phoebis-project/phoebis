@@ -19,7 +19,6 @@ const condition = (c: Pick<Condition, 'operator' | 'subject'> & Partial<Conditio
  */
 export const GUARDRAILS: Guardrail[] = [
   {
-    action: 'block',
     conditions: [condition({ operator: 'equals', subject: 'request_class', value: 'auxiliary' }), condition({ operator: 'gt', path: 'max_tokens', subject: 'body', value: '4096' })],
     createdAt: daysAgo(2),
     description: 'Auxiliary requests that ask for more than 4096 output tokens.',
@@ -34,7 +33,6 @@ export const GUARDRAILS: Guardrail[] = [
     updatedAt: hoursAgo(30),
   },
   {
-    action: 'block',
     conditions: (SUMMARY_PRESET?.conditions ?? []).map((c) => ({ ...c })),
     createdAt: daysAgo(3),
     description: 'The status line fork the client sends for each running subagent.',

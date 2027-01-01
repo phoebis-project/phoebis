@@ -2702,7 +2702,6 @@ export interface GuardrailPresetState {
 }
 
 export interface Guardrail {
-  action: 'block';
   /** In the written order, which every refusal and the dry run name by index. */
   conditions: Condition[];
   createdAt: string;
@@ -2734,8 +2733,6 @@ export interface GuardrailPreset {
   conditions: Condition[];
   description: string;
   id: string;
-  /** The client versions the preset was checked against, as one line to show. */
-  measuredOn: string;
   name: string;
   suggestedMode: GuardrailMode;
   version: number;
@@ -2758,7 +2755,6 @@ export interface GuardrailTestResult {
    * the row cannot answer on `indeterminate`, and null on `matched`.
    */
   requests: { condition: number | null; id: string; receivedAt: string; verdict: TestVerdict }[];
-  sample: { keyId: string | null; limit: number; poolId: string | null; windowHours: number };
   totals: { indeterminate: number; matched: number; sampled: number; unmatched: number };
 }
 
@@ -2773,8 +2769,6 @@ export interface GuardrailCount {
 }
 
 export interface GuardrailCounts {
-  from: string;
   /** One row per guardrail that matched a request in the range, ordered by id. */
   guardrails: GuardrailCount[];
-  to: string;
 }
