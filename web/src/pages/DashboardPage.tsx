@@ -22,7 +22,7 @@ import { fmtAbsolute, fmtCompact, fmtInt, fmtMiB, fmtMs, fmtPct, fmtRelative, fm
 import { failedFirst, refreshAttention, useAsync, useAttention, useNow, useWeekReading, type Loaded } from '@/lib/hooks';
 import { isFinished, lineTotals, recipeFiler, sessionLines } from '@/lib/keepalive';
 import { STATUS_LABEL, STATUS_TONE, accountCooldown, planExtraUsage, slowedOf } from '@/lib/quota';
-import { REFUSED_TITLE, costHeaderTitle, glanceCellOf, requestCostUnit, revisionsTitle } from '@/lib/requests';
+import { COST_HEADER_TITLE, REFUSED_TITLE, glanceCellOf, requestCostUnit, revisionsTitle } from '@/lib/requests';
 import { ringFigures, ringLine, ringRowTitle, type RingFigures, type RingLeftOut, type RingRow, type RingWindow } from '@/lib/rings';
 import { slowDownChip } from '@/lib/selection';
 import { HOUR } from '@/lib/time';
@@ -383,7 +383,7 @@ function RecentTable({ accounts, rows, error, reading, settings }: { accounts: A
             <th className="col-fit">Status</th>
             <th className="right col-fit">TTFB</th>
             <th className="right col-fit">Tokens</th>
-            <th className="right col-fit" title={costHeaderTitle(unit)}>Cost</th>
+            <th className="right col-fit" title={COST_HEADER_TITLE[unit]}>Cost</th>
           </tr>
         </thead>
         <tbody>

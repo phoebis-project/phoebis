@@ -14,12 +14,6 @@ import type { UnitPosition, WeekPosition } from '@/lib/unit';
 /** The route's order, newest first and the higher id first at one instant, which a poll's merge and the mock keep. */
 export const compareRequests = (a: RequestLog, b: RequestLog) => Date.parse(b.at) - Date.parse(a.at) || byteOrder(b.id, a.id);
 
-/**
- * A request's token count as the route stored it, null where it stored none, so the row draws a dash and files last
- * under either direction.
- */
-export const orderedTokens = (r: Pick<RequestLog, 'storedTokens'>, kind: 'input' | 'output'): number | null => r.storedTokens[kind];
-
 /** The route's order key read off the row, null where the row carries no figure. */
 function figureOf(r: RequestLog, order: RequestOrderWord): number | null {
   switch (order) {
@@ -32,9 +26,9 @@ function figureOf(r: RequestLog, order: RequestOrderWord): number | null {
     case 'ttfb_ms':
       return r.ttfbMs;
     case 'input_tokens':
-      return orderedTokens(r, 'input');
+      return r.storedTokens.input;
     case 'output_tokens':
-      return orderedTokens(r, 'output');
+      return r.storedTokens.output;
   }
 }
 
@@ -106,17 +100,13 @@ export type CostUnit =
   | { kind: 'unpriced'; usd: number }
   | { kind: 'unserved'; usd: number };
 
-const COST_HEADER_TITLE: Record<UnitPosition, string> = {
+/** The Cost header's title per position, naming what a subscription and a billed request read under it. */
+export const COST_HEADER_TITLE: Record<UnitPosition, string> = {
   all: 'Dollar equivalent for a request a subscription window paid, dollars for an API key, fast mode, overage or usage-based request',
   equivalent: 'Dollar equivalent for a request a subscription window paid, a dash for an API key, fast mode, overage or usage-based request',
   native: 'A share of the chosen week for a request a subscription window paid, dollars for an API key, fast mode, overage or usage-based request',
   usd: 'A dash for a request a subscription window paid, dollars for an API key, fast mode, overage or usage-based request',
 };
-
-/** The Cost header's title per position, naming what a subscription and a billed request read under it. */
-export function costHeaderTitle(unit: UnitPosition): string {
-  return COST_HEADER_TITLE[unit];
-}
 
 /** The cost model with its revisions, as the settings carry it. */
 export type CostTable = Pick<Settings['subscriptionCosts'], 'peak' | 'revisions'>;

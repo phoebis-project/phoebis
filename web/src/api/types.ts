@@ -1061,7 +1061,7 @@ export interface RequestLog {
    * The serving attempt's two counts as the route stored them. A null is a count the serving attempt never stored: a
    * token count's, a request's whose serving attempt answered no 200, one that no attempt served, and one that the
    * relay answered with an error of its own behind a 200 head. `usage` reads 0 there, so every sum over it keeps a
-   * number.
+   * number. In the request log a null draws a dash and files last under either direction.
    */
   storedTokens: { input: number | null; output: number | null };
   /**

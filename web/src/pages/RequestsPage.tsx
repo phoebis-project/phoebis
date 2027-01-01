@@ -37,7 +37,7 @@ import { bytesDropped, fmtAbsolute, fmtCompact, fmtDatedTime, fmtInt, fmtMs, fmt
 import { guardrailLabel, guardrailOptions } from '@/lib/guardrails';
 import { useAsync, useHandOn, useHashSection, useLoadedAt, useNow, useQueryFilters, useRangeTakenAt, useWeekReading } from '@/lib/hooks';
 import { TRANSFORMATION_KEYS, transformationLabel, transformationOrder } from '@/lib/inputTransformations';
-import { costCellOf, costHeaderTitle, type CostTable, type CostUnit, costUnitOf, FREE_SHARE_TITLE, FUNDING_WORD, heldWords, NO_SHARE_TITLE, orderedTokens, requestCostUnit, requestHintArgs, requestOrder, revisionsTitle } from '@/lib/requests';
+import { COST_HEADER_TITLE, costCellOf, type CostTable, type CostUnit, costUnitOf, FREE_SHARE_TITLE, FUNDING_WORD, heldWords, NO_SHARE_TITLE, requestCostUnit, requestHintArgs, requestOrder, revisionsTitle } from '@/lib/requests';
 import { requestsWiden } from '@/lib/requestsLink';
 import { type Chip, logHref, requestLink, words } from '@/lib/routingLog';
 import type { UnitPosition } from '@/lib/unit';
@@ -189,7 +189,7 @@ function HeldBadge({ held }: { held: CohortHold }) {
 
 /** A token count's cell, a component of its own so the expression-bodied row map reads the count once. */
 function OrderedTokensCell({ kind, request }: { kind: 'input' | 'output'; request: RequestLog }) {
-  const count = orderedTokens(request, kind);
+  const count = request.storedTokens[kind];
   return <td className="right num col-fit">{count === null ? <span className="muted" title="No count stored for this request">-</span> : fmtCompact(count)}</td>;
 }
 
@@ -462,7 +462,7 @@ export function RequestsPage() {
                         {shown.has('input') && <th className="right col-fit">Uncached input</th>}
                         {shown.has('output') && <th className="right col-fit">Output tokens</th>}
                         {shown.has('cost') && (
-                          <th className="right col-fit" title={costHeaderTitle(unit)}>
+                          <th className="right col-fit" title={COST_HEADER_TITLE[unit]}>
                             Cost
                           </th>
                         )}

@@ -42,7 +42,7 @@ import { FAILOVER_PRESETS, SHEDDING_PRESETS, failoverPresetOf, sheddingPresetOf,
 import { minuteSpan } from '@/lib/quota';
 import { aroundSubject, logHref, words } from '@/lib/routingLog';
 import { orderRows, type SortFigure } from '@/lib/sort';
-import { GROUP_LABEL, INELIGIBLE_LABEL, LAST_RESORT_LABEL, LAST_RESORT_TONE, RULE_NOTE, STRATEGY_LABEL, cooldownBadge, kindOrdered, memberSpeed, overageBadge, poolRegimes, poolStatusSentence, selectionOrder, spentBadge, type LastResort as LastResortWord, type Placement, type StandingBadge, windingDownBadge } from '@/lib/selection';
+import { GROUP_LABEL, INELIGIBLE_LABEL, LAST_RESORT_LABEL, LAST_RESORT_TONE, RULE_NOTE, STRATEGY_LABEL, cooldownBadge, memberSpeed, overageBadge, poolRegimes, poolStatusSentence, selectionOrder, spentBadge, type LastResort as LastResortWord, type Placement, type StandingBadge, windingDownBadge } from '@/lib/selection';
 
 const POOL_STATUS_TONE = { active: 'good', degraded: 'warning', disabled: 'neutral', exhausted: 'critical' } as const;
 // Every field of these groups belongs to the expert view, so with the mode off a group has nothing to show and leaves
@@ -645,7 +645,7 @@ function PoolCard({
   const [chosen, setChosen] = useState<string | null>(null);
   const regime = shownRegime(regimes, chosen, defaultRegime(regimes));
   const tiers = selectionOrder(pool, accounts ?? [], now, regimeOf(regime));
-  const grouped = kindOrdered(pool);
+  const grouped = pool.preferSubscription;
   const sentence = poolStatusSentence(pool, accounts, now, tiers);
   const features = FEATURES.filter((f) => f.on(pool));
   const caption = `${STRATEGY_LABEL[pool.strategy]}${grouped ? `${pool.strategy === 'priority' ? ', with' : ','} subscription accounts first` : ''}`;

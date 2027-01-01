@@ -9,8 +9,6 @@ export const STRATEGY_LABEL: Record<PoolStrategy, string> = { pace: 'Pace', prio
  *  sources metered in dollars. */
 export const GROUP_LABEL = ['plan', 'overage', 'metered'] as const;
 
-/** Whether selection walks the kind tiers for this pool: the operator's answer alone. */
-export const kindOrdered = (pool: Pool) => pool.preferSubscription;
 export const RULE_NOTE = 'A request for a Fable model is placed on the Fable window instead, which this card does not draw.';
 
 /** Why the router skips a member: its own verdict, as the pool view reports it. */
@@ -234,7 +232,7 @@ export function selectionOrder(pool: Pool, accounts: Account[], now: number, reg
   const byId = new Map(accounts.map((a) => [a.id, a]));
   const memberOf = new Map(pool.members.map((m) => [m.accountId, m]));
   const fitOf = new Map(pool.members.map((m) => [m.accountId, regimeFitOf(m, regime)]));
-  const grouped = kindOrdered(pool);
+  const grouped = pool.preferSubscription;
   const groupFor = (accountId: string) => (grouped ? groupOf(byId.get(accountId)) : 0);
   const tiers = [...new Map(pool.members.map((m) => [`${groupFor(m.accountId)}:${m.priority}`, { group: groupFor(m.accountId), priority: m.priority }])).values()].sort(
     (a, b) => a.group - b.group || a.priority - b.priority,
