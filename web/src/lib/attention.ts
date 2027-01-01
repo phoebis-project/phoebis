@@ -72,19 +72,14 @@ type LinkedItem = Pick<AttentionItem, 'detail' | 'kind' | 'link' | 'since'>;
 const resettable = ({ detail, kind }: LinkedItem): boolean => kind === 'wall_reached' && typeof detail.reset === 'object' && detail.reset !== null;
 
 /**
- * The pool whose exhausted decisions a `pool_exhausted` item opens in the routing log. The pool link alone names the
- * log, so a link to any other page opens none.
- */
-const exhaustedPool = ({ kind, link }: LinkedItem): string | null => (kind === 'pool_exhausted' && link?.page === 'pools' ? link.id : null);
-
-/**
- * The routing log a routing condition opens, on the subject's rows of the kinds that make it hold, with the words that
- * name them, null for any other kind, a link that names no subject of the kind's own, or a wall a reset can clear,
- * which opens the account's Quota card.
+ * The routing log an exhausted pool or a routing condition opens, on the subject's rows of the kinds that make it
+ * hold, with the words that name them, null for any other kind, a link that names no subject of the kind's own, or a
+ * wall a reset can clear, which opens the account's Quota card.
  */
 function conditionLog(item: LinkedItem): { log: Pick<LogLink, 'accounts' | 'kinds' | 'pools'>; words: string } | null {
   const { kind, link } = item;
   if (link === null) return null;
+  if (kind === 'pool_exhausted' && link.page === 'pools') return { log: { kinds: ['exhausted'], pools: [link.id] }, words: `pool ${link.id}, exhausted` };
   if (kind === 'shed_no_runway' && link.page === 'pools') return { log: { kinds: ['shedding_round'], pools: [link.id] }, words: `pool ${link.id}, shedding rounds` };
   if (link.page !== 'accounts') return null;
   if (kind === 'destination_spent') return { log: { accounts: [link.id], kinds: ['pin_migrated', 'window_spent'] }, words: `account ${link.id}, moves and spent windows` };
@@ -115,8 +110,6 @@ export function attentionHref(item: LinkedItem, now: number): string | null {
   if (SESSIONS_KINDS.has(item.kind)) return '/sessions';
   if (link === null || item.kind === 'unknown') return null;
   const since = sinceCondition(Date.parse(item.since), now);
-  const pool = exhaustedPool(item);
-  if (pool !== null) return logHref({ pools: [pool], kinds: ['exhausted'], ...since });
   const condition = conditionLog(item);
   if (condition !== null) return logHref({ ...condition.log, ...since });
   // The card's Use reset is where either one is acted on, so both open the card and neither opens the log.
@@ -131,8 +124,6 @@ export function attentionHref(item: LinkedItem, now: number): string | null {
  */
 export function attentionLogLine(item: LinkedItem, now: number): string | null {
   const start = clockInstant(Date.parse(item.since), now);
-  const pool = exhaustedPool(item);
-  if (pool !== null) return `Opens the Routing log: pool ${pool}, exhausted, since ${start}`;
   const condition = conditionLog(item);
   return condition === null ? null : `Opens the Routing log: ${condition.words}, since ${start}`;
 }
