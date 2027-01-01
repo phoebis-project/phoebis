@@ -700,7 +700,7 @@ dependencies = [
 
 [[package]]
 name = "fake-upstream"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "boring",
  "bytes",
@@ -1752,7 +1752,7 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "phoebis-admin"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "axum",
  "base64",
@@ -1789,7 +1789,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-attention"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "axum",
  "bytes",
@@ -1811,7 +1811,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-bus"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "bytes",
  "futures",
@@ -1821,7 +1821,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-cch"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "phoebis-profile",
  "serde",
@@ -1832,7 +1832,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-guardrails"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "phoebis-cch",
  "regex",
@@ -1843,7 +1843,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-ledger"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "axum",
  "bytes",
@@ -1876,7 +1876,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-oauth"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "base64",
  "bytes",
@@ -1902,14 +1902,14 @@ dependencies = [
 
 [[package]]
 name = "phoebis-profile"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "sha2 0.10.9",
 ]
 
 [[package]]
 name = "phoebis-relay"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "axum",
  "boring",
@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-router"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "anyhow",
  "axum",
@@ -1992,7 +1992,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-routing"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "fake-upstream",
  "jiff",
@@ -2013,7 +2013,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-session-engine"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "axum",
  "boring",
@@ -2047,7 +2047,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-store"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "aes-gcm",
  "base64",
@@ -2071,7 +2071,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-transport"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "boring",
  "brotli",
@@ -2089,7 +2089,7 @@ dependencies = [
 
 [[package]]
 name = "phoebis-ui"
-version = "0.5.6"
+version = "0.5.7"
 dependencies = [
  "axum",
  "http-body-util",
