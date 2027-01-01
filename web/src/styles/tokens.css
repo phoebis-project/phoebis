@@ -59,10 +59,10 @@
   /* A captured body's runs: the palette's readable variants, each at 4.5:1 or better on the text's --surface-2. */
   --tok-event: #1f2328;
   --tok-key: #0550ae;
-  --tok-literal: #7a5200;
-  --tok-number: #9b3f19;
+  --tok-literal: var(--warning-ink);
+  --tok-number: var(--serious-ink);
   --tok-punct: #59636e;
-  --tok-string: #006300;
+  --tok-string: var(--good-ink);
 
   --series-1: #2a78d6;
   --series-2: #eb6834;
@@ -152,10 +152,7 @@
 
   --tok-event: #f0f6fc;
   --tok-key: #79c0ff;
-  --tok-literal: #f8c65a;
-  --tok-number: #f3a17e;
   --tok-punct: #9198a1;
-  --tok-string: #5ed35e;
 
   --series-1: #3987e5;
   --series-2: #d95926;

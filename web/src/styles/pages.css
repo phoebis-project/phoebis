@@ -1,7 +1,6 @@
 /* Window bars */
 .wbars {
   display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 12px;
 }
 
@@ -115,7 +114,6 @@
 
 .dash__asof {
   font-size: 12.5px;
-  margin: 0;
 }
 
 .dash-bottom {
@@ -285,9 +283,6 @@
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto auto auto;
   overflow: hidden;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
 }
 
 .qcard.is-error {
@@ -580,21 +575,6 @@
 /* The reset mark follows the figure inside the share, so the two stay together at the chip's right edge. */
 .qchip__pct .qchip__reset {
   margin-left: 4px;
-}
-
-.qchip--good {
-  color: var(--good-ink);
-  background: var(--good-soft);
-}
-
-.qchip--warn {
-  color: var(--warning-ink);
-  background: var(--warning-soft);
-}
-
-.qchip--low {
-  color: var(--critical-ink);
-  background: var(--critical-soft);
 }
 
 .qchip--absent {
@@ -913,21 +893,27 @@
   min-width: min(var(--tl-chip), 100%);
 }
 
+.qchip--good,
 .tl-chip--good {
   color: var(--good-ink);
   background: var(--good-soft);
-  border-color: transparent;
 }
 
+.qchip--warn,
 .tl-chip--warn {
   color: var(--warning-ink);
   background: var(--warning-soft);
-  border-color: transparent;
 }
 
+.qchip--low,
 .tl-chip--low {
   color: var(--critical-ink);
   background: var(--critical-soft);
+}
+
+.tl-chip--good,
+.tl-chip--warn,
+.tl-chip--low {
   border-color: transparent;
 }
 
@@ -1152,9 +1138,6 @@
   flex-direction: column;
   max-height: calc(100vh - var(--main-top) - var(--section-height, 0px) - 20px - 48px);
   overflow: auto;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
 }
 
 .accounts__list {
@@ -1238,10 +1221,14 @@
   color: var(--ink-2);
 }
 
-.detail__grid {
+.detail__grid,
+.detail__pair {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
   gap: 16px;
+}
+
+.detail__grid {
   align-items: start;
 }
 
@@ -1337,15 +1324,10 @@
 
 .detail__actions {
   display: flex;
+  flex: none;
   flex-wrap: wrap;
   gap: 8px;
-  padding-top: 8px;
-}
-
-.detail__head .detail__actions {
-  flex: none;
   justify-content: flex-end;
-  padding-top: 0;
 }
 
 /* Pools */
@@ -1464,7 +1446,6 @@
 }
 
 .pool__status {
-  margin: 0;
   font-size: 13px;
   color: var(--ink-2);
 }
@@ -1479,7 +1460,6 @@
   font-size: 12.5px;
   color: var(--ink-2);
   text-align: left;
-  caption-side: top;
 }
 
 .serving tr.is-next td {
@@ -1614,16 +1594,6 @@
   font-size: inherit;
 }
 
-.ttl-grid th[scope="row"] {
-  font-weight: 500;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-
-.ttl-grid td .select {
-  display: flex;
-}
-
 /* The table clears the last row's cell borders, and a row heading is not a cell. */
 .ttl-grid tbody tr:last-child th {
   border-bottom: 0;
@@ -1750,7 +1720,6 @@
 }
 
 .shed-preview {
-  margin: 0;
   padding: 8px 10px;
   font-size: 12.5px;
   color: var(--ink-2);
@@ -1819,11 +1788,9 @@
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin: 0;
 }
 
 .guardrails__totals {
-  margin: 0;
   font-weight: 500;
 }
 
@@ -1831,7 +1798,6 @@
 .guardrails__test .row .select {
   flex: 1;
   width: auto;
-  min-width: 0;
 }
 
 /* The cells sit 8 px apart, so the fit columns leave Time, the one fill, as much of the card as they can. Where the
@@ -1857,11 +1823,6 @@
    card. The header keeps its 4 px, since the column's width is read off its cells. */
 .requests__table td.requests__cost {
   padding-left: 1px;
-}
-
-/* A figure and its unit read as one value, so the room comes from the request id's cut rather than from a split. */
-.requests__table td.num {
-  white-space: nowrap;
 }
 
 /* The client cell holds two lines (the class over the agent type), each text on a box of its own bounded by the cell,
@@ -1894,12 +1855,6 @@
    setting. */
 .dash__recent td.col-fill {
   min-width: 114px;
-}
-
-/* A sub that wrapped would set the height of its whole row, and a log a third taller costs more than the room a
-   one-line sub takes. */
-.requests__table .sub {
-  white-space: nowrap;
 }
 
 /* The held marker follows the attempts' count and the outcome word the status badge, each at the step size the
@@ -2073,9 +2028,7 @@
 .routing-log__chip {
   display: inline-block;
   max-width: 100%;
-  height: 20px;
   padding: 0 8px;
-  line-height: 18px;
   vertical-align: top;
 }
 
@@ -2135,7 +2088,6 @@
    stripe paints the detail row's cell, and --stripe is opaque, so without a ground of its own the nested table's rows
    would read one tone there. */
 .meter-detail {
-  margin: 0;
   background: var(--surface);
   border-left: 2px solid var(--accent);
 }
@@ -2277,7 +2229,6 @@
   max-width: 100%;
   padding: 1px 7px;
   font-size: 12px;
-  line-height: 18px;
   overflow-wrap: anywhere;
 }
 
@@ -2330,9 +2281,8 @@
   align-items: center;
 }
 
-/* Open wide sits flush in the head's row and keeps its words on one line in the 400 px drawer. */
+/* Open wide keeps its words on one line in the 400 px drawer. */
 .body-block__actions .link-btn {
-  padding: 0;
   white-space: nowrap;
 }
 
@@ -2443,11 +2393,6 @@
   border-top: 1px solid var(--hairline);
 }
 
-.setting-row:first-child {
-  padding-top: 0;
-  border-top: 0;
-}
-
 .setting-row p {
   margin-top: 2px;
   font-size: 12.5px;
@@ -2513,7 +2458,7 @@
     flex-direction: column;
   }
 
-  .detail__head .detail__actions {
+  .detail__actions {
     justify-content: flex-start;
   }
 
@@ -2559,10 +2504,6 @@
   font-size: 11.5px;
 }
 
-.wbar--absent .wbar__label {
-  color: var(--ink-2);
-}
-
 /* Account detail header and equal-height pair */
 .detail__ident {
   display: flex;
@@ -2576,13 +2517,6 @@
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
-}
-
-.detail__pair {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 16px;
-  align-items: stretch;
 }
 
 .card--fill {
@@ -2636,7 +2570,6 @@
   height: 20px;
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink-2);
   background: var(--surface-3);
   border-radius: 50%;
 }
@@ -2724,12 +2657,6 @@
    margin takes the page stack's 18px gap down to that. */
 .sessions__notice {
   margin: -6px 0;
-}
-
-/* Per-agent columns left no room for a wrapped model id or timestamp, so the
-   table scrolls sideways rather than growing three-line rows. */
-.sessions-table td {
-  white-space: nowrap;
 }
 
 /* The presence line and the agents' split by word run longer than the badge or the count above them, and the default
@@ -2858,13 +2785,12 @@
   padding: 0 12px 12px 42px;
 }
 
-/* An open row's sections, one under the other, their text free to wrap where the session row's cells keep theirs on one
-   line. The panel is the facts' container, since size containment has no effect on the table cell around it. */
+/* An open row's sections, one under the other. The panel is the facts' container, since size containment has no effect
+   on the table cell around it. */
 .sessions-table .srow__panel {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  white-space: normal;
   container-type: inline-size;
 }
 
@@ -2908,17 +2834,12 @@
   background: var(--surface);
 }
 
-/* The Agents table nests in the session table, whose descendant rules would give it their 5 px cells and one-line text:
-   its own inset, 8 px before each cell and none after, keeps the head's first and last cells level with its body's and
-   leaves the eleven columns room at 1280 px, and its text wraps, so a type breaks at its hyphen where room runs out,
-   while a fit cell keeps its figure whole as the session row's does. */
+/* The Agents table nests in the session table, whose descendant rules would give it their 5 px cells: its own inset,
+   8 px before each cell and none after, keeps the head's first and last cells level with its body's and leaves the
+   eleven columns room at 1280 px. */
 .sessions-table .agents-table th,
 .sessions-table .agents-table td {
   padding: 6px 0 6px 8px;
-}
-
-.sessions-table .agents-table td:not(.col-fit) {
-  white-space: normal;
 }
 
 /* A hint with no room beside its label wraps under it, as it does at a phone's width. */
@@ -3028,10 +2949,6 @@
   align-items: center;
 }
 
-.agents__cause {
-  margin: 0;
-}
-
 .agents__row--head {
   font-size: 12px;
   color: var(--ink-2);
@@ -3057,12 +2974,6 @@
   gap: 4px;
   padding: 1px 7px;
   font-size: 11.5px;
-}
-
-/* A link that closes a card's subtitle reads in the sentence's flow and takes no padding of its own, so the Dashboard's
-   7-day ring keeps its subtitle on one line at 1280 px, level with the Fable-week ring beside it. */
-.card__subtitle .link-btn {
-  padding: 0;
 }
 
 /* Analytics */
@@ -3177,14 +3088,10 @@
   flex-basis: calc((100% - 24px) / 3);
 }
 
-/* A pool card's tile is a third of the card's width, or half of it on a phone, and both are narrower than a figure in
-   the Ultra week, which then breaks between its words rather than widening the card. */
-.pool__stats .cost-figure {
-  white-space: normal;
-}
-
-/* Four to a row at 1280 px, a day tile is narrower than a smaller share's figure in the Ultra week, which then breaks
-   between its words rather than spilling past the tile. */
+/* A pool card's tile, a third of the card's width or half of it on a phone, is narrower than a figure in the Ultra
+   week, and a day tile, four to a row at 1280 px, than a smaller share's. The figure then breaks between its words
+   rather than widening the card or spilling past the tile. */
+.pool__stats .cost-figure,
 .stat-grid--day .cost-figure {
   white-space: normal;
 }
@@ -3222,8 +3129,8 @@
 
 /* The Cache warming grid's five cards sit two to a row in `.grid-2`, which fits three 340 px columns and their two
    18 px gaps from a content of 1056 px. From there the grid fixes three columns, where auto-fit would hold four in a
-   1920 px window, and below it auto-fit draws two at most. In either band the last card spans the row where it would
-   sit alone: an odd one in two columns, one past a full row in three.
+   1920 px window, and below it auto-fit draws two at most. In two columns an odd last card would sit alone, so it spans
+   the row.
    The Burn grid's four cards sit two to a row. `.grid-2` fits three columns from a content of 1056 px, where each plan
    card would draw narrower than it does at 1280 px, so the grid holds two from there, and below it auto-fit draws two
    or one. */
@@ -3235,9 +3142,6 @@
 @container content (min-width: 1056px) {
   .warming-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .warming-grid > .card:last-child:nth-child(3n + 1) {
-    grid-column: 1 / -1;
   }
   .burn-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

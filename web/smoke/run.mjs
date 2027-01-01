@@ -22296,25 +22296,24 @@ expect('/analytics cache warming tab', m.text(), ['Cache warming', 'Probes by ou
 }
 {
   // Five cards in two columns leave the last one alone on its row, and from the width that holds three columns the
-  // grid fixes three, where the last card spans only past a full row of them. jsdom lays nothing out, so the spans and
-  // the columns are read off the stylesheet's rules under their container queries, and the browser pass measures the
-  // cards' widths at 1280 and 1440 px.
+  // grid fixes three, where the last row holds two. jsdom lays nothing out, so the span and the columns are read off
+  // the stylesheet's rules under their container queries, and the browser pass measures the cards' widths at 1280 and
+  // 1440 px.
   const grid = m.container.querySelector('#cache-warming > .grid-2');
   const cards = [...(grid?.children ?? [])].map((c) => (c.classList.contains('card') ? (c.querySelector('.card__title')?.textContent?.trim() ?? '') : `not a card: ${c.className}`));
   const rules = {
     bare: declarationsOf('.warming-grid > .card:last-child:nth-child(odd)')['grid-column'] ?? 'absent',
     columns: declarationsOf('.warming-grid', '@container content (min-width: 1056px)')['grid-template-columns'] ?? 'absent',
-    three: declarationsOf('.warming-grid > .card:last-child:nth-child(3n + 1)', '@container content (min-width: 1056px)')['grid-column'] ?? 'absent',
     two: declarationsOf('.warming-grid > .card:last-child:nth-child(odd)', '@container content (max-width: 1055.98px)')['grid-column'] ?? 'absent',
   };
   results.push({
-    name: "/analytics cache warming's grid ends its five cards on Kept-warm tokens, its odd last card spans the row in two columns, and from a content column of 1056 px it holds three columns with a lone last card spanning",
+    name: "/analytics cache warming's grid ends its five cards on Kept-warm tokens, its odd last card spans the row in two columns, and from a content column of 1056 px it holds three columns",
     ok:
       grid?.classList.contains('warming-grid') === true &&
       cards.length === 5 &&
       cards.every((t) => !t.startsWith('not a card')) &&
       cards.at(-1) === 'Kept-warm tokens' &&
-      JSON.stringify(rules) === JSON.stringify({ bare: 'absent', columns: 'repeat(3, minmax(0, 1fr))', three: '1 / -1', two: '1 / -1' }),
+      JSON.stringify(rules) === JSON.stringify({ bare: 'absent', columns: 'repeat(3, minmax(0, 1fr))', two: '1 / -1' }),
     missing: [`grid class ${grid?.className ?? 'no grid'}`, cards.join(','), JSON.stringify(rules)],
   });
 }

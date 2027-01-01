@@ -58,7 +58,6 @@
 }
 
 .brand__couplet {
-  margin: 0;
   color: var(--ink-2);
   font-size: 13px;
 }
@@ -464,14 +463,23 @@
   border-radius: var(--radius-pill);
 }
 
+/* The shared surface of the boxes in the page's flow. The floating boxes' rule adds a shadow to the same three. */
+.accounts__list,
+.card,
+.drawer,
+.event-detail,
+.qcard,
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+}
+
 /* Cards. The side inset of an unpadded card's head, which the table card's head, the pool card's sections and the
    allowance figures under the head share. */
 .card {
   --card-inset: 18px;
   min-width: 0;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
 }
 
 .card--padded {
@@ -644,8 +652,6 @@
 }
 
 .field__hint {
-  display: block;
-  margin: 0;
   font-size: 12px;
   color: var(--ink-2);
 }
@@ -893,7 +899,6 @@ textarea.input {
 }
 
 .unit-legend__line {
-  margin: 0;
   font-size: 12px;
   color: var(--ink-2);
 }
@@ -1091,7 +1096,6 @@ textarea.input {
 }
 
 .pattern-editor__refusal {
-  margin: 0;
   font-size: 12px;
   color: var(--critical-ink);
 }
@@ -1532,15 +1536,6 @@ textarea.input {
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
 
-/* In a plain body the 14 px gap would float a heading halfway between runs, so it sits nearer the rows it heads. */
-.dialog__body > .dialog-group__title + * {
-  margin-top: -4px;
-}
-
-.dialog__body > .dialog-group__title:not(:first-child) {
-  margin-top: 6px;
-}
-
 /* A part's heading in the title's type on a hairline, so a group's parts read apart. The negative bottom margin sits it
    nearer the rows it heads, inside the cell grid's 14 px gap. */
 .dialog-group__part {
@@ -1550,7 +1545,6 @@ textarea.input {
 }
 
 .dialog-group__intro {
-  margin: 0;
   font-size: 12.5px;
   color: var(--ink-2);
 }
@@ -1565,23 +1559,6 @@ textarea.input {
 
 .select:has(select:disabled) > svg {
   opacity: 0.5;
-}
-
-/* A link inside a sentence of the dialog, a group's or a warning strip's, reads as one of its words, so it takes no
-   side padding. */
-.dialog-group .link-btn,
-.pool-warnings .link-btn {
-  padding: 0;
-}
-
-/* The discovery line reads in the hint's type and the readable ink, and its link keeps the side padding a sentence's
-   link gives up, so the words stand off the count. */
-.dialog-group__more {
-  color: var(--ink-2);
-}
-
-.dialog-group .dialog-group__more-link {
-  padding: 0 4px;
 }
 
 /* A wrapped field keeps its own place in the cell grid: the wrapper draws no box, and the grid's child rules reach
@@ -1646,7 +1623,6 @@ textarea.input {
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
-  margin: 0;
   font-size: 12.5px;
   color: var(--ink-2);
 }
@@ -1793,10 +1769,7 @@ textarea.input {
 
 /* With no fill to take the free width, every column a fit one at 1% would spread the table over the card, so the fit
    columns size to their content too. */
-.table--no-fill {
-  width: auto;
-}
-
+.table--no-fill,
 .table--no-fill .col-fit {
   width: auto;
 }
@@ -1932,12 +1905,10 @@ textarea.input {
   flex-direction: column;
   gap: 4px;
   padding: 16px 18px 12px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
 }
 
-.stat__label {
+.stat__label,
+.stat__note {
   font-size: 12.5px;
   color: var(--ink-2);
 }
@@ -1947,11 +1918,6 @@ textarea.input {
   font-weight: 600;
   line-height: 1.15;
   letter-spacing: -0.02em;
-}
-
-.stat__note {
-  font-size: 12.5px;
-  color: var(--ink-2);
 }
 
 .stat__spark {
@@ -2529,11 +2495,8 @@ textarea.input {
   align-items: center;
   min-width: 0;
   padding: 3px 0 3px 9px;
-  color: var(--ink);
-  line-height: 18px;
   background: none;
   border: 0;
-  border-radius: 0;
 }
 
 /* The values give way to a narrow chip, so the word and the suffix each keep one line rather than wrapping beside
@@ -2570,17 +2533,29 @@ textarea.input {
   text-decoration: underline;
 }
 
-/* The head's disclosure wraps to a line of its own at narrower widths, where it starts under the sentence's first
-   word. On the sentence's line the space before it is the gap. */
-.page-head__lead .link-btn {
-  padding-inline: 0;
+/* A link in a sentence reads as one of its words and one in the row of a head or a foot sits flush there, so neither
+   takes side padding. A page head's disclosure that wraps to a line of its own then starts under the sentence's first
+   word, and the Dashboard's 7-day ring keeps its subtitle on one line at 1280 px, level with the Fable-week ring beside
+   it. */
+.body-block__actions .link-btn,
+.card__subtitle .link-btn,
+.cost-ref__fold .link-btn,
+.decision-card__foot .link-btn,
+.dialog-group .link-btn,
+.page-head__lead .link-btn,
+.pool-warnings .link-btn {
+  padding: 0;
+}
+
+/* The discovery line's link keeps the side padding a sentence's link gives up, so the words stand off the count. */
+.dialog-group .dialog-group__more-link {
+  padding: 0 4px;
 }
 
 /* These buttons draw as their bare icons in the ink around them, and their focus ring is the tree's own. */
 .row-expander,
 .toast__dismiss {
   padding: 0;
-  color: inherit;
   background: none;
   border: 0;
 }
@@ -2741,9 +2716,6 @@ textarea.input {
   gap: 8px;
   margin: 0 12px 14px;
   padding: 12px 16px;
-  background: var(--surface);
-  border: 1px solid var(--hairline);
-  border-radius: var(--radius);
 }
 
 .decision-card .chips,
@@ -2758,7 +2730,6 @@ textarea.input {
 .event-detail .chip {
   padding: 0 7px;
   font-size: 12px;
-  line-height: 18px;
 }
 
 /* The cache-map row's control sits on its chips' line, so it reads at their size, as the chip line's own does. */
@@ -2890,10 +2861,6 @@ textarea.input {
   border-top: 1px solid var(--hairline);
 }
 
-.decision-card__foot .link-btn {
-  padding: 0;
-}
-
 .decision-card__record {
   margin-left: auto;
 }
@@ -3007,7 +2974,6 @@ textarea.input {
   font-size: 12px;
   line-height: 16px;
   color: var(--ink);
-  cursor: pointer;
   background: transparent;
   border: 0;
 }
@@ -3024,7 +2990,6 @@ textarea.input {
    the strip's measured label heights count. A single word wider than the label keeps its whole pill, centered and
    standing past the label's edges, since a pill clamped to the label would let the word run out of it. */
 .strip-station .badge {
-  height: auto;
   white-space: normal;
 }
 
@@ -3043,14 +3008,19 @@ textarea.input {
   font-weight: 500;
 }
 
+.strip-popover__second,
 .strip-station__second {
   display: flex;
   flex-wrap: wrap;
   gap: 0 6px;
-  justify-content: center;
   color: var(--ink-2);
 }
 
+.strip-station__second {
+  justify-content: center;
+}
+
+.strip-popover__second > span,
 .strip-station__second > span {
   white-space: nowrap;
 }
@@ -3186,17 +3156,6 @@ textarea.input {
   font-weight: 600;
 }
 
-.strip-popover__second {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 6px;
-  color: var(--ink-2);
-}
-
-.strip-popover__second > span {
-  white-space: nowrap;
-}
-
 .strip-popover__groups {
   display: flex;
   flex-wrap: wrap;
@@ -3254,7 +3213,6 @@ textarea.input {
 }
 
 .strip-popover__sentence {
-  margin: 0;
   color: var(--ink-2);
 }
 
@@ -3576,10 +3534,15 @@ textarea.input {
 }
 
 /* Cost reference */
-.cost-ref {
+.cost-ref,
+.cost-ref__panel {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.cost-ref__panel {
+  container-type: inline-size;
 }
 
 .dialog--costs .dialog__body {
@@ -3599,12 +3562,6 @@ textarea.input {
 
 .cost-ref__tabs .tabs {
   border-bottom: 0;
-}
-
-.cost-ref__panel {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
 }
 
 .dialog--costs .dialog__foot {
@@ -3933,7 +3890,6 @@ textarea.input {
 
 .cost-ref__table tr.cost-ref__sub td {
   padding-top: 3px;
-  padding-bottom: 7px;
   font-size: 12.5px;
 }
 
@@ -3973,14 +3929,9 @@ textarea.input {
 }
 
 .cost-ref__fold .link-btn {
-  padding: 0;
   color: var(--ink-2);
 }
 
 .cost-ref__table tr td.is-full {
   background: color-mix(in srgb, var(--warning-soft) 70%, transparent);
-}
-
-.cost-ref__panel {
-  container-type: inline-size;
 }
