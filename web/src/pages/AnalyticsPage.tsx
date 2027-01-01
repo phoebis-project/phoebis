@@ -1435,17 +1435,25 @@ function BreakdownTable({
   columns,
   rows,
   className = '',
+  empty = 'No rows.',
+  errorTitle,
   failure = null,
   loading = false,
+  mono = true,
   order,
   subtitle = 'Totals for the selected range and filters',
 }: {
   className?: string;
   columns: ReactNode[];
+  empty?: string;
+  /** Drawn over a failure in place of the head that `failureHead` makes of the title. */
+  errorTitle?: string;
   /** Headed unpriced where it is the week reading's unpriced sentence, which no retry clears. */
   failure?: WeekReading['failure'];
   groupLabel: string;
   loading?: boolean;
+  /** Whether a row's label is an id, drawn in the mono face. */
+  mono?: boolean;
   /** The rows' order through `orderRows`, a row with no figure in the column last. A table over a fixed dimension
    *  passes none and keeps its rows' order. */
   order?: TableOrder;
@@ -1476,7 +1484,7 @@ function BreakdownTable({
             {failure === null &&
               ordered.map((r) => (
                 <tr key={r.key}>
-                  <td className="mono col-fill" title={r.title ?? r.label}>
+                  <td className={mono ? 'mono col-fill' : 'col-fill'} title={r.title ?? r.label}>
                     {r.label}
                   </td>
                   {r.cells.map((c, i) => (
@@ -1489,11 +1497,11 @@ function BreakdownTable({
             {(failure !== null || rows.length === 0) && (
               <StateRow
                 colSpan={columns.length + 1}
-                empty="No rows."
+                empty={empty}
                 error={failure?.text ?? null}
                 // The row draws the title with `error` alone, which is null while `failure` is, so the empty title
                 // draws nowhere.
-                errorTitle={failure === null ? '' : failureHead(failure, title.toLowerCase())}
+                errorTitle={errorTitle ?? (failure === null ? '' : failureHead(failure, title.toLowerCase()))}
                 loading={loading}
               />
             )}
@@ -2495,41 +2503,20 @@ function HeldChart({ answer, axis, note }: { answer: RewritesAnswer; axis: TimeA
  * bytes, each guardrail by its current name, or its id marked deleted where the registry no longer holds it.
  */
 function GuardrailsCard({ answer, error, inForce }: { answer: GuardrailCounts | null; error: string | null; inForce: ReadonlySet<AnalyticsControl> }) {
-  const rows = answer?.guardrails ?? [];
   return (
-    <Card title={GUARDRAILS_TITLE} subtitle={sentences(['Matches by guardrail in range, every key', ignoredNote('guardrails', inForce)])} padded={false} className="card--table analytics-guardrails">
-      <div className="table-wrap">
-        <table className="table">
-          <thead>
-            <tr>
-              <th className="col-fill">Guardrail</th>
-              <th className="right col-fit">Observed</th>
-              <th className="right col-fit">Blocked</th>
-              <th className="right col-fit">Blocked bytes</th>
-            </tr>
-          </thead>
-          <tbody>
-            {error === null &&
-              rows.map((c) => {
-                const label = c.name ?? `${c.id} (deleted)`;
-                return (
-                  <tr key={c.id}>
-                    <td className="col-fill" title={label}>
-                      {label}
-                    </td>
-                    <td className="right num col-fit">{fmtInt(c.observed)}</td>
-                    <td className="right num col-fit">{fmtInt(c.blocked)}</td>
-                    <td className="right num col-fit">{fmtBytes(c.blockedBytes)}</td>
-                  </tr>
-                );
-              })}
-            {(error !== null || rows.length === 0) && (
-              <StateRow colSpan={4} empty="No guardrail matched in this range." error={error} errorTitle="Could not load the guardrail matches" loading={answer === null} />
-            )}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <BreakdownTable
+      title={GUARDRAILS_TITLE}
+      subtitle={sentences(['Matches by guardrail in range, every key', ignoredNote('guardrails', inForce)])}
+      className="analytics-guardrails"
+      failure={failed(error)}
+      errorTitle="Could not load the guardrail matches"
+      empty="No guardrail matched in this range."
+      loading={answer === null}
+      groupLabel="Guardrail"
+      columns={['Observed', 'Blocked', 'Blocked bytes']}
+      mono={false}
+      rows={(answer?.guardrails ?? []).map((c) => ({ cells: [fmtInt(c.observed), fmtInt(c.blocked), fmtBytes(c.blockedBytes)], key: c.id, label: c.name ?? `${c.id} (deleted)` }))}
+    />
   );
 }
 
@@ -2887,42 +2874,19 @@ const PLACEMENT_HINT = "A placement by the conversation's own messages is a hit 
  *  filters. */
 function PlacementTable({ error, inForce, rows }: { error: string | null; inForce: ReadonlySet<AnalyticsControl>; rows: PlacementRow[] | null }) {
   return (
-    <Card title="Placements by rung" subtitle={sentences([PLACEMENT_HINT, ignoredNote('placements', inForce)])} padded={false} className="card--table">
-      <div className="table-wrap">
-        <table className="table placements-table">
-          <thead>
-            <tr>
-              <th className="col-fill">Rung</th>
-              <th className="right col-fit">Placements</th>
-              <th className="right col-fit">Hits</th>
-              <th className="right col-fit">Hit share</th>
-              <th className="right col-fit">Tokens read</th>
-              <th className="right col-fit">Tokens promised</th>
-            </tr>
-          </thead>
-          <tbody>
-            {(rows ?? []).map((r) => {
-              const rung = placementRungLabel(r.rung);
-              return (
-                <tr key={r.rung}>
-                  <td className="col-fill" title={rung}>
-                    {rung}
-                  </td>
-                  {placementCells(r).map((cell, i) => (
-                    <td key={i} className="right num col-fit">
-                      {cell}
-                    </td>
-                  ))}
-                </tr>
-              );
-            })}
-            {(rows === null || rows.length === 0) && (
-              <StateRow colSpan={6} empty="No placements in range" error={error} errorTitle="Could not load the placements" loading={rows === null} />
-            )}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+    <BreakdownTable
+      title="Placements by rung"
+      subtitle={sentences([PLACEMENT_HINT, ignoredNote('placements', inForce)])}
+      className="placements-table"
+      failure={rows === null || rows.length === 0 ? failed(error) : null}
+      errorTitle="Could not load the placements"
+      empty="No placements in range"
+      loading={rows === null}
+      groupLabel="Rung"
+      columns={['Placements', 'Hits', 'Hit share', 'Tokens read', 'Tokens promised']}
+      mono={false}
+      rows={(rows ?? []).map((r) => ({ cells: placementCells(r), key: r.rung, label: placementRungLabel(r.rung) }))}
+    />
   );
 }
 

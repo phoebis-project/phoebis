@@ -24717,8 +24717,8 @@ expect('/analytics accounts tab', m.text(), ['Accounts', 'Peak 5-hour utilizatio
     rows: [...(card(t)?.querySelectorAll('tbody tr') ?? [])].map((tr) => [...tr.children].map((td) => td.textContent?.trim())),
   });
   await tab(m, 'Cache');
-  columnsMarked('/analytics the placements table marks Rung as its fill column', m.container.querySelector('.placements-table'), ['Rung']);
-  fillTitles('/analytics every Rung cell of the placements table carries its own text as its title', m.container.querySelector('.placements-table'));
+  columnsMarked('/analytics the placements table marks Rung as its fill column', m.container.querySelector('.placements-table table'), ['Rung']);
+  fillTitles('/analytics every Rung cell of the placements table carries its own text as its title', m.container.querySelector('.placements-table table'));
   const placements = await api.analyticsPlacements({ from: new Date(Date.now() - 24 * 3_600_000).toISOString(), to: new Date().toISOString() });
   const placed = tableOf('Placements by rung');
   const WORDS = { content: 'by its messages', static: 'by its static prefix', with_main: 'with the main conversation' };

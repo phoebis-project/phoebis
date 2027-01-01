@@ -6621,7 +6621,7 @@ async function analyticsColumns(theme) {
       ['Pending', 'Pending'],
     ];
     if (JSON.stringify(heads.slice(1, 11)) !== JSON.stringify(known)) failures.push(`${theme} /analytics: the misses headers read ${JSON.stringify(heads.slice(1, 11))}, not the short words over their full labels`);
-    await tableColumns(theme, 'analytics', '.placements-table', ['Rung']);
+    await tableColumns(theme, 'analytics', '.placements-table table', ['Rung']);
     if (!(await tabTo(theme, 'Burn'))) return;
     await tableColumns(theme, 'analytics', '.budgets-table', ['Pool', 'Account']);
   } finally {
