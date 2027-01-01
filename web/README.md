@@ -55,11 +55,11 @@ hand-written story literals under `src/mock/` start from that sample and overrid
 field the router adds therefore reaches the mock with the fixture's value on the next sync; a field it drops
 fails the type check wherever the story still names it. A row that keeps one of a sample's nested objects has to
 copy it before writing into it, or every row built from that sample writes through the same object
-(`operations.ts` sets `pin.keepalive.nextProbeAt` in place; nothing is shared today because every literal
-overwrites its nested objects). `test/mock-sync.test.mjs` fails `npm test` when the generated file is stale or
-when what the mock answers for a route differs in shape from what the decoder reads off the fixture, which is
-what holds the rows a fold computes rather than spreads (`buildEvents`, `getOverview`, `groupOf`, and the
-quota history's `sawtooth`) to the fixtures' shape.
+(the account rows share the arrays and objects they keep from `BLANK` and `BLANK_API_KEY` in `accounts.ts`, the key rows
+share those they keep from `KEY_BASE` in `pools.ts`, and no write of the mock changes one in place).
+`test/mock-sync.test.mjs` fails `npm test` when the generated file is stale or when what the mock answers for a route
+differs in shape from what the decoder reads off the fixture, which is what holds the rows a fold computes rather than
+spreads (`buildEvents`, `getOverview`, `groupOf`, and the quota history's `sawtooth`) to the fixtures' shape.
 
 `test/fixtures/routing/walk_steps.json` lists every step id a decision's walk records with the verdict words the engine
 writes for it, and the three words a partition fact carries in place of a count. `PHOEBIS_WRITE_FIXTURES=1 cargo test -p
