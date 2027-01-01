@@ -1268,15 +1268,9 @@ if (holderRow?.lastRequestAt && insideSessionExpiry(holderRow.lastRequestAt, NOW
 // activity fold gives it the newest refusal as its last request, and only while that refusal is inside the router's
 // session expiry, the non-companion timeout leaving it out of the route's list sooner.
 const blockedGeneration = keyGenerationOf(keyById.get('desktop')!);
-const blockedLast = REQUESTS.find((r) => r.kind !== 'probe' && r.keyId === 'desktop' && r.keyGeneration === blockedGeneration && r.sessionId === BLOCKED_SESSION_ID);
-function refusalOnlyRows(): Session[] {
-  if (!blockedLast || !insideSessionExpiry(blockedLast.at, NOW)) return [];
-  const row = pinlessRow({ accountId: null, historical: false, keyGeneration: blockedGeneration, keyId: 'desktop', lastRequestAt: blockedLast.at, model: blockedLast.canonicalModel, sessionId: BLOCKED_SESSION_ID });
-  // The fold over its rows, every one refused, answers what the listing answers for it, its newest refusal's user agent
-  // among it, so the builder's row is the one listed.
-  return [{ ...row, ...foldSessionSpend(REQUESTS, row, NOW) }];
-}
-SESSIONS.push(...refusalOnlyRows());
+const blocked = { keyGeneration: blockedGeneration, keyId: 'desktop', sessionId: BLOCKED_SESSION_ID };
+const blockedRow = ledgerRowOf(REQUESTS, blocked, false);
+if (blockedRow?.lastRequestAt && insideSessionExpiry(blockedRow.lastRequestAt, NOW)) SESSIONS.push(blockedRow);
 
 /**
  * Two sessions written after the recipes rather than rolled, so every drawn row and recipe keeps its rolls, and the
@@ -1385,9 +1379,6 @@ const FAILOVER_PIN_BURN_USD = 0.03;
   const row = writtenRow({ accountId: landing.accountId, agentId: line.agentId, burn: FAILOVER_PIN_BURN, dollars: FAILOVER_PIN_BURN_USD, firstSeen: failover.at, keyId: failover.keyId, sessionId: failover.sessionId }, [line]);
   SESSIONS.push({ ...row, shed: write.shed });
 }
-// Each row carries its own fold of the request seed at the story's clock, the spend its count lives in among it, so a
-// read of the seed past the route's list finds what the route answers for the row.
-for (const s of SESSIONS) Object.assign(s, foldSessionSpend(REQUESTS, s, NOW));
 
 /**
  * A session's `spend`, `day`, `agentRequests`, `userAgent`, `firstRequestAt` and `lastInferenceAt` folded from the
