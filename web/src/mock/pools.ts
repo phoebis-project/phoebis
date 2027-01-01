@@ -453,13 +453,10 @@ const POOL_ROWS: PoolSeed[] = [
     // Haiku alone in dollars on both TTLs, since the cache TTL policy leaves the markers as sent: 46 minutes on five
     // minutes to 17.1 hours on the hour. The idle window is set to a day, above the whole break-even, so it runs as set
     // and its share reads above one on both TTLs.
-    keepaliveResolved: {
-      breakEvenSeconds: { max: 61_560, min: 2_760 },
-      horizonSeconds: { max: 61_560, min: 2_760 },
-      idleSeconds: { max: 86_400, min: 86_400 },
-      idleShare: { max: 28.8, min: 1.334 },
-      parkedSeconds: { max: 61_560, min: 2_760 },
-    },
+    keepaliveResolved: resolvedFor([FIGURES.dollars['5m'][0], FIGURES.dollars['1h'][0]], {
+      ...KEEPALIVE_DEFAULTS,
+      maxIdleSeconds: 86_400,
+    }),
     cacheDiagnostics: false,
     cacheTtl: { ...CACHE_TTL_DEFAULTS },
     bodyCaptureHours: 0,
