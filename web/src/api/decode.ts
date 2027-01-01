@@ -963,7 +963,7 @@ function decodeSessionAgentFacts(v: unknown): Session['agentFacts'][number] {
 export function decodeSession(v: unknown): Session {
   const s = rec(v);
   const k = rec(s.keepalive);
-  return { accountBound: boolOrNull(s.account_bound), accountId: strOrNull(s.account_id), agentContexts: list(s.agent_contexts).map(decodeAgentContext), agentFacts: list(s.agent_facts).map(decodeSessionAgentFacts), agentId: strOrNull(s.agent_id), agentRequests: list(s.agent_requests).map(decodeAgentRequests), bind: sessionBind(s.bind), ...burnFigures(s), cacheTtlMs: numOrNull(s.cache_ttl_ms), companion: companion(s.companion), companionSince: isoOrNull(s.companion_since), cycleMs: numOrNull(s.cycle_ms), day: decodeSessionDay(s.day), effort: strOrNull(s.effort), ended: boolOrNull(s.ended), factor: numOrNull(s.factor), facts: decodeSessionFacts(s.facts), fast: boolOrNull(s.fast), firstRequestAt: isoOrNull(s.first_request_at), forkDepth: numOrNull(s.fork_depth), forkedFrom: strOrNull(s.forked_from), historical: bool(s.historical), keepalive: { agentId: strOrNull(k.agent_id), cause: recipeCause(k.cause), nextProbeAt: isoOrNull(k.next_probe_at) }, keyGeneration: num(s.key_generation), keyId: str(s.key_id), lastInferenceAt: isoOrNull(s.last_inference_at), lastInputTokens: numOrNull(s.last_input_tokens), lastRefreshAt: isoOrNull(s.last_refresh_at), lastRequestAt: isoOrNull(s.last_request_at), lastUsedAt: isoOrNull(s.last_used_at) ?? isoOrNull(s.last_request_at), lifecycle: lifecycle(s.lifecycle), mark: sessionMark(s.mark), model: strOrNull(s.model), pinned: bool(s.pinned), pinnedAt: isoOrNull(s.pinned_at), placements: num(s.placements), presenceAgeSeconds: numOrNull(s.presence_age_seconds), runwayBounded: boolOrNull(s.runway_bounded), runwayMs: numOrNull(s.runway_ms), sessionId: str(s.session_id), shed: shedOf(s.shed), speed: numOrNull(s.speed), spend: orNull(s.spend, decodeSessionSpend), userAgent: strOrNull(s.user_agent), warm: boolOrNull(s.warm) };
+  return { accountBound: boolOrNull(s.account_bound), accountId: strOrNull(s.account_id), agentContexts: list(s.agent_contexts).map(decodeAgentContext), agentFacts: list(s.agent_facts).map(decodeSessionAgentFacts), agentId: strOrNull(s.agent_id), agentRequests: list(s.agent_requests).map(decodeAgentRequests), bind: sessionBind(s.bind), ...burnFigures(s), cacheTtlMs: numOrNull(s.cache_ttl_ms), companion: companion(s.companion), companionSince: isoOrNull(s.companion_since), cycleMs: numOrNull(s.cycle_ms), day: decodeSessionDay(s.day), effort: strOrNull(s.effort), facts: decodeSessionFacts(s.facts), firstRequestAt: isoOrNull(s.first_request_at), forkDepth: numOrNull(s.fork_depth), forkedFrom: strOrNull(s.forked_from), historical: bool(s.historical), keepalive: { agentId: strOrNull(k.agent_id), cause: recipeCause(k.cause), nextProbeAt: isoOrNull(k.next_probe_at) }, keyGeneration: num(s.key_generation), keyId: str(s.key_id), lastInferenceAt: isoOrNull(s.last_inference_at), lastInputTokens: numOrNull(s.last_input_tokens), lastRefreshAt: isoOrNull(s.last_refresh_at), lastRequestAt: isoOrNull(s.last_request_at), lastUsedAt: isoOrNull(s.last_used_at) ?? isoOrNull(s.last_request_at), lifecycle: lifecycle(s.lifecycle), mark: sessionMark(s.mark), model: strOrNull(s.model), pinned: bool(s.pinned), pinnedAt: isoOrNull(s.pinned_at), placements: num(s.placements), presenceAgeSeconds: numOrNull(s.presence_age_seconds), runwayBounded: boolOrNull(s.runway_bounded), runwayMs: numOrNull(s.runway_ms), sessionId: str(s.session_id), shed: shedOf(s.shed), speed: numOrNull(s.speed), spend: orNull(s.spend, decodeSessionSpend), userAgent: strOrNull(s.user_agent), warm: boolOrNull(s.warm) };
 }
 
 const recipeCause = (v: unknown): RecipeCause | null => oneOf(RECIPE_CAUSE_VALUES, v);
@@ -983,7 +983,6 @@ export function decodeRecipe(v: unknown): KeepaliveRecipe {
     model: str(r.model),
     nextProbeAt: isoOrNull(r.next_probe_at),
     parkKind: oneOf(PARK_KIND_VALUES, r.park_kind),
-    poolId: str(r.pool_id),
     probesToday: num(r.probes_today),
     sessionId: str(r.session_id),
     state: oneOf(RECIPE_STATE_VALUES, r.state) ?? 'retained',
@@ -1009,7 +1008,6 @@ export function decodeKeepaliveOverview(v: unknown): KeepaliveOverview {
       earlyReturn24h: num(q.early_return_24h),
       idleReturns: list(q.idle_returns).map(rec).map((b) => ({ fromSeconds: num(b.from_seconds), reached: num(b.reached), returned: num(b.returned), toSeconds: numOrNull(b.to_seconds) })),
       poolId: str(q.pool_id),
-      probes24h: num(q.probes_24h),
       wasted24h: num(q.wasted_24h),
       wastedReasons24h: wastedReasons(q.wasted_reasons_24h),
     })),
@@ -1056,7 +1054,7 @@ const priceRevision = (v: unknown): PriceRevision => {
 export const decodePricing = (envelope: unknown): Settings['apiPrices'] => {
   const content = rec(rec(envelope).content);
   const effective = str(content.effective, '');
-  return { effective, effectiveDate: effectiveDateOf(effective), models: pricedModels(content), revisions: list(rec(envelope).revisions).map(priceRevision), source: str(rec(envelope).source) };
+  return { effective, models: pricedModels(content), revisions: list(rec(envelope).revisions).map(priceRevision), source: str(rec(envelope).source) };
 };
 
 const TYPE_KEYS: [keyof TypeMultiplier, string][] = [['cacheRead', 'cache_read'], ['cacheWrite1h', 'cache_write_1h'], ['cacheWrite5m', 'cache_write_5m'], ['input', 'input'], ['output', 'output']];
@@ -1183,7 +1181,7 @@ export function decodeSettings(v: unknown): Settings {
   const kept = rec(s.retention);
   const store = rec(s.storage);
   return {
-    about: { build: str(rec(s.about).build, 'unknown'), profile: str(rec(s.about).profile), version: str(rec(s.about).version) },
+    about: { profile: str(rec(s.about).profile), version: str(rec(s.about).version) },
     apiPrices: decodePricing(s.api_prices),
     features: orNull(s.features, (f) => ({ caFingerprint: str(f.ca_fingerprint), caPem: str(f.ca_pem) })),
     listeners: { metrics: str(l.metrics), proxy: str(l.proxy), proxyTls: bool(l.proxy_tls) },

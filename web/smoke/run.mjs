@@ -26981,7 +26981,7 @@ await forView('/sessions', async () => {
   api.listSessions = async (...args) => (await listSessions.apply(api, args)).map((s) => (s.sessionId === REGISTERED_ID ? { ...s, agentContexts: [], keepalive: { ...s.keepalive, cause: 'session_opted_out' }, warm: false } : s));
   api.listKeepaliveRecipes = async (...args) => {
     const recipes = (await listKeepaliveRecipes.apply(api, args)).filter((r) => r.sessionId !== REGISTERED_ID);
-    return [...recipes, { ...recipes[0], accountId: null, agentId: 'main', agentState: 'busy', cause: 'unsupported_shape', keyId: 'laptop', nextProbeAt: null, poolId: 'all', sessionId: REGISTERED_ID, state: 'not_retained' }];
+    return [...recipes, { ...recipes[0], accountId: null, agentId: 'main', agentState: 'busy', cause: 'unsupported_shape', keyId: 'laptop', nextProbeAt: null, sessionId: REGISTERED_ID, state: 'not_retained' }];
   };
   const registered = (await api.listSessions()).find((s) => !s.historical && s.sessionId === REGISTERED_ID);
   const page = await mount('/sessions');

@@ -651,9 +651,7 @@ export class MockApi implements Api {
   private secretRng = createRng(MOCK_SEED);
   private session: SessionInfo | null = null;
   private sessions: Session[] = SESSIONS;
-  // The settings name the bundle's own commit as a router built from it would. The banner reads the build off an
-  // answer's header through `call` alone, which the mock never goes through, so it draws none whatever this holds.
-  private settings: Settings = decodeSettings({ ...SETTINGS_WIRE, about: { ...SETTINGS_WIRE.about, build: __PHOEBIS_BUILD__ } });
+  private settings: Settings = decodeSettings(SETTINGS_WIRE);
   /**
    * The drops of each use, dated at the usage poll one interval behind it, which writes them. A use stands at the
    * mock's clock and a route lists a written row ahead of it, so each waits here until the clock reaches its instant.

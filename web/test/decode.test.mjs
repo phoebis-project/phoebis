@@ -829,18 +829,15 @@ test('a session row decodes each member that the capture holds with a value of i
   const laptop = row('s-laptop');
   const moved = row('s-moved');
   const released = row('s5-released');
-  const slowed = row('s-slowed');
-  // No captured row holds `fast` apart from every other flag, so it stands on a pinned row, where a read off `pinned`
-  // reads true.
   const fixtureRow = row('s-fixture');
   const s3 = row('s3');
   assert.deepEqual(
     {
-      accountId: s1.accountId, bind: bound.bind, cacheTtlMs: s1.cacheTtlMs, cycleMs: dropped.cycleMs, effort: s1.effort, factor: slowed.factor, fast: fixtureRow.fast, firstRequestAt: s1.firstRequestAt, keyGeneration: s3.keyGeneration, keyId: s1.keyId,
+      accountId: s1.accountId, bind: bound.bind, cacheTtlMs: s1.cacheTtlMs, cycleMs: dropped.cycleMs, effort: s1.effort, firstRequestAt: s1.firstRequestAt, keyGeneration: s3.keyGeneration, keyId: s1.keyId,
       lastInputTokens: dropped.lastInputTokens, lastRefreshAt: dropped.lastRefreshAt, lastUsedAt: fast.lastUsedAt, lifecycle: s1.lifecycle, model: s1.model, pinned: s1.pinned, shed: moved.shed, userAgent: s1.userAgent,
     },
     {
-      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, cacheTtlMs: 300_000, cycleMs: 180_000, effort: 'high', factor: 0.4430979057915315, fast: false, firstRequestAt: '2026-10-11T11:16:40.000Z', keyGeneration: 1_791_721_000_000, keyId: 'desktop',
+      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, cacheTtlMs: 300_000, cycleMs: 180_000, effort: 'high', firstRequestAt: '2026-10-11T11:16:40.000Z', keyGeneration: 1_791_721_000_000, keyId: 'desktop',
       lastInputTokens: 46_000, lastRefreshAt: '2026-10-10T10:20:40.000Z', lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinned: true,
       shed: { at: '2026-10-10T11:16:41.000Z', from: 'direct', reason: 'cooldown' }, userAgent: 'claude-cli/2.1.310 (external, cli)',
     },
@@ -2551,19 +2548,10 @@ test("a session row reads main's effort and every agent line with all its member
   ]);
 });
 
-test("a session row and its line decode the round's two facts", () => {
-  const row = fixture('sessions').sessions.find((s) => s.session_id === 's1');
-  // The one captured row that reads the end true reads it beside a pin, so the built row sets the end true beside a pin
-  // that it sets false, and the case tells the end from a read off `pinned`. The captured rows carry the fast flag where
-  // it reads true, since a flag missing from the wire reads null on a row and false on a line.
-  const line = agentLine('7b2e', 'claude-haiku-4-5');
-  const s = d.decodeSession({ ...row, agent_contexts: [line], ended: true, pinned: false });
-  assert.equal(s.ended, true);
-  const sessions = fixture('sessions').sessions.map(d.decodeSession);
-  const rowOf = (session) => sessions.find((r) => r.sessionId === session && r.agentId === 'main');
-  const mainLine = (r) => r.agentContexts.find((c) => c.agentId === 'main');
-  const fast = rowOf('s-fast');
-  assert.deepEqual([fast.fast, mainLine(fast).fast], [true, true], 'the fast row and its line as the route answers them');
+test('an agent line decodes its fast flag', () => {
+  // A flag missing from the wire reads false, so the case stands on a captured line that reads it true.
+  const fast = d.decodeSession(fixture('sessions').sessions.find((s) => s.session_id === 's-fast' && s.agent_id === 'main'));
+  assert.equal(fast.agentContexts.find((c) => c.agentId === 'main').fast, true);
 });
 
 test('an agent line reads null for each nullable member the route sends as null, and cold without warm', () => {
@@ -2845,8 +2833,8 @@ test('the dashboard, sessions, recipes, and overview decode', () => {
   assert.deepEqual(ov.limits, { agents: { count: 5, max: 1024 }, retainedBytes: { count: fixture('keepalive_overview').limits.retained_bytes.count, max: 268_435_456 }, sessions: { count: 3, max: 128 } }, 'each count beside the cap the bootstrap file sets');
   const [pool] = ov.pools;
   assert.deepEqual(
-    [ov.pools.length, pool.poolId, pool.credited24h, pool.probes24h, pool.wasted24h, Object.keys(fixture('keepalive_overview').pools[0].wasted_reasons_24h).sort()],
-    [2, 'main', 0, 0, 0, [...d.WASTED_PROBE_REASONS].sort()],
+    [ov.pools.length, pool.poolId, pool.credited24h, pool.wasted24h, Object.keys(fixture('keepalive_overview').pools[0].wasted_reasons_24h).sort()],
+    [2, 'main', 0, 0, [...d.WASTED_PROBE_REASONS].sort()],
     'the captured pool has the idle window it opened and no ledger rows yet, and the route names every wasted reason',
   );
   assert.deepEqual(
@@ -2930,7 +2918,7 @@ test('a settings member the answer leaves out decodes to its default', () => {
     delete bare[name];
     return d.decodeSettings(bare)[name];
   };
-  assert.deepEqual(without('about'), { build: 'unknown', profile: '', version: '' });
+  assert.deepEqual(without('about'), { profile: '', version: '' });
   assert.deepEqual(without('listeners'), { metrics: '', proxy: '', proxyTls: false });
   assert.deepEqual(without('retention'), { bodyCaptureMaxHours: 0, retentionDays: 0, rollupRetentionDays: 0 });
   assert.deepEqual(without('sessions'), { expireAfterSeconds: 0, nonCompanionIdleSeconds: 0 });
@@ -2957,14 +2945,6 @@ test('a settings member the answer leaves out decodes to its default', () => {
     },
     'an answer without the cost model reads as an empty one, with no capacity, no weight, no model tier and no problem',
   );
-});
-
-test("settings decode the router's build beside its version, unknown where the answer names none", () => {
-  const wire = fixture('settings');
-  const build = '0123456789abcdef0123456789abcdef01234567';
-  assert.equal(d.decodeSettings({ ...wire, about: { ...wire.about, build } }).about.build, build);
-  const { build: _named, ...unnamed } = { ...wire.about };
-  assert.equal(d.decodeSettings({ ...wire, about: unnamed }).about.build, 'unknown', 'an older router names no build');
 });
 
 test('settings decode the subscription cost model from its envelope', () => {
@@ -3106,17 +3086,18 @@ test('the cost model decodes its regimes strictly and the empty model carries no
 
 test('a pricing effective date that is not a date decodes as the string sent with no parsed date', () => {
   const wire = fixture('settings');
-  const pricingOf = (effective) => d.decodeSettings({ ...wire, api_prices: { ...wire.api_prices, content: { ...wire.api_prices.content, effective } } }).apiPrices;
+  const [first, ...rest] = wire.api_prices.revisions;
+  // The entry in force and the one revision carry the same text, and the revision alone carries the date it parses to.
+  const pricingOf = (effective) => d.decodeSettings({ ...wire, api_prices: { ...wire.api_prices, content: { ...wire.api_prices.content, effective }, revisions: [{ ...first, effective }] } }).apiPrices;
   // V8 reads some free text as a date ("version 3" as March 2001), so only text that opens with an ISO date counts.
   for (const effective of ['v3', '', 'Q3 2026', 'version 3', 'rev 2']) {
     const pricing = pricingOf(effective);
-    assert.deepEqual([pricing.effective, pricing.effectiveDate], [effective, null], `${JSON.stringify(effective)} is kept as sent`);
+    assert.deepEqual([pricing.effective, pricing.revisions[0].effectiveDate], [effective, null], `${JSON.stringify(effective)} is kept as sent`);
     assert.equal(pricing.models.length, Object.keys(wire.api_prices.content.models).length, 'the table beside it still decodes');
   }
   const dated = pricingOf('2026-10-01');
-  assert.deepEqual([dated.effective, dated.effectiveDate], ['2026-10-01', '2026-10-01T00:00:00.000Z'], 'a date keeps its text and parses');
+  assert.deepEqual([dated.effective, dated.revisions[0].effectiveDate], ['2026-10-01', '2026-10-01T00:00:00.000Z'], 'a date keeps its text and parses');
   // The revisions read as leniently as the entry in force: free text is kept, and the rest of the list still reads.
-  const [first, ...rest] = wire.api_prices.revisions;
   const listed = d.decodeSettings({ ...wire, api_prices: { ...wire.api_prices, revisions: [{ ...first, effective: 'v3', content: { ...first.content, effective: 'v3' } }, ...rest] } }).apiPrices.revisions;
   assert.deepEqual([listed[0].effective, listed[0].effectiveDate], ['v3', null], "a revision's free-text date is kept as sent");
   assert.equal(listed[0].models.length, Object.keys(first.content.models).length, 'its rows still decode');

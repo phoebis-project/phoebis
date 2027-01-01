@@ -2235,7 +2235,7 @@ export interface AgentContext extends BurnFigures {
   effort: string | null;
   /** Whether the pin's agent ended and its next request has not arrived. A shedding round leaves such a pin out. */
   ended: boolean;
-  /** Whether the pin's lane is the fast lane, as the row's `fast`. A round on a plan window leaves such a pin out. */
+  /** Whether the pin's lane is the fast lane. A round on a plan window leaves such a pin out. */
   fast: boolean;
   lastInputTokens: number | null;
   lastUsedAt: string | null;
@@ -2346,14 +2346,7 @@ export interface Session extends BurnFigures {
   day: SessionDay;
   /** The effective effort of the pin's last turn, the word as the client sent it, and `null` with none or no pin. */
   effort: string | null;
-  /** Whether the display pin's agent ended and its next request has not arrived, null on a row with no pin. */
-  ended: boolean | null;
-  /** The factor of the slow-down entry in force on the pin's account, null on a row with no pin and where no entry is
-   *  in force. */
-  factor: number | null;
   facts: SessionFacts;
-  /** Whether the display pin's lane is the fast lane, null on a row with no pin. */
-  fast: boolean | null;
   /** The session's first request under its key that is no probe, refused ones included, null where the ledger holds
    *  none. */
   firstRequestAt: string | null;
@@ -2430,8 +2423,8 @@ export interface Session extends BurnFigures {
    * `mark`) for its landing. Null off a pin never stamped, or with no pin.
    */
   shed: ShedStamp | null;
-  /** The speed the account's holds realized inside a slow-down span, from 0 to 1. Null outside a span and where
-   *  `factor` is. */
+  /** The speed the account's holds realized inside a slow-down span, from 0 to 1. Null on a row with no pin, outside a
+   *  span and where no slow-down entry is in force on the account. */
   speed: number | null;
   /** The spend of the session's requests that the retention keeps under its key, null where the ledger holds no
    *  request of it the router did not refuse. */
@@ -2485,7 +2478,6 @@ export interface KeepaliveRecipe {
   model: string;
   nextProbeAt: string | null;
   parkKind: ParkKind | null;
-  poolId: string;
   /** Probes sent since midnight UTC. */
   probesToday: number;
   sessionId: string;
@@ -2508,8 +2500,8 @@ export interface KeepaliveOverview {
   /** The engine's live sessions, agent records and retained bytes, each beside the cap the bootstrap file sets. */
   limits: Record<'agents' | 'retainedBytes' | 'sessions', { count: number; max: number }>;
   /**
-   * Per pool, the last 24 hours' probes, credits, early returns and wasted probes, and the idle-age counters' ten
-   * buckets, the last open-ended. An account outside every pool lists under its own id.
+   * Per pool, the last 24 hours' credits, early returns and wasted probes, and the idle-age counters' ten buckets, the
+   * last open-ended. An account outside every pool lists under its own id.
    */
   pools: {
     credited24h: number;
@@ -2518,7 +2510,6 @@ export interface KeepaliveOverview {
     earlyReturn24h: number;
     idleReturns: { fromSeconds: number; toSeconds: number | null; reached: number; returned: number }[];
     poolId: string;
-    probes24h: number;
     wasted24h: number;
     wastedReasons24h: Record<WastedProbeReason, number>;
   }[];
@@ -2596,14 +2587,12 @@ export interface FeatureSettings {
 }
 
 export interface Settings {
-  /** `build` is the commit the router was built from, or `unknown` where it names none. */
-  about: { build: string; profile: string; version: string };
+  about: { profile: string; version: string };
   /**
    * The price table used to cost the ledger, its rows in the file's order. `effective` is the date as the router sent
-   * it, `effectiveDate` the instant it parses to, or null when it is not a date. `revisions` lists every dated entry
-   * of the file, ascending by date, the entry in force among them.
+   * it. `revisions` lists every dated entry of the file, ascending by date, the entry in force among them.
    */
-  apiPrices: { effective: string; effectiveDate: string | null; models: ModelPrice[]; revisions: PriceRevision[]; source: string };
+  apiPrices: { effective: string; models: ModelPrice[]; revisions: PriceRevision[]; source: string };
   /** Null on a router without the feature listener. */
   features: FeatureSettings | null;
   /** `proxyTls`: whether the proxy listener terminates TLS itself, which sets the client snippet's scheme. */

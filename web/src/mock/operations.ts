@@ -676,9 +676,6 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
     effort: pinned && !spec.noEffort ? effortAt(i) : null,
     lastInputTokens: pinned ? lastInputRoll : null,
     lastRefreshAt: pinned ? lastRefresh : null,
-    // Read off the display pin's line once the lines are written.
-    ended: null,
-    fast: pinned ? fastPin(spec.keyId, spec.model) : null,
     ...(pinned ? moveFiguresOf({ agentId: 'main', keyId: spec.keyId, model: spec.model, sessionId }) : NO_MOVE),
     ...NO_MARK,
     shed: pinWrite?.shed ?? null,
@@ -730,9 +727,7 @@ const pinlessRow = (fields: Pick<Session, 'accountId' | 'historical' | 'keyGener
   companion: 'none',
   companionSince: null,
   effort: null,
-  ended: null,
   facts: NO_FACTS,
-  fast: null,
   forkDepth: null,
   forkedFrom: null,
   keepalive: noRecipe(),
@@ -905,7 +900,6 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
       // A probe in flight leaves the due time it went out at, which the engine keeps showing until it lands.
       nextProbeAt: fixedAgents ? (fixedAgents[j].nextProbeSeconds === null ? null : ahead(fixedAgents[j].nextProbeSeconds * 1000)) : cause === 'scheduled' ? scheduledAt : cause === 'probing' ? ago(PROBE_IN_FLIGHT_MS) : LADDER_CAUSES.has(cause) && lastProbeAt !== null ? iso(Date.parse(lastProbeAt) + LADDER_CAP_MS) : null,
       parkKind,
-      poolId: keyById.get(pin.keyId)?.poolId ?? 'all',
       probesToday,
       sessionId: pin.sessionId,
       state,
@@ -939,7 +933,6 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
     model: call.canonicalModel,
     nextProbeAt: iso(MOVED_PIN_PROBE_DUE),
     parkKind: null,
-    poolId: keyById.get(call.keyId!)?.poolId ?? 'all',
     probesToday: 1,
     sessionId: call.sessionId!,
     state: stateOf('pin_moved'),
@@ -1056,10 +1049,6 @@ SESSIONS.forEach((pin, i) => {
     pin.agentFacts = [...lined, ...(reported.earlier ?? [])].sort((a, b) => byteOrder(a.agentId, b.agentId));
   }
   pin.warm = pin.pinned ? warmAt(warmUntilOf(pin.lastRefreshAt, pin.cacheTtlMs)) : null;
-  // The row's ended mark is its display pin's line's. A row the mod released whole lists no line, and the router holds
-  // the pin of an agent that the mod released as ended.
-  const ownLine = pin.agentContexts.find((c) => c.agentId === pin.agentId && c.model === pin.model);
-  pin.ended = !pin.pinned ? null : ownLine !== undefined ? ownLine.ended : recipes.some((r, j) => r.agentId === pin.agentId && pinEndedOf(i, r, j));
   pin.lastUsedAt = newestUse(pin.lastUsedAt, pin.agentContexts);
 });
 
@@ -1103,10 +1092,7 @@ const writtenRow = (
     companionSince: null,
     cycleMs: null,
     effort: line.effort,
-    ended: line.ended,
-    factor: null,
     facts: NO_FACTS,
-    fast: line.fast,
     forkDepth: null,
     forkedFrom: null,
     historical: false,
@@ -1203,7 +1189,6 @@ SLOWED_PINS.forEach((pin, k) => {
   SESSIONS.push({
     ...writtenRow({ accountId: 'studio', agentId: 'main', burn: pin.burn, dollars: pin.burnUsd, firstSeen, keyId: 'notebook', sessionId: pin.sessionId }, lines),
     cycleMs: pin.cycleMs,
-    factor: studioSlowed.factor,
     lastRequestAt: rows[0].at,
     speed: studioSlowed.speed,
     ...(MARKED_SESSION_IDS.some((id) => id === pin.sessionId) ? STRETCH_MARK : {}),
@@ -1317,7 +1302,6 @@ const auxiliaryOnlyRecipe: KeepaliveRecipe = {
   model: 'claude-sonnet-4-5',
   nextProbeAt: ahead(75_000),
   parkKind: null,
-  poolId: 'all',
   probesToday: 0,
   sessionId: AUXILIARY_ONLY_SESSION_ID,
   state: 'retained',
@@ -1697,7 +1681,6 @@ export const KEEPALIVE_OVERVIEW: KeepaliveOverview = {
       earlyReturn24h: 12,
       idleReturns: KEEPALIVE_OVERVIEW_SAMPLE.pools[0].idleReturns.map((b, i) => ({ ...b, reached: IDLE_REACHED[i], returned: IDLE_RETURNED[i] })),
       poolId: 'all',
-      probes24h: PROBES_24H.ok,
       wasted24h: 31,
       wastedReasons24h: { cold_return: 7, evicted: 0, expired: 4, horizon: 2, idle_limit: 12, parked_limit: 3, released: 1, replaced: 0, session_ended: 2 },
     },
