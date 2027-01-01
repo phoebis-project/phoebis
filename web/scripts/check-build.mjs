@@ -13,17 +13,22 @@ const dist = join(dirname(fileURLToPath(import.meta.url)), '..', 'dist');
 // load, so that a growth of the first load shows.
 const FIRST_LOAD_LIMIT_KB = 900;
 
-const html = readFileSync(join(dist, 'index.html'), 'utf8');
-// The classic theme script comes first in the head and is not a chunk; the entry is the module script.
-const tag = html.match(/<script\b[^>]*\btype="module"[^>]*>/);
-const src = tag?.[0].match(/\bsrc="([^"]+)"/)?.[1];
-if (!src) {
-  console.error('dist/index.html names no module script');
-  process.exit(1);
-}
-const entry = basename(src);
+// The entry of a page is its module script: the console's classic theme script comes first in the head and is no chunk.
+const moduleScript = (page) => {
+  const tag = readFileSync(join(dist, page), 'utf8').match(/<script\b[^>]*\btype="module"[^>]*>/);
+  const src = tag?.[0].match(/\bsrc="([^"]+)"/)?.[1];
+  if (!src) {
+    console.error(`dist/${page} names no module script`);
+    process.exit(1);
+  }
+  return src;
+};
+const entry = basename(moduleScript('index.html'));
+const referenceSrc = moduleScript('api-reference/index.html');
+const referenceEntry = basename(referenceSrc);
 const chunks = readdirSync(join(dist, 'assets')).filter((name) => name.endsWith('.js'));
 const read = (name) => readFileSync(join(dist, 'assets', name), 'utf8');
+const carriers = (names, marker) => [...names].filter((name) => read(name).includes(marker));
 // Sizes are summed and compared in bytes and divided by 1000 for print alone: a sum of figures in kB drifts in floating
 // point and can fail a first load that sits at the limit.
 const bytesOf = (name) => Buffer.byteLength(read(name));
@@ -46,48 +51,32 @@ const { bytes: firstLoadBytes, loaded } = firstLoad(entry, 'the entry');
 console.log(`first load ${kB(firstLoadBytes)} of ${FIRST_LOAD_LIMIT_KB} kB`);
 
 const failures = [];
-if (chunks.length === 1) failures.push('the build emitted one chunk');
 if (firstLoadBytes > FIRST_LOAD_LIMIT_KB * 1000) {
   failures.push(`the entry and the chunks it loads statically pass ${FIRST_LOAD_LIMIT_KB} kB`);
 }
-for (const name of loaded) {
-  const which = name === entry ? 'the entry' : `${name}, loaded with the entry,`;
-  if (read(name).includes('recharts-')) failures.push(`${which} carries Recharts code`);
-}
+const which = (name) => (name === entry ? 'the entry' : `${name}, loaded with the entry,`);
+for (const name of carriers(loaded, 'recharts-')) failures.push(`${which(name)} carries Recharts code`);
 // The API reference page is the bundle's second entry: its shell names a module script under dist/assets/, the
 // chunks that entry loads statically carry no Recharts code, the chunks the console loads carry no Vue code, and
 // neither entry loads the other. Its first load is printed and takes no ceiling, since its size is Scalar's and a
 // ceiling would move with each Scalar release.
-const referenceHtml = readFileSync(join(dist, 'api-reference', 'index.html'), 'utf8');
-const referenceTag = referenceHtml.match(/<script\b[^>]*\btype="module"[^>]*>/);
-const referenceSrc = referenceTag?.[0].match(/\bsrc="([^"]+)"/)?.[1];
-if (!referenceSrc) {
-  failures.push('dist/api-reference/index.html names no module script');
+if (!referenceSrc.startsWith('/assets/')) failures.push(`the reference entry is loaded from ${referenceSrc}, not from /assets/`);
+if (!chunks.includes(referenceEntry)) {
+  failures.push(`the reference entry ${referenceEntry} is not under dist/assets`);
 } else {
-  const referenceEntry = basename(referenceSrc);
-  if (!referenceSrc.startsWith('/assets/')) failures.push(`the reference entry is loaded from ${referenceSrc}, not from /assets/`);
-  if (!chunks.includes(referenceEntry)) {
-    failures.push(`the reference entry ${referenceEntry} is not under dist/assets`);
-  } else {
-    console.log(`reference entry ${referenceEntry} ${kB(bytesOf(referenceEntry))}`);
-    const { bytes: referenceBytes, loaded: referenceLoaded } = firstLoad(referenceEntry, 'the reference entry');
-    console.log(`reference first load ${kB(referenceBytes)}`);
-    for (const name of referenceLoaded) {
-      if (read(name).includes('recharts-')) failures.push(`${name}, loaded by the reference, carries Recharts code`);
-    }
-    // `__v_isRef` is the ref flag of Vue's reactivity core, which Scalar runs on and the console never loads. The
-    // reference has to carry it, or the marker no longer names Vue and the console's check would pass on nothing.
-    const VUE_MARKER = '__v_isRef';
-    if (![...referenceLoaded].some((name) => read(name).includes(VUE_MARKER))) {
-      failures.push(`no chunk the reference loads carries ${VUE_MARKER}, so the Vue check reads nothing`);
-    }
-    for (const name of loaded) {
-      const which = name === entry ? 'the entry' : `${name}, loaded with the entry,`;
-      if (read(name).includes(VUE_MARKER)) failures.push(`${which} carries Vue code`);
-    }
-    if (loaded.has(referenceEntry)) failures.push('the console entry loads the reference entry');
-    if (referenceLoaded.has(entry)) failures.push('the reference entry loads the console entry');
+  console.log(`reference entry ${referenceEntry} ${kB(bytesOf(referenceEntry))}`);
+  const { bytes: referenceBytes, loaded: referenceLoaded } = firstLoad(referenceEntry, 'the reference entry');
+  console.log(`reference first load ${kB(referenceBytes)}`);
+  for (const name of carriers(referenceLoaded, 'recharts-')) failures.push(`${name}, loaded by the reference, carries Recharts code`);
+  // `__v_isRef` is the ref flag of Vue's reactivity core, which Scalar runs on and the console never loads. The
+  // reference has to carry it, or the marker no longer names Vue and the console's check would pass on nothing.
+  const VUE_MARKER = '__v_isRef';
+  if (carriers(referenceLoaded, VUE_MARKER).length === 0) {
+    failures.push(`no chunk the reference loads carries ${VUE_MARKER}, so the Vue check reads nothing`);
   }
+  for (const name of carriers(loaded, VUE_MARKER)) failures.push(`${which(name)} carries Vue code`);
+  if (loaded.has(referenceEntry)) failures.push('the console entry loads the reference entry');
+  if (referenceLoaded.has(entry)) failures.push('the reference entry loads the console entry');
 }
 for (const failure of failures) console.error(failure);
 process.exit(failures.length ? 1 : 0);
