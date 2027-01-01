@@ -53,13 +53,13 @@ const COLUMNS = [
   { id: 'kind', label: 'Kind' },
   { id: 'transport', label: 'Transport' },
   { id: 'status', label: 'Status' },
-  { id: 'attempts', label: 'Attempts' },
-  { id: 'ttfb', label: 'TTFB' },
-  { id: 'duration', label: 'Duration' },
-  { id: 'tokens', label: 'Tokens' },
-  { id: 'input', label: 'Uncached input' },
-  { id: 'output', label: 'Output tokens' },
-  { id: 'cost', label: 'Cost' },
+  { id: 'attempts', label: 'Attempts', title: 'How many attempts the request took, the trail on hover' },
+  { id: 'ttfb', label: 'TTFB', right: true },
+  { id: 'duration', label: 'Duration', right: true },
+  { id: 'tokens', label: 'Tokens', right: true },
+  { id: 'input', label: 'Uncached input', right: true },
+  { id: 'output', label: 'Output tokens', right: true },
+  { id: 'cost', label: 'Cost', right: true },
 ] as const;
 type ColumnId = (typeof COLUMNS)[number]['id'];
 // The drawer names all six, and leaving them out lets the default set fit the card at 1280 by 800.
@@ -446,26 +446,11 @@ export function RequestsPage() {
                   <table className={`table table--hover requests__table${timeFormat === '12h' ? ' requests__table--12h' : ''}${fills ? '' : ' table--no-fill'}`}>
                     <thead>
                       <tr>
-                        {shown.has('time') && <th className="col-fill">Time</th>}
-                        {shown.has('key') && <th className="col-fit">Key</th>}
-                        {shown.has('pool') && <th className="col-fit">Pool</th>}
-                        {shown.has('account') && <th className="col-fit">Account</th>}
-                        {shown.has('model') && <th className="col-fit">Model</th>}
-                        {shown.has('client') && <th className="col-fit">Client</th>}
-                        {shown.has('kind') && <th className="col-fit">Kind</th>}
-                        {shown.has('transport') && <th className="col-fit">Transport</th>}
-                        {shown.has('status') && <th className="col-fit">Status</th>}
-                        {shown.has('attempts') && <th className="col-fit" title="How many attempts the request took, the trail on hover">Attempts</th>}
-                        {shown.has('ttfb') && <th className="right col-fit">TTFB</th>}
-                        {shown.has('duration') && <th className="right col-fit">Duration</th>}
-                        {shown.has('tokens') && <th className="right col-fit">Tokens</th>}
-                        {shown.has('input') && <th className="right col-fit">Uncached input</th>}
-                        {shown.has('output') && <th className="right col-fit">Output tokens</th>}
-                        {shown.has('cost') && (
-                          <th className="right col-fit" title={COST_HEADER_TITLE[unit]}>
-                            Cost
+                        {COLUMNS.filter((c) => shown.has(c.id)).map((c) => (
+                          <th key={c.id} className={`${'right' in c ? 'right ' : ''}${'fill' in c ? 'col-fill' : 'col-fit'}`} title={c.id === 'cost' ? COST_HEADER_TITLE[unit] : 'title' in c ? c.title : undefined}>
+                            {c.label}
                           </th>
-                        )}
+                        ))}
                         <th className="col-fit" />
                       </tr>
                     </thead>
