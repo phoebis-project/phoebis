@@ -853,18 +853,17 @@ test('an agent line decodes each member that the capture holds with a value of i
   const rows = fixture('sessions').sessions;
   const lines = (id) => d.decodeSession(rows.find((r) => r.session_id === id)).agentContexts;
   const s1Main = lines('s1').find((c) => c.agentId === 'main');
-  const s1Worker2 = lines('s1').find((c) => c.agentId === 'worker-2');
   const [boundMain] = lines('s-bound');
   const [droppedMain] = lines('s-dropped');
   const [fastMain] = lines('s-fast');
   const [fixtureMain] = lines('s-fixture');
   assert.deepEqual(
     {
-      accountId: s1Main.accountId, bind: boundMain.bind, burnUnit: s1Main.burnUnit, burnWindow: s1Main.burnWindow, cacheTtlMs: s1Main.cacheTtlMs, effort: s1Main.effort, ended: s1Worker2.ended,
+      accountId: s1Main.accountId, bind: boundMain.bind, burnUnit: s1Main.burnUnit, burnWindow: s1Main.burnWindow, cacheTtlMs: s1Main.cacheTtlMs, effort: s1Main.effort,
       lastInputTokens: droppedMain.lastInputTokens, lastUsedAt: fastMain.lastUsedAt, lifecycle: s1Main.lifecycle, model: s1Main.model, pinnedAt: s1Main.pinnedAt, warm: fixtureMain.warm, warmUntil: s1Main.warmUntil,
     },
     {
-      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, burnUnit: 'window_share', burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'high', ended: true,
+      accountId: 'business', bind: { blockType: 'document', cause: 'file', class: 'hold', messageIndex: 2, requestId: 'r-bound', since: '2026-10-10T10:20:45.000Z' }, burnUnit: 'window_share', burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'high',
       lastInputTokens: 46_000, lastUsedAt: '2026-10-11T12:15:40.000Z', lifecycle: 'busy', model: 'claude-sonnet-5-5', pinnedAt: '2026-10-11T11:15:40.000Z', warm: true, warmUntil: '2026-10-11T11:20:40.000Z',
     },
   );
@@ -2511,15 +2510,9 @@ test("a session row reads main's effort and every agent line with all its member
   const pinnedAt = new Date(1_791_719_000_000).toISOString();
   const warmUntil = new Date(1_791_721_300_000).toISOString();
   assert.deepEqual(s.agentContexts, [
-    { accountBound: false, accountId: 'business', agentId: '7b2e', bind: null, burn: 0.00104, burnEquivalent: 0.0017333333333333335, burnUnit: 'window_share', burnUsd: 0.0215, burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'low', ended: true, fast: false, lastInputTokens: 12_000, lastUsedAt: used, lifecycle: 'idle', model: 'claude-haiku-4-5', pinnedAt, warm: false, warmUntil },
-    { accountBound: false, accountId: 'direct', agentId: '4f0c', bind: null, burn: 0.074, burnEquivalent: null, burnUnit: 'usd', burnUsd: null, burnWindow: null, cacheTtlMs: 300_000, effort: 'high', ended: true, fast: false, lastInputTokens: 31_000, lastUsedAt: used, lifecycle: 'busy', model: 'claude-sonnet-5', pinnedAt, warm: true, warmUntil },
+    { accountBound: false, accountId: 'business', agentId: '7b2e', bind: null, burn: 0.00104, burnEquivalent: 0.0017333333333333335, burnUnit: 'window_share', burnUsd: 0.0215, burnWindow: 'five_hour', cacheTtlMs: 300_000, effort: 'low', lastInputTokens: 12_000, lastUsedAt: used, lifecycle: 'idle', model: 'claude-haiku-4-5', pinnedAt, warm: false, warmUntil },
+    { accountBound: false, accountId: 'direct', agentId: '4f0c', bind: null, burn: 0.074, burnEquivalent: null, burnUnit: 'usd', burnUsd: null, burnWindow: null, cacheTtlMs: 300_000, effort: 'high', lastInputTokens: 31_000, lastUsedAt: used, lifecycle: 'busy', model: 'claude-sonnet-5', pinnedAt, warm: true, warmUntil },
   ]);
-});
-
-test('an agent line decodes its fast flag', () => {
-  // A flag missing from the wire reads false, so the case stands on a captured line that reads it true.
-  const fast = d.decodeSession(fixture('sessions').sessions.find((s) => s.session_id === 's-fast' && s.agent_id === 'main'));
-  assert.equal(fast.agentContexts.find((c) => c.agentId === 'main').fast, true);
 });
 
 test('an agent line reads null for each nullable member the route sends as null, and cold without warm', () => {

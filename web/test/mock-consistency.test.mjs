@@ -4586,15 +4586,6 @@ test('a guardrail block carries the marker the relay computed behind its read of
   assert.equal(detail?.request.cacheMarker, true);
 });
 
-// Catches a pin's ended mark read off the lifecycle word `released`, which would end the finished session's main,
-// released by the session's end, and a subagent's mark read off the written session's idle subagent alone, which would
-// leave the finished session's two subagents, released by the mod, live.
-test("a pin reads ended where the mod released its agent and live where the session's end released it", async () => {
-  const s = await pinned;
-  const finished = s.sessions.find((x) => x.sessionId === '9b4e2f71-6c3d-4a85-b0e2-5d7f8a1c3e96');
-  assert.deepEqual(finished?.agentContexts.map((c) => [c.agentId, c.ended]), [['main', false], ['5d0e', true], ['a7f3', true]]);
-});
-
 /** The runway that the sessions route answers on the pinned row whose session id starts with `prefix`. */
 const runwayOf = (sessions, prefix) => {
   const row = sessions.find((x) => x.pinned && x.sessionId.startsWith(prefix));

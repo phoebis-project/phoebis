@@ -2227,10 +2227,6 @@ export interface AgentContext extends BurnFigures {
   cacheTtlMs: number | null;
   /** The effective effort of the pin's last turn, the word as the client sent it. */
   effort: string | null;
-  /** Whether the pin's agent ended and its next request has not arrived. A shedding round leaves such a pin out. */
-  ended: boolean;
-  /** Whether the pin's lane is the fast lane. A round on a plan window leaves such a pin out. */
-  fast: boolean;
   lastInputTokens: number | null;
   lastUsedAt: string | null;
   /** The agent's lifecycle word read off the session engine's state and the cache warming's cause, null where no mod

@@ -13,7 +13,7 @@ import { API_PRICES_WIRE, SUBSCRIPTION_COSTS_WIRE, priceFor, promptOf } from './
 import { ceilingOn, horizonOf, windowFitOf } from './fit';
 import { FIXTURES } from './generated/fixtures';
 import { affinityTtlMsOf, keyById, poolById, slowedFiguresOf } from './pools';
-import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, boundTurnAt, drawnWindows, fastTurn, pinCacheTtlOf, pinKeyFor, pinStampOf, renewalEndOf, requestById } from './requests';
+import { ACCOUNT_BOUND_SESSION_ID, BLOCKED_SESSION_ID, CLIENTS, CLIENT_SESSION_ID, DELETED_HOLDER_GENERATION, FINISHED_AGENTS, FINISHED_SESSION_ID, FLEET_SESSION_ID, HAIKU, MARKED_SESSION_IDS, MOVED_PIN_CALL_ID, MOVED_PIN_PROBE_DUE, MOVED_PIN_PROBE_ID, MOVED_PIN_TURN_ID, OPENING_SESSION_IDS, RELEASED_AT_REQUEST, RELEASED_SESSION_ID, REQUESTS, REQUEST_EVENTS, SESSION_IDS, SLOWED_SESSION_ID, STORY_AGENTS, STRETCH_ROUND, WORKSHOP_SESSION_ID, boundTurnAt, drawnWindows, pinCacheTtlOf, pinKeyFor, pinStampOf, renewalEndOf, requestById } from './requests';
 import { createRng } from './rng';
 import { KEEPALIVE_OVERVIEW_SAMPLE, RECIPE_SAMPLE, SESSION_SAMPLE, SETTINGS_SAMPLE, TABLES, regimeFor, tablesFor } from './samples';
 import { HOUR, MINUTE, NOW, ago, ahead, iso, startOfHour } from './time';
@@ -55,12 +55,6 @@ const WRITTEN_SUBAGENTS: Partial<KeepaliveRecipe>[] = [
   { agentState: 'released', cause: 'agent_released', deadline: null, lastProbeAt: ago(7 * MINUTE), lastRequestAt: ago(12 * MINUTE), nextProbeAt: null, parkKind: null, state: 'ended', wakeAt: null },
   { agentState: 'released', cause: 'session_ended', deadline: null, lastProbeAt: ago(6 * MINUTE), lastRequestAt: ago(11 * MINUTE), nextProbeAt: null, parkKind: null, state: 'ended', wakeAt: null },
 ];
-/**
- * The written session's idle subagent: its last turn stopped with `end_turn` and its next request has not arrived, so
- * the router holds its pin as ended while its line keeps the word the mod reports. It is not its row's display pin, and
- * every round of the story ran before that turn, so no round's record owes it a row.
- */
-const ENDED_SUBAGENT = WRITTEN_SUBAGENTS[2];
 
 // `state: null` marks a session with no cache-warming recipe: the `ci` key permits
 // no cache warming and `jobs` keeps no caches warm.
@@ -407,8 +401,6 @@ const moveFiguresOf = (pin: { agentId: string; keyId: string; model: string; ses
 };
 /** A row with no pin, which answers no flag of held account state and no bind. */
 const NO_MOVE: Pick<Session, MoveMembers> = { accountBound: null, bind: null };
-/** A pin's lane by the story's rule for its key's turns on its model, which the router stores on the pin. */
-const fastPin = (keyId: string, model: string): boolean => fastTurn(keyId, model, 'inference');
 /**
  * The served burn of a line beside its row's display pin, set from the row's figures rather than drawn, so the rows
  * after it keep their rolls: the display pin's burn scaled by the line's last prompt over the display pin's, none where
@@ -482,13 +474,13 @@ type UndatedLine = Omit<AgentContext, 'pinnedAt'> & Partial<Pick<AgentContext, '
 /**
  * A pin's line as the route answers it: warm until its last refresh plus its cache TTL, the refresh its caller names
  * and the TTL its session's entries live for (`pinCacheTtlOf`), its burn and dollars as folded priced on the pin's own
- * account and model, in that account's unit and window, as the row's are for the display pin, and its lane, its flag of
- * held account state and its bind as the row's are. Its burn folded at its last use unless its caller names the
- * instant, as the display pin's line takes its row's, since the route keeps one fold per pin, and the line serves it
- * decayed to the story's clock.
+ * account and model, in that account's unit and window, as the row's are for the display pin, and its flag of held
+ * account state and its bind as the row's are. Its burn folded at its last use unless its caller names the instant, as
+ * the display pin's line takes its row's, since the route keeps one fold per pin, and the line serves it decayed to the
+ * story's clock.
  */
 const pinLine = (
-  line: Omit<UndatedLine, keyof BurnFigures | 'cacheTtlMs' | 'fast' | MoveMembers | 'warm' | 'warmUntil'>,
+  line: Omit<UndatedLine, keyof BurnFigures | 'cacheTtlMs' | MoveMembers | 'warm' | 'warmUntil'>,
   keyId: string,
   sessionId: string,
   folded: { at?: string | null; burn: number | null; dollars: number | null },
@@ -506,7 +498,6 @@ const pinLine = (
     ...burnReadingOf(line.accountId, keyId, burn, unit),
     burnUsd: burnUsdOf(folded.dollars === null ? null : folded.dollars * factor, unit, line.model),
     cacheTtlMs,
-    fast: fastPin(keyId, line.model),
     ...moveFiguresOf({ agentId: line.agentId, keyId, model: line.model, sessionId }),
     warm: warmAt(warmUntil),
     warmUntil,
@@ -996,13 +987,6 @@ const agentTokens = (i: number, j: number) => 2_000 + ((i * 31 + j * 17) % 23) *
 /** A recipe that names its account, whose agent holds a pin there. */
 const onAccount = (r: KeepaliveRecipe): r is KeepaliveRecipe & { accountId: string } => r.accountId !== null;
 /**
- * Whether the router holds the pin of the agent that recipe `r` at place `j` of drawn row `i` names as ended. It marks
- * a pin ended on the mod's report that it released the agent and on a subagent's turn that stopped with `end_turn`. A
- * session's end releases each agent's recipe and sends the router no report, so its pins keep no ended mark.
- */
-const pinEndedOf = (i: number, r: Pick<KeepaliveRecipe, 'cause'>, j: number): boolean =>
-  r.cause === 'agent_released' || (i < sessionSpec.length && writtenSubagentAt(sessionSpec[i], j) === ENDED_SUBAGENT);
-/**
  * The pin of the agent that recipe `r` at place `j` of drawn row `i` names, as the sessions route draws its line.
  * Main's pin reads the row's own figures. A subagent's pin takes the companion's five-minute TTL, its place's effort
  * word and its last request as its last use and its last refresh, and a moved pin's row is the one its move wrote.
@@ -1012,12 +996,11 @@ const agentPinOf = (row: Session, i: number, r: KeepaliveRecipe & { accountId: s
   const display = { burn: fold?.burn ?? null, dollars: fold?.dollars ?? null, lastInputTokens: row.lastInputTokens };
   const moved = movedPinOf(r);
   const own = { accountId: moved?.accountId ?? r.accountId, agentId: r.agentId, model: r.model };
-  const ended = pinEndedOf(i, r, j);
   if (r.agentId === 'main') {
-    const line = { ...own, effort: row.effort, ended, lastInputTokens: row.lastInputTokens, lastUsedAt: row.lastUsedAt ?? r.lastRequestAt, lifecycle: r.agentState, pinnedAt: row.pinnedAt };
+    const line = { ...own, effort: row.effort, lastInputTokens: row.lastInputTokens, lastUsedAt: row.lastUsedAt ?? r.lastRequestAt, lifecycle: r.agentState, pinnedAt: row.pinnedAt };
     return pinLine(line, row.keyId, row.sessionId, { ...display, at: fold?.at ?? null }, row.lastRefreshAt);
   }
-  const line = { ...own, effort: effortAt(j), ended, lastInputTokens: agentTokens(i, j), lastUsedAt: r.lastRequestAt, lifecycle: r.agentState, ...(moved === null ? {} : { pinnedAt: moved.at }) };
+  const line = { ...own, effort: effortAt(j), lastInputTokens: agentTokens(i, j), lastUsedAt: r.lastRequestAt, lifecycle: r.agentState, ...(moved === null ? {} : { pinnedAt: moved.at }) };
   return pinLine(line, row.keyId, row.sessionId, servedBeside(display, line, firstSighting.get(row) ?? null), line.lastUsedAt);
 };
 // The route lists one line per pin: on a row a companion reports, one of an agent the engine holds and has not
@@ -1171,7 +1154,6 @@ SLOWED_PINS.forEach((pin, k) => {
       accountId: 'studio',
       agentId,
       effort: agentId === 'main' ? effort : effortAt(k + j),
-      ended: false,
       lastInputTokens: promptOf(newest.usage),
       lastUsedAt: iso(pinStampOf(newest, true)),
       lifecycle: null,
@@ -1225,7 +1207,7 @@ if (FLEET_PINS.length > 0) {
   const lines = FLEET_PINS.map((pin, j) => {
     const attempt = servingAttempt(pin)!;
     const pinnedAt = runStart(fleetRows.filter((r) => r.canonicalModel === pin.canonicalModel)).at;
-    return { accountId: attempt.accountId, agentId: 'main', effort: effortAt(j + 1), ended: false, lastInputTokens: promptOf(pin.usage), lastUsedAt: attempt.startedAt, lifecycle: null, model: pin.canonicalModel, pinnedAt };
+    return { accountId: attempt.accountId, agentId: 'main', effort: effortAt(j + 1), lastInputTokens: promptOf(pin.usage), lastUsedAt: attempt.startedAt, lifecycle: null, model: pin.canonicalModel, pinnedAt };
   });
   SESSIONS.push(writtenRow({ accountId: lastAttempt.accountId, agentId: 'main', burn: FLEET_BURN, firstSeen: firstSeen.at, keyId: 'fleet', sessionId: FLEET_SESSION_ID }, lines));
 }
@@ -1245,7 +1227,7 @@ const WORKSHOP_BURN_USD = 0.19;
   const firstSeen = workshopRows[workshopRows.length - 1].at;
   // A pin holds one model, so the line's pin was written at the session's oldest turn on that model.
   const pinnedAt = workshopRows.filter((r) => r.canonicalModel === WORKSHOP_PIN.canonicalModel).at(-1)!.at;
-  const line = { accountId: 'workshop', agentId: 'main', effort: effortAt(1), ended: false, lastInputTokens: promptOf(WORKSHOP_PIN.usage), lastUsedAt: lastAttempt.startedAt, lifecycle: null, model: WORKSHOP_PIN.canonicalModel, pinnedAt };
+  const line = { accountId: 'workshop', agentId: 'main', effort: effortAt(1), lastInputTokens: promptOf(WORKSHOP_PIN.usage), lastUsedAt: lastAttempt.startedAt, lifecycle: null, model: WORKSHOP_PIN.canonicalModel, pinnedAt };
   SESSIONS.push(writtenRow({ accountId: 'workshop', agentId: 'main', burn: WORKSHOP_BURN, dollars: WORKSHOP_BURN_USD, firstSeen, keyId: 'bench', sessionId: WORKSHOP_SESSION_ID }, [line]));
 }
 
@@ -1303,7 +1285,6 @@ const auxiliaryOnlyLine = {
   accountId: 'overflow',
   agentId: auxiliaryOnlyRecipe.agentId,
   effort: 'high',
-  ended: false,
   lastInputTokens: 23_400,
   lastUsedAt: auxiliaryOnlyRecipe.lastRequestAt,
   lifecycle: auxiliaryOnlyRecipe.agentState,
@@ -1311,8 +1292,8 @@ const auxiliaryOnlyLine = {
 };
 const NO_MOD_CREATED_AT = ago(47 * MINUTE);
 const NO_MOD_BURN = 0.22;
-const noModMain = { accountId: 'contract', agentId: 'main', effort: 'max', ended: false, lastInputTokens: 41_200, lastUsedAt: ago(2 * MINUTE), lifecycle: null, model: 'claude-sonnet-5-5' };
-const noModSubagent = { accountId: 'contract', agentId: '5c8e', effort: 'low', ended: false, lastInputTokens: 7_900, lastUsedAt: ago(25 * MINUTE), lifecycle: null, model: HAIKU };
+const noModMain = { accountId: 'contract', agentId: 'main', effort: 'max', lastInputTokens: 41_200, lastUsedAt: ago(2 * MINUTE), lifecycle: null, model: 'claude-sonnet-5-5' };
+const noModSubagent = { accountId: 'contract', agentId: '5c8e', effort: 'low', lastInputTokens: 7_900, lastUsedAt: ago(25 * MINUTE), lifecycle: null, model: HAIKU };
 const auxiliaryOnlyRow = writtenRow(
   {
     accountId: 'overflow',
@@ -1339,8 +1320,8 @@ SESSIONS.push(
  * start report alone, so neither holds a recipe. The compacted conversation's pin was swept once all's affinity window
  * passed its last turn, so its row is the ledger's. The failover's subagent holds the pin its landing wrote on nightly,
  * live inside that window, and main's pins were swept hours before, so that pin is the row's. The landing stamps the
- * pin with its source, the turn's end renews it with no refresh, and the turn stopped with `end_turn`, so the router
- * holds the pin as ended. Its burn and its dollars are written figures, since the mock holds no fold of the pin.
+ * pin with its source, and the turn's end renews it with no refresh. Its burn and its dollars are written figures,
+ * since the mock holds no fold of the pin.
  */
 const LEDGER_TURN_ID = 'req_31f0b7c2-6e1';
 const FAILOVER_TURN_ID = 'req_2e7c90a1-6d4';
@@ -1361,7 +1342,6 @@ const FAILOVER_PIN_BURN_USD = 0.03;
     accountId: landing.accountId,
     agentId: failover.agentId!,
     effort: failover.shape.effort,
-    ended: true,
     lastInputTokens: promptOf(failover.usage),
     lastUsedAt: iso(pinStampOf(failover, false)),
     lifecycle: null,
