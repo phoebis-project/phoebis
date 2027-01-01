@@ -88,6 +88,11 @@ const LATENCY_METRICS: { format: (v: number | null) => string; key: keyof Latenc
 
 /** A dollar position's requests in the Cost split's, the cache cost card's and the Probe cost tile's shorter form. */
 const UNIT_SPLIT: Record<DollarPosition, string> = { all: 'all requests', equivalent: "the subscription requests' equivalent", usd: 'billed' };
+/** The cache cost card's two sides, each with the member it reads as a share of the week and the one in dollars. */
+const CACHE_COST_SIDES = [
+  { dollars: 'cacheWrite', label: 'write cost', slot: 3, week: 'write' },
+  { dollars: 'cacheRead', label: 'read cost', slot: 2, week: 'read' },
+] as const;
 /** An error rate in a Traffic cell, a muted dash for a group with no request to rate. */
 const rateCell = (rate: number | null): ReactNode => (rate === null ? <span className="muted">-</span> : fmtPct(rate, 1));
 
@@ -789,6 +794,8 @@ export function AnalyticsPage() {
   const cacheSplit = unit === 'native' ? (sessionId === null ? costTotals.billed : null) : costSplit;
   // Absent in a session view and wherever no plan row priced, so the legend reads a dash there.
   const cacheFigure = sessionId === null ? (costTotals.cacheEquivalent ?? undefined) : undefined;
+  const cacheCostOf = (b: Bucket, side: (typeof CACHE_COST_SIDES)[number]) => (cacheScale === null ? b[cacheDollars]?.[side.dollars] : b.cacheEquivalent?.[side.week]);
+  const cacheCostText = (v: number | null | undefined) => (cacheScale === null ? usdOrDash(v) : equivalentOrDash(v, week, cacheScale));
   // Usage credits alone fund a fast answer, on a subscription account as on an API key.
   const fastSpend = speedPoints.reduce((n, p) => n + (p.groups.find((g) => g.key === 'fast')?.costUsd ?? 0), 0);
   const groupLabel = GROUP_LABEL[groupBy];
@@ -1055,50 +1062,24 @@ export function AnalyticsPage() {
                 }
                 loading={cacheEquivalent ? figureLoading : costLoading}
                 failure={cacheEquivalent ? figureFailure : costFailure}
-                legend={
-                  cacheScale !== null
-                    ? [
-                        { color: ink.series[3], label: 'Write cost', value: equivalentOrDash(cacheFigure?.write, week, cacheScale) },
-                        { color: ink.series[2], label: 'Read cost', value: equivalentOrDash(cacheFigure?.read, week, cacheScale) },
-                      ]
-                    : [
-                        { color: ink.series[3], label: 'Write cost', value: usdOrDash(cacheSplit?.cacheWrite) },
-                        { color: ink.series[2], label: 'Read cost', value: usdOrDash(cacheSplit?.cacheRead) },
-                      ]
-                }
+                legend={CACHE_COST_SIDES.map((side) => ({ color: ink.series[side.slot], label: upperFirst(side.label), value: cacheCostText(cacheScale === null ? cacheSplit?.[side.dollars] : cacheFigure?.[side.week]) }))}
               >
-                {/* The bars draw the Pro-week figure, so the axis and the tooltip read it in the chosen week. */}
-                {cacheScale !== null ? (
-                  <BarChart data={costBuckets} margin={CHART_MARGIN} {...PAIRED_BAR_GAPS}>
-                    <CartesianGrid vertical={false} stroke={ink.grid} />
-                    <XAxis {...axis} />
+                {/* The week's bars draw the Pro-week figure, so its axis and tooltip read it in the chosen week. */}
+                <BarChart data={costBuckets} margin={CHART_MARGIN} {...PAIRED_BAR_GAPS}>
+                  <CartesianGrid vertical={false} stroke={ink.grid} />
+                  <XAxis {...axis} />
+                  {cacheScale === null ? (
+                    <YAxis {...usdAxis(costBuckets.flatMap((b) => CACHE_COST_SIDES.map((side) => cacheCostOf(b, side) ?? 0)))} tickLine={false} axisLine={false} />
+                  ) : (
                     <YAxis tickFormatter={(v: number) => fmtShare(v * cacheScale)} tickLine={false} axisLine={false} width={60} />
-                    <Tooltip
-                      cursor={{ fill: ink.grid, opacity: 0.6 }}
-                      content={timeTip<Bucket>((p) => [
-                        { color: ink.series[3], label: 'write cost', value: equivalentOrDash(sessionId === null ? p.cacheEquivalent?.write : null, week, cacheScale) },
-                        { color: ink.series[2], label: 'read cost', value: equivalentOrDash(sessionId === null ? p.cacheEquivalent?.read : null, week, cacheScale) },
-                      ])}
-                    />
-                    <Bar dataKey="cacheEquivalent.write" fill={ink.series[3]} maxBarSize={12} {...TIME_BAR} />
-                    <Bar dataKey="cacheEquivalent.read" fill={ink.series[2]} maxBarSize={12} {...TIME_BAR} />
-                  </BarChart>
-                ) : (
-                  <BarChart data={costBuckets} margin={CHART_MARGIN} {...PAIRED_BAR_GAPS}>
-                    <CartesianGrid vertical={false} stroke={ink.grid} />
-                    <XAxis {...axis} />
-                    <YAxis {...usdAxis(costBuckets.flatMap((b) => [b[cacheDollars]?.cacheWrite ?? 0, b[cacheDollars]?.cacheRead ?? 0]))} tickLine={false} axisLine={false} />
-                    <Tooltip
-                      cursor={{ fill: ink.grid, opacity: 0.6 }}
-                      content={timeTip<Bucket>((p) => [
-                        { color: ink.series[3], label: 'write cost', value: usdOrDash(p[cacheDollars]?.cacheWrite) },
-                        { color: ink.series[2], label: 'read cost', value: usdOrDash(p[cacheDollars]?.cacheRead) },
-                      ])}
-                    />
-                    {cacheSplit !== null && <Bar dataKey={`${cacheDollars}.cacheWrite`} fill={ink.series[3]} maxBarSize={12} {...TIME_BAR} />}
-                    {cacheSplit !== null && <Bar dataKey={`${cacheDollars}.cacheRead`} fill={ink.series[2]} maxBarSize={12} {...TIME_BAR} />}
-                  </BarChart>
-                )}
+                  )}
+                  {/* A session view's bucket with no request sums to zero, so the week's dash tests the session. */}
+                  <Tooltip
+                    cursor={{ fill: ink.grid, opacity: 0.6 }}
+                    content={timeTip<Bucket>((p) => CACHE_COST_SIDES.map((side) => ({ color: ink.series[side.slot], label: side.label, value: cacheCostText(cacheScale !== null && sessionId !== null ? null : cacheCostOf(p, side)) })))}
+                  />
+                  {(cacheScale !== null || cacheSplit !== null) && CACHE_COST_SIDES.map((side) => <Bar key={side.label} dataKey={(b: Bucket) => cacheCostOf(b, side)} fill={ink.series[side.slot]} maxBarSize={12} {...TIME_BAR} />)}
+                </BarChart>
               </ChartCard>
             </div>
             <MissReasonsByGroup groupBy={groupBy} groups={requestGroups} groupLabel={groupLabel} link={linkInput} loading={loading} order={tableOrder} plainLinks={plainLinks} />
