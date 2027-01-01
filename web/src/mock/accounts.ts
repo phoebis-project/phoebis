@@ -10,7 +10,7 @@ import { leadOf } from './lead';
 import { RESET_BLOCKS, limitResetsWire } from './resets';
 import { createRng } from './rng';
 import { round } from './round';
-import { ACCOUNT_SAMPLE, QUOTA_SNAPSHOT_SAMPLE, regimeFor } from './samples';
+import { ACCOUNT_SAMPLE, regimeFor } from './samples';
 import { DAY, HOUR, MINUTE, NIGHTLY_CAP_RAISED, NOW, ago, ahead, clock, endOfMonth, iso } from './time';
 
 /**
@@ -110,7 +110,6 @@ const SNAPSHOT_OF: Readonly<Record<string, QuotaSnapshot>> = {
   reserve: failedSinceClean(RESERVE_CLEAN_AGO, ago(RESERVE_POLLED_AGO), 'usage request rejected with status 503'),
   // Past thirty minutes of 429s, so the poll_backoff condition holds for this one.
   secondary: {
-    ...QUOTA_SNAPSHOT_SAMPLE,
     error: null,
     fetchedAt: ago(47 * MINUTE),
     ...rateLimitedPoll({ backoffSince: ago(42 * MINUTE), inARow: 6, lastAttemptAt: ago(11 * MINUTE), lastCleanAt: ago(47 * MINUTE), nextAttemptAt: ahead(4 * MINUTE) }),
@@ -675,7 +674,6 @@ export function sharedWindowsOf(accountId: string): ('five_hour' | 'seven_day')[
  */
 function failedSinceClean(cleanAgo: number, lastAttemptAt: string, lastError: string): QuotaSnapshot {
   return {
-    ...QUOTA_SNAPSHOT_SAMPLE,
     error: null,
     fetchedAt: ago(cleanAgo),
     heldUntil: null,
@@ -692,11 +690,11 @@ export function usageOf(a: Pick<Account, 'id' | 'kind' | 'status' | 'windows'>):
     // The polls stop with the credential, while the router keeps the last reading past a disconnect.
     const read = a.windows.map((w) => Date.parse(w.observedAt));
     const fetchedAt = read.length === 0 ? null : iso(Math.max(...read));
-    return { ...QUOTA_SNAPSHOT_SAMPLE, error: fetchedAt === null ? 'no credential is stored for this account, so pair it to load quota' : null, fetchedAt, heldUntil: null, poll: null };
+    return { error: fetchedAt === null ? 'no credential is stored for this account, so pair it to load quota' : null, fetchedAt, heldUntil: null, poll: null };
   }
   const own = lookup(SNAPSHOT_OF, a.id);
   if (own !== undefined) return own;
-  return { ...QUOTA_SNAPSHOT_SAMPLE, error: null, fetchedAt: ago(40_000), heldUntil: null, poll: cleanPollAt(ago(40_000)) };
+  return { error: null, fetchedAt: ago(40_000), heldUntil: null, poll: cleanPollAt(ago(40_000)) };
 }
 
 /**

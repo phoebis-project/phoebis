@@ -1,4 +1,4 @@
-import { decodeAccount, decodeAccountRollups, decodeAttention, decodeKeepaliveOverview, decodeKey, decodePairingSession, decodePool, decodeRecipe, decodeRequest, decodeSession, decodeSettings, decodeSnapshot, perFeature } from '@/api/decode';
+import { decodeAccount, decodeAccountRollups, decodeAttention, decodeKeepaliveOverview, decodeKey, decodePairingSession, decodePool, decodeRecipe, decodeRequest, decodeSession, decodeSettings, perFeature } from '@/api/decode';
 import type { ApiKey, FeatureAccountIds, FeatureWord, KeyFeatureAccount, Pool, SubscriptionCosts } from '@/api/types';
 import { withRegime } from '@/lib/costs';
 import { INHERITED_FEATURE } from '@/lib/forms';
@@ -22,7 +22,6 @@ export const NO_FEATURE_ACCOUNTS: FeatureAccountIds = perFeature(() => null);
 export const PAIRING_SAMPLE = decodePairingSession(body('pairing_started'));
 /** With no feature account, since the captured selections name accounts the mock lacks. */
 export const POOL_SAMPLE: Pool = { ...decodePool(first('pools', 'pools')), featureAccounts: NO_FEATURE_ACCOUNTS };
-export const QUOTA_SNAPSHOT_SAMPLE = decodeSnapshot(body('account_usage'));
 export const RECIPE_SAMPLE = decodeRecipe(first('keepalive_recipes', 'recipes'));
 export const REQUEST_SAMPLE = decodeRequest(body('request').request);
 export const SESSION_SAMPLE = decodeSession(first('sessions', 'sessions'));
