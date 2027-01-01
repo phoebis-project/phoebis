@@ -6,7 +6,7 @@ import { clientLeft } from '@/api/fold';
 import { ApiError, catalogUnion, NO_ANSWER, noteBuild, slug } from '@/api/http';
 import type {
   Account, AccountCatalog, AccountInput, AccountRollup, AnalyticsQuery, ApiKey, BurnGroup, CatalogModel, CreatedApiKey, DecisionRecord, FeatureAccountIds, FeatureCall, FeatureCallPage, FeatureCallQuery, FeatureWord, KeepaliveOverview, KeyFeatureAccount, KeyModels, LimitResetsRead,
-  ModelRule, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, QuotaSnapshot, RateLimitWindow, RequestDetail, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
+  ModelRule, PairingConfirmed, PairingInput, PairingPreview, PairingSession, PairingStart, Pool, RateLimitWindow, RequestDetail, RequestLog, RequestOrder, RequestPage, RequestQuery, ResetUse, RoutingEvent, RoutingLogPage, RoutingLogQuery, RuleCooldown, Session, SessionInfo, Settings,
   Subscription,
 } from '@/api/types';
 import type { Guardrail, GuardrailAttachment, GuardrailCounts, GuardrailRef, GuardrailTestResult } from '@/api/types';
@@ -78,17 +78,12 @@ const FIRST_BACKOFF_MS = 120_000;
  */
 const FIRST_READING = accountById.get('primary')?.windows ?? [];
 
-/** The snapshot fields that a clean usage poll at `at` leaves on an account's row. */
-function cleanPoll(at: string): Pick<QuotaSnapshot, 'error' | 'fetchedAt' | 'heldUntil' | 'poll'> {
-  return { error: null, fetchedAt: at, heldUntil: null, poll: cleanPollAt(at) };
-}
-
 /** The standing a clean usage poll at `read` leaves an account, as the router's held sample reads it: the snapshot's
  *  clean poll, and each plan window and the Fable week observed at `read`. */
 function polledAt(a: Account, read: string): Pick<Account, 'fableWindow' | 'usage' | 'windows'> {
   return {
     fableWindow: a.fableWindow && { ...a.fableWindow, observedAt: read },
-    usage: a.usage && { ...a.usage, ...cleanPoll(read) },
+    usage: a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) },
     windows: a.windows.map((w) => ({ ...w, observedAt: read })),
   };
 }
@@ -945,9 +940,7 @@ export class MockApi implements Api {
         this.writeEvent('poll_backoff_started', id, null, at, { attempts: 1, endpoint: 'usage', last_clean_poll_at: null, next_attempt_at: at + FIRST_BACKOFF_MS, reason: '429' });
         continue;
       }
-      const usage = a.usage && { ...a.usage, ...cleanPoll(read) };
-      const windows = (readWindows(a).length === 0 ? FIRST_READING : a.windows).map((w) => ({ ...w, observedAt: read }));
-      this.putAccount({ ...a, fableWindow: a.fableWindow && { ...a.fableWindow, observedAt: read }, usage, windows });
+      this.putAccount({ ...a, ...polledAt(readWindows(a).length === 0 ? { ...a, windows: FIRST_READING } : a, read) });
     }
   }
 
