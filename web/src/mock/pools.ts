@@ -1,14 +1,14 @@
 import { CACHE_TTL_DEFAULTS, KEEPALIVE_DEFAULTS, POOL_AFFINITY_DEFAULTS, type PoolInput } from '@/api/client';
-import type { Account, ApiKey, BudgetPeriod, CacheTtl, MemberEligibility, MemberFit, Pool, PoolCacheTtl, PoolKeepalive, PoolMember, Range, RegimeFit, TtlRules } from '@/api/types';
+import type { Account, ApiKey, BudgetPeriod, CacheTtl, MemberEligibility, MemberFit, Pool, PoolCacheTtl, PoolKeepalive, PoolMember, Range, RateLimitWindow, RegimeFit, TtlRules } from '@/api/types';
 import { MEMBER_FIT_VALUES } from '@/api/types';
 import { factorOf, inBand, regimeNames, tierCapacity, withRegime, type CostWindow } from '@/lib/costs';
 import { lookup } from '@/lib/counts';
 import { termEnded } from '@/lib/forms';
-import { endOf, flagOf, isPaidSource, windowOf } from '@/lib/quota';
+import { endOf, flagOf, isPaidSource } from '@/lib/quota';
 import { windingDown } from '@/lib/selection';
 import { windowKeyId } from '@/lib/windows';
 import { SHARED_WINDOWS, accountById, blankAccountRow, lastReadingOf } from './accounts';
-import { PRIOR_BURN, bindingOf, ceilingOn, ceilingStandingOf, fableFigureOf, fableLineOf, figureHeld, horizonOf, lineBinds, ownRateOf, runwaysOf, windowFitOf, type Runway } from './fit';
+import { PRIOR_BURN, bindingOf, ceilingOn, fableFigureOf, figureHeld, horizonOf, lineOn, ownRateOf, runwaysOf, windowFitOf, type Runway } from './fit';
 import { paceOf } from './lead';
 import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, HOUR, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay, startOfHour } from './time';
@@ -44,20 +44,6 @@ const priorBurnOf = (key: CostWindow, account: Account, regime: string | null, a
   // capacity.
   return (PRIOR_BURN[key] * base * factorOf(priced, key, inside)) / (own * factorOf(TABLES, key, inside));
 };
-
-/**
- * The line that closes a subscription account to a fresh session of a model with no week of its own, as the router's
- * `line_on` words the 7-day window: the ceiling line where the window reads at the pool's `weekly_ceiling` under 1.0,
- * then the Fable line on a pool that protects the Fable allowance where the 7-day room reads under the figure.
- */
-function lineWordOf(account: Account, pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>): PoolMember['line'] {
-  const week = windowOf(account, '7d')?.utilization ?? null;
-  if (week === null) return null;
-  if (lineBinds('at_ceiling', pool, 'seven_day') && ceilingStandingOf(week, pool.weeklyCeiling) === 'at') return 'at_ceiling';
-  const fable = windowOf(account, '7d_fable')?.utilization ?? null;
-  const line = fable === null || !lineBinds('fable_reserved', pool, 'seven_day') ? null : fableLineOf(week, fable);
-  return line?.standing === 'at' ? 'fable_reserved' : null;
-}
 
 /** What the pins of a pool's keys say of a member's burns, since the router counts no other pool's pins on it. */
 export interface PinnedBurns {
@@ -138,7 +124,7 @@ export function slowedFiguresOf(account: Account, pool: Pick<Pool, 'slowDown'>):
  * tier, since the route reads the score with no tier, the figure of the line on a member open to the request of a pool
  * that protects the Fable allowance and the forecast on each other) and the remaining worst bucket for an API-key
  * member, which burns no plan window, the Fable reservation that score holds back, null where none applies, the factor
- * and the speed of `slowedFiguresOf`, the word of `lineWordOf` as `line`, null for a paid source, and `regimeFits`, one
+ * and the speed of `slowedFiguresOf`, the word of `lineOn` as `line`, null for a paid source, and `regimeFits`, one
  * call of `memberFitOf` for each regime of the cost model in force, the base first and the named ones by name. The Pace
  * score and the fits count the account's burns by `pins`: the router sums the pins of the pool's keys alone, so an
  * account that holds none burns 0 in the pool. A member whose account the registry lacks and a member the router has not
@@ -151,10 +137,15 @@ export function servedFigures(account: Account | undefined, now: number, pool: P
   // The router reads the readings it holds, which the answer withholds on a row that needs its pairing or a re-auth.
   const held = lastReadingOf(account);
   const heldAccount = { ...account, ...held };
-  const line = isPaidSource(account) ? null : lineWordOf(heldAccount, pool);
-  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(heldAccount, now, pool, regime, ending, line, pins));
   const week = held.windows.find((w) => w.id === '7d');
   const fable = held.fableWindow;
+  // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
+  const readingOf = (w: RateLimitWindow | null | undefined) => (w === null || w === undefined || w.utilization === null ? undefined : { reset: w.resetsAt, utilization: w.utilization });
+  const weekRead = readingOf(week);
+  const fableRead = readingOf(fable);
+  // The route words the line for a fresh session of a model with no week of its own, which the 7-day window judges.
+  const line = isPaidSource(account) ? null : lineOn(pool, 'seven_day', weekRead?.utilization ?? null, fableRead?.utilization ?? null);
+  const regimeFits = REGIME_ORDER.map((regime) => memberFitOf(heldAccount, now, pool, regime, ending, line, pins));
   const bucket = lookup(WORST_BUCKET, account.id);
   const counted = (w: { burn: number | null } | null | undefined): number => (pins.keyed ? (w?.burn ?? 0) : 0);
   // Open to a request of a model with no week of its own: allowance left in both shared windows and no line. Each
@@ -163,16 +154,15 @@ export function servedFigures(account: Account | undefined, now: number, pool: P
   const pace = paceOf(account, now, null, {
     burns: { seven_day: counted(week), seven_day_fable: counted(fable) },
     figure: figureHeld(pool, 'seven_day', line === null && !spent),
-    // A window with no share is one the router holds no reading of, which its Pace reads as untouched.
     readings: {
-      seven_day: week === undefined || week.utilization === null ? undefined : { reset: week.resetsAt, utilization: week.utilization },
-      seven_day_fable: fable === null || fable.utilization === null ? undefined : { reset: fable.resetsAt, utilization: fable.utilization },
+      seven_day: weekRead,
+      seven_day_fable: fableRead,
       worst_bucket: account.kind !== 'api_key' || bucket === undefined ? undefined : { reset: null, utilization: bucket },
     },
     reserve: true,
   });
   if (account.kind === 'api_key') return { ...NO_FIGURES, paceScore: pace.score, regimeFits };
-  const fableLine = fable === null || fable.utilization === null ? null : fableFigureOf(fable.utilization);
+  const fableLine = fableRead === undefined ? null : fableFigureOf(fableRead.utilization);
   return { fableLine, fableReservation: pace.fableReservation, line, paceScore: pace.score, regimeFits, ...slowedFiguresOf(account, pool) };
 }
 

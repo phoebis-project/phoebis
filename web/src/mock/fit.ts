@@ -40,6 +40,22 @@ export const figureHeld = (pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCei
   lineBinds('fable_reserved', pool, judged) && open;
 
 /**
+ * The line that closes a member to a request judged in `judged`: the ceiling line first, then the Fable line, as the
+ * router's `line_on` reads them. `week` and `fable` are the two windows' used shares, null where none is read.
+ */
+export function lineOn(
+  pool: Pick<Pool, 'protectFableAllowance' | 'weeklyCeiling'>,
+  judged: string,
+  week: number | null,
+  fable: number | null,
+): LineWord | null {
+  if (week === null) return null;
+  if (lineBinds('at_ceiling', pool, judged) && ceilingStandingOf(week, pool.weeklyCeiling) === 'at') return 'at_ceiling';
+  if (fable === null || !lineBinds('fable_reserved', pool, judged)) return null;
+  return fableLineOf(week, fable)?.standing === 'at' ? 'fable_reserved' : null;
+}
+
+/**
  * Whether a member whose plan windows read `readings`, by wire key, is open to a request judged in `judged` on the
  * pool: its 5-hour and 7-day windows hold allowance, and neither line stands at its 7-day reading. It reads the
  * utilization of each reading, and an absent reading as none.
@@ -49,12 +65,9 @@ export function openOn(
   judged: string,
   readings: Readonly<Record<string, { utilization: number } | undefined>>,
 ): boolean {
-  if ((readings.five_hour?.utilization ?? 0) >= 1) return false;
-  const week = readings.seven_day?.utilization;
-  if (week === undefined) return true;
-  if (week >= 1 || (lineBinds('at_ceiling', pool, judged) && ceilingStandingOf(week, pool.weeklyCeiling) === 'at')) return false;
-  const fable = readings.seven_day_fable?.utilization;
-  return fable === undefined || !lineBinds('fable_reserved', pool, judged) || fableLineOf(week, fable)?.standing !== 'at';
+  const week = readings.seven_day?.utilization ?? null;
+  if ((readings.five_hour?.utilization ?? 0) >= 1 || (week ?? 0) >= 1) return false;
+  return lineOn(pool, judged, week, readings.seven_day_fable?.utilization ?? null) === null;
 }
 
 /** The ladder's rungs from the best: the words of a landing's `ladder` fact. */
