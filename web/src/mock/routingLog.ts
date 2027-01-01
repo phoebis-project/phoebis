@@ -633,10 +633,11 @@ function candidatesOf(spec: Spec, pool: PoolSeed): RecordCandidate[] {
 }
 
 /**
- * The story's rounds, which a later decision on the account reads as within the dwell, one per story spec that runs a
- * round. `buildDecisions` sets them before its first decision.
+ * The story's rounds, one per story spec that runs a round, each under its decision (`<request id>/<seq>`) with its
+ * pins. A later decision on the account reads them as within the dwell, and the log writes each one's event.
+ * `buildDecisions` sets them before its first decision.
  */
-let ROUNDS: { accountId: string; at: number }[] = [];
+let ROUNDS: { accountId: string; at: number; decision: string; pins: RoundPin[] }[] = [];
 
 /**
  * What the gate read of one candidate for a pin: the verdict, the runways to the ceiling, or to a move's line under it,
@@ -2991,7 +2992,7 @@ function traceOf(record: DecisionRecord, summary: DecisionSummary, held: CohortH
 /** Every decision of every request, built in time order so each pin's epoch and idle age read its last write. */
 function buildDecisions() {
   const story = storySpecs();
-  ROUNDS = story.flatMap((s) => (s.round ? [{ accountId: s.accountId!, at: s.at }] : []));
+  ROUNDS = story.flatMap((s) => (s.round ? [{ accountId: s.accountId!, at: s.at, decision: `${s.request.id}/${s.seq}`, pins: s.round.pins }] : []));
   const specs = [...story, ...REQUESTS.filter((r) => !STORY_IDS.has(r.id)).flatMap(derivedSpecs)].sort((a, b) => a.at - b.at || a.request.id.localeCompare(b.request.id) || a.seq - b.seq);
   const decisions = new Map<string, DecisionRecord>();
   const summaries: DecisionSummary[] = [];
@@ -3085,30 +3086,28 @@ function expiries(): EventSeed[] {
  * destination. An event of an earlier build (`EARLIER_BUILD`) stored the rewrite as the story's 20x equivalent of that
  * window and names no rewrite unit, no floor, no dropped thinking and no cold pin's order key (`per_drop`).
  */
-function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
+function roundEvent(decision: string, pins: RoundPin[]): EventSeed {
   const earlier = EARLIER_BUILD.has(decision);
-  const record = DECISIONS.get(decision);
-  const line = record?.walk.find((w) => w.step === 'move:shed');
-  const value = (key: string) => line?.facts.find((f) => f.key === key)?.value;
-  const window = value('trigger');
-  if (!record || typeof window !== 'string' || record.outcome.accountId === null) return null;
-  const accountId = record.outcome.accountId;
+  const record = DECISIONS.get(decision)!;
+  const line = record.walk.find((w) => w.step === 'move:shed')!;
+  const value = (key: string) => line.facts.find((f) => f.key === key)?.value;
+  const window = String(value('trigger'));
+  const accountId = record.outcome.accountId!;
   const at = Date.parse(record.request.at);
   const pool = poolById.get(record.request.poolId)!;
-  const candidate = record.candidates.find((c) => c.accountId === accountId);
-  const source = candidate?.windows[window];
+  const candidate = record.candidates.find((c) => c.accountId === accountId)!;
+  const source = candidate.windows[window];
   const firedBy = String(value('fired_by'));
   const excess = Number(value('excess'));
   const round = roundOf(roundOfPins(pins), excess, pool);
   // A round the stretch fired reads the demand to the window's horizon less the threshold, the slow-down's horizon.
   const slowed = firedBy === 'slow_down' ? slowReadAt(accountId, pool, at) : null;
-  // A round with no candidate to read a line from reads the window's own ceiling.
-  const ceiling = candidate === undefined ? ceilingOn(pool, window) : triggerLineOf(candidate, window, pool, at);
+  const ceiling = triggerLineOf(candidate, window, pool, at);
   const threshold = pool.slowDownStretchSeconds * 1_000;
-  const moved = slowed && source?.horizon ? Date.parse(source.horizon) - threshold : null;
-  const horizon = moved ?? (source?.horizon ? Date.parse(source.horizon) : null);
+  const moved = slowed && source.horizon ? Date.parse(source.horizon) - threshold : null;
+  const horizon = moved ?? (source.horizon ? Date.parse(source.horizon) : null);
   // The stretch fired with its moved horizon ahead of the round, so the projection there reads a figure.
-  const projection = moved !== null && source?.horizon ? round3(stretchProjectionOf({ at, demand: source.demand ?? 0, horizon: Date.parse(source.horizon), utilization: source.utilization }, threshold)!) : (source?.projection ?? null);
+  const projection = moved !== null && source.horizon ? round3(stretchProjectionOf({ at, demand: source.demand ?? 0, horizon: Date.parse(source.horizon), utilization: source.utilization }, threshold)!) : source.projection;
   // A planned move books its rewrite and its burn on the destination for the rest of the walk, as the router's plan
   // does.
   const planned = new Map<string, RecordCandidate>();
@@ -3247,7 +3246,7 @@ function roundEvent(decision: string, pins: RoundPin[]): EventSeed | null {
       threshold_ms: slowed ? threshold : null,
       trigger: firedBy,
       unit: 'window_share',
-      utilization: source?.utilization ?? null,
+      utilization: source.utilization,
       warm_sessions: pool.warmSessions,
       window,
     },
@@ -3800,13 +3799,7 @@ function buildEvents(): RoutingEvent[] {
     // The 08:30 and 11:00 rounds are an earlier build's records, so they name no unit and keep the rewrites they
     // stored, priced through that build's fallback weight: the 11:00 round's planned moves of Sonnet 4.5 pins read
     // their figures, which the request story's moves onto primary at 11:00 follow.
-    ...[
-      roundEvent('req_1eaa9bc1-a18/1', ROUND_PINS),
-      roundEvent('req_9f2e7c5a-c49/2', STRETCH_PINS),
-      roundEvent('req_6e1f3b98-a24/1', NO_RUNWAY_PINS),
-      roundEvent('req_3e7a5c19-f84/1', FABLE_WEEK_PINS),
-      roundEvent(`${MOVED_PIN_CALL_ID}/1`, MOVED_PIN_ROUND_PINS),
-    ].flatMap((e) => (e === null ? [] : [e])),
+    ...ROUNDS.map((r) => roundEvent(r.decision, r.pins)),
     ...markCleared(),
     ...expiredReservations(),
     ...slowDownSpans(),
