@@ -1391,19 +1391,11 @@ function PoolDialog({
   if (open && accounts.length > 0 && memberOrder.length === 0) setMemberOrder(orderedAccountIds(accounts, form.members));
 
   const set = <K extends keyof PoolForm>(key: K, value: PoolForm[K]) => setForm((f) => ({ ...f, [key]: value }));
-  const poolKeys = (pool ? [...localKeys, ...keys.filter((k) => k.poolId === pool.id && !localKeys.some((l) => l.id === k.id))] : localKeys).filter((k) => !moved.has(k.id));
+  const poolKeys = pool ? [...localKeys, ...keys.filter((k) => k.poolId === pool.id && !localKeys.some((l) => l.id === k.id))].filter((k) => !moved.has(k.id)) : [];
   const otherPools = pools.filter((p) => p.id !== pool?.id);
-  // The id the create call derives from the name, which keys created before the pool is saved use too.
+  // The id the create call derives from the name.
   const draftPoolId = slug(form.name.trim());
   const draftName = form.name.trim() || 'new pool';
-  const draftCaptureHours = form.capture ? form.captureHours || 0 : 0;
-  const keyDialogPools = useMemo(
-    () =>
-      pool || pools.some((p) => p.id === draftPoolId)
-        ? pools
-        : [...pools, { bodyCaptureHours: draftCaptureHours, featureAccounts: form.featureAccounts, guardrails: [], id: draftPoolId, members: Object.keys(form.members).map((accountId) => ({ accountId })), modelRules: form.modelRules, name: draftName }],
-    [pool, pools, draftCaptureHours, draftPoolId, draftName, form.featureAccounts, form.members, form.modelRules],
-  );
   const keyIds = useMemo(() => new Set([...keys, ...localKeys].map((k) => k.id)), [keys, localKeys]);
   const suggestions = useCatalogSuggestions(Object.keys(form.members), open);
   const affinity = held(form.affinity);
@@ -2537,11 +2529,11 @@ function PoolDialog({
         open={keyOpen}
         captureMaxHours={captureMaxHours}
         onClose={() => setKeyOpen(false)}
-        pools={keyDialogPools}
+        pools={pools}
         // Create key waits for a saved pool, whose dialog opens behind a landed pool list.
         poolsState="landed"
         existingIds={keyIds}
-        initialPoolId={pool ? pool.id : draftPoolId}
+        initialPoolId={pool?.id}
         lockPool
         onCreated={(c) => {
           setKeyOpen(false);

@@ -47,12 +47,6 @@ export function SecretDialog({ children, onClose, secret, title }: { children?: 
   );
 }
 
-/**
- * What the key dialog reads of a pool: its capture default, the rules, guardrails and feature accounts a key inherits,
- * and whose catalogs to suggest from.
- */
-export type KeyDialogPool = Pick<Pool, 'bodyCaptureHours' | 'featureAccounts' | 'guardrails' | 'id' | 'modelRules' | 'name'> & { members: Pick<Pool['members'][number], 'accountId'>[] };
-
 const KEY_GROUP_LABEL: Record<KeyGroup, string> = { access: 'Access', capture: 'Capture', features: 'claude.ai features', guardrails: 'Guardrails', key: 'Key', models: 'Models', sessions: 'Sessions' };
 const KEY_GUARDRAILS_HINT = "The pool's guardrails run first and cannot be dropped here. This key's own run after them.";
 
@@ -154,7 +148,7 @@ export function GuardrailList({ inherited = [], onChange, pending, refs, registr
  * the dialog is opened from inside a pool's own dialog. `existingIds` are the listed keys' ids, which a new key's
  * derived id is checked against before the create.
  */
-export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools, poolsState, captureMaxHours, existing = null, existingIds, initialGroup = null, initialPoolId, lockPool = false }: { /** The bootstrap's body capture limit from the host page's settings read, undefined while that read is out. */ captureMaxHours?: number; existing?: ApiKey | null; existingIds: ReadonlySet<string>; initialGroup?: KeyGroup | null; initialPoolId?: string; lockPool?: boolean; onClose: () => void; onCreated: (c: CreatedApiKey) => void; /** The stale save's Reload: closes the dialog and reads the keys again. */ onReload?: () => void; onUpdated?: (k: ApiKey) => void; open: boolean; pools: KeyDialogPool[]; /** The state of the host's read of `pools`, in the three states of the account list. */ poolsState: AccountListState }) {
+export function KeyDialog({ open, onClose, onCreated, onReload, onUpdated, pools, poolsState, captureMaxHours, existing = null, existingIds, initialGroup = null, initialPoolId, lockPool = false }: { /** The bootstrap's body capture limit from the host page's settings read, undefined while that read is out. */ captureMaxHours?: number; existing?: ApiKey | null; existingIds: ReadonlySet<string>; initialGroup?: KeyGroup | null; initialPoolId?: string; lockPool?: boolean; onClose: () => void; onCreated: (c: CreatedApiKey) => void; /** The stale save's Reload: closes the dialog and reads the keys again. */ onReload?: () => void; onUpdated?: (k: ApiKey) => void; open: boolean; pools: Pool[]; /** The state of the host's read of `pools`, in the three states of the account list. */ poolsState: AccountListState }) {
   const [chosen, setChosen] = useState<KeyGroup>('key');
   const [form, setForm] = useState<KeyForm>(() => keyFormOf(null, ''));
   // A field written again unchanged, as the override's focus writes its mode, keeps the form, so it keeps the server's
