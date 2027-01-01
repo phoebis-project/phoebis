@@ -2685,7 +2685,7 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
   for (const r of REQUESTS) {
     if (r.sessionId === null || r.kind === 'probe' || !drawnRow(r)) continue;
     const events: RequestEvent[] = [];
-    // The pin the event belongs to: the drawer shows a move only where these match the request's own.
+    // The pin the event belongs to.
     const pin = pinFieldsOf(r);
     // A failover moves the pin off the account whose answer set a cooldown, under the word that tells the fast lane's
     // row from any other. The event lands as the next attempt starts. A token count writes no pin for one to move.
@@ -2717,8 +2717,7 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
     if (events.length) out.set(r.id, events);
   }
   // The rejection story's two events, as the assembler writes them: the refusal when its head lands, the permit
-  // when the request completes. Both carry the request's own id, which is how the drawer tells them from another
-  // request's in the same window.
+  // when the request completes. Both carry the request's own id.
   const story = requestById.get(REJECTION_STORY_ID);
   if (story) {
     const refused = story.attempts[0];
@@ -2787,8 +2786,8 @@ function storyEvents(): Map<string, RequestEvent[]> {
 }
 
 /**
- * The events the mock's request detail answers, by request id. A failover writes one, and a few rows carry a spent or
- * a hot window.
+ * The pin events and the model answers of the requests' windows, by request id. The routing log lists them, and the
+ * sessions' pins read their moves here.
  */
 export const REQUEST_EVENTS: Map<string, RequestEvent[]> = buildRequestEvents();
 
