@@ -13,7 +13,6 @@ export function cssVar(name: string): string {
 }
 
 export interface ChartInk {
-  accent: string;
   axis: string;
   critical: string;
   good: string;
@@ -30,7 +29,6 @@ export interface ChartInk {
 
 export function readChartInk(): ChartInk {
   return {
-    accent: cssVar('--accent'),
     axis: cssVar('--axis'),
     critical: cssVar('--critical'),
     good: cssVar('--good'),
