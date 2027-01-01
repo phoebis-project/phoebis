@@ -230,21 +230,14 @@ const partOf = (u: Usage, ...kinds: (keyof Usage)[]): Usage => {
   return part;
 };
 
-const TOKEN_KINDS: Record<Exclude<keyof CostSplit, 'thinking' | 'webSearch'>, (u: Usage) => Usage> = {
-  cacheRead: (u) => partOf(u, 'cacheRead'),
-  cacheWrite: (u) => partOf(u, 'cacheWrite1h', 'cacheWrite5m'),
-  cacheWrite1h: (u) => partOf(u, 'cacheWrite1h'),
-  cacheWrite5m: (u) => partOf(u, 'cacheWrite5m'),
-  input: (u) => partOf(u, 'input'),
-  output: (u) => partOf(u, 'output'),
-};
+/** A row's Pro-week figures: the split's members, and the kept-warm credit's cache read and cache writes. */
+type RowFigures = Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null>;
 
 /** The rows' figures, priced once: neither a row nor the cost model changes after load, and a hand-built row is a key
  *  of its own. */
-const pricedRows = new WeakMap<HourlyRollup, Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null>>();
+const pricedRows = new WeakMap<HourlyRollup, RowFigures>();
 /** The figures each row of freed classifier calls shares, frozen since the callers only read a row's record. */
-const FREED_FIGURES: Readonly<Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null>> = Object.freeze({ ...emptySplit(), keptRead: 0, keptWrite: 0 });
-const fiveHourRows = new WeakMap<HourlyRollup, number | null>();
+const FREED_FIGURES: Readonly<RowFigures> = Object.freeze({ ...emptySplit(), keptRead: 0, keptWrite: 0 });
 const tierRows = new WeakMap<HourlyRollup, Record<'equivalent' | 'fable' | 'fiveHour', Record<string, number | null>>>();
 
 /**
@@ -254,25 +247,25 @@ const tierRows = new WeakMap<HourlyRollup, Record<'equivalent' | 'fable' | 'five
  * weight, and a figure is null where the weight or the band's reading is missing. A row of freed classifier calls
  * reads zero on each figure, as the route answers it.
  */
-function figuresOf(r: HourlyRollup): Record<keyof CostSplit | 'keptRead' | 'keptWrite', number | null> {
+function figuresOf(r: HourlyRollup): RowFigures {
   if (freedPart(r)) return FREED_FIGURES;
   const known = pricedRows.get(r);
   if (known) return known;
   const inside = bandAt(r.model, Date.parse(r.hour));
   const tables = tablesFor(r.client);
-  const figure = (part: Usage) => (inside === null ? null : equivalentIn(tables, r.model, part, inside));
+  const figure = (u: Usage, ...kinds: (keyof Usage)[]) => (inside === null ? null : equivalentIn(tables, r.model, partOf(u, ...kinds), inside));
   const usage = usageOf(r);
   const kept = keptUsageOf(r);
   const figures = {
-    cacheRead: figure(TOKEN_KINDS.cacheRead(usage)),
-    cacheWrite: figure(TOKEN_KINDS.cacheWrite(usage)),
-    cacheWrite1h: figure(TOKEN_KINDS.cacheWrite1h(usage)),
-    cacheWrite5m: figure(TOKEN_KINDS.cacheWrite5m(usage)),
-    input: figure(TOKEN_KINDS.input(usage)),
-    keptRead: figure(TOKEN_KINDS.cacheRead(kept)),
-    keptWrite: figure(TOKEN_KINDS.cacheWrite(kept)),
-    output: figure(TOKEN_KINDS.output(usage)),
-    thinking: figure({ ...NO_USAGE, output: r.tokens.thinking }),
+    cacheRead: figure(usage, 'cacheRead'),
+    cacheWrite: figure(usage, 'cacheWrite1h', 'cacheWrite5m'),
+    cacheWrite1h: figure(usage, 'cacheWrite1h'),
+    cacheWrite5m: figure(usage, 'cacheWrite5m'),
+    input: figure(usage, 'input'),
+    keptRead: figure(kept, 'cacheRead'),
+    keptWrite: figure(kept, 'cacheWrite1h', 'cacheWrite5m'),
+    output: figure(usage, 'output'),
+    thinking: figure({ ...NO_USAGE, output: r.tokens.thinking }, 'output'),
     // The route's Pro-week split prices the tokens alone and holds no fee.
     webSearch: 0,
   };
@@ -551,16 +544,12 @@ const usageOf = (r: HourlyRollup): Usage => ({ cacheRead: r.tokens.cacheRead, ca
 /**
  * A plan row's Pro 5-hour figure, which a rollup row does not store: the share of the anchor tier's 5-hour window its
  * usage spends under the band at its hour, as the route bands a rollup row, on the rows of the regime its client label
- * names as the stored Pro-week figure is. A freed classifier part reads zero, and a model without a weight null.
+ * names as the stored Pro-week figure is. A model without a weight reads null.
  */
 const fiveHourEquivalentOf = (r: HourlyRollup): number | null => {
-  if (freedPart(r)) return 0;
-  if (fiveHourRows.has(r)) return fiveHourRows.get(r) ?? null;
   const inside = bandAt(r.model, Date.parse(r.hour));
   const tables = tablesFor(r.client);
-  const figure = inside === null ? null : shareIn(tables, 'five_hour', anchorTier(tables), r.model, usageOf(r), inside);
-  fiveHourRows.set(r, figure);
-  return figure;
+  return inside === null ? null : shareIn(tables, 'five_hour', anchorTier(tables), r.model, usageOf(r), inside);
 };
 
 /** The plan tiers a burn answer keys its figures by, as the route reads them: every tier of a cost revision's base
