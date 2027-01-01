@@ -8,7 +8,7 @@ import { daysAgo, hoursAgo } from './time';
 /** The presets the binary ships, in the route's own words, as its presets route answers them. */
 export const PRESETS: GuardrailPreset[] = ((FIXTURES.guardrail_presets.body as { presets: unknown[] }).presets ?? []).map(decodeGuardrailPreset);
 
-const SUMMARY_PRESET = PRESETS.find((p) => p.id === 'subagent-status-summary');
+const SUMMARY_PRESET = PRESETS.find((p) => p.id === 'subagent-status-summary')!;
 
 const condition = (c: Pick<Condition, 'operator' | 'subject'> & Partial<Condition>): Condition => ({ name: undefined, path: undefined, selector: undefined, value: undefined, ...c });
 
@@ -33,18 +33,18 @@ export const GUARDRAILS: Guardrail[] = [
     updatedAt: hoursAgo(30),
   },
   {
-    conditions: (SUMMARY_PRESET?.conditions ?? []).map((c) => ({ ...c })),
+    conditions: SUMMARY_PRESET.conditions.map((c) => ({ ...c })),
     createdAt: daysAgo(3),
     description: 'The status line fork the client sends for each running subagent.',
     enabled: true,
     id: 'subagent-status-summary',
     keys: [],
     mode: 'observe',
-    name: SUMMARY_PRESET?.name ?? 'Subagent status summary',
+    name: SUMMARY_PRESET.name,
     pools: [{ id: 'all', label: 'all', position: 0 }],
     // Stamped at the version its conditions are copied from, the presets route's current entry, so the stamp, the
     // conditions and `customized` read as the mock's own writes would read them whichever version the binary ships.
-    preset: { currentVersion: SUMMARY_PRESET?.version ?? 1, customized: SUMMARY_PRESET === undefined, id: 'subagent-status-summary', version: SUMMARY_PRESET?.version ?? 1 },
+    preset: { currentVersion: SUMMARY_PRESET.version, customized: false, id: 'subagent-status-summary', version: SUMMARY_PRESET.version },
     revision: 0,
     updatedAt: daysAgo(3),
   },
