@@ -1065,7 +1065,7 @@ function buildRequests(): RequestLog[] {
     issuer.attempts = onServing(issuer.attempts, (a) => ({ ...a, issuedDigest: FALLBACK_DIGEST }));
     presenter.fallbackDigest = FALLBACK_DIGEST;
   }
-  rows.push(...storyRequests());
+  rows.push(...STORY_SEEDS.map(storyRow));
   return rows.sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 }
 
@@ -1289,8 +1289,6 @@ interface StorySeed {
   /** The top-level effort the body asked for, where it is not the capture's. The lane of the request holds it. */
   effort?: string;
   errorCode?: string;
-  /** The client's subagent summary fork: its captured body carries the fork's tools and its question last. */
-  fork?: boolean;
   /** The answer's inference geography where it is not the story's `us`. */
   geo?: StoryGeo;
   /** The guardrails that matched, in the order they ran. The one marked blocked refused the request. */
@@ -2150,7 +2148,6 @@ function storySeeds(): StorySeed[] {
     },
   ];
 }
-const storyRequests = () => storySeeds().map(storyRow);
 
 /** The laptop session whose subagent the client forks every 30 seconds for a status line. */
 const FORK_SESSION_ID = '9e4c2b7a-5d31-4f86-a0b9-3c7e1d5f2a48';
@@ -2180,7 +2177,6 @@ function guardrailSeeds(): StorySeed[] {
     at,
     attempts: [{ accountId: 'primary', at, ms: 1_400, status: 200 }],
     capturedBodies: true,
-    fork: true,
     guardrails: observed,
     handWritten: true,
     id,
@@ -2196,7 +2192,6 @@ function guardrailSeeds(): StorySeed[] {
     attempts: [],
     capturedBodies: true,
     errorCode: 'guardrail_blocked',
-    fork: true,
     guardrails: BLOCKED_MATCHES,
     handWritten: true,
     id,
@@ -2220,11 +2215,10 @@ function guardrailSeeds(): StorySeed[] {
 }
 
 /**
- * The ids of the story's seeds that carry a match, the fork rows and the blocked rows: the one source of a mock match.
+ * The ids of the guardrails' story, the forks let through and the blocked ones: the one source of a mock match. Each is
+ * the client's subagent summary fork, whose captured body asks the fork's question last.
  */
-export const GUARDRAIL_STORY_IDS: ReadonlySet<string> = new Set(guardrailSeeds().filter((s) => (s.guardrails ?? []).length > 0).map((s) => s.id));
-/** The seeds in the fork's shape, whose captured body is the fork's. */
-const FORK_IDS: ReadonlySet<string> = new Set(guardrailSeeds().filter((s) => s.fork).map((s) => s.id));
+export const GUARDRAIL_STORY_IDS: ReadonlySet<string> = new Set(guardrailSeeds().map((s) => s.id));
 const STORY_SEEDS = storySeeds();
 /**
  * The routing log's hand-written requests: the story hour, the morning's shedding round and its move, nightly's
@@ -2247,7 +2241,7 @@ const drawnRow = (r: Pick<RequestLog, 'id'>): boolean => !STORY_IDS.has(r.id) &&
 /** A summary fork rides its subagent's pin, so each fork's one attempt renewed the pin the subagent's turns hold. */
 function traceForks() {
   for (const r of REQUESTS) {
-    if (!FORK_IDS.has(r.id) || r.attempts.length === 0) continue;
+    if (!GUARDRAIL_STORY_IDS.has(r.id) || r.attempts.length === 0) continue;
     const strategy = poolById.get(r.poolId ?? '')?.strategy ?? 'pace';
     r.attempts = r.attempts.map((a) => ({ ...a, selection: { cacheRead: r.usage.cacheRead, cohortHold: null, moved: null, placement: null, renewed: true, skipped: [], strategy, tier: null } }));
   }
@@ -4457,7 +4451,7 @@ export function capturedBodiesFor(request: RequestLog): CapturedBodies | null {
         { role: 'user', content: [{ type: 'text', text: 'Fix the flaky pre-commit hook and add a test.' }] },
         { role: 'assistant', content: [{ type: 'text', text: 'Reading the hook first.' }, { type: 'tool_use', id: 'toolu_01', name: 'Read', input: { file_path: 'hooks/pre-commit.ts' } }] },
         // The summary fork copies the subagent's conversation and asks its question after the last tool result.
-        { role: 'user', content: FORK_IDS.has(request.id) ? [toolResult, { type: 'text', text: FORK_QUESTION }] : [toolResult] },
+        { role: 'user', content: GUARDRAIL_STORY_IDS.has(request.id) ? [toolResult, { type: 'text', text: FORK_QUESTION }] : [toolResult] },
       ],
       metadata: { user_id: `session_${request.sessionId}` },
       tools: [{ name: 'Read', description: 'Reads a file', input_schema: { type: 'object', properties: { file_path: { type: 'string' } } } }],
