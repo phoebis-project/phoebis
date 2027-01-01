@@ -1,4 +1,4 @@
-import { decodeAccount, decodeAccountRollups, decodeAnalyticsGroup, decodeAttention, decodeDashboard, decodeKeepaliveOverview, decodeKey, decodePairingSession, decodePool, decodeQuotaHistory, decodeRecipe, decodeRequest, decodeSession, decodeSettings, decodeSnapshot, perFeature } from '@/api/decode';
+import { decodeAccount, decodeAccountRollups, decodeAttention, decodeKeepaliveOverview, decodeKey, decodePairingSession, decodePool, decodeRecipe, decodeRequest, decodeSession, decodeSettings, decodeSnapshot, perFeature } from '@/api/decode';
 import type { ApiKey, FeatureAccountIds, FeatureWord, KeyFeatureAccount, Pool, SubscriptionCosts } from '@/api/types';
 import { withRegime } from '@/lib/costs';
 import { INHERITED_FEATURE } from '@/lib/forms';
@@ -10,7 +10,6 @@ const first = (name: string, member: string): unknown => (body(name)[member] as 
 
 export const ACCOUNT_SAMPLE = decodeAccount(body('account'));
 export const ACCOUNT_ROLLUP_SAMPLE = decodeAccountRollups(body('analytics_accounts'))[0];
-export const ANALYTICS_GROUP_SAMPLE = decodeAnalyticsGroup(first('analytics_breakdown', 'rows'));
 export const ATTENTION_ITEM_SAMPLE = decodeAttention(first('attention', 'items'));
 export const INHERITED_FEATURE_ACCOUNTS: Record<FeatureWord, KeyFeatureAccount> = perFeature(() => INHERITED_FEATURE);
 export const KEEPALIVE_OVERVIEW_SAMPLE = decodeKeepaliveOverview(body('keepalive_overview'));
@@ -20,11 +19,9 @@ export const KEY_SAMPLE: ApiKey = {
   featureAccounts: INHERITED_FEATURE_ACCOUNTS,
 };
 export const NO_FEATURE_ACCOUNTS: FeatureAccountIds = perFeature(() => null);
-export const OVERVIEW_SAMPLE = decodeDashboard(body('dashboard'));
 export const PAIRING_SAMPLE = decodePairingSession(body('pairing_started'));
 /** With no feature account, since the captured selections name accounts the mock lacks. */
 export const POOL_SAMPLE: Pool = { ...decodePool(first('pools', 'pools')), featureAccounts: NO_FEATURE_ACCOUNTS };
-export const QUOTA_HISTORY_SAMPLE = decodeQuotaHistory(body('account_quota'))[0];
 export const QUOTA_SNAPSHOT_SAMPLE = decodeSnapshot(body('account_usage'));
 export const RECIPE_SAMPLE = decodeRecipe(first('keepalive_recipes', 'recipes'));
 export const REQUEST_SAMPLE = decodeRequest(body('request').request);

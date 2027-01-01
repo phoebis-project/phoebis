@@ -667,8 +667,6 @@ export function compareTiers(x: readonly number[], y: readonly number[]): number
   return i >= 0 ? x[i] - y[i] : 0;
 }
 
-/** The morning's shedding round: secondary's 5-hour window projects past the pool's ceiling at 11:00. */
-export const SHED_ROUND = { accountId: UNPRICED_ACCOUNT, at: clock(11, 0) };
 /** Studio's round fired by the stretch, at the renewal its slowed request's hold led to. */
 export const STRETCH_ROUND = { accountId: 'studio', at: clock(14, 5) };
 
