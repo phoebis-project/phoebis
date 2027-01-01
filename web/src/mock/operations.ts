@@ -237,8 +237,8 @@ const sessionSpec: ({
     agents: 1,
     companion: 'none',
     // Idle for two hours, past all's one-hour max idle as the 95-minute laptop row is, so its recipe ends, and the
-    // engine's figures keep it while the route's list leaves the row out. Its last probe is its last refresh, ahead of
-    // its last request, since a probe stamps the pin and refreshes it at once.
+    // engine's figures keep it while the route's list leaves the row out. Its last probe read the cache, so it is the
+    // pin's last refresh as well, ahead of the row's last request.
     cause: 'idle_limit',
     fixed: true,
     idleMinutes: 120,
@@ -255,8 +255,8 @@ const sessionSpec: ({
   },
   // A pin under the work pool's key on nightly, an account the pool held before, so the pool's figure counts it and
   // no member's does. Its mod went silent beside its idle recipe, as the engine sends such a session, at the presence
-  // age its place gives a silent row, written so the row draws nothing. Its last probe is its last refresh, since a
-  // probe stamps the pin and refreshes it at once.
+  // age its place gives a silent row, written so the row draws nothing. Its last probe read the cache, so it is the
+  // pin's last refresh as well.
   {
     keyId: 'notebook',
     accountId: 'nightly',
@@ -632,7 +632,8 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
   const lastInputRoll = written ? written.lastInputTokens : rng.int(500, 20_000);
   const lastRefreshRoll = ago((written ? written.lastRefreshMinutes : rng.int(2, 40)) * MINUTE);
   // A pin's cache was refreshed no earlier than the pin was written, so a roll that falls ahead of the write a move of
-  // the story made reads the newest answer the pin's requests hold on its account instead.
+  // the story made reads the newest answer that renewed the pin on its account instead (`newestAnswerOn`), which leaves
+  // out a token count and a probe that touched no cache.
   const lastRefresh = pinWrite !== null && Date.parse(lastRefreshRoll) < Date.parse(pinWrite.at) ? (newestAnswerOn(spec.keyId, sessionId, spec.accountId) ?? pinWrite.at) : lastRefreshRoll;
   // A pin on a model without a weight of its own has no burn to rank by, as the route answers it.
   const weighted = pinned && unit === 'window_share' && weightOf(TABLES, spec.model, 'seven_day') !== null;

@@ -2406,8 +2406,9 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
   test(`every cache write a record dates falls on a request of its hour, at ${at}`, async () => {
     const s = await story;
     // The instants a session's requests ran at: each arrival and each attempt's start, where a decision is made, and
-    // the answer of a probe's attempt, where the router's renewal report of the probe stamps the refresh. A pin's last
-    // use also reads the end of an attempt, where the renewal report of the request's stream end stamps it again.
+    // the answer of a probe's attempt, where the router's renewal report of a probe that touched the cache stamps the
+    // refresh. A pin's last use also reads the end of an attempt, where the renewal report of the request's stream end
+    // stamps it again.
     const instants = new Map();
     const ends = new Map();
     for (const r of s.requests) {
