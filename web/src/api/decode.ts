@@ -492,12 +492,6 @@ const inputTransformationsOf = (v: unknown): InputTransformations | null =>
   orNull(v, (m) => Object.fromEntries(Object.entries(m).map(([key, x]) => [key, { blocks: num(rec(x).blocks), firstMessage: num(rec(x).first_message) }])));
 const responseOf = (v: unknown): AttemptResponse => { const r = rec(v); return { clearedInputTokens: numOrNull(r.cleared_input_tokens), inferenceGeo: strOrNull(r.inference_geo), inputTransformations: inputTransformationsOf(r.input_transformations), refusalCategory: strOrNull(r.refusal_category), refusalRecommendedModel: strOrNull(r.refusal_recommended_model), servedModel: strOrNull(r.served_model), speed: strOrNull(r.speed), stopReason: strOrNull(r.stop_reason) }; };
 
-/**
- * The obstacles the router names for a candidate it passed over: the eligibility checks (`attempted`, `budget`,
- * `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`, `subscription_ended`) and the partitions (`at_cap`,
- * `at_ceiling`, `fable_reserved`, `no_fit`, `ranked`, `spent`, `winding_down`). The trace keeps any other name as sent.
- */
-export const SKIP_OBSTACLE_VALUES = ['at_cap', 'at_ceiling', 'attempted', 'budget', 'budget_unknown', 'cooldown', 'credits', 'fable_reserved', 'no_fit', 'operator', 'overage', 'ranked', 'spent', 'subscription_ended', 'winding_down'] as const;
 const tierOf = (v: unknown): SelectionTrace['tier'] => {
   const t = list(v);
   return t.length === 3 && t.every((x) => numOrNull(x) !== null) ? [num(t[0]), num(t[1]), num(t[2])] : null;
@@ -1140,9 +1134,6 @@ const readCosts = (content: unknown, unit: unknown): SubscriptionCosts | null =>
     throw e;
   }
 };
-/** The subscription cost model from the envelope's `content` under its `unit`. A content that is absent, or one that
- *  cannot be read or whose unit cannot be read, is the empty model. */
-export const decodeSubscriptionCosts = (content: unknown, unit: unknown): SubscriptionCosts => (content === undefined ? emptyCosts() : (readCosts(content, unit) ?? emptyCosts()));
 /** Every dated entry of the cost model, or null when the list or one entry cannot be read, as a member of the entry
  *  in force cannot. */
 const readRevisions = (v: unknown, unit: unknown): CostRevision[] | null => {

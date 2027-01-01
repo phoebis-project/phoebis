@@ -12,7 +12,7 @@ const point = (at, group, over = {}) => {
 };
 const NONE = new Set();
 /** The cost model with nothing in it, which a test fills with the rows it needs. */
-const EMPTY = d.decodeSubscriptionCosts(undefined, fixture('test_tables').subscription_costs.unit);
+const EMPTY = d.decodeSettings({}).subscriptionCosts;
 /** The story's standing keys by id with each one's generation, the map the analytics folds file a row's key by. */
 const LIVE_KEYS = new Map([...d.keyById.values()].map((k) => [k.id, d.keyGenerationOf(k)]));
 

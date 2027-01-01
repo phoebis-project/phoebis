@@ -16,7 +16,7 @@ const MIDNIGHT = Date.UTC(2026, 8, 17);
 // The test tables size the Pro 7-day window 50 and the Ultra one 1000, so the Ultra week reads a Pro-week figure at
 // 0.05 of it.
 const TABLES = JSON.parse(readFileSync(new URL('./fixtures/test_tables.json', import.meta.url), 'utf8')).body.subscription_costs;
-const COSTS = d.decodeSubscriptionCosts(TABLES.content, TABLES.unit);
+const COSTS = d.decodeSettings({ subscription_costs: TABLES }).subscriptionCosts;
 const PRO = { failure: null, scale: d.weekScale(COSTS, 'pro'), week: 'pro' };
 const ULTRA = { failure: null, scale: d.weekScale(COSTS, 'ultra'), week: 'ultra' };
 

@@ -136,6 +136,13 @@ for (const [name, row] of Object.entries(SYNC)) {
 const REQUEST_CLASS_VALUES = ['auxiliary', 'compaction', 'main', 'subagent', 'workflow'];
 
 /**
+ * The obstacles the router names for a candidate it passed over: the eligibility checks (`attempted`, `budget`,
+ * `budget_unknown`, `cooldown`, `credits`, `operator`, `overage`, `subscription_ended`) and the partitions (`at_cap`,
+ * `at_ceiling`, `fable_reserved`, `no_fit`, `ranked`, `spent`, `winding_down`). The trace keeps any other name as sent.
+ */
+const SKIP_OBSTACLE_VALUES = ['at_cap', 'at_ceiling', 'attempted', 'budget', 'budget_unknown', 'cooldown', 'credits', 'fable_reserved', 'no_fit', 'operator', 'overage', 'ranked', 'spent', 'subscription_ended', 'winding_down'];
+
+/**
  * Where a decoded member is a closed string set, the mock's values must be members: an unknown value falls
  * through every label table on a page, which the shape comparison above cannot see. Numbers and dates stay
  * unchecked. Every row of the mock's answer is walked, not only the first.
@@ -160,7 +167,7 @@ const CLOSED = {
   requests: {
     '.requests[].attempts[].outcome': d.ATTEMPT_OUTCOME_VALUES,
     '.requests[].attempts[].selection.moved': [...d.RULE_MOVE_REASONS, ...d.FAILOVER_MOVE_REASONS, ...d.CAUSE_MOVE_REASONS, null],
-    '.requests[].attempts[].selection.skipped[].obstacle': d.SKIP_OBSTACLE_VALUES,
+    '.requests[].attempts[].selection.skipped[].obstacle': SKIP_OBSTACLE_VALUES,
     '.requests[].kind': d.REQUEST_KIND_VALUES,
     '.requests[].outcome': d.REQUEST_OUTCOME_VALUES,
     // A client that sends no class header, an SDK runner among them, reads null.

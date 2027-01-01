@@ -8,7 +8,7 @@ const HOUR = 3_600_000;
 // The test tables' 7-day capacities: Ultra 1000, Max 250, Pro, the anchor, 50, Team none, and no Enterprise row at
 // all. The Fable week is a model week of the 7-day window at a factor of 0.5.
 const TABLES = JSON.parse(readFileSync(new URL('./fixtures/test_tables.json', import.meta.url), 'utf8')).body;
-const COSTS = d.decodeSubscriptionCosts(TABLES.subscription_costs.content, TABLES.subscription_costs.unit);
+const COSTS = d.decodeSettings({ subscription_costs: TABLES.subscription_costs }).subscriptionCosts;
 
 const window = (id, utilization, resetsInMs = 2 * HOUR) => ({ id, label: id, observedAt: new Date(NOW - 60_000).toISOString(), periodHours: id === '5h' ? 5 : 168, resetsAt: new Date(NOW + resetsInMs).toISOString(), utilization });
 // The plan word each tier resolves to on its own, so an account reads the plan the router would resolve for it and the

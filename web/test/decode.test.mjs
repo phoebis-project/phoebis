@@ -2984,11 +2984,12 @@ test('settings decode the subscription cost model from its envelope', () => {
 });
 
 test('the cost model decodes an override with the members it names alone, and a null weight and capacity as null', () => {
-  const { content, unit } = JSON.parse(readFileSync(new URL('./fixtures/test_tables.json', import.meta.url), 'utf8')).body.subscription_costs;
-  const costs = d.decodeSubscriptionCosts(content, unit);
+  const envelope = JSON.parse(readFileSync(new URL('./fixtures/test_tables.json', import.meta.url), 'utf8')).body.subscription_costs;
+  const { content } = envelope;
+  const costs = d.decodeSettings({ subscription_costs: envelope }).subscriptionCosts;
   const haiku = content.overrides['claude-haiku-4-5'];
   assert.deepEqual(costs.overrides['claude-haiku-4-5'], { typeMultiplier: { cacheRead: haiku.type_multiplier.cache_read }, weightByWindow: haiku.weight_by_window });
-  assert.deepEqual(d.decodeSubscriptionCosts({ ...content, overrides: { 'claude-haiku-4-5': { weight_by_window: haiku.weight_by_window } } }, unit).overrides['claude-haiku-4-5'], { weightByWindow: haiku.weight_by_window }, 'an override without multipliers carries none');
+  assert.deepEqual(d.decodeSettings({ subscription_costs: { ...envelope, content: { ...content, overrides: { 'claude-haiku-4-5': { weight_by_window: haiku.weight_by_window } } } } }).subscriptionCosts.overrides['claude-haiku-4-5'], { weightByWindow: haiku.weight_by_window }, 'an override without multipliers carries none');
   assert.equal(costs.modelWeight['claude-opus-5'], content.model_weight['claude-opus-5']);
   assert.equal(costs.modelWeight['claude-opus-5'], null);
   assert.equal(costs.capacity.default_claude_team.sevenDay, null);
@@ -3053,8 +3054,9 @@ test('a cost model answer with a member missing or of the wrong type reads as th
 });
 
 test('the cost model decodes its regimes strictly and the empty model carries none', () => {
-  const { content, unit } = fixture('pricing').subscription_costs;
-  const costs = d.decodeSubscriptionCosts(content, unit);
+  const envelope = fixture('pricing').subscription_costs;
+  const { content } = envelope;
+  const costs = d.decodeSettings({ subscription_costs: envelope }).subscriptionCosts;
   assert.ok(Object.keys(content.regimes).length > 0, 'the fixture carries a regime');
   assert.deepEqual(Object.keys(costs.regimes), Object.keys(content.regimes), "the regimes in the file's order");
   for (const [name, regime] of Object.entries(content.regimes)) {
@@ -3070,18 +3072,19 @@ test('the cost model decodes its regimes strictly and the empty model carries no
     );
     assert.deepEqual(Object.keys(costs.regimes[name].capacity), Object.keys(regime.capacity), `${name}'s tiers in the file's order`);
   }
-  const empty = d.decodeSubscriptionCosts(undefined, unit);
+  const empty = d.decodeSettings({}).subscriptionCosts;
   assert.deepEqual(empty.regimes, {}, 'the empty model carries no regime');
+  const unreadable = { ...empty, problem: "The cost model's answer could not be read.", source: envelope.source };
   const name = Object.keys(content.regimes)[0];
   const refused = (edit) => {
     const c = structuredClone(content);
     edit(c.regimes[name]);
-    return d.decodeSubscriptionCosts(c, unit);
+    return d.decodeSettings({ subscription_costs: { ...envelope, content: c } }).subscriptionCosts;
   };
-  assert.deepEqual(refused((r) => { delete r.entrypoints; }), empty, 'a regime without its entrypoints reads as the empty model');
-  assert.deepEqual(refused((r) => { r.entrypoints = [...r.entrypoints, 5]; }), empty, 'an entrypoint that is not a string');
-  assert.deepEqual(refused((r) => { delete r.peak.capacity_factor; }), empty, 'a regime without its band factors');
-  assert.deepEqual(refused((r) => { r.capacity = []; }), empty, 'a capacity map sent as a list');
+  assert.deepEqual(refused((r) => { delete r.entrypoints; }), unreadable, 'a regime without its entrypoints reads as the empty model');
+  assert.deepEqual(refused((r) => { r.entrypoints = [...r.entrypoints, 5]; }), unreadable, 'an entrypoint that is not a string');
+  assert.deepEqual(refused((r) => { delete r.peak.capacity_factor; }), unreadable, 'a regime without its band factors');
+  assert.deepEqual(refused((r) => { r.capacity = []; }), unreadable, 'a capacity map sent as a list');
 });
 
 test('a pricing effective date that is not a date decodes as the string sent with no parsed date', () => {
