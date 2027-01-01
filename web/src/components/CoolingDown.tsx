@@ -4,10 +4,8 @@ import { Button, Card } from '@/components/ui/primitives';
 import { fmtAbsolute, fmtRelative, plural } from '@/lib/format';
 import { scopeLabel } from '@/lib/quota';
 
-type CoolingRow = Pick<Cooldown, 'reason' | 'scope' | 'until'>;
-
 /** The scopes one account is cooling under, one row each, with a clear button per row. */
-export function CoolingDown({ busy, now, onClear, rows, title }: { busy: boolean; now: number; onClear: (row: CoolingRow) => void; rows: CoolingRow[]; title: ReactNode }): JSX.Element {
+export function CoolingDown({ busy, now, onClear, rows, title }: { busy: boolean; now: number; onClear: (row: Pick<Cooldown, 'scope'>) => void; rows: Pick<Cooldown, 'reason' | 'scope' | 'until'>[]; title: ReactNode }): JSX.Element {
   // Null until the operator toggles, so a block that was empty when it mounted still opens once a row arrives.
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? rows.length > 0;
