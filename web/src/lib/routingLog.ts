@@ -1716,6 +1716,69 @@ export const WAIT_REASON_WORD: Record<string, string> = { cap: 'for a slot', res
 /** Where a hold waited: its cohort's account, else the last one it waited on. */
 export const heldAccount = (h: CohortHold): string | null => h.cohort ?? h.waitedOn[h.waitedOn.length - 1] ?? null;
 
+/** The outcome's Hold rows: one for the hold this decision answered, or one for each wait its placement had behind it. */
+function holdRows(record: DecisionRecord, now: number): CardRow[] {
+  const o = record.outcome;
+  const c = o.completion;
+  const rows: CardRow[] = [];
+  const last = record.request.holds[record.request.holds.length - 1];
+  const ranOutChip = last?.ranOut === true ? [plain('ran out')] : [];
+  if (o.hold !== null) {
+    const h = o.hold;
+    const bound = plain(span(h.boundMs), 'bound');
+    let chips: Chip[];
+    let title: string | undefined;
+    switch (h.reason) {
+      case 'reset':
+        // The pin waits on its own account for the window to reset rather than for a slot.
+        chips = [plain(resetWords(h, now)), bound];
+        break;
+      case 'rewrite':
+        // The pin waits for the head of the request that carried its move rather than for a slot.
+        chips = [...rewriteWords(h, now), bound];
+        break;
+      case 'slow_down':
+        // The pin waits for its deadline rather than for a slot. A rejoin on a pool whose switch is off read no figures.
+        chips = [
+          plain(slowDownWords(h, now)),
+          ...(h.factor === null ? [] : [plain(speedWord(h.factor), 'speed')]),
+          ...(h.stretchMs === null || h.thresholdMs === null ? [] : [plain(`${span(h.stretchMs)} of ${span(h.thresholdMs)}`, 'stretch')]),
+          bound,
+          ...(h.cycleMs === null ? [] : [plain(span(h.cycleMs), 'cycle')]),
+        ];
+        break;
+      default: {
+        const place = str(record.walk.find((s) => s.step === 'hold')?.facts.find((f) => f.key === 'place')?.value) ?? (h.cohort !== null ? 'cohort' : 'strategy_pick');
+        chips = [plain(words(place)), bound];
+        title = HOLD_HINT;
+      }
+    }
+    rows.push({ chips: [accountChip(h.accountId, 'on'), ...chips, ...ranOutChip], label: 'Hold', title });
+  } else if (o.cohortHold !== null) {
+    const h = o.cohortHold;
+    const account = heldAccount(h);
+    const on = account === null ? [] : [accountChip(account, 'on')];
+    const slot = plain(h.cohort !== null ? 'cohort' : 'strategy pick');
+    const ended = (ms: number) => plain(span(ms), c?.freed ? 'freed after' : 'held');
+    if (h.waits.length === 0) {
+      // A row written before the waits carries their sum alone.
+      rows.push({ chips: [...on, slot, ended(c?.heldMs ?? h.heldMs), ...ranOutChip], label: 'Hold', title: HOLD_HINT });
+    } else {
+      // A wait for a reset or the slow-down is no slot's, so the in-flight cap's hover titles a slot's wait alone.
+      h.waits.forEach((w, i) => {
+        const final = i === h.waits.length - 1;
+        const reason = w.reason === 'cap' ? slot : plain(wordOf(WAIT_REASON_WORD, w.reason));
+        // The router fills the accounts waited on from the same holds in the same order, so each wait names its own.
+        const waited = h.waitedOn[i] ?? null;
+        const own = waited === null ? on : [accountChip(waited, 'on')];
+        const chips = [...own, reason, final ? ended(w.heldMs) : plain(span(w.heldMs), 'held'), ...(final ? ranOutChip : [])];
+        rows.push({ chips, label: 'Hold', ...(w.reason === 'cap' ? { title: HOLD_HINT } : {}) });
+      });
+    }
+  }
+  return rows;
+}
+
 /**
  * The card's outcome: Cause, Pin written, Cache-map entries, Cache read, Hold, Answer and Spend, each where it applies.
  * A failover's landing records a placement, so the Cause row follows the cause whatever the outcome's kind.
@@ -1769,51 +1832,7 @@ export function outcomeRows(record: DecisionRecord, now: number, row?: DecisionS
       rows.push({ chips: [plain('pending')], label: 'Cache read' });
     }
   }
-  const last = record.request.holds[record.request.holds.length - 1];
-  const ranOut = last?.ranOut === true;
-  const ranOutChip = ranOut ? [plain('ran out')] : [];
-  if (o.hold !== null && o.hold.reason === 'reset') {
-    // The pin waits on its own account for the window to reset rather than for a slot.
-    rows.push({ chips: [accountChip(o.hold.accountId, 'on'), plain(resetWords(o.hold, now)), plain(span(o.hold.boundMs), 'bound'), ...ranOutChip], label: 'Hold' });
-  } else if (o.hold !== null && o.hold.reason === 'slow_down') {
-    // The pin waits for its deadline rather than for a slot. A rejoin on a pool whose switch is off read no figures.
-    const h = o.hold;
-    const figures = [
-      ...(h.factor === null ? [] : [plain(speedWord(h.factor), 'speed')]),
-      ...(h.stretchMs === null || h.thresholdMs === null ? [] : [plain(`${span(h.stretchMs)} of ${span(h.thresholdMs)}`, 'stretch')]),
-      plain(span(h.boundMs), 'bound'),
-      ...(h.cycleMs === null ? [] : [plain(span(h.cycleMs), 'cycle')]),
-    ];
-    rows.push({ chips: [accountChip(h.accountId, 'on'), plain(slowDownWords(h, now)), ...figures, ...ranOutChip], label: 'Hold' });
-  } else if (o.hold !== null && o.hold.reason === 'rewrite') {
-    // The pin waits for the head of the request that carried its move rather than for a slot.
-    const h = o.hold;
-    rows.push({ chips: [accountChip(h.accountId, 'on'), ...rewriteWords(h, now), plain(span(h.boundMs), 'bound'), ...ranOutChip], label: 'Hold' });
-  } else if (o.hold !== null) {
-    const place = str(record.walk.find((s) => s.step === 'hold')?.facts.find((f) => f.key === 'place')?.value) ?? (o.hold.cohort !== null ? 'cohort' : 'strategy_pick');
-    rows.push({ chips: [accountChip(o.hold.accountId, 'on'), plain(words(place)), plain(span(o.hold.boundMs), 'bound'), ...ranOutChip], label: 'Hold', title: HOLD_HINT });
-  } else if (o.cohortHold !== null) {
-    const h = o.cohortHold;
-    const account = heldAccount(h);
-    const on = account === null ? [] : [accountChip(account, 'on')];
-    const slot = plain(h.cohort !== null ? 'cohort' : 'strategy pick');
-    const ended = (ms: number) => plain(span(ms), c?.freed ? 'freed after' : 'held');
-    if (h.waits.length === 0) {
-      // A row written before the waits carries their sum alone.
-      rows.push({ chips: [...on, slot, ended(c?.heldMs ?? h.heldMs), ...ranOutChip], label: 'Hold', title: HOLD_HINT });
-    } else {
-      // A wait for a reset or the slow-down is no slot's, so the in-flight cap's hover titles a slot's wait alone.
-      h.waits.forEach((w, i) => {
-        const final = i === h.waits.length - 1;
-        const reason = w.reason === 'cap' ? slot : plain(wordOf(WAIT_REASON_WORD, w.reason));
-        // The router fills the accounts waited on from the same holds in the same order, so each wait names its own.
-        const waited = h.waitedOn[i] ?? null;
-        const own = waited === null ? on : [accountChip(waited, 'on')];
-        const chips = [...own, reason, final ? ended(w.heldMs) : plain(span(w.heldMs), 'held'), ...(final ? ranOutChip : [])];
-        rows.push({ chips, label: 'Hold', ...(w.reason === 'cap' ? { title: HOLD_HINT } : {}) });
-      });
-    }
-  }
+  rows.push(...holdRows(record, now));
   if (o.exhaustion !== null) {
     const x = o.exhaustion;
     rows.push({
