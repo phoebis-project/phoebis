@@ -1,6 +1,6 @@
 import type { DecisionKind, DecisionRecord, WalkStep } from '@/api/types';
 import { LINE_LABEL } from '@/lib/analytics';
-import { lookup } from '@/lib/counts';
+import { groupInto, lookup } from '@/lib/counts';
 import { joinPresent, upperFirst } from '@/lib/format';
 import { candidateVerdict, DECISION_KIND_LABEL, DECISION_KIND_TONE, formatFact, isMoveRule, STEP_NAME, strategyWord, tierOf, verdictTone, verdictWord, WAIT_REASON_WORD, words } from '@/lib/routingLog';
 import type { Chip, VerdictTone } from '@/lib/routingLog';
@@ -366,9 +366,7 @@ function settle(drafts: Draft[], decisive: number): void {
 function bracketsOf(stations: Station[]): Bracket[] {
   const out: Bracket[] = [];
   for (const level of ['line', 'track'] as const) {
-    const groups = new Map<StripGroup, Station[]>();
-    for (const s of stations) if (s.level === level && s.group !== null) groups.set(s.group, [...(groups.get(s.group) ?? []), s]);
-    for (const [group, members] of groups) {
+    for (const [group, members] of groupInto(stations.filter((s) => s.level === level), (s) => s.group)) {
       if (members.length < 2) continue;
       const recorded = members.some((s) => s.index !== null);
       // Five "not recorded" badges a unit apart overlap, so the bracket's word says it once for the group.
