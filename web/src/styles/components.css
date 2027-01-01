@@ -1233,7 +1233,7 @@ textarea.input {
 
 /* Grouped dialog: a two-level rail beside one group at a time. */
 .dialog--grouped {
-  width: min(var(--dialog-w, 1040px), calc(100vw - 32px));
+  width: min(1040px, calc(100vw - 32px));
 }
 
 /* The child combinator keeps a dialog opened from inside a group on its own capped height, so its body scrolls under a
