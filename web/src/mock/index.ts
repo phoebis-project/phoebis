@@ -15,7 +15,7 @@ import { keyFeaturesNaming, poolFeaturesNaming } from '@/lib/accountUses';
 import { type Clock, wallClock } from '@/lib/clock';
 import { addCount, emptyCounts, groupInto, has, lookup } from '@/lib/counts';
 import { foldClassifier, foldEffort, foldRequestClass, foldSpeed, servedMissReason, servingResponse } from '@/lib/dimensions';
-import { byteOrder, keyGenerationOf, tokensTotal } from '@/lib/format';
+import { byteOrder, keyGenerationOf } from '@/lib/format';
 import { modelRulesRefusal, poolWarnings, type NumericKeepaliveKey } from '@/lib/forms';
 import { matchesPattern } from '@/lib/pattern';
 import { matchesPattern as matchesModelPattern, processRules } from '@/lib/patterns';
@@ -30,7 +30,7 @@ import { CATALOG } from './catalog';
 import { GUARDRAIL_RESERVED_IDS, GUARDRAIL_STALE, GUARDRAIL_TAKEN, GUARDRAILS, PRESETS, boundRefusal, conditionsRefusal, dryRunVerdict, presetVersionRefusal, repeatedId, sameConditions, withAttachments } from './guardrails';
 import { KEEPALIVE_OVERVIEW, KEEPALIVE_OVERVIEW_30D, RECIPES, SESSIONS, SETTINGS_WIRE, burnRegimeOf, largestCohort, memberPins, pinsUnderPool, rowsOfDeletedKey, sessionsListedAt, standingRunwayOf, warmPinOn } from './operations';
 import { KEYS, KEY_BASE, POOLS, UNTIL_DRAWN, budgetUntilOf, composedFor, eligibilityOf, keyIdsOf, resolvedFor, servedFigures, type Funding, type KeyRow, type MemberSeed, type PoolSeed } from './pools';
-import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, requestSidesOf, type CooldownRow } from './requests';
+import { ACCOUNT_ROLLUPS, ALL_ROLLUPS, DAY_ROWS, FEATURE_CALLS, REQUESTS, capturedBodiesFor, cooldownSecondsByHour, landedAt, requestById, trafficOf, type CooldownRow } from './requests';
 import { GUARDRAIL_STORY_IDS } from './requests';
 import { RESET_ANSWERS, RESET_BLOCKS, foldAnswer, grantStates, limitResetsWire, resetsRevision, type MockBlock } from './resets';
 import { createRng } from './rng';
@@ -38,7 +38,7 @@ import { round } from './round';
 import { POLL_INTERVAL_MS, ROUTING_LOG_KINDS, WINDOW_DROP_MARGIN, claimDetail, cursorInteger, dropDetail, getDecision, inList, listRoutingLog, routingCursorOf, subscriptionPair, wholePoints } from './routingLog';
 import { ROUTING_EVENTS, SUMMARIES, WIDE_RECORD, WIDE_SUMMARY } from './routingLog';
 import { ACCOUNT_ROLLUP_SAMPLE, INHERITED_FEATURE_ACCOUNTS, KEEPALIVE_OVERVIEW_SAMPLE, NO_FEATURE_ACCOUNTS, PAIRING_SAMPLE, POOL_SAMPLE } from './samples';
-import { DAY, HOUR, MINUTE, NOW, ago, ahead, hourCeil, iso, startOfHour } from './time';
+import { DAY, HOUR, MINUTE, NOW, ago, ahead, iso, startOfHour } from './time';
 
 // Fixed, so a pass over the mock reads the same secrets every run.
 const MOCK_SEED = 4_211;
@@ -83,7 +83,7 @@ const FIRST_READING = accountById.get('primary')?.windows ?? [];
 function polledAt(a: Account, read: string): Pick<Account, 'fableWindow' | 'usage' | 'windows'> {
   return {
     fableWindow: a.fableWindow && { ...a.fableWindow, observedAt: read },
-    usage: a.usage && { ...a.usage, error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) },
+    usage: a.usage && { error: null, fetchedAt: read, heldUntil: null, poll: cleanPollAt(read) },
     windows: a.windows.map((w) => ({ ...w, observedAt: read })),
   };
 }
@@ -486,30 +486,6 @@ const writtenMember = (m: PoolInput['members'][number], stored?: MemberSeed): Me
  * reads none of the old keys' pins. A pin on a member that left the pool counts here and in no member's cell.
  */
 const poolPins = (p: Pick<Pool, 'id'>, keys: readonly Pick<ApiKey, 'id' | 'poolId'>[]): number => pinsUnderPool(keyIdsOf(keys, p.id));
-
-/**
- * The traffic of a list of the day's rows, as the ledger folds it. An error is a request that did not succeed, the
- * router's cut answered with a 200 among them, and a client that hung up is none.
- */
-function trafficOf(rows: RequestLog[]) {
-  const traffic = { ...requestSidesOf(rows), cached: 0, cost: 0, errors: 0, refused: 0, requests: 0, tokens: 0 };
-  for (const r of rows) {
-    if (!r.refused) traffic.cost += r.costUsd;
-    // The day's rows hold a billed probe for its dollars, and nothing else of it counts, as the route skips a probe
-    // ahead of its refusals.
-    if (r.kind === 'probe') continue;
-    // The ledger's fold books a refused request under its refusals map and nothing else.
-    if (r.refused) {
-      traffic.refused += 1;
-      continue;
-    }
-    traffic.cached += r.usage.cacheRead;
-    traffic.requests += 1;
-    traffic.tokens += tokensTotal(r.usage);
-    if (r.outcome !== 'succeeded' && !clientLeft(r)) traffic.errors += 1;
-  }
-  return traffic;
-}
 
 /** The most frequent code, the first one met at a tie, or null for no code. */
 const topOf = (counts: Record<string, number>): string | null => Object.entries(counts).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
@@ -1147,13 +1123,13 @@ export class MockApi implements Api {
       // The route's defaults for a body that leaves these fields out, which a caller outside the console may.
       companionPermissions: input.companionPermissions ?? [...COMPANION_PERMISSION_VALUES],
       featureAccounts,
-      longContextTwins: input.longContextTwins ?? true,
-      modelRules: input.modelRules ?? [],
-      modelRulesMode: input.modelRulesMode ?? 'extend',
+      longContextTwins: input.longContextTwins ?? KEY_BASE.longContextTwins,
+      modelRules: input.modelRules ?? KEY_BASE.modelRules,
+      modelRulesMode: input.modelRulesMode ?? KEY_BASE.modelRulesMode,
       createdAt: iso(NOW),
       updatedAt: iso(NOW),
       revision: stampToken((this.buriedKeys.get(id) ?? 0) + 1, iso(NOW)),
-      expiresAt: input.expiresAt ?? null,
+      expiresAt: input.expiresAt ?? KEY_BASE.expiresAt,
       notes: input.notes,
       bodyCaptureHours: input.bodyCaptureHours,
       usage7d: { billedUsd: 0, cost: 0, equivalent: 0, requests: 0, tokens: 0 },
@@ -1285,8 +1261,7 @@ export class MockApi implements Api {
    * counts the whole hours they touch as it does a custom range's.
    */
   getAnalyticsGuardrails(range: GuardrailRange): Promise<GuardrailCounts> {
-    const fromMs = startOfHour(range === '24h' ? NOW - DAY : Date.parse(range.from));
-    const toMs = hourCeil(range === '24h' ? NOW : Date.parse(range.to));
+    const { fromMs, toMs } = wholeHoursOf(range === '24h' ? { from: iso(NOW - DAY), to: iso(NOW) } : range);
     const counts = new Map<string, { blocked: number; blockedBytes: number; observed: number }>();
     for (const r of ledger().requests) {
       const at = Date.parse(r.at);

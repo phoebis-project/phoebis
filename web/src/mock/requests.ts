@@ -1,7 +1,7 @@
 import { agentTokenOf, clientLeft, couldNotCache, countDropped, emptySplit, latencyHistogramsOf, plus } from '@/api/fold';
 import type {
   Account, AccountKind, AccountRollup, ApiKey, Attempt, AttemptOutcome, AttemptWindow, AutoMode, CacheMissReason, CapturedBodies, CohortHold, CostShares, CostSplit, DiagnosticsSource, Exhaustion, FeatureCall, InputTransformations, PinMigrationReason, PinReleaseReason, Placement,
-  PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestKind, RequestLog, RequestOutcome, RequestShape, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
+  PriceCells, QuotaSample, RateLimitWindow, RecordBudget, RecordCandidate, RequestKind, RequestLog, RequestOutcome, RequestShape, RoutingEvent, SelectionTrace, TrafficBucket, Usage, WastedProbeReason, WindowId, WindowSample,
 } from '@/api/types';
 import type { GuardrailMatch } from '@/api/types';
 import { classLegendOf, keptWarmTokens } from '@/lib/analytics';
@@ -2658,16 +2658,7 @@ function releaseReasonsOf(r: RequestLog, accountId: string): string[] {
 const MOVE_CAUSE_ORDER = ['deleted', 'paused', 'disconnected', 'funding_required', 'reauth_required', 'unpaired', 'subscription_ended', 'unserved', 'cooldown', 'fast_rate_limit', 'fast_credits', 'budget_unknown', 'budget', 'overage', 'attempted', 'spent', 'released'];
 
 /** One event of a request's window, as `GET /admin/requests/{id}` lists them beside the summary. */
-export interface RequestEvent {
-  accountId: string | null;
-  at: string;
-  detail: Record<string, unknown> | null;
-  /** The pin's identity, where the event has one: the route lists a session's events by time alone. */
-  keyId: string | null;
-  kind: string;
-  model: string | null;
-  sessionId: string | null;
-}
+export type RequestEvent = Pick<RoutingEvent, 'accountId' | 'at' | 'detail' | 'keyId' | 'kind' | 'model' | 'sessionId'>;
 
 function buildRequestEvents(): Map<string, RequestEvent[]> {
   const out = new Map<string, RequestEvent[]>();
@@ -2704,21 +2695,10 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
     }
     if (events.length) out.set(r.id, events);
   }
-  // The rejection story's two events, as the assembler writes them: the refusal when its head lands, the permit
-  // when the request completes. Both carry the request's own id.
-  const story = requestById.get(REJECTION_STORY_ID);
-  if (story) {
-    const refused = story.attempts[0];
-    const served = story.attempts[story.attempts.length - 1];
-    const pin = pinFieldsOf(story);
-    const detail = { request_id: null, source_request_id: story.id, wire_model: story.model };
-    const events: RequestEvent[] = [
-      ...(out.get(story.id) ?? []),
-      { ...pin, accountId: refused.accountId, at: iso(attemptEnd(refused)), detail: { attempt: 1, ...detail }, kind: 'model_rejected' },
-      { ...pin, accountId: served.accountId, at: iso(requestEnd(story)), detail: { attempt: story.attempts.length, rejected_by: [refused.accountId], ...detail }, kind: 'model_permitted' },
-    ];
-    out.set(story.id, events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)));
-  }
+  // The rejection story's two events, as the assembler writes them.
+  const story = requestById.get(REJECTION_STORY_ID)!;
+  const events = [...(out.get(story.id) ?? []), ...modelAnswersOf(story, () => null)];
+  out.set(story.id, events.sort((a, b) => Date.parse(a.at) - Date.parse(b.at)));
   for (const [id, events] of storyEvents()) out.set(id, events);
   return out;
 }
@@ -2756,7 +2736,7 @@ function storyEvents(): Map<string, RequestEvent[]> {
   add(replaced, 'pin_expired', 'nightly', replaced.at, { agent_id: replaced.agentId, reasons: ['expired', 'overage'] });
   // The release of the pin the 400's placement created, which the router writes once the answer ends the request.
   const refused = requestById.get(CLIENT_ERROR_TURN_ID)!;
-  const refusedEnd = refused.attempts[refused.attempts.length - 1];
+  const refusedEnd = servingAttempt(refused)!;
   add(refused, 'pin_expired', refusedEnd.accountId, iso(attemptEnd(refusedEnd)), { agent_id: refused.agentId, reasons: ['client_error'] });
   // The move the workspace's state forced, which carries the live pin's whole list and takes its word from it.
   moved(CAUSED_MOVE_ID, 'funding_required', 'overflow', ['funding_required']);
@@ -2764,10 +2744,7 @@ function storyEvents(): Map<string, RequestEvent[]> {
   // session's next request lands on it.
   moved(DELETED_MOVE_ID, 'deleted', RETIRED.account.id, ['deleted']);
   const rejected = requestById.get('req_2e7c90a1-6d4')!;
-  const [refusal, permit] = rejected.attempts;
-  const detail = { source_request_id: rejected.id, wire_model: 'claude-haiku-4-5' };
-  add(rejected, 'model_rejected', refusal.accountId, iso(attemptEnd(refusal)), { attempt: 1, request_id: refusal.upstreamRequestId, ...detail });
-  add(rejected, 'model_permitted', permit.accountId, iso(requestEnd(rejected)), { attempt: 2, rejected_by: [refusal.accountId], request_id: permit.upstreamRequestId, ...detail });
+  out.get(rejected.id)!.push(...modelAnswersOf(rejected, (a) => a.upstreamRequestId));
   return out;
 }
 
@@ -2795,6 +2772,22 @@ const OBSTACLE_DRAWS: { value: string; weight: number }[] = [
   { value: 'subscription_ended', weight: 1 },
   { value: 'winding_down', weight: 1 },
 ];
+
+/**
+ * The two events of a model that a request's first account refused and its last one served: the refusal when its head
+ * lands, the permit when the request completes. Both carry the request's own id. A declaration, since `REQUEST_EVENTS`
+ * above reads it at load.
+ */
+function modelAnswersOf(r: RequestLog, requestIdOf: (a: Attempt) => string | null): RequestEvent[] {
+  const refused = r.attempts[0];
+  const served = servingAttempt(r)!;
+  const pin = pinFieldsOf(r);
+  const detailOf = (a: Attempt) => ({ request_id: requestIdOf(a), source_request_id: r.id, wire_model: r.model });
+  return [
+    { ...pin, accountId: refused.accountId, at: iso(attemptEnd(refused)), detail: { attempt: 1, ...detailOf(refused) }, kind: 'model_rejected' },
+    { ...pin, accountId: served.accountId, at: iso(requestEnd(r)), detail: { attempt: r.attempts.length, rejected_by: [refused.accountId], ...detailOf(served) }, kind: 'model_permitted' },
+  ];
+}
 
 /** An event's pin fields. A declaration, since `REQUEST_EVENTS` above reads it at load. */
 function pinFieldsOf(r: RequestLog): Pick<RequestEvent, 'keyId' | 'model' | 'sessionId'> {
@@ -2854,7 +2847,7 @@ function traceRequests() {
     if (UNSEEDED_IDS.has(r.id)) {
       // A written row's move is the one its own event records, as a drawn row's is.
       r.attempts = r.attempts.map((a, i, all) => {
-        const moved = migrationAt(r, a)?.detail?.reason;
+        const moved = migrationAt(r, a)?.detail.reason;
         return { ...a, selection: { ...undrawnTrace(r, a, i === all.length - 1), moved: typeof moved === 'string' ? moved : null } };
       });
       continue;
@@ -2868,7 +2861,7 @@ function traceRequests() {
     // The pool's policy adds no marker to an auxiliary class, so the marker waits for the class drawn here.
     r.cacheMarker = markerOf(r, ownMarkerOf(r));
     r.attempts = r.attempts.map((a, i, all): Attempt => {
-      const moved = migrationAt(r, a)?.detail?.reason;
+      const moved = migrationAt(r, a)?.detail.reason;
       // The ledger folds the cache read into the trace of the attempt that answered, and only once it did.
       const cacheRead = i === all.length - 1 && r.status === 200 ? r.usage.cacheRead : null;
       const strategy = pool?.strategy ?? 'pace';
@@ -2966,11 +2959,11 @@ function seedHolds() {
   const keepAttempts = (r: RequestLog, kept: number) => {
     const gone = new Set(r.attempts.slice(kept).map((a) => a.startedAt));
     r.attempts = r.attempts.slice(0, kept);
-    const events = (REQUEST_EVENTS.get(r.id) ?? []).filter((e) => !(e.kind === 'pin_migrated' && gone.has(e.at)) && !(e.kind === 'model_rejected' && Number(e.detail?.attempt) > kept));
+    const events = (REQUEST_EVENTS.get(r.id) ?? []).filter((e) => !(e.kind === 'pin_migrated' && gone.has(e.at)) && !(e.kind === 'model_rejected' && Number(e.detail.attempt) > kept));
     if (events.length) REQUEST_EVENTS.set(r.id, events);
     else REQUEST_EVENTS.delete(r.id);
   };
-  const failoversOnly = (r: RequestLog) => (REQUEST_EVENTS.get(r.id) ?? []).every((e) => e.kind === 'pin_migrated' && FAILOVER_REASONS.some((reason) => reason === e.detail?.reason));
+  const failoversOnly = (r: RequestLog) => (REQUEST_EVENTS.get(r.id) ?? []).every((e) => e.kind === 'pin_migrated' && FAILOVER_REASONS.some((reason) => reason === e.detail.reason));
   const atCap = REQUESTS.find((r) => r.keyId === 'desktop' && r.kind === 'inference' && r.status === 429 && failoversOnly(r) && drawnRow(r));
   // A hold waits on an account that could serve the request then, at its cap.
   const servableFor = (r: RequestLog, at: number) => (id: string) => holdableAt(r, id, at);
@@ -4153,13 +4146,36 @@ export function planPaid(r: RequestLog): boolean {
 }
 /** The same over request rows, as the pools and dashboard routes sum theirs: a plan request with tokens that priced
  *  nothing nulls the figure, and one with no token prices nothing. */
-export const requestSidesOf = (rows: RequestLog[]): Pick<TrafficBucket, 'billedUsd' | 'equivalent'> => {
+const requestSidesOf = (rows: RequestLog[]): Pick<TrafficBucket, 'billedUsd' | 'equivalent'> => {
   const plan = rows.filter(planPaid);
   return {
     billedUsd: sumOf(rows.filter((r) => !planPaid(r)), (r) => r.costUsd),
     equivalent: plan.some((r) => tokensTotal(r.usage) > 0 && r.costEquivalent === null) ? null : sumOf(plan, (r) => r.costEquivalent ?? 0),
   };
 };
+/**
+ * The traffic of a list of the day's rows, as the ledger folds it. An error is a request that did not succeed, the
+ * router's cut answered with a 200 among them, and a client that hung up is none.
+ */
+export function trafficOf(rows: RequestLog[]) {
+  const traffic = { ...requestSidesOf(rows), cached: 0, cost: 0, errors: 0, refused: 0, requests: 0, tokens: 0 };
+  for (const r of rows) {
+    if (!r.refused) traffic.cost += r.costUsd;
+    // The day's rows hold a billed probe for its dollars, and nothing else of it counts, as the route skips a probe
+    // ahead of its refusals.
+    if (r.kind === 'probe') continue;
+    // The ledger's fold books a refused request under its refusals map and nothing else.
+    if (r.refused) {
+      traffic.refused += 1;
+      continue;
+    }
+    traffic.cached += r.usage.cacheRead;
+    traffic.requests += 1;
+    traffic.tokens += tokensTotal(r.usage);
+    if (r.outcome !== 'succeeded' && !clientLeft(r)) traffic.errors += 1;
+  }
+  return traffic;
+}
 export const requestsIn = (r: HourlyRollup) => r.requests.ok + r.requests.incomplete + r.requests.rate_limited + r.requests.overloaded + r.requests.upstream_error + r.requests.client_gone + r.requests.router_shutdown + r.requests.rejected + r.requests.exhausted;
 export const tokensIn = (r: HourlyRollup) => r.tokens.uncachedInput + r.tokens.cacheRead + r.tokens.cacheWrite5m + r.tokens.cacheWrite1h + r.tokens.output;
 const inWeek = (r: HourlyRollup) => Date.parse(r.hour) >= WEEK_FROM;
@@ -4201,25 +4217,14 @@ function deriveFigures() {
   }
   for (const p of poolById.values()) {
     // The route reads the fold, which books a refused request under none of the pool's traffic figures.
-    const ofPool = (r: RequestLog) => r.poolId === p.id && !r.refused;
-    const mine = DAY_ROWS.filter(ofPool);
-    const counted = DAY_COUNTED_ROWS.filter(ofPool);
-    const traffic24h: TrafficBucket[] = UNTIL_DRAWN.traffic24h.map((zero) => {
-      const at = Date.parse(zero.at);
-      const hour = mine.filter((r) => Date.parse(r.at) >= at && Date.parse(r.at) < at + HOUR);
-      return { ...zero, ...requestSidesOf(hour) };
+    const mine = DAY_ROWS.filter((r) => r.poolId === p.id && !r.refused);
+    const traffic24h = UNTIL_DRAWN.traffic24h.map(({ at }): TrafficBucket => {
+      const from = Date.parse(at);
+      const { billedUsd, cost, equivalent, errors, requests, tokens } = trafficOf(mine.filter((r) => Date.parse(r.at) >= from && Date.parse(r.at) < from + HOUR));
+      return { at, billedUsd, costUsd: cost, equivalent, failed: errors, requests, tokens };
     });
-    const bucketOf = (r: RequestLog) => traffic24h[Math.floor((Date.parse(r.at) - TOTALS_FROM) / HOUR)];
-    for (const r of mine) bucketOf(r).costUsd += r.costUsd;
-    for (const r of counted) {
-      const bucket = bucketOf(r);
-      // A client that hangs up is no failure of the pool, as the route's count reads it.
-      bucket.failed += r.outcome === 'succeeded' || clientLeft(r) ? 0 : 1;
-      bucket.requests += 1;
-      bucket.tokens += tokensTotal(r.usage);
-    }
-    const day = requestSidesOf(mine);
-    Object.assign(p, { day24h: { billedUsd: day.billedUsd, cost: sumOf(mine, (r) => r.costUsd), equivalent: day.equivalent }, requests24h: counted.length, traffic24h });
+    const day = trafficOf(mine);
+    Object.assign(p, { day24h: { billedUsd: day.billedUsd, cost: day.cost, equivalent: day.equivalent }, requests24h: day.requests, traffic24h });
   }
 }
 

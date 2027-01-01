@@ -149,10 +149,10 @@ export const featureGrantsOf = (a: Pick<Account, 'credential' | 'kind'> & Pick<S
   a.kind === 'api_key' ? null : a.credential.accessTokenExpiresAt === null ? [] : FEATURE_WORD_VALUES.filter((f) => (a.scopes ?? LOGIN_SCOPES).includes(FEATURE_SCOPE[f]));
 
 /**
- * What a row starts from where it states nothing else: ready and routed, with no cooldown and no reading, since those of
- * the captured account are not the story's.
+ * What a row starts from where it states nothing else: ready and routed, with no cooldown, no reading and no request,
+ * since those of the captured account are not the story's.
  */
-const BLANK: Account = { ...ACCOUNT_SAMPLE, cooldowns: [], extraUsage: null, fableWindow: null, fastLane: null, routingEnabled: true, status: 'ready', windows: [] };
+const BLANK: Account = { ...ACCOUNT_SAMPLE, cooldowns: [], extraUsage: null, fableWindow: null, fastLane: null, requests: { last24h: 0, last7d: 0, lifetime: 0 }, routingEnabled: true, status: 'ready', windows: [] };
 /** An API-key account pairs no login, so it starts with no credential, no email and no plan beside that. */
 const BLANK_API_KEY: Account = { ...BLANK, credential: NO_CREDENTIAL, email: null, kind: 'api_key', subscription: null };
 
@@ -168,7 +168,6 @@ export const blankAccountRow = (input: Pick<Account, 'id' | 'kind' | 'label'>, s
   limitResets: null,
   plan: null,
   pool: null,
-  requests: { last24h: 0, last7d: 0, lifetime: 0 },
   status,
   subscription: null,
 });
@@ -342,7 +341,6 @@ const SEEDS = [
     id: 'annex',
     companionId: 'c06b7e48',
     label: 'Studio annex',
-    requests: { last24h: 0, last7d: 0, lifetime: 0 },
   },
   {
     ...BLANK_API_KEY,
@@ -404,7 +402,6 @@ const SEEDS = [
     fableWindow: win('7d_fable', 0, 3 * DAY + 4 * HOUR, SPARE_READ_AGO, null),
     credential: NO_CREDENTIAL,
     subscription: null,
-    requests: { last24h: 0, last7d: 0, lifetime: 0 },
   },
   // A stand-by login in no pool, so no request reaches it, whose usage polls have failed on the endpoint's 503 since
   // its last clean read. Its windows are that read's: the 5-hour one reset after it with no reading since, and the
@@ -426,7 +423,6 @@ const SEEDS = [
       refreshTokenExpiresAt: ahead(2 * DAY),
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: ago(90 * DAY), trialEndsAt: null, endsAt: null },
-    requests: { last24h: 0, last7d: 0, lifetime: 0 },
   },
   // The story's plan-ended account, a Pro login in the sidelined pool, which no key routes to, whose operator canceled
   // it. Its saved end passed three days ago and a profile read four hours ago found its organization holding no plan,
@@ -482,7 +478,6 @@ const SEEDS = [
       refreshTokenExpiresAt: ahead(80 * DAY),
     },
     subscription: CONTRACT_SUBSCRIPTION,
-    requests: { last24h: 0, last7d: 0, lifetime: 0 },
   },
   // The Ultra the upstream approved: its poll stopped carrying the 5-hour window, so its last clean poll, 5 min 40 s
   // ago, read the 7-day window, the Opus week and the Fable week alone, and the poll at the next slot failed on the
@@ -516,7 +511,6 @@ const SEEDS = [
     ...BLANK_API_KEY,
     id: 'youngest',
     label: 'New workspace',
-    requests: { last24h: 0, last7d: 0, lifetime: 0 },
   },
   // A second Enterprise contract seat, at its spend cap: the poll read its amounts at the limit ten minutes ago, and
   // with no head naming the reset the router estimates it. Its id sorts last, so it takes the API-key research's slot,
@@ -546,7 +540,6 @@ const SEEDS = [
     // Paired under a sign-in that never asked for the connectors' scope, so the dialogs list it disabled there.
     scopes: ['user:profile', 'user:inference', 'user:sessions:claude_code', 'user:file_upload'],
     subscription: CONTRACT_SUBSCRIPTION,
-    requests: { last24h: 0, last7d: 0, lifetime: 0 },
   },
   // A Pro login in no pool whose 5-hour window has not opened, which the router answers with no reset and a projection
   // of 0 five hours out, and whose 7-day window the router holds no share of, which the route answers with its reset
@@ -567,7 +560,6 @@ const SEEDS = [
       refreshTokenExpiresAt: ahead(60 * DAY),
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: ago(20 * DAY), trialEndsAt: null, endsAt: null },
-    requests: { last24h: 0, last7d: 0, lifetime: 0 },
   },
 ] satisfies Seed[];
 

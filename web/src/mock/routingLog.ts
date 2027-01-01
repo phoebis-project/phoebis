@@ -1283,22 +1283,17 @@ function roundOf(round: ShedRound, excess: number, pool: PoolSeed) {
 }
 
 /** The unit a member's score reads in: a paid source's remaining share, any other's share per hour. */
-const scoreUnitOf = (c: RecordCandidate) => (isPaidSource(accountOf(c.accountId)) ? 'percent' : 'percent_per_hour');
-
-interface Score {
-  accountId: string;
-  score: number;
-  unit: string;
-}
+const scoreUnitOf = (c: RecordCandidate): 'percent' | 'percent_per_hour' => (isPaidSource(accountOf(c.accountId)) ? 'percent' : 'percent_per_hour');
 
 /**
  * The pick among the members the partitions kept in the chosen account's tier, the set the engine's `choose` orders:
  * the chosen account first, the rest by score. Under Pace each of them ranks by the figures `reserve` gives it, which
- * hold the Fable reservation, since that tier is the first one and is known here alone.
+ * hold the Fable reservation, since that tier is the first one and is known here alone. `lead` is a Pace pick's gap
+ * over the first of the rest, null where no other member ranks.
  */
-function pickOf(candidates: RecordCandidate[], kept: RecordCandidate[], chosen: string | null, strategy: string, source: string | undefined, reserve: (c: RecordCandidate) => RecordCandidate['pace']): { runnerUp: Score | null; score: Score | null; tierSize: number } {
+function pickOf(candidates: RecordCandidate[], kept: RecordCandidate[], chosen: string | null, strategy: string, source: string | undefined, reserve: (c: RecordCandidate) => RecordCandidate['pace']): { lead: { gap: number; over: string; unit: SummaryFact['unit'] } | null; tierSize: number } {
   const winner = candidates.find((c) => c.accountId === chosen);
-  if (!winner) return { runnerUp: null, score: null, tierSize: 0 };
+  if (!winner) return { lead: null, tierSize: 0 };
   const scoreOf = (c: RecordCandidate) => c.pace?.score ?? 0;
   const rest = kept.filter((c) => c !== winner && c.accountId !== source && compareTiers(c.tier, winner.tier) === 0);
   if (strategy === 'pace') for (const c of [winner, ...rest]) c.pace = reserve(c);
@@ -1309,10 +1304,8 @@ function pickOf(candidates: RecordCandidate[], kept: RecordCandidate[], chosen: 
     c.rank = i + 2;
     c.score = strategy === 'pace' ? scoreOf(c) : null;
   });
-  const tierSize = rest.length + 1;
-  if (strategy !== 'pace') return { runnerUp: null, score: null, tierSize };
-  const best = rest[0];
-  return { runnerUp: best ? { accountId: best.accountId, score: scoreOf(best), unit: scoreUnitOf(best) } : null, score: { accountId: winner.accountId, score: scoreOf(winner), unit: scoreUnitOf(winner) }, tierSize };
+  const lead = strategy === 'pace' && rest.length > 0 ? { gap: round5(scoreOf(winner) - scoreOf(rest[0])), over: rest[0].accountId, unit: scoreUnitOf(winner) } : null;
+  return { lead, tierSize: rest.length + 1 };
 }
 
 /**
@@ -1586,11 +1579,11 @@ const recordShedOf = (shed: PinState['shed']): RecordPin['shed'] => (shed === nu
 const pinFacts = (state: PinState, idleMs: number, refreshAgeMs: number) => [fact('account_id', state.accountId, null, state.accountId), fact('epoch', state.epoch, 'count'), fact('idle_ms', idleMs, 'ms'), fact('refresh_age_ms', refreshAgeMs, 'ms')];
 /** The reasons a `pin_expired` event's release names, none where the event carries no list. */
 const releasedReasons = (e: Pick<RequestEvent, 'detail'> | undefined): string[] => {
-  const reasons = e?.detail?.reasons;
+  const reasons = e?.detail.reasons;
   return Array.isArray(reasons) ? reasons.map(String) : [];
 };
 /** The pin's list a `pin_migrated` event carries where the state of the pin's account forced the move, else null. */
-export const forcedReasons = (e: Pick<RequestEvent, 'detail' | 'kind'>): string[] | null => (e.kind === 'pin_migrated' && Array.isArray(e.detail?.reasons) ? releasedReasons(e) : null);
+export const forcedReasons = (e: Pick<RequestEvent, 'detail' | 'kind'>): string[] | null => (e.kind === 'pin_migrated' && Array.isArray(e.detail.reasons) ? releasedReasons(e) : null);
 const laneOf = (r: RequestLog) => `${r.canonicalModel}|${r.shape.requestedSpeed === 'fast' ? 'fast' : 'standard'}|${r.shape.thinkingType ?? 'none'}|${r.shape.effort ?? '-'}`;
 
 /**
@@ -1805,7 +1798,7 @@ function placingWalkOf(spec: Spec, candidates: RecordCandidate[], pool: PoolSeed
   const r = spec.request;
   const member = (id: string | null | undefined) => candidates.find((c) => c.accountId === id);
   const steps: WalkStep[] = [];
-  let pick: ReturnType<typeof pickOf> = { runnerUp: null, score: null, tierSize: 0 };
+  let pick: ReturnType<typeof pickOf> = { lead: null, tierSize: 0 };
   let tierSize = 0;
   let heldOnPick = false;
   const placing = walksPlacement(spec);
@@ -2176,7 +2169,7 @@ function pinEventsOf(spec: Spec, pinning: boolean): RecordOutcome['pinEvents'] {
   const events = REQUEST_EVENTS.get(r.id) ?? [];
   const attempt = r.attempts[spec.attempt - 1];
   const moved = attempt && migrationAt(r, attempt);
-  if (moved && pinning && (spec.kind === 'placed' || spec.kind === 'moved')) return [{ kind: 'pin_migrated', reason: String(moved.detail?.reason ?? '') }];
+  if (moved && pinning && (spec.kind === 'placed' || spec.kind === 'moved')) return [{ kind: 'pin_migrated', reason: String(moved.detail.reason ?? '') }];
   // A release the selection made lands at its instant. One the request's end wrote, a 400's, follows the decision.
   const expired = spec.seq === 1 ? events.find((e) => e.kind === 'pin_expired' && Date.parse(e.at) === spec.at) : undefined;
   const reasons = releasedReasons(expired);
@@ -2192,8 +2185,9 @@ function placementFactOf(record: DecisionRecord, pick: ReturnType<typeof pickOf>
   const others = record.candidates.filter((c) => c.accountId !== record.outcome.accountId);
   if (others.length > 0 && others.every((c) => record.request.attempted.includes(c.accountId))) return [summaryFact('pick', 'last account', 'text')];
   if (pick.tierSize <= 1) return [summaryFact('pick', 'only candidate', 'text')];
-  if (strategy === 'pace' && pick.score && pick.runnerUp) {
-    return [summaryFact('gap', round5(pick.score.score - pick.runnerUp.score), pick.score.unit as SummaryFact['unit']), { entity: { id: pick.runnerUp.accountId, kind: 'account' }, key: 'over', unit: null, value: pick.runnerUp.accountId }];
+  if (pick.lead) {
+    const { gap, over, unit } = pick.lead;
+    return [summaryFact('gap', gap, unit), { entity: { id: over, kind: 'account' }, key: 'over', unit: null, value: over }];
   }
   // A round-robin pick reads its turn as the engine names it. The story keeps no cursor, so the chosen member reads
   // first, as a rank does.
@@ -2380,7 +2374,7 @@ function derivedSpecs(r: RequestLog): Spec[] {
     // 400's release follows the answer, so it is none of these.
     const expired = i === 0 && kind === 'placed' ? REQUEST_EVENTS.get(r.id)?.find((e) => e.kind === 'pin_expired' && Date.parse(e.at) <= start) : undefined;
     const replaced = expired && releasedReasons(expired);
-    const from = failover ? attempted[attempted.length - 1] : rule ? (String(REQUEST_EVENTS.get(r.id)?.find((e) => e.kind === 'pin_migrated')?.detail?.from_account ?? '') || undefined) : undefined;
+    const from = failover ? attempted[attempted.length - 1] : rule ? (String(REQUEST_EVENTS.get(r.id)?.find((e) => e.kind === 'pin_migrated')?.detail.from_account ?? '') || undefined) : undefined;
     // The reload's purge takes the pin of an account the registry no longer holds before any selection reads it, so the
     // move off such an account lands on the trace the purge kept and finds no pin.
     const purged = reasons !== undefined && from !== undefined && !accountById.has(from);
@@ -3665,7 +3659,7 @@ function buildEvents(): RoutingEvent[] {
   for (const [id, events] of REQUEST_EVENTS) {
     const poolId = requestById.get(id)?.poolId ?? null;
     for (const e of events) {
-      const detail = e.detail ?? {};
+      const { detail } = e;
       seeds.push({ accountId: e.accountId, agentId: typeof detail.agent_id === 'string' ? detail.agent_id : null, at: e.at, detail, keyId: e.keyId, kind: e.kind, model: e.model, poolId, requestId: typeof detail.source_request_id === 'string' ? detail.source_request_id : null, sessionId: e.sessionId });
     }
   }

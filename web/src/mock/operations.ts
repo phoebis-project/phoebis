@@ -544,8 +544,8 @@ const NO_FACTS: SessionFacts = { branch: null, cwd: null, project: null, reposit
  */
 function storyPinWrite(requestId: string, accountId: string, sessionId: string, stamped: boolean): { at: string } & Pick<Session, 'shed'> {
   const move = REQUEST_EVENTS.get(requestId)?.find((e) => e.kind === 'pin_migrated' && e.accountId === accountId && e.sessionId === sessionId);
-  const from = move?.detail?.from_account;
-  const reason = move?.detail?.reason;
+  const from = move?.detail.from_account;
+  const reason = move?.detail.reason;
   if (move === undefined || typeof from !== 'string' || typeof reason !== 'string') throw new Error(`the story moves no pin of ${sessionId} onto ${accountId} at ${requestId}`);
   return { at: move.at, shed: stamped ? { at: move.at, from, reason } : null };
 }
@@ -809,10 +809,9 @@ function storySubagent(i: number, j: number): string {
 /** A written session's subagent at place `j` past main, its list starting past the drawn pair. */
 const writtenSubagentAt = (spec: Pick<(typeof sessionSpec)[number], 'writtenSubagents'>, j: number) => (j >= 2 ? spec.writtenSubagents?.[j - 2] : undefined);
 
-export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
-  const spec = sessionSpec[i];
-  // The registered session, listed after the spec's rows, holds no recipe.
-  if (spec === undefined || spec.state === null) return [];
+export const RECIPES: KeepaliveRecipe[] = sessionSpec.flatMap((spec, i) => {
+  if (spec.state === null) return [];
+  const pin = SESSIONS[i];
   const { state: mainState, subagents: sub } = spec;
   // A fixed row's agents are written, so they draw nothing.
   const fixedAgents = spec.fixed ? spec.figures.agents : null;
@@ -932,7 +931,7 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
  */
 function movedPinOf(r: Pick<KeepaliveRecipe, 'agentId' | 'cause' | 'keyId' | 'model' | 'sessionId'>): { accountId: string; at: string } | null {
   if (r.cause !== 'pin_moved') return null;
-  const moves = [...REQUEST_EVENTS.values()].flat().filter((e) => e.kind === 'pin_migrated' && e.keyId === r.keyId && e.sessionId === r.sessionId && e.model === r.model && e.detail?.agent_id === r.agentId);
+  const moves = [...REQUEST_EVENTS.values()].flat().filter((e) => e.kind === 'pin_migrated' && e.keyId === r.keyId && e.sessionId === r.sessionId && e.model === r.model && e.detail.agent_id === r.agentId);
   const newest = moves.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
   if (newest === undefined || newest.accountId === null) throw new Error(`the story moves no pin of ${r.sessionId} ${r.agentId} off its recipe`);
   return { accountId: newest.accountId, at: newest.at };
@@ -1104,6 +1103,12 @@ const ledgerRowOf = (rows: readonly RequestLog[], s: Pick<Session, 'keyGeneratio
   return newest === undefined ? null : pinlessRow({ accountId: newest.accountId, historical, keyGeneration: s.keyGeneration, keyId: s.keyId, lastRequestAt: newest.at, model: newest.canonicalModel, sessionId: s.sessionId });
 };
 
+/** Lists a session's ledger-only row off the seed's requests while its last request is inside the session expiry. */
+const listLedgerRow = (s: Pick<Session, 'keyGeneration' | 'keyId' | 'sessionId'>, historical: boolean): void => {
+  const row = ledgerRowOf(REQUESTS, s, historical);
+  if (row?.lastRequestAt && insideSessionExpiry(row.lastRequestAt, NOW)) SESSIONS.push(row);
+};
+
 /**
  * A session's row once the operator deleted its key, read off `written`, the requests the ledger had written by the
  * delete: the store deletes the key's pins with the key, so the route lists the row off the ledger alone, its account
@@ -1236,17 +1241,13 @@ const WORKSHOP_BURN_USD = 0.19;
 // the session expiry and the non-companion timeout, with that holder's own requests and no pin or recipe. The holder's
 // last request ran on the session the live key holds now, so the row carries that id, and it joins the list after the
 // probe times are filled in, which would otherwise hand it that session's next probe.
-const holderRow = ledgerRowOf(REQUESTS, { keyGeneration: DELETED_HOLDER_GENERATION, keyId: 'desktop', sessionId: SESSION_IDS[0] }, true);
-if (holderRow?.lastRequestAt && insideSessionExpiry(holderRow.lastRequestAt, NOW)) SESSIONS.push(holderRow);
+listLedgerRow({ keyGeneration: DELETED_HOLDER_GENERATION, keyId: 'desktop', sessionId: SESSION_IDS[0] }, true);
 
 // The desktop session whose every request the key's own guardrail refused before any account was asked. The router
 // lists it off the ledger's rows with no pin and no recipe, so a drifting or blocked client stays visible, and the
 // activity fold gives it the newest refusal as its last request, and only while that refusal is inside the router's
 // session expiry, the non-companion timeout leaving it out of the route's list sooner.
-const blockedGeneration = keyGenerationOf(keyById.get('desktop')!);
-const blocked = { keyGeneration: blockedGeneration, keyId: 'desktop', sessionId: BLOCKED_SESSION_ID };
-const blockedRow = ledgerRowOf(REQUESTS, blocked, false);
-if (blockedRow?.lastRequestAt && insideSessionExpiry(blockedRow.lastRequestAt, NOW)) SESSIONS.push(blockedRow);
+listLedgerRow({ keyGeneration: keyGenerationOf(keyById.get('desktop')!), keyId: 'desktop', sessionId: BLOCKED_SESSION_ID }, false);
 
 /**
  * Two sessions written after the recipes rather than rolled, so every drawn row and recipe keeps its rolls, and the
@@ -1371,10 +1372,10 @@ function partOf(rows: readonly RequestLog[]): SessionSpendPart {
     if (funding === 'plan') {
       part.equivalent = plus(part.equivalent, r.costEquivalent);
       const windows = (part.shares[accountId] ??= {});
-      for (const [window, share] of Object.entries(r.costShares ?? {})) if (share !== null) windows[window] = (windows[window] ?? 0) + share;
+      for (const [window, share] of Object.entries(r.costShares ?? {})) if (share !== null) addCount(windows, window, share);
     } else if (r.costUsd > 0) {
-      part.billedUsd[funding] = (part.billedUsd[funding] ?? 0) + r.costUsd;
-      part.billedUsdByAccount[accountId] = (part.billedUsdByAccount[accountId] ?? 0) + r.costUsd;
+      addCount(part.billedUsd, funding, r.costUsd);
+      addCount(part.billedUsdByAccount, accountId, r.costUsd);
     }
   }
   return part;

@@ -274,7 +274,7 @@ function slowedLongOf(accountId: string): Pick<AttentionItem, 'detail' | 'since'
     if (slowedMs > 0) spans.push({ open, pool, since, thresholdMs });
   };
   const thresholdOf = (e: SpanRow) => (typeof e.detail.threshold_ms === 'number' ? e.detail.threshold_ms : null);
-  const own = ROUTING_EVENTS.filter((e) => e.kind === 'router_started' || (e.accountId === accountId && e.poolId !== null)).sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const own = ROUTING_EVENTS.filter((e) => e.kind === 'router_started' || (e.accountId === accountId && e.poolId !== null));
   // A span that started before the cutoff and ends inside the day names no start the day holds, so the state at the
   // cutoff opens it: per pool the newest start or end before the cutoff, where that row is a start newer than the
   // newest restart before it.

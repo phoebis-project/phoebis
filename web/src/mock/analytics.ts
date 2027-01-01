@@ -663,10 +663,10 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
   const end = (starts[starts.length - 1] ?? 0) + bucketMs;
   const hours = wholeHoursOf(range);
   const groupOf = burnGroupOf(groupBy, filters.userAgentGroups ?? [], live);
-  // Per group, its sums by bucket, whether a row of the range's own hours holds a token, whether a row with a token was
-  // plan funded, and the five counts of the range's own hours, which the route ranks the sessions by, so a session's
-  // tokens in the first bucket's reach back take no part in its slot.
-  const states = new Map<string, { byAt: Map<number, BurnSum>; inRange: boolean; plan: boolean; ranked: number }>();
+  // Per group, its sums by bucket, whether a row with a token was plan funded, and the five counts of the range's own
+  // hours, which the route ranks the sessions by, so a session's tokens in the first bucket's reach back take no part in
+  // its slot.
+  const states = new Map<string, { byAt: Map<number, BurnSum>; plan: boolean; ranked: number }>();
   for (const r of rows) {
     const hour = Date.parse(r.hour);
     // The route prices each row by the funding it recorded whatever the registry holds now, so a row whose account left
@@ -679,7 +679,7 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
     // priced one.
     const billed = r.funding !== 'plan';
     const group = groupOf(r);
-    const state = states.get(group) ?? { byAt: new Map<number, BurnSum>(), inRange: false, plan: false, ranked: 0 };
+    const state = states.get(group) ?? { byAt: new Map<number, BurnSum>(), plan: false, ranked: 0 };
     states.set(group, state);
     const s = state.byAt.get(at) ?? emptyBurn();
     state.byAt.set(at, s);
@@ -687,8 +687,7 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
     s.cached += r.tokens.cacheRead;
     s.tokens += tokens;
     s.uncached += r.tokens.uncachedInput;
-    const inRange = hour >= hours.fromMs && hour < hours.toMs;
-    if (inRange) state.ranked += tokens;
+    if (hour >= hours.fromMs && hour < hours.toMs) state.ranked += tokens;
     // The route prices each row at the read, at the revision in force at the row, and splits the dollars by the row's
     // funding: a plan row's list dollars to the plan side and every other row's to the billed side. A free classifier
     // call prices at zero, so it adds nothing.
@@ -697,10 +696,6 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
     // A row with no token has nothing to price, as the route reads it: a failed request on a model the cost model has
     // no weight for never nulls a priced bucket.
     if (tokens === 0) continue;
-    // A token is what the route prices, whatever the tables then answer, so a group whose model has no weight stays.
-    // Only a token in the range's own hours answers a group, while one in the first bucket's reach back still names
-    // its unit.
-    state.inRange ||= inRange;
     state.plan ||= !billed;
     const week = modelWeeks(TABLES, r.model)[0];
     // The tier the row recorded, as the router reads it, so a plan row of an account that left the registry keeps its
@@ -727,8 +722,11 @@ export function burnOf(rows: HourlyRollup[], range: Range, groupBy: BurnGroup, f
     if (week !== undefined) s.week.push(tier === undefined ? null : (r.shares[week] ?? null));
   }
   const byGroup = ([a]: [string, unknown], [b]: [string, unknown]) => byteOrder(a, b);
-  let groups = [...states].filter(([, state]) => state.inRange).sort(byGroup);
-  if (groupBy === 'session') groups = [...groups].sort(([, a], [, b]) => b.ranked - a.ranked).slice(0, BURN_SESSIONS).sort(byGroup);
+  // A token is what the route prices, whatever the tables then answer, so a group whose model has no weight stays.
+  // Only a token in the range's own hours answers a group, while one in the first bucket's reach back still names
+  // its unit.
+  let groups = [...states].filter(([, state]) => state.ranked > 0).sort(byGroup);
+  if (groupBy === 'session') groups = groups.sort(([, a], [, b]) => b.ranked - a.ranked).slice(0, BURN_SESSIONS).sort(byGroup);
   // The route answers the shares and the unit where each group holds one account's rows: the account grouping, or a
   // filter naming exactly one account. A group of an account the registry no longer holds takes its unit from its own
   // rows: the window share where a row with a token was plan funded, dollars where each such row was billed.

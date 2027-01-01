@@ -334,6 +334,8 @@ const ALL_POOL_CACHE_TTL: PoolCacheTtl = {
   metered: { main: '5m', subagent: '5m', models: [] },
 };
 const WORK_POOL_CACHE_TTL: PoolCacheTtl = { ...CACHE_TTL_DEFAULTS, enabled: true };
+// The keepalive policy of the pool `jobs`, from which its keepalive figures are composed too.
+const JOBS_KEEPALIVE: PoolKeepalive = { ...KEEPALIVE_DEFAULTS, enabled: false, maxIdleSeconds: 86_400 };
 
 const POOL_ROWS: PoolSeed[] = [
   {
@@ -439,14 +441,11 @@ const POOL_ROWS: PoolSeed[] = [
     windDownMinutes: 120,
     movesPerHour: {},
     affinityTtlSeconds: 0,
-    keepalive: { ...KEEPALIVE_DEFAULTS, enabled: false, maxIdleSeconds: 86_400 },
+    keepalive: JOBS_KEEPALIVE,
     // Haiku alone in dollars on both TTLs, since the cache TTL policy leaves the markers as sent: 46 minutes on five
     // minutes to 17.1 hours on the hour. The idle window is set to a day, above the whole break-even, so it runs as set
     // and its share reads above one on both TTLs.
-    keepaliveResolved: resolvedFor([FIGURES.dollars['5m'][0], FIGURES.dollars['1h'][0]], {
-      ...KEEPALIVE_DEFAULTS,
-      maxIdleSeconds: 86_400,
-    }),
+    keepaliveResolved: resolvedFor([FIGURES.dollars['5m'][0], FIGURES.dollars['1h'][0]], JOBS_KEEPALIVE),
     cacheDiagnostics: false,
     cacheTtl: { ...CACHE_TTL_DEFAULTS },
     bodyCaptureHours: 0,
