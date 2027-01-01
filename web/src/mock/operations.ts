@@ -369,7 +369,7 @@ const burnEquivalentOf = (burn: number | null, accountId: string, window: CostWi
 /** The window a plan pin's burn is a share of: the 5-hour window where the account's set has it, else the 7-day one. */
 const burnWindowOf = (accountId: string): CostWindow => (sharedWindowsOf(accountId).includes('five_hour') ? 'five_hour' : 'seven_day');
 /** How a pin's burn reads on its account: a window share names its window and its Pro-week figure, dollars neither. */
-const burnReadingOf = (accountId: string, keyId: string, burn: number | null, unit: BurnUnit | null = burnUnitOf(accountId)): Pick<Session, 'burnEquivalent' | 'burnUnit' | 'burnWindow'> => {
+const burnReadingOf = (accountId: string, keyId: string, burn: number | null, unit: BurnUnit | null): Pick<Session, 'burnEquivalent' | 'burnUnit' | 'burnWindow'> => {
   const window = unit === 'window_share' ? burnWindowOf(accountId) : null;
   return { burnEquivalent: window === null ? null : burnEquivalentOf(burn, accountId, window, keyId), burnUnit: unit, burnWindow: window };
 };
@@ -542,17 +542,10 @@ const datedLines = (firstSeen: string | null, session: string, lines: readonly U
 };
 /** The summary of a row main holds no recipe for. */
 const noRecipe = (): Session['keepalive'] => ({ agentId: null, cause: null, nextProbeAt: null });
-/** A pin no round marked, and a row with no pin. */
-const NO_MARK: Pick<Session, 'mark'> = { mark: null };
 /** A row that projects no runway. */
 const NO_RUNWAY: Pick<Session, 'runwayBounded' | 'runwayMs'> = { runwayBounded: null, runwayMs: null };
 /** A session whose companion reports no fact of it, or that no companion reports. */
 const NO_FACTS: SessionFacts = { branch: null, cwd: null, project: null, repository: null, repositoryRoot: null, title: null };
-/**
- * A pin with no no-return stamp, and a row with no pin. A row whose pin a failover of the story wrote reads that
- * failover's stamp instead (`pinnedBy`).
- */
-const NO_STAMP: Pick<Session, 'shed'> = { shed: null };
 /**
  * The instant the story's move for `requestId` wrote the pin of `sessionId` on `accountId`, and the no-return stamp it
  * leaves where the row keeps one, from the account the pin left under the move's reason. A story that writes no such
@@ -678,7 +671,7 @@ export const SESSIONS: Session[] = sessionSpec.map((spec, i) => {
     lastInputTokens: pinned ? lastInputRoll : null,
     lastRefreshAt: pinned ? lastRefresh : null,
     ...(pinned ? moveFiguresOf({ agentId: 'main', keyId: spec.keyId, model: spec.model, sessionId }) : NO_MOVE),
-    ...NO_MARK,
+    mark: null,
     shed: pinWrite?.shed ?? null,
     ...NO_RUNWAY,
     // A row's lines are written once the recipes exist, so every row starts with none, and its agents' facts with them.
@@ -736,14 +729,14 @@ const pinlessRow = (fields: Pick<Session, 'accountId' | 'historical' | 'keyGener
   lastRefreshAt: null,
   lastUsedAt: fields.lastRequestAt,
   lifecycle: null,
-  ...NO_MARK,
+  mark: null,
   ...NO_MOVE,
   pinned: false,
   pinnedAt: null,
   placements: 0,
   presenceAgeSeconds: null,
   ...NO_RUNWAY,
-  ...NO_STAMP,
+  shed: null,
   warm: null,
   ...fields,
 });
@@ -825,11 +818,10 @@ function storySubagent(i: number, j: number): string {
 const writtenSubagentAt = (spec: Pick<(typeof sessionSpec)[number], 'writtenSubagents'>, j: number) => (j >= 2 ? spec.writtenSubagents?.[j - 2] : undefined);
 
 export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
-  // The registered session, listed after the spec's rows, holds no recipe.
-  const mainState = i < sessionSpec.length ? sessionSpec[i].state : null;
-  if (mainState === null) return [];
-  const sub = sessionSpec[i].subagents;
   const spec = sessionSpec[i];
+  // The registered session, listed after the spec's rows, holds no recipe.
+  if (spec === undefined || spec.state === null) return [];
+  const { state: mainState, subagents: sub } = spec;
   // A fixed row's agents are written, so they draw nothing.
   const fixedAgents = spec.fixed ? spec.figures.agents : null;
   const agents = fixedAgents ? fixedAgents.map((a) => a.agentId) : Array.from({ length: spec.agents }, (_, j) => (j === 0 ? 'main' : storySubagent(i, j)));
@@ -839,7 +831,7 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
     // A busy main has its probe in flight, and every other agent nothing holds waits for its scheduled one.
     const cause: RecipeCause = held ?? (mainState === 'busy' && j === 0 ? 'probing' : 'scheduled');
     const state = stateOf(cause);
-    const model = j === 0 ? sessionSpec[i].model : sub?.model ?? sessionSpec[i].model;
+    const model = j === 0 ? spec.model : sub?.model ?? spec.model;
     // The engine lists an agent once it has sent a request. The roll is drawn whatever it gives, so the rows after this
     // one keep theirs, and a subagent it leaves without one sent its request three and a half minutes ago, off the
     // whole minutes its last probe falls on.
@@ -876,9 +868,9 @@ export const RECIPES: KeepaliveRecipe[] = SESSIONS.flatMap((pin, i) => {
     const scheduledAt = !fixedAgents && (cause === 'scheduled' || cause === 'probe_quota_exhausted') ? ahead(rng.int(20, 280) * 1000) : null;
     // The written session's rows past its drawn pair are written, so a reader meets every lifecycle word. A session the
     // mod released whole keeps its draws, so the rows after it keep theirs.
-    const written = sessionSpec[i].released
+    const written = spec.released
       ? RELEASED_BY_THE_MOD
-      : sessionSpec[i].finished
+      : spec.finished
         ? j === 0
           ? ENDED_WITH_THE_SESSION
           : RELEASED_BY_THE_MOD
@@ -1104,7 +1096,7 @@ const writtenRow = (
     lastRequestAt: seen ?? null,
     lastUsedAt: newestUse(null, priced),
     lifecycle: null,
-    ...NO_MARK,
+    mark: null,
     model: line.model,
     pinned: true,
     pinnedAt: agentContexts.find((l) => l.agentId === line.agentId && l.model === line.model)!.pinnedAt,
@@ -1112,7 +1104,7 @@ const writtenRow = (
     placements: 1,
     presenceAgeSeconds: row.presenceAgeSeconds ?? null,
     ...NO_RUNWAY,
-    ...NO_STAMP,
+    shed: null,
     speed: null,
     warm: line.warm,
   };
@@ -1335,11 +1327,10 @@ const auxiliaryOnlyRow = writtenRow(
 );
 // Main's auxiliary calls ride beside its subagent's turns, so its pin was last used at the subagent's last request.
 const auxiliaryMain = { accountId: 'overflow', agentId: 'main', model: HAIKU };
-const WRITTEN_SESSIONS = [
+SESSIONS.push(
   auxiliaryOnlyRow,
   writtenRow({ accountId: 'contract', agentId: 'main', burn: NO_MOD_BURN, firstSeen: NO_MOD_CREATED_AT, keyId: 'fleet', sessionId: NO_MOD_SESSION_ID }, [noModMain, noModSubagent]),
-];
-SESSIONS.push(...WRITTEN_SESSIONS);
+);
 
 /**
  * Two laptop sessions the route lists off the ledger and the pins alone, written after the recipes rather than rolled,
