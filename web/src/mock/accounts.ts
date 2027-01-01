@@ -149,15 +149,19 @@ const LOGIN_SCOPES: readonly string[] = ['org:create_api_key', 'user:profile', '
 export const featureGrantsOf = (a: Pick<Account, 'credential' | 'kind'> & Pick<Seed, 'scopes'>): Account['featureGrants'] =>
   a.kind === 'api_key' ? null : a.credential.accessTokenExpiresAt === null ? [] : FEATURE_WORD_VALUES.filter((f) => (a.scopes ?? LOGIN_SCOPES).includes(FEATURE_SCOPE[f]));
 
+/**
+ * What a row starts from where it states nothing else: ready and routed, with no cooldown and no reading, since those of
+ * the captured account are not the story's.
+ */
+const BLANK: Account = { ...ACCOUNT_SAMPLE, cooldowns: [], extraUsage: null, fableWindow: null, fastLane: null, routingEnabled: true, status: 'ready', windows: [] };
+/** An API-key account pairs no login, so it starts with no credential, no email and no plan beside that. */
+const BLANK_API_KEY: Account = { ...BLANK, credential: NO_CREDENTIAL, email: null, kind: 'api_key', subscription: null };
+
 /** A row the router holds nothing for yet: no token, no plan, no window, no pool and no request. */
 export const blankAccountRow = (input: Pick<Account, 'id' | 'kind' | 'label'>, status: Account['status'], email: string | null): Account => ({
-  ...ACCOUNT_SAMPLE,
-  cooldowns: [],
+  ...BLANK,
   credential: NO_CREDENTIAL,
   email,
-  extraUsage: null,
-  fableWindow: null,
-  fastLane: null,
   featureGrants: featureGrantsOf({ credential: NO_CREDENTIAL, kind: input.kind }),
   id: input.id,
   kind: input.kind,
@@ -166,10 +170,8 @@ export const blankAccountRow = (input: Pick<Account, 'id' | 'kind' | 'label'>, s
   plan: null,
   pool: null,
   requests: { last24h: 0, last7d: 0, lifetime: 0 },
-  routingEnabled: true,
   status,
   subscription: null,
-  windows: [],
 });
 
 const CONTRACT_SUBSCRIPTION: Omit<Subscription, 'plan'> = { billingType: 'stripe_subscription_contracted', organizationType: 'claude_enterprise', planDisplayName: null, rateLimitTier: 'default_claude_zero', since: ago(45 * DAY), trialEndsAt: null, endsAt: null };
@@ -190,14 +192,13 @@ const STRETCH_THRESHOLD_MS = 1_800_000;
 // entry seeds one and a member write moves it.
 const SEEDS = [
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'primary',
     companionId: '3c9e41a7',
     kind: 'oauth',
     label: 'primary',
     email: 'operator@example.com',
     status: 'cooldown',
-    routingEnabled: true,
     // The poll's week for a model the family table has no row for: kept and shown under its key, read by no rule.
     // Its sessions burn the 5-hour window at the climb its heads read, 0.62 in the 2 h 46 min since the window opened,
     // so it projects past its wall at the reset.
@@ -240,22 +241,18 @@ const SEEDS = [
     ],
   },
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'secondary',
     companionId: '8b2d06f5',
     kind: 'oauth',
     label: 'secondary',
     email: 'operator+second@example.com',
     status: 'cooldown',
-    routingEnabled: true,
     // Canceled, with the end the operator saved before the trial's own, so the pace reads the saved one.
     canceled: true,
     // The 7-day reading crosses 80% between the story's 14:01:45 and 14:03 placements, so Pace takes secondary over
     // primary for the hour's sessions before the crossing and primary over it after.
     windows: [win('5h', 1, 25 * MINUTE), win('7d', 0.808, 5 * DAY + 2 * HOUR + 5 * MINUTE)],
-    fableWindow: null,
-    extraUsage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(3 * HOUR + 2 * MINUTE),
       lastError: null,
@@ -285,21 +282,18 @@ const SEEDS = [
     ],
   },
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'nightly',
     companionId: 'e4170c3b',
     kind: 'oauth',
     label: 'nightly',
     email: 'operator+nightly@example.com',
-    status: 'ready',
-    routingEnabled: true,
     // Past every pool's ceiling at its reset, 104%.
     windows: [win('5h', 0.97, 3 * HOUR + 41 * MINUTE, 40_000, 0.019, CLI_REGIME), win('7d', 0.35, 1 * DAY + 18 * HOUR + 12 * MINUTE)],
     // The 7-day Fable window reads under all's ceiling, near enough for the morning's Fable session to project it past.
     fableWindow: win('7d_fable', 0.66, 1 * DAY + 18 * HOUR + 12 * MINUTE),
     // No polled row of the day carried the amounts, so the reading the heads wrote names its state alone.
     extraUsage: { credits: null, disabledReason: null, enabled: true, inUse: true },
-    fastLane: null,
     // In plan overage from the first head after its spend cap was raised at 11:30:12, which `requests.ts` dates once
     // the day's requests are drawn. The raise stands in until then.
     overage: { inUse: true, reset: ahead(1 * DAY + 18 * HOUR + 12 * MINUTE), since: iso(NIGHTLY_CAP_RAISED) },
@@ -312,24 +306,19 @@ const SEEDS = [
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_max', planDisplayName: null, rateLimitTier: 'default_claude_max_5x', since: ago(400 * DAY), trialEndsAt: null, endsAt: null },
     requests: { last24h: 0, last7d: 0, lifetime: 7_420 },
-    cooldowns: [],
   },
   // The work pool's Max 5x login, paired a fortnight ago, as read at 14:05 above. Its sessions' burn is half their
   // demand, and the window reads 0.887 now, the burn since 14:05 added, which lands it on the ceiling at the reset
   // where no edge of the peak band lies between.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'studio',
     companionId: '5a8fd291',
     kind: 'oauth',
     label: 'studio',
     email: 'operator+studio@example.com',
-    status: 'ready',
-    routingEnabled: true,
     windows: [{ ...win('5h', 0.887, STRETCH_RESET - NOW, 40_000, STRETCH_DEMAND * STRETCH_SPEED), demand: STRETCH_DEMAND }, win('7d', 0.27, 4 * DAY + 9 * HOUR + 20 * MINUTE)],
     fableWindow: win('7d_fable', 0.19, 4 * DAY + 9 * HOUR + 20 * MINUTE),
-    extraUsage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(4 * HOUR + 35 * MINUTE),
       lastError: null,
@@ -339,7 +328,6 @@ const SEEDS = [
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_max', planDisplayName: null, rateLimitTier: 'default_claude_max_5x', since: ago(16 * DAY), trialEndsAt: null, endsAt: null },
     requests: { last24h: 0, last7d: 0, lifetime: 48 },
-    cooldowns: [],
     slowDown: {
       factor: 0.5,
       ramp: 1,
@@ -351,64 +339,34 @@ const SEEDS = [
   },
   // The work pool's API-key member, which takes the sessions a round moves off studio.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK_API_KEY,
     id: 'annex',
     companionId: 'c06b7e48',
-    kind: 'api_key',
     label: 'Studio annex',
-    email: null,
-    status: 'ready',
-    routingEnabled: true,
-    windows: [],
-    fableWindow: null,
-    extraUsage: null,
-    fastLane: null,
-    credential: NO_CREDENTIAL,
-    subscription: null,
     requests: { last24h: 0, last7d: 0, lifetime: 0 },
-    cooldowns: [],
   },
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK_API_KEY,
     id: 'overflow',
     companionId: '71d4a95e',
-    kind: 'api_key',
     label: 'Overflow workspace',
-    email: null,
     status: 'funding_required',
     // The operator paused its routing at `OVERFLOW_PAUSED_AT`, inside the five minutes before its funding retry fell
     // due, so the router admits no retry to it. Its funding flag outranks the pause in its status.
     routingEnabled: false,
-    windows: [],
-    fableWindow: null,
-    extraUsage: null,
     fastLane: fastLane(0.18, 0.05, 40_000),
-    credential: NO_CREDENTIAL,
-    subscription: null,
     requests: { last24h: 0, last7d: 0, lifetime: 3_104 },
-    cooldowns: [],
   },
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK_API_KEY,
     id: 'research',
     companionId: '9f3a2c60',
-    kind: 'api_key',
     label: 'Research workspace',
-    email: null,
-    status: 'ready',
-    routingEnabled: true,
-    windows: [],
-    fableWindow: null,
-    extraUsage: null,
-    fastLane: null,
-    credential: NO_CREDENTIAL,
-    subscription: null,
     // The jobs pool's one member, so its lifetime holds what both of that pool's keys sent.
     requests: { last24h: 0, last7d: 0, lifetime: 3_400 },
-    cooldowns: [],
   },
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'legacy',
     companionId: '2e85b1d9',
     kind: 'oauth',
@@ -418,10 +376,8 @@ const SEEDS = [
     routingEnabled: false,
     // Read before their resets and never since, so the router projects neither.
     windows: [win('5h', 0.18, -2 * DAY, 2 * DAY + 3 * HOUR, null), win('7d', 0.52, 2 * DAY, 2 * DAY + 3 * HOUR, null)],
-    fableWindow: null,
     // Off since the provider stopped funding it, as the last clean poll read it.
     extraUsage: { credits: { currency: 'USD', limit: 0, used: 0 }, disabledReason: 'Payment method declined on 02 Sep. Overage paused by the provider', enabled: false, inUse: false },
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ago(2 * DAY + 2 * HOUR),
       lastError: 'refresh_token rejected: invalid_grant',
@@ -431,7 +387,6 @@ const SEEDS = [
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: null, trialEndsAt: null, endsAt: null },
     requests: { last24h: 0, last7d: 0, lifetime: 3_960 },
-    cooldowns: [],
   },
   // Disconnected: the credential is gone and the identity it paired with stays, as a disconnect leaves the row, and
   // with no subscription block a page has to go by the kind to call it OAuth. The router records `operator` as the
@@ -439,39 +394,30 @@ const SEEDS = [
   // which the answer withholds as the route does while the sample history and the usage block read them, and none is
   // projected.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'spare',
     companionId: 'd7c0384f',
     kind: 'oauth',
     label: 'spare',
     email: 'operator+spare@example.com',
     status: 'unpaired',
-    routingEnabled: true,
     windows: [win('5h', 0.4, -(3 * DAY + 15 * HOUR), SPARE_READ_AGO, null), win('7d', 0.02, 3 * DAY + 4 * HOUR, SPARE_READ_AGO, null)],
     fableWindow: win('7d_fable', 0, 3 * DAY + 4 * HOUR, SPARE_READ_AGO, null),
-    extraUsage: null,
-    fastLane: null,
     credential: NO_CREDENTIAL,
     subscription: null,
     requests: { last24h: 0, last7d: 0, lifetime: 0 },
-    cooldowns: [],
   },
   // A stand-by login in no pool, so no request reaches it, whose usage polls have failed on the endpoint's 503 since
   // its last clean read. Its windows are that read's: the 5-hour one reset after it with no reading since, and the
   // 7-day one still runs.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'reserve',
     companionId: '46ea9b12',
     kind: 'oauth',
     label: 'reserve',
     email: 'operator+reserve@example.com',
-    status: 'ready',
-    routingEnabled: true,
     windows: [win('5h', 0.71, -(20 * MINUTE), RESERVE_CLEAN_AGO, null), win('7d', 0.33, 2 * DAY + 6 * HOUR, RESERVE_CLEAN_AGO)],
-    fableWindow: null,
-    extraUsage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(5 * HOUR + 10 * MINUTE),
       lastError: null,
@@ -482,7 +428,6 @@ const SEEDS = [
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: ago(90 * DAY), trialEndsAt: null, endsAt: null },
     requests: { last24h: 0, last7d: 0, lifetime: 0 },
-    cooldowns: [],
   },
   // The story's plan-ended account, a Pro login in the sidelined pool, which no key routes to, whose operator canceled
   // it. Its saved end passed three days ago and a profile read four hours ago found its organization holding no plan,
@@ -492,20 +437,15 @@ const SEEDS = [
   // which the final map empties as the route does: the end lies inside both, the 5-hour one three hours old at the end
   // and resetting two hours after it, the 7-day one three days old at the end and resetting four days after it.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'sunset',
     companionId: 'b5137f8c',
     kind: 'oauth',
     label: 'sunset',
     email: 'operator+sunset@example.com',
-    status: 'ready',
-    routingEnabled: true,
     canceled: true,
     planEndedAt: ago(SUNSET_FLAGGED_AGO),
     windows: [win('5h', 0.12, -(SUNSET_END_AGO - 2 * HOUR), SUNSET_LAST_POLL_AGO, null), win('7d', 0.46, SUNSET_WEEK_RESETS_IN, SUNSET_LAST_POLL_AGO, null)],
-    fableWindow: null,
-    extraUsage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(4 * HOUR + 50 * MINUTE),
       lastError: null,
@@ -515,23 +455,18 @@ const SEEDS = [
     },
     subscription: { billingType: 'none', organizationType: 'claude_free', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: ago(200 * DAY), trialEndsAt: null, endsAt: ago(SUNSET_END_AGO) },
     requests: { last24h: 0, last7d: 0, lifetime: 1_180 },
-    cooldowns: [],
   },
   // An Enterprise contract seat, which the router classes usage-based from its tier: no plan window, and its spend
   // billed in dollars at API rates against the monthly limit. The poll read the amounts ten minutes ago and a head
   // moved the share since, and with no head naming the reset yet the router estimates it.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'contract',
     companionId: '0a6cd5e3',
     kind: 'oauth',
     label: 'contract',
     email: 'operator+contract@example.com',
-    status: 'ready',
-    routingEnabled: true,
     usageBased: true,
-    windows: [],
-    fableWindow: null,
     spend: {
       amounts: { currency: 'USD', exponent: 2, limitMinor: 250_000, usedMinor: 102_500 },
       resetSource: 'estimated',
@@ -540,7 +475,6 @@ const SEEDS = [
     },
     extraUsage: { credits: { currency: 'USD', limit: 250_000, used: 102_500 }, disabledReason: null, enabled: true, inUse: false },
     overage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(6 * HOUR + 40 * MINUTE),
       lastError: null,
@@ -550,7 +484,6 @@ const SEEDS = [
     },
     subscription: CONTRACT_SUBSCRIPTION,
     requests: { last24h: 0, last7d: 0, lifetime: 0 },
-    cooldowns: [],
   },
   // The Ultra the upstream approved: its poll stopped carrying the 5-hour window, so its last clean poll, 5 min 40 s
   // ago, read the 7-day window, the Opus week and the Fable week alone, and the poll at the next slot failed on the
@@ -558,19 +491,15 @@ const SEEDS = [
   // of theirs, since a color slot is the id's sorted place: it takes the API-key overflow's slot, which no ring and no
   // Quota lane draws, and every older account keeps its color.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'workshop',
     companionId: 'f8294a76',
     kind: 'oauth',
     label: 'workshop',
     email: 'operator+workshop@example.com',
-    status: 'ready',
-    routingEnabled: true,
     windows: [win('7d', 0.22, 4 * DAY + 2 * HOUR + 10 * MINUTE, WORKSHOP_CLEAN_AGO, 0.002), win('seven_day_opus', 0.05, 4 * DAY + 2 * HOUR + 10 * MINUTE, WORKSHOP_CLEAN_AGO)],
     // At the workshop pool's weekly ceiling since the bench session's Fable turn of 14:16:30.
     fableWindow: win('7d_fable', 0.9, 4 * DAY + 2 * HOUR + 10 * MINUTE, WORKSHOP_CLEAN_AGO),
-    extraUsage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(5 * HOUR + 35 * MINUTE),
       lastError: null,
@@ -580,42 +509,26 @@ const SEEDS = [
     },
     subscription: { billingType: 'annual', organizationType: 'claude_max', planDisplayName: 'Ultra', rateLimitTier: 'default_claude_max_20x', since: ago(60 * DAY), trialEndsAt: null, endsAt: null },
     requests: { last24h: 0, last7d: 0, lifetime: 640 },
-    cooldowns: [],
   },
   // An API-key account created six minutes ago, which the router's registry snapshot predates. Its id sorts after
   // workshop's, so every account above keeps its color, and it takes primary's slot, which an API-key account draws on
   // no ring and no Quota lane.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK_API_KEY,
     id: 'youngest',
-    kind: 'api_key',
     label: 'New workspace',
-    email: null,
-    status: 'ready',
-    routingEnabled: true,
-    windows: [],
-    fableWindow: null,
-    extraUsage: null,
-    fastLane: null,
-    credential: NO_CREDENTIAL,
-    subscription: null,
     requests: { last24h: 0, last7d: 0, lifetime: 0 },
-    cooldowns: [],
   },
   // A second Enterprise contract seat, at its spend cap: the poll read its amounts at the limit ten minutes ago, and
   // with no head naming the reset the router estimates it. Its id sorts last, so it takes the API-key research's slot,
   // which no ring and no Quota lane draws, for the spend lane it draws.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'zenith',
     kind: 'oauth',
     label: 'zenith',
     email: 'operator+zenith@example.com',
-    status: 'ready',
-    routingEnabled: true,
     usageBased: true,
-    windows: [],
-    fableWindow: null,
     spend: {
       amounts: { currency: 'USD', exponent: 2, limitMinor: 100_000, usedMinor: 100_000 },
       resetSource: 'estimated',
@@ -624,7 +537,6 @@ const SEEDS = [
     },
     extraUsage: { credits: { currency: 'USD', limit: 100_000, used: 100_000 }, disabledReason: null, enabled: true, inUse: false },
     overage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(7 * HOUR + 5 * MINUTE),
       lastError: null,
@@ -636,24 +548,18 @@ const SEEDS = [
     scopes: ['user:profile', 'user:inference', 'user:sessions:claude_code', 'user:file_upload'],
     subscription: CONTRACT_SUBSCRIPTION,
     requests: { last24h: 0, last7d: 0, lifetime: 0 },
-    cooldowns: [],
   },
   // A Pro login in no pool whose 5-hour window has not opened, which the router answers with no reset and a projection
   // of 0 five hours out, and whose 7-day window the router holds no share of, which the route answers with its reset
   // alone. After the older seeds, so every seed above keeps its history's draws, and its id sorts last, so every older
   // account keeps its color: the palette's eight slots put it on reserve's.
   {
-    ...ACCOUNT_SAMPLE,
+    ...BLANK,
     id: 'zephyr',
     kind: 'oauth',
     label: 'zephyr',
     email: 'operator+zephyr@example.com',
-    status: 'ready',
-    routingEnabled: true,
     windows: [win('5h', 0, null), win('7d', null, 5 * DAY + 3 * HOUR)],
-    fableWindow: null,
-    extraUsage: null,
-    fastLane: null,
     credential: {
       accessTokenExpiresAt: ahead(6 * HOUR + 20 * MINUTE),
       lastError: null,
@@ -663,7 +569,6 @@ const SEEDS = [
     },
     subscription: { billingType: 'monthly', organizationType: 'claude_pro', planDisplayName: null, rateLimitTier: 'default_claude_ai', since: ago(20 * DAY), trialEndsAt: null, endsAt: null },
     requests: { last24h: 0, last7d: 0, lifetime: 0 },
-    cooldowns: [],
   },
 ] satisfies Seed[];
 
