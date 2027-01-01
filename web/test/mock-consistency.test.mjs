@@ -417,13 +417,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
     const deleted = new Set((await logOf(s)).filter((x) => x.type === 'event' && x.kind === 'registry_changed' && x.detail.kind === 'account_deleted').map((x) => x.detail.target));
     const named = (map, id, where) => assert.ok(map.has(id) || (map === accountLabel && deleted.has(id)), `${where} names ${id}, which the list lacks`);
     for (const a of s.accounts) if (a.pool) named(poolName, a.pool.poolId, `account ${a.id}`);
-    for (const p of s.pools) {
-      for (const m of p.members) named(accountLabel, m.accountId, `pool ${p.id}`);
-      for (const k of p.keys) {
-        named(keyName, k.id, `pool ${p.id}`);
-        assert.equal(k.label, keyName.get(k.id), `pool ${p.id} labels key ${k.id}`);
-      }
-    }
+    for (const p of s.pools) for (const m of p.members) named(accountLabel, m.accountId, `pool ${p.id}`);
     for (const k of s.keys) named(poolName, k.poolId, `key ${k.id}`);
     const attempts = s.requests.flatMap((r) => r.attempts);
     for (const r of s.requests) {
@@ -659,7 +653,7 @@ for (const at of ['2026-09-16T14:30:00Z', '2026-10-11T04:40:00Z']) {
     const s = await story;
     const names = [
       ...s.accounts.flatMap((a) => [a.id, a.label, a.pool?.poolId]),
-      ...s.pools.flatMap((p) => [p.id, p.name, ...p.members.map((m) => m.accountId), ...p.keys.flatMap((k) => [k.id, k.label])]),
+      ...s.pools.flatMap((p) => [p.id, p.name, ...p.members.map((m) => m.accountId)]),
       ...s.keys.flatMap((k) => [k.id, k.name, k.poolId]),
       ...s.sessions.flatMap((x) => [x.keyId, x.accountId]),
       ...s.requests.flatMap((r) => [r.accountId, r.keyId, r.poolId, ...r.attempts.map((a) => a.accountId)]),

@@ -273,18 +273,6 @@ test('the story reads a member at its budget as the route does, and a member hal
   assert.equal(pools.find((p) => p.id === 'jobs').status, 'exhausted', 'its only member at its budget leaves the pool nothing to route to');
 });
 
-test('a pool answers its keys from the key registry', async () => {
-  const api = await signedIn();
-  const keysOf = async (poolId) => (await api.listPools()).find((p) => p.id === poolId).keys.map((k) => [k.id, k.enabled]);
-  assert.deepEqual(await keysOf('work'), [['notebook', true]]);
-  await api.createKey({ ...keyInput, name: 'scratch', poolId: 'work' });
-  await api.revokeKey('notebook');
-  assert.deepEqual(await keysOf('work'), [['notebook', false], ['scratch', true]], 'a revocation switches the key off in the pool\'s list too');
-  const laptop = (await api.listKeys()).find((k) => k.id === 'laptop');
-  await api.updateKey('laptop', { ...keyInput, name: laptop.name, poolId: 'work', expiresAt: undefined });
-  assert.ok((await keysOf('work')).some(([id]) => id === 'laptop') && !(await keysOf('all')).some(([id]) => id === 'laptop'), 'a moved key answers under its new pool alone');
-});
-
 test('a created pool and a created key stand where their names sort', async () => {
   const api = await signedIn();
   await api.createPool({ ...(await storyPool(api)), members: [], name: 'f' });
@@ -842,11 +830,10 @@ test('a member of a pool whose keys hold no pin reads no burn and no prior', asy
   const all = await storyPool(api);
   await api.updatePool('all', { ...all, members: all.members.filter((m) => m.accountId !== 'primary') });
   const { members } = await api.createPool({ ...all, members: all.members.filter((m) => m.accountId === 'primary'), name: 'keyless' });
-  const [{ burn, paceScore, regimeFits }] = members;
+  const [{ paceScore, regimeFits }] = members;
   // Primary's 7-day window has 0.27 left, and the Fable line holds back 0.25 of it. The other 0.02 spreads over the
   // 77.67 hours to the reset.
-  assert.deepEqual({ burn, paceScore, regimeFits }, {
-    burn: 0,
+  assert.deepEqual({ paceScore, regimeFits }, {
     paceScore: 0.00026,
     regimeFits: [
       { fit: 'fits', regime: null, runwayMs: null },

@@ -653,7 +653,7 @@ test("a pool body carries none of the six names the route refuses as unknown fie
   assert.deepEqual(old.filter((f) => f in back), []);
 });
 
-test("a pool decodes its warnings and a member's pace score, burn, line, Fable reservation, fit and runway", () => {
+test("a pool decodes its warnings and a member's pace score, line, Fable reservation, fit and runway", () => {
   const row = fixture('pools').pools[0];
   const p = d.decodePool(row);
   assert.deepEqual(p.warnings, row.warnings.map((w) => ({ code: w.code, fields: w.fields, text: w.text })));
@@ -665,11 +665,11 @@ test("a pool decodes its warnings and a member's pace score, burn, line, Fable r
   // Over each captured pool, since `spare-plan` of the pool `runway` alone stands at a line, its fit reading `fits`.
   const captured = fixture('pools').pools;
   assert.deepEqual(
-    captured.flatMap((r) => d.decodePool(r).members.map((m) => [m.accountId, m.paceScore, m.burn, m.line])),
-    captured.flatMap((r) => r.members.map((m) => [m.account_id, m.pace_score, m.burn, m.line])),
+    captured.flatMap((r) => d.decodePool(r).members.map((m) => [m.accountId, m.paceScore, m.line])),
+    captured.flatMap((r) => r.members.map((m) => [m.account_id, m.pace_score, m.line])),
   );
   const keyed = p.members.find((m) => m.kind === 'api_key');
-  assert.deepEqual([typeof keyed.paceScore, keyed.burn], ['number', null], "an API-key member's score is its remaining allowance, with no burn");
+  assert.equal(typeof keyed.paceScore, 'number', "an API-key member's score is its remaining allowance");
   assert.deepEqual([typeof row.members[0].fable_reservation, p.members[0].fableReservation], ['number', row.members[0].fable_reservation], "the captured first member's reservation reads as the number the route answered");
   // The shape check passes a list that a read under another wire name decodes as null, so the stem's entries are read.
   assert.deepEqual(
@@ -680,14 +680,14 @@ test("a pool decodes its warnings and a member's pace score, burn, line, Fable r
     ],
     "the captured first member's list reads the base entry and the interactive one the route answered",
   );
-  const spending = d.decodePool({ ...row, members: [{ ...row.members[0], burn: 0.085, pace_score: -0.02, regime_fits: [{ fit: 'least_bad', regime: null, runway_ms: 3_724_138 }] }] }).members[0];
+  const spending = d.decodePool({ ...row, members: [{ ...row.members[0], pace_score: -0.02, regime_fits: [{ fit: 'least_bad', regime: null, runway_ms: 3_724_138 }] }] }).members[0];
   assert.deepEqual(
-    [spending.paceScore, spending.burn, spending.regimeFits],
-    [-0.02, 0.085, [{ fit: 'least_bad', regime: null, runwayMs: 3_724_138 }]],
+    [spending.paceScore, spending.regimeFits],
+    [-0.02, [{ fit: 'least_bad', regime: null, runwayMs: 3_724_138 }]],
     'a spare rate under the burn reads negative, beside a fit and a runway of its own',
   );
   const unread = d.decodePool({ ...row, members: [{ account_id: 'business', priority: 0 }] }).members[0];
-  assert.deepEqual([unread.paceScore, unread.burn, unread.fableReservation], [null, null, null], 'a member row without the figures reads none');
+  assert.deepEqual([unread.paceScore, unread.fableReservation], [null, null], 'a member row without the figures reads none');
 });
 
 test('a window decodes its projection, horizon and burn and nulls without them', () => {
@@ -1371,7 +1371,6 @@ test('a pool decodes the pin and placement fields and its members\' budgets, and
     ['oauth', null, 30, [{ period: 'month', periodEnd: new Date(metered.period_end).toISOString(), spentUsd: metered.spent_usd }]],
     'the budgeted subscription member reads its budget and the metered spend the ledger reported against it',
   );
-  assert.deepEqual(p.keys, [{ enabled: true, id: 'desktop', label: 'Desktop', prefix: row.keys[0].prefix }]);
 
   const wire = {
     ...row,
@@ -1380,7 +1379,6 @@ test('a pool decodes the pin and placement fields and its members\' budgets, and
     session_placement: 'by_warm_prefix',
     min_shared_prefix_tokens: 30_000,
     members: [{ ...row.members[1], budget_daily_usd: 12.5, budget_monthly_usd: 50, budget_until: 86_400_000, eligible: 'budget' }],
-    keys: [{ ...row.keys[0], enabled: false }],
   };
   const q = d.decodePool(wire);
   assert.deepEqual([q.affinityMode, q.subagentPlacement, q.sessionPlacement, q.minSharedPrefixTokens], ['when_cached', 'with_main', 'by_warm_prefix', 30_000]);
@@ -1389,16 +1387,14 @@ test('a pool decodes the pin and placement fields and its members\' budgets, and
     [12.5, 50, new Date(86_400_000).toISOString(), 'budget'],
     'a member at its budget reads the verdict and the end the route names',
   );
-  assert.equal(q.keys[0].enabled, false);
   const back = d.encodePool({ ...q, name: q.name, status: 'active' });
   assert.deepEqual(
     [back.affinity_mode, back.subagent_placement, back.session_placement, back.min_shared_prefix_tokens],
     ['when_cached', 'with_main', 'by_warm_prefix', 30_000],
   );
   assert.deepEqual(back.members, [{ account_id: 'direct', budget_daily_usd: 12.5, budget_monthly_usd: 50, priority: 1 }], 'a member goes back with its budgets and nothing the route reports');
-  assert.equal('keys' in back, false, 'the keys are the registry\'s, never a pool setting');
 
-  const bare = { ...row, members: [{ account_id: 'direct', priority: 0, eligible: 'eligible' }], keys: [{ id: 'k', label: 'K', prefix: 'p' }] };
+  const bare = { ...row, members: [{ account_id: 'direct', priority: 0, eligible: 'eligible' }] };
   for (const field of ['affinity_mode', 'subagent_placement', 'session_placement', 'min_shared_prefix_tokens']) delete bare[field];
   const defaults = d.decodePool(bare);
   assert.deepEqual(
@@ -1411,7 +1407,6 @@ test('a pool decodes the pin and placement fields and its members\' budgets, and
     [null, null, null, [], 'oauth'],
     'a member row without the fields reads no budget, no spend and no API key',
   );
-  assert.equal(defaults.keys[0].enabled, true, 'a key row without the fields reads the store defaults');
   const odd = d.decodePool({
     ...wire,
     affinity_mode: 'sometimes',

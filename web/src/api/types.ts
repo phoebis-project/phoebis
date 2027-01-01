@@ -557,11 +557,6 @@ export interface PoolMember {
   budgetMonthlyUsd: number | null;
   /** The router's end for a member at a budget: the latest end among the budgets reached, and `null` while none is. */
   budgetUntil: string | null;
-  /**
-   * The 7-day window's share the sessions on the member burn per hour, null on an API-key member or one with no 7-day
-   * reading.
-   */
-  burn: number | null;
   eligible: MemberEligibility;
   /**
    * The figure of the member's Fable line: the cost model's week factor times its Fable week left. On a pool at `steer`
@@ -599,14 +594,6 @@ export interface PoolMember {
   speed: number | null;
   /** One report per budgeted period the ledger has summed; empty until it reports. */
   spends: { period: BudgetPeriod; periodEnd: string | null; spentUsd: number }[];
-}
-
-/** A key on the pool, as the pool route lists it beside the pool. */
-export interface PoolKey {
-  enabled: boolean;
-  id: string;
-  label: string;
-  prefix: string;
 }
 
 export const RETURN_TO_PLAN_VALUES = ['always', 'never', 'when_cold'] as const;
@@ -675,7 +662,6 @@ export interface Pool {
    * member.
    */
   keepaliveResolved: { breakEvenSeconds: Range; horizonSeconds: Range; idleSeconds: Range; idleShare: Range; parkedSeconds: Range } | null;
-  keys: PoolKey[];
   members: PoolMember[];
   /** Whether a pin moves off a member whose window for its model is spent while a sibling has allowance left. */
   migrateWhenSpent: boolean;

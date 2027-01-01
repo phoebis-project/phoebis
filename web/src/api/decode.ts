@@ -422,15 +422,12 @@ export function decodePool(v: unknown): Pool {
       enabled: bool(k.enabled), maxIdleSeconds: num(k.max_idle_seconds), maxParkedSeconds: numOrNull(k.max_parked_seconds), scheduledHorizonSeconds: numOrNull(k.scheduled_horizon_seconds),
     },
     keepaliveResolved: decodeKeepaliveResolved(p.keepalive_resolved),
-    // A row without the key fields reads as the store's defaults.
-    keys: list(p.keys).map(rec).map((k) => ({ enabled: bool(k.enabled, true), id: str(k.id), label: str(k.label), prefix: str(k.prefix) })),
     members: list(p.members).map(rec).map((m) => ({
       accountId: str(m.account_id),
       activePins: num(m.active_pins),
       budgetDailyUsd: numOrNull(m.budget_daily_usd),
       budgetMonthlyUsd: numOrNull(m.budget_monthly_usd),
       budgetUntil: isoOrNull(m.budget_until),
-      burn: numOrNull(m.burn),
       // A row from before the router reported eligibility reads as not servable rather than as servable.
       eligible: oneOf(ELIGIBILITY_VALUES, m.eligible) ?? 'unavailable',
       fableLine: numOrNull(m.fable_line),

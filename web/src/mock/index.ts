@@ -740,15 +740,13 @@ export class MockApi implements Api {
   }
 
   /**
-   * The pool as the route answers it, with its keys listed from the key registry at the read, its members by priority
-   * and then account id, each member's kind, verdict and figures worked out off its account's row as it stands and the
-   * pins under the pool's keys, its status folded from the verdicts, and its warnings the route's checks on the saved
-   * settings and the largest cohort among those pins. The verdicts and the figures are read at `NOW`, the instant at
-   * which the sessions route reads a pin's runway, so a cooldown that the accounts route lists holds its member here
-   * however late the read is.
+   * The pool as the route answers it, with its members by priority and then account id, each member's kind, verdict and
+   * figures worked out off its account's row as it stands and the pins under the pool's keys, its status folded from the
+   * verdicts, and its warnings the route's checks on the saved settings and the largest cohort among those pins. The
+   * verdicts and the figures are read at `NOW`, the instant at which the sessions route reads a pin's runway, so a
+   * cooldown that the accounts route lists holds its member here however late the read is.
    */
   private poolView(p: PoolSeed): Pool {
-    const keys = this.keys.filter((k) => k.poolId === p.id).sort(byName).map((k) => ({ enabled: k.enabled, id: k.id, label: k.name, prefix: k.prefix }));
     const ids = keyIdsOf(this.keys, p.id);
     const cohort = largestCohort(ids);
     const warm = warmPinOn(ids, p.members);
@@ -763,7 +761,7 @@ export class MockApi implements Api {
     const eligible = members.filter((m) => m.eligible === 'eligible').length;
     // An enabled pool with no member has none eligible, so it reads exhausted as the route answers it.
     const status = p.status === 'disabled' ? 'disabled' : eligible === 0 ? 'exhausted' : eligible < members.length ? 'degraded' : 'active';
-    return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), keys, members, status, warnings: poolWarnings(p, cohort) };
+    return { ...p, activePins: pinsUnderPool(ids), guardrails: this.guardrailRefs('pools', p.id), members, status, warnings: poolWarnings(p, cohort) };
   }
 
   /**

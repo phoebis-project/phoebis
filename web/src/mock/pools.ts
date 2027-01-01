@@ -14,9 +14,9 @@ import { KEY_SAMPLE, POOL_SAMPLE, TABLES } from './samples';
 import { DAY, DELETED_HOLDER_END, HOUR, MINUTE, NOW, ago, ahead, clock, daysAgo, endOfMonth, iso, startOfDay, startOfHour } from './time';
 
 /**
- * A member as the story seeds it and the mock stores it. The mock reads its kind, its eligibility, its burn, its Fable
- * line, the line that closes it, its Pace score, its factor, its speed and the list of its fit and its runway under
- * each regime off the account, as the route does, and its pins off the recipes once they are drawn.
+ * A member as the story seeds it and the mock stores it. The mock reads its kind, its eligibility, its Fable line, the
+ * line that closes it, its Pace score, its factor, its speed and the list of its fit and its runway under each regime
+ * off the account, as the route does, and its pins off the recipes once they are drawn.
  */
 export type MemberSeed = Omit<PoolMember, 'activePins' | 'budgetUntil' | 'eligible' | 'kind' | keyof ServedFigures>;
 
@@ -119,8 +119,8 @@ function memberFitOf(account: Account, now: number, pool: Pick<Pool, 'fiveHourCe
   return { fit, regime, runwayMs: bindingOf(fit === 'least_bad' ? walls : bounded)?.runway ?? null };
 }
 
-export type ServedFigures = Pick<PoolMember, 'burn' | 'fableLine' | 'fableReservation' | 'factor' | 'line' | 'paceScore' | 'regimeFits' | 'speed'>;
-const NO_FIGURES: ServedFigures = { burn: null, fableLine: null, fableReservation: null, factor: null, line: null, paceScore: null, regimeFits: null, speed: null };
+export type ServedFigures = Pick<PoolMember, 'fableLine' | 'fableReservation' | 'factor' | 'line' | 'paceScore' | 'regimeFits' | 'speed'>;
+const NO_FIGURES: ServedFigures = { fableLine: null, fableReservation: null, factor: null, line: null, paceScore: null, regimeFits: null, speed: null };
 
 /**
  * The factor of the account's slow-down where the member's pool has the switch on, with the realized speed while the
@@ -132,17 +132,17 @@ export function slowedFiguresOf(account: Account, pool: Pick<Pool, 'slowDown'>):
 }
 
 /**
- * A member's eight figures as the pools route serves them: the 7-day window's burn, null with no 7-day reading, the
- * figure of its Fable line, the cost model's week factor times its Fable week left whatever the pool's option and null
- * with no Fable reading, the router's Pace score, the spare rate on the 7-day window for an OAuth member (`paceOf` with
- * no model, its Fable reservation held whatever the member's tier, since the route reads the score with no tier, the
- * figure of the line on a member open to the request of a pool that protects the Fable allowance and the forecast on
- * each other) and the remaining worst bucket for an API-key member, which burns no plan window, the Fable reservation
- * that score holds back, null where none applies, the factor and the speed of `slowedFiguresOf`, the word of
- * `lineWordOf` as `line`, null for a paid source, and `regimeFits`, one call of `memberFitOf` for each regime of the
- * cost model in force, the base first and the named ones by name. The burn, the Pace score and the fits count the
- * account's burns by `pins`: the router sums the pins of the pool's keys alone, so an account that holds none burns 0
- * in the pool. A member whose account the registry lacks and a member the router has not loaded read none of the eight.
+ * A member's figures as the pools route serves them: the figure of its Fable line, the cost model's week factor times
+ * its Fable week left whatever the pool's option and null with no Fable reading, the router's Pace score, the spare rate
+ * on the 7-day window for an OAuth member (`paceOf` with no model, its Fable reservation held whatever the member's
+ * tier, since the route reads the score with no tier, the figure of the line on a member open to the request of a pool
+ * that protects the Fable allowance and the forecast on each other) and the remaining worst bucket for an API-key
+ * member, which burns no plan window, the Fable reservation that score holds back, null where none applies, the factor
+ * and the speed of `slowedFiguresOf`, the word of `lineWordOf` as `line`, null for a paid source, and `regimeFits`, one
+ * call of `memberFitOf` for each regime of the cost model in force, the base first and the named ones by name. The Pace
+ * score and the fits count the account's burns by `pins`: the router sums the pins of the pool's keys alone, so an
+ * account that holds none burns 0 in the pool. A member whose account the registry lacks and a member the router has not
+ * loaded read none of the figures.
  */
 export function servedFigures(account: Account | undefined, now: number, pool: Pick<Pool, 'fiveHourCeiling' | 'protectFableAllowance' | 'slowDown' | 'weeklyCeiling' | 'windDownMinutes'>, pins: PinnedBurns): ServedFigures {
   // The route answers every member the router has loaded a score, a paid source and an untouched one among them.
@@ -173,7 +173,7 @@ export function servedFigures(account: Account | undefined, now: number, pool: P
   });
   if (account.kind === 'api_key') return { ...NO_FIGURES, paceScore: pace.score, regimeFits };
   const fableLine = fable === null || fable.utilization === null ? null : fableFigureOf(fable.utilization);
-  return { burn: week === undefined || week.utilization === null ? null : counted(week), fableLine, fableReservation: pace.fableReservation, line, paceScore: pace.score, regimeFits, ...slowedFiguresOf(account, pool) };
+  return { fableLine, fableReservation: pace.fableReservation, line, paceScore: pace.score, regimeFits, ...slowedFiguresOf(account, pool) };
 }
 
 type BudgetedSeed = Pick<PoolMember, 'budgetDailyUsd' | 'budgetMonthlyUsd' | 'spends'>;
@@ -210,13 +210,12 @@ export const eligibilityOf = (a: Account | undefined, policy: PoolInput['overage
   return 'eligible';
 };
 /**
- * A pool as the story seeds it and the mock stores it. The route lists a pool's keys from the key registry, so the
- * story seeds none on the pool itself. Its pins are its members' sum, which the pool view reads, so the seed holds no
- * figure of its own. Its guardrails are the attachments' and its warnings the route's checks on its settings, both of
- * which the pool view reads as the route does. Its status is the operator's switch alone, since the pool view reads the
- * other statuses off the members' verdicts.
+ * A pool as the story seeds it and the mock stores it. Its pins are its members' sum, which the pool view reads, so the
+ * seed holds no figure of its own. Its guardrails are the attachments' and its warnings the route's checks on its
+ * settings, both of which the pool view reads as the route does. Its status is the operator's switch alone, since the
+ * pool view reads the other statuses off the members' verdicts.
  */
-export type PoolSeed = Omit<Pool, 'activePins' | 'guardrails' | 'keys' | 'members' | 'status' | 'warnings'> & { members: MemberSeed[]; status: PoolInput['status'] };
+export type PoolSeed = Omit<Pool, 'activePins' | 'guardrails' | 'members' | 'status' | 'warnings'> & { members: MemberSeed[]; status: PoolInput['status'] };
 
 const unbudgeted = (accountId: string, priority: number): MemberSeed => ({ accountId, budgetDailyUsd: null, budgetMonthlyUsd: null, priority, spends: [] });
 
