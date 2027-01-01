@@ -2677,7 +2677,6 @@ function buildRequestEvents(): Map<string, RequestEvent[]> {
   for (const r of REQUESTS) {
     if (r.sessionId === null || r.kind === 'probe' || !drawnRow(r)) continue;
     const events: RequestEvent[] = [];
-    // The pin the event belongs to.
     const pin = pinFieldsOf(r);
     // A failover moves the pin off the account whose answer set a cooldown, under the word that tells the fast lane's
     // row from any other. The event lands as the next attempt starts. A token count writes no pin for one to move.
