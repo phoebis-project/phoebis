@@ -3661,6 +3661,9 @@ const tally = <T>(items: readonly T[], keyOf: (item: T) => string | null, into: 
 type DroppedFigures = Pick<HourlyRollup, 'inputTransformations' | 'inputTransformationsMoved' | 'inputTransformationsNone' | 'inputTransformationsReported'>;
 const emptyDropped = (): DroppedFigures => ({ inputTransformations: emptyCounts(), inputTransformationsMoved: 0, inputTransformationsNone: 0, inputTransformationsReported: 0 });
 
+/** A usage as a rollup's token counts, where the input stands as the part of the prompt that no cache took. */
+const rollupTokens = ({ input, ...rest }: Usage): HourlyRollup['tokens'] => ({ ...rest, uncachedInput: input });
+
 function rollups(rows: RequestLog[]): HourlyRollup[] {
   const groups = new Map<string, RequestLog[]>();
   for (const r of rows) {
@@ -3775,16 +3778,7 @@ function rollups(rows: RequestLog[]): HourlyRollup[] {
         // The lane hour draws one migration, filed with the first request that moved.
         migrations: partRows.includes(moved[0]) ? migrations : 0,
         effort,
-        tokens: {
-          uncachedInput: sumOf(partRows, (r) => r.usage.input),
-          cacheRead: sumOf(partRows, (r) => r.usage.cacheRead),
-          cacheWrite5m: sumOf(partRows, (r) => r.usage.cacheWrite5m),
-          cacheWrite1h: sumOf(partRows, (r) => r.usage.cacheWrite1h),
-          output: sumOf(partRows, (r) => r.usage.output),
-          thinking: sumOf(partRows, (r) => r.usage.thinking),
-          webFetch: sumOf(partRows, (r) => r.usage.webFetch),
-          webSearch: sumOf(partRows, (r) => r.usage.webSearch),
-        },
+        tokens: rollupTokens(sumEach<Record<keyof Usage, number>>(partRows.map((r) => r.usage), ZERO_USAGE)),
         cacheHits: served.filter((r) => r.usage.cacheRead > 0).length,
         cacheMisses: served.filter((r) => r.usage.cacheRead === 0 && r.usage.cacheWrite5m + r.usage.cacheWrite1h > 0).length,
         cacheMissReasonHits,
@@ -3887,6 +3881,40 @@ function synthesizedErrors(kind: RequestKind, o: HourlyRollup['requests']): Reco
 /** An hour's outcome counts at zero, which a synthesized hour sets its own over and a group's sums start from. */
 export const ZERO_OUTCOMES: HourlyRollup['requests'] = { client_gone: 0, exhausted: 0, incomplete: 0, ok: 0, overloaded: 0, rate_limited: 0, rejected: 0, router_shutdown: 0, undecodable: 0, upstream_error: 0 };
 
+/** The members that name a synthesized lane hour, which its inference row and its probe row share. */
+type LaneHour = Pick<HourlyRollup, 'accountId' | 'client' | 'hour' | 'keyGeneration' | 'keyId' | 'model' | 'poolId' | 'sessionId' | 'userAgent'>;
+
+/** The members that hold for any hour of a lane's probes. Each caller adds the counts that set its hour apart. */
+function probeRollup(lane: LaneHour, requests: HourlyRollup['requests'], usage: Usage, at: number) {
+  const costUsd = costOf(lane.model, usage, false, at);
+  return {
+    ...lane,
+    ...hourShares(lane.accountId, lane.model, lane.client, [{ at, usage }]),
+    cacheMissReasonHits: emptyCounts(),
+    classifier: NO_CLASS,
+    cost: costSplitOf(lane.model, usage, false, at),
+    costUsd,
+    effort: NO_EFFORT,
+    errors: synthesizedErrors('probe', requests),
+    // A probe hour holds no turn, and the ledger counts an expiry between turns for a turn alone.
+    expiredBetweenTurns: 0,
+    failovers: 0,
+    funding: kindOf(lane.accountId) === 'api_key' ? 'billed' : 'plan',
+    keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
+    kind: 'probe',
+    migrations: 0,
+    probeCostUsd: costUsd,
+    refusals: {},
+    requestClass: NO_CLASS,
+    requests,
+    savingUsd: 0,
+    speed: 'standard',
+    tier: accountTier(lane.accountId),
+    tokens: rollupTokens(usage),
+    uncacheable: 0,
+  } satisfies Partial<HourlyRollup>;
+}
+
 function historicalRollups(): HourlyRollup[] {
   // The desktop key asks for high effort throughout; one laptop hour asked for the most, so a grouping on
   // effort has a third group to show. The first eligible hour takes it rather than leaving it to a draw.
@@ -3922,8 +3950,8 @@ function historicalRollups(): HourlyRollup[] {
       const cacheRead = Math.round(ok * perReq * stream.float(0.6, 0.85));
       const fresh = Math.round(ok * perReq * stream.float(0.12, 0.3));
       const output = ok * stream.int(600, 2_800);
-      const tokens = {
-        uncachedInput: Math.round(fresh * 0.2),
+      const usage: Usage = {
+        input: Math.round(fresh * 0.2),
         cacheRead,
         cacheWrite5m: Math.round(fresh * 0.55),
         cacheWrite1h: Math.round(fresh * 0.25),
@@ -3932,15 +3960,14 @@ function historicalRollups(): HourlyRollup[] {
         webFetch: stream.chance(0.3) ? stream.int(1, 2) : 0,
         webSearch: stream.chance(0.5) ? stream.int(1, ok + 2) : 0,
       };
-      const usage: Usage = { input: tokens.uncachedInput, cacheRead: tokens.cacheRead, cacheWrite5m: tokens.cacheWrite5m, cacheWrite1h: tokens.cacheWrite1h, output: tokens.output, thinking: tokens.thinking, webFetch: tokens.webFetch, webSearch: tokens.webSearch };
       const ttfb = sampled(stream, ok, big ? 1_300 : 800, 0.5);
       const ttft = ttfb.map((v) => v + stream.int(40, 500));
       const duration = sampled(stream, ok, big ? 14_000 : 6_000, 0.6);
       const keptRequests = warmsCaches(lane.keyId, lane.poolId) ? Math.round(ok * stream.float(0.2, 0.45)) : 0;
       const keptTokens = Math.round((cacheRead / Math.max(1, ok)) * keptRequests);
       // The hour's requests are one aggregate, so its kept tokens split by the share its hour entries wrote.
-      const written = tokens.cacheWrite1h + tokens.cacheWrite5m;
-      const kept1h = written === 0 ? 0 : Math.round((keptTokens * tokens.cacheWrite1h) / written);
+      const written = usage.cacheWrite1h + usage.cacheWrite5m;
+      const kept1h = written === 0 ? 0 : Math.round((keptTokens * usage.cacheWrite1h) / written);
       const keptSplit = { tokens1h: kept1h, tokens5m: keptTokens - kept1h };
       // Six days back, so the hour sits well inside the week and the month the console offers rather than on
       // the edge of the synthesized month, where a range bound would cut it.
@@ -3952,20 +3979,24 @@ function historicalRollups(): HourlyRollup[] {
       const uncached = Math.max(0, ok - Math.round(ok * 0.85)) + outcomes.rate_limited + outcomes.overloaded;
       const failovers = err > 0 ? stream.int(1, 3) : stream.chance(0.12) ? 1 : 0;
       const cacheMissReasons = kindOf(accountId) === 'oauth' ? synthesizeMissReasons(stream, ok) : uncomparedReasons(ok);
-      const inference: HourlyRollup = {
-        hour: iso(t),
-        client: CLIENTS[lane.keyId] ?? '-',
-        userAgent: agentTokenOf(USER_AGENTS[lane.keyId] ?? null),
-        effort: lane.keyId === 'desktop' ? 'high' : takesMaxEffort ? 'max' : 'none',
-        keyId: lane.keyId,
-        keyGeneration: generation,
-        kind: 'inference',
-        poolId: lane.poolId,
+      const requestClass = classOfHour(`${t}|${lane.keyId}|${sessionId}`);
+      const laneHour: LaneHour = {
         accountId,
+        client: CLIENTS[lane.keyId] ?? '-',
+        hour: iso(t),
+        keyGeneration: generation,
+        keyId: lane.keyId,
         model,
-        requestClass: classOfHour(`${t}|${lane.keyId}|${sessionId}`),
-        classifier: NO_CLASS,
+        poolId: lane.poolId,
         sessionId,
+        userAgent: agentTokenOf(USER_AGENTS[lane.keyId] ?? null),
+      };
+      const inference: HourlyRollup = {
+        ...laneHour,
+        effort: lane.keyId === 'desktop' ? 'high' : takesMaxEffort ? 'max' : 'none',
+        kind: 'inference',
+        requestClass,
+        classifier: NO_CLASS,
         funding: kindOf(accountId) === 'api_key' ? 'billed' : fast ? 'fast' : 'plan',
         speed: fast ? 'fast' : 'standard',
         requests: outcomes,
@@ -3975,7 +4006,7 @@ function historicalRollups(): HourlyRollup[] {
         attempts: ok + outcomes.rate_limited + outcomes.overloaded + failovers,
         failovers,
         migrations: stream.chance(0.08) ? 1 : 0,
-        tokens,
+        tokens: rollupTokens(usage),
         cacheHits: Math.round(ok * stream.float(0.6, 0.8)),
         cacheMisses: Math.round(ok * stream.float(0.1, 0.25)),
         cacheMissReasons,
@@ -3986,7 +4017,7 @@ function historicalRollups(): HourlyRollup[] {
         cacheMissReasonHits: emptyCounts(),
         // The hour holds the lane's inference turns alone, so its uncached turns count where the lane's turns mark no
         // breakpoint.
-        uncacheable: markerOf({ kind: 'inference', poolId: lane.poolId, requestClass: classOfHour(`${t}|${lane.keyId}|${sessionId}`) }, ownMarkerOf({ classifier: null, kind: 'inference', poolId: lane.poolId, sessionId })) ? 0 : uncached,
+        uncacheable: markerOf({ kind: 'inference', poolId: lane.poolId, requestClass }, ownMarkerOf({ classifier: null, kind: 'inference', poolId: lane.poolId, sessionId })) ? 0 : uncached,
         uncached,
         costUsd: costOf(model, usage, fast, t),
         cost: costSplitOf(model, usage, fast, t),
@@ -4019,50 +4050,18 @@ function historicalRollups(): HourlyRollup[] {
         const probes = stream.int(2, 6);
         const failed = stream.chance(0.08) ? 1 : 0;
         const probeUsage: Usage = { input: 0, cacheRead: probes * stream.int(30_000, 80_000), cacheWrite5m: 0, cacheWrite1h: 0, output: probes, ...NO_ANSWER_FACTS };
-        const probeCost = costOf(model, probeUsage, false, t);
-        const probeOutcomes: HourlyRollup['requests'] = { ...ZERO_OUTCOMES, ok: probes, upstream_error: failed };
+        const row = probeRollup(laneHour, { ...ZERO_OUTCOMES, ok: probes, upstream_error: failed }, probeUsage, t);
         out.push({
-          hour: iso(t),
-          client: CLIENTS[lane.keyId] ?? '-',
-          userAgent: agentTokenOf(USER_AGENTS[lane.keyId] ?? null),
-          effort: 'none',
-          keyId: lane.keyId,
-          keyGeneration: generation,
-          kind: 'probe',
-          poolId: lane.poolId,
-          accountId,
-          model,
-          requestClass: '-',
-          classifier: NO_CLASS,
-          sessionId,
-          funding: kindOf(accountId) === 'api_key' ? 'billed' : 'plan',
-          speed: 'standard',
-          requests: probeOutcomes,
-          errors: synthesizedErrors('probe', probeOutcomes),
-          refusals: {},
+          ...row,
           attempts: probes + failed,
-          failovers: 0,
-          migrations: 0,
-          tokens: { uncachedInput: 0, cacheRead: probeUsage.cacheRead, cacheWrite5m: 0, cacheWrite1h: 0, output: probes, ...NO_ANSWER_FACTS },
           cacheHits: probes,
           cacheMisses: 0,
           cacheMissReasons: uncomparedReasons(probes),
-          // A probe hour holds no turn, and the ledger counts an expiry between turns for a turn alone.
-          expiredBetweenTurns: 0,
           ...synthesizeDropped(stream, lane, 'probe', probes),
-          cacheMissReasonHits: emptyCounts(),
-          uncacheable: 0,
           uncached: failed,
-          costUsd: probeCost,
-          cost: costSplitOf(model, probeUsage, false, t),
-          ...hourShares(accountId, model, CLIENTS[lane.keyId] ?? null, [{ at: t, usage: probeUsage }]),
-          tier: accountTier(accountId),
           histograms: { durationMs: histogramOf(sampled(stream, probes, 600, 0.3)), outputTps: emptyHistogram(), ttfbMs: histogramOf(sampled(stream, probes, 320, 0.3)), ttftMs: emptyHistogram() },
-          keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
-          savingUsd: 0,
           probes: { ok: probes, failed, held: stream.chance(0.04) ? 1 : 0, skipped: stream.int(0, 2), unsentFailed: 0 },
-          probeCostUsd: probeCost,
-          ...wastedProbes(stream, probes, probeCost),
+          ...wastedProbes(stream, probes, row.costUsd),
         });
       }
     }
@@ -4086,57 +4085,37 @@ function idleWarming(rows: RequestLog[]): HourlyRollup[] {
   const at = requestEnd(r) + HOUR_PROBE_LEAD;
   const prefix = r.usage.cacheRead + r.usage.cacheWrite5m + r.usage.cacheWrite1h;
   const usage: Usage = { cacheRead: 0, cacheWrite1h: prefix, cacheWrite5m: 0, input: 0, output: 1, ...NO_ANSWER_FACTS };
-  const costUsd = costOf(r.model, usage, false, at);
   const wastedProbeReasons = emptyWastedProbeReasons();
   wastedProbeReasons.idle_limit = 1;
-  const outcomes: HourlyRollup['requests'] = { ...ZERO_OUTCOMES, ok: 1 };
+  const laneHour: LaneHour = {
+    accountId: r.accountId,
+    client: r.client ?? '-',
+    hour: iso(startOfHour(at)),
+    keyGeneration: r.keyGeneration,
+    keyId: 'notebook',
+    model: r.model,
+    poolId: r.poolId ?? '-',
+    sessionId: r.sessionId ?? '-',
+    userAgent: agentTokenOf(r.userAgent),
+  };
+  const row = probeRollup(laneHour, { ...ZERO_OUTCOMES, ok: 1 }, usage, at);
   // The one probe answered, and it reports under the token rule: none where the key sends no token.
   const reported = thinkingSourceOf(r.keyId, r.poolId, 'probe') === null ? 0 : 1;
   return [
     {
-      hour: iso(startOfHour(at)),
-      client: r.client ?? '-',
-      userAgent: agentTokenOf(r.userAgent),
-      effort: NO_EFFORT,
-      keyId: 'notebook',
-      keyGeneration: r.keyGeneration,
-      kind: 'probe',
-      poolId: r.poolId ?? '-',
-      accountId: r.accountId,
-      model: r.model,
-      requestClass: NO_CLASS,
-      classifier: NO_CLASS,
-      sessionId: r.sessionId ?? '-',
-      funding: kindOf(r.accountId) === 'api_key' ? 'billed' : 'plan',
-      speed: 'standard',
-      requests: outcomes,
-      errors: synthesizedErrors('probe', outcomes),
-      refusals: {},
+      ...row,
       attempts: 1,
-      failovers: 0,
-      migrations: 0,
-      tokens: { cacheRead: 0, cacheWrite1h: prefix, cacheWrite5m: 0, output: 1, ...NO_ANSWER_FACTS, uncachedInput: 0 },
       cacheHits: 0,
       cacheMisses: 1,
-      cacheMissReasonHits: emptyCounts(),
       cacheMissReasons: emptyCacheMissReasons(),
-      expiredBetweenTurns: 0,
       ...emptyDropped(),
       inputTransformationsNone: reported,
       inputTransformationsReported: reported,
-      uncacheable: 0,
       uncached: 0,
-      costUsd,
-      cost: costSplitOf(r.model, usage, false, at),
-      ...hourShares(r.accountId, r.canonicalModel, r.client, [{ at, usage }]),
-      tier: accountTier(r.accountId),
       histograms: { durationMs: histogramOf([600]), outputTps: emptyHistogram(), ttfbMs: histogramOf([320]), ttftMs: emptyHistogram() },
-      keptWarm: { requests: 0, tokens1h: 0, tokens5m: 0 },
-      savingUsd: 0,
       probes: { ...ZERO_PROBES, ok: 1 },
-      probeCostUsd: costUsd,
       wastedProbeReasons,
-      wastedProbeUsd: costUsd,
+      wastedProbeUsd: row.costUsd,
       wastedProbes: 1,
     },
   ];
