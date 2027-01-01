@@ -23,7 +23,7 @@ const TABS: { label: string; value: CostTab }[] = [
 
 interface Dated {
   effective: string;
-  effectiveDate: string | null;
+  effectiveDate: string;
 }
 
 /**
@@ -31,9 +31,9 @@ interface Dated {
  * anchors no instant, so choosing it would resolve to none and the select would snap back: it stays off the list.
  */
 const unionOf = (settings: Settings): Dated[] => {
-  const byDate = new Map<string, string | null>();
+  const byDate = new Map<string, string>();
   for (const r of [...settings.apiPrices.revisions, ...settings.subscriptionCosts.revisions]) if (r.effectiveDate !== null) byDate.set(r.effective, r.effectiveDate);
-  return [...byDate].map(([effective, effectiveDate]) => ({ effective, effectiveDate })).sort((a, b) => (a.effectiveDate ?? a.effective).localeCompare(b.effectiveDate ?? b.effective));
+  return [...byDate].map(([effective, effectiveDate]) => ({ effective, effectiveDate })).sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate));
 };
 
 /** The "Cost reference" link, whose dialog opens on `tab` and holds the page's auto reload while open. */
@@ -54,7 +54,7 @@ export function CostReferenceLink({ tab }: { tab: CostTab }) {
   const selected = revisionAt(union, at)?.effective ?? null;
   const pricesAt = s === null ? null : revisionAt(s.apiPrices.revisions, at);
   const costsAt = s === null ? null : revisionAt(s.subscriptionCosts.revisions, at);
-  const pending = (r: Dated) => r.effectiveDate !== null && Date.parse(r.effectiveDate) > openedAt;
+  const pending = (r: Dated) => Date.parse(r.effectiveDate) > openedAt;
   return (
     <>
       <button
