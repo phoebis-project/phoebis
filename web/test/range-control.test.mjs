@@ -45,7 +45,7 @@ const custom = (container) => pills(container).at(-1);
 const popover = () => document.querySelector('.popover');
 const field = (label) => popover()?.querySelector(`input[aria-label="${label}"]`) ?? null;
 const button = (text) => [...(popover()?.querySelectorAll('.popover__foot button') ?? [])].find((b) => b.textContent?.trim() === text) ?? null;
-const line = () => [...(popover()?.querySelectorAll('span.secondary') ?? [])].map((s) => s.textContent?.trim()).join();
+const line = () => [...(popover()?.querySelectorAll('span.muted') ?? [])].map((s) => s.textContent?.trim()).join();
 const click = (el) => act(() => el.click());
 // React tracks an input's value through the prototype's setter, so a case sets it there and fires the input event a
 // keystroke fires.

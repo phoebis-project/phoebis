@@ -417,7 +417,7 @@ export function KeysPage() {
           }}
         />
         <SecretDialog secret={created?.key.secret ?? null} title={created?.title ?? 'Key created'} onClose={() => setCreated(null)}>
-          <p className="secondary">
+          <p className="muted">
             Set it as <code>CLAUDE_CODE_OAUTH_TOKEN</code> on the client. The Settings page has the full snippet.
           </p>
         </SecretDialog>

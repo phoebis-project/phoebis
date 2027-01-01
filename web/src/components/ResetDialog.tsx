@@ -180,7 +180,7 @@ export function ResetDialog({
             { label: 'Use by', value: `${fmtDate(confirming.endsAt)}, ${fmtEndsIn(confirming.endsAt, now).replace(/^ends /, '')}` },
           ]}
         />
-        <p className="secondary">A used reset cannot be returned.</p>
+        <p className="muted">A used reset cannot be returned.</p>
       </>
     );
     foot = (

@@ -553,7 +553,7 @@ export function SwitchedNumber({ checked, disabled, hint, input, label, onChange
   );
 }
 
-export function Tabs<T extends string>({ label, onChange, tabs, value }: { label?: string; onChange: (v: T) => void; tabs: { controls?: string; count?: number; id?: string; label: string; value: T }[]; value: T }) {
+export function Tabs<T extends string>({ label, onChange, tabs, value }: { label?: string; onChange: (v: T) => void; tabs: { controls?: string; id?: string; label: string; value: T }[]; value: T }) {
   const onKeys = (e: KeyboardEvent<HTMLDivElement>) => {
     const at = tabs.findIndex((t) => t.value === value);
     const to = e.key === 'ArrowRight' ? (at + 1) % tabs.length : e.key === 'ArrowLeft' ? (at - 1 + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
@@ -567,7 +567,6 @@ export function Tabs<T extends string>({ label, onChange, tabs, value }: { label
       {tabs.map((t) => (
         <button key={t.value} type="button" role="tab" id={t.id} aria-controls={t.controls} aria-selected={t.value === value} tabIndex={t.value === value ? 0 : -1} className={t.value === value ? 'is-active' : ''} onClick={() => onChange(t.value)}>
           {t.label}
-          {t.count !== undefined && <span className="tabs__count">{t.count}</span>}
         </button>
       ))}
     </div>
@@ -1223,7 +1222,7 @@ export function ConfirmDialog({ open, onClose, onConfirm, title, body, children,
       }
     >
       {children}
-      <p className="secondary">{body}</p>
+      <p className="muted">{body}</p>
     </Dialog>
   );
 }

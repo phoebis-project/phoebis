@@ -679,7 +679,7 @@ function PoolCard({
   return (
     <Card id={pool.id} tabIndex={-1} padded={false} className="pool">
       <header className="pool__head">
-        <div className="pool__title">
+        <div className="row pool__title">
           <h2 className="card__title mono">{pool.name}</h2>
           <Badge tone={POOL_STATUS_TONE[pool.status]} dot>
             {pool.status}
@@ -869,7 +869,7 @@ const PoolTraffic = memo(function PoolTraffic({ requests24h, traffic }: { reques
   return (
     <div className="pool__chart">
       <div className="pool__chart-head">
-        <span className="secondary">Traffic, 24h</span>
+        <span className="muted">Traffic, 24h</span>
         <span className="num">
           <b>{fmtCompact(tokens24h)}</b> tokens, <b>{fmtInt(requests24h)}</b> requests
         </span>
@@ -932,7 +932,7 @@ function ReturnRate({ buckets, error, loading, onRange, onRetry, range }: Return
             const rate = b.reached > 0 ? b.returned / b.reached : 0;
             return (
               <li key={b.fromSeconds} className="return-rate__row">
-                <span className="return-rate__age">{ageRange(b)}</span>
+                <span className="muted">{ageRange(b)}</span>
                 <span className="num">
                   {fmtInt(b.returned)} of {fmtInt(b.reached)}
                 </span>

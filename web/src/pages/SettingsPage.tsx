@@ -147,7 +147,7 @@ export function SettingsPage() {
   const settingsPending = settings.error ? <ErrorState title="Could not load the settings" body={settings.error} retry={settings.reload} /> : <Skeleton height={60} />;
 
   return (
-    <div className="settings">
+    <div className="stack settings">
       <Card title="Appearance" subtitle="Stored in this browser only.">
         <div className="setting-row">
           <div>

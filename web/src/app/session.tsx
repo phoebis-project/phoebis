@@ -231,7 +231,7 @@ function LoginForm({ autoFocus, children, notice, onLoggedIn }: { autoFocus?: bo
         <input type="checkbox" checked={stay} onChange={(e) => setStay(e.target.checked)} />
       </Field>
       {notice && (
-        <p className="secondary" role="status">
+        <p className="muted" role="status">
           {notice}
         </p>
       )}

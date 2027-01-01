@@ -108,10 +108,6 @@ code,
   list-style: none;
 }
 
-.secondary {
-  color: var(--ink-2);
-}
-
 .sr-only {
   position: absolute;
   width: 1px;

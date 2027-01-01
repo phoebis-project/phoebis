@@ -892,14 +892,14 @@ function DeleteAccountDialog({ account, onClose, onDelete, open }: { account: Ac
       ) : (
         uses.length > 0 && (
           <>
-            <p className="secondary">{`${account.label} is in use:`}</p>
-            <ul className="plain-list secondary">
+            <p className="muted">{`${account.label} is in use:`}</p>
+            <ul className="plain-list muted">
               {uses.map((use) => (
                 <li key={listKeyOf(use)}>{lineOf(use)}</li>
               ))}
             </ul>
             {/* A membership alone leaves no selection behind to set to none. */}
-            {uses.some((u) => u.kind !== 'member') && <p className="secondary">{USES_CLOSE}</p>}
+            {uses.some((u) => u.kind !== 'member') && <p className="muted">{USES_CLOSE}</p>}
           </>
         )
       )}
@@ -1030,7 +1030,7 @@ function AllowanceColumn({ account, costs, holder, week, window: w }: { account:
         return (
           // A use in a closed week carries that week's reset, so its row and the week's own share one `resetAt`.
           <div key={`${r.source} ${r.resetAt} ${r.observedAt}`} className="allowance__row" title={hover(r)}>
-            <span className="allowance__date">
+            <span className="muted">
               {fmtDayMonth(drawnInstant(r))}
               {word !== null && <> <Badge tone="neutral">{word}</Badge></>}
             </span>
@@ -1196,7 +1196,7 @@ function AddAccountDialog({ open, existingIds, onClose, onDone }: { existingIds:
           <Input type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} placeholder="sk-ant-…" className="mono" />
         </Field>
       )}
-      {kind === 'oauth' && <p className="secondary">Pairing opens the Claude.ai login in your browser and asks you to paste the address it lands on. The router stores the refresh token encrypted and renews the access token on its own.</p>}
+      {kind === 'oauth' && <p className="muted">Pairing opens the Claude.ai login in your browser and asks you to paste the address it lands on. The router stores the refresh token encrypted and renews the access token on its own.</p>}
       {error && <Refusal>{error}</Refusal>}
     </Dialog>
   );
@@ -1392,7 +1392,7 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
 
       {step === 1 && (
         <div className="stack">
-          <p className="secondary">Open the authorization link, sign in to Claude.ai, and approve the router. The browser then lands on a callback address that will not load, since nothing listens on that port. Paste the URL from the address bar, or the code alone.</p>
+          <p className="muted">Open the authorization link, sign in to Claude.ai, and approve the router. The browser then lands on a callback address that will not load, since nothing listens on that port. Paste the URL from the address bar, or the code alone.</p>
           {session ? (
             <div className="secret">
               <code className="pairing__url">{session.authorizeUrl}</code>
@@ -1422,7 +1422,7 @@ function PairingDialog({ pairing, onClose, onPaired }: { onClose: () => void; on
 
       {step === 2 && preview && (
         <div ref={identity} className="stack" role="group" aria-label="Identity" tabIndex={-1}>
-          <p className="secondary">Confirm the identity below to store the refresh token for this account.</p>
+          <p className="muted">Confirm the identity below to store the refresh token for this account.</p>
           <KeyValue
             rows={[
               { label: 'Email', value: preview.email, mono: true },

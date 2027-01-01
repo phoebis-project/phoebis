@@ -762,7 +762,7 @@ function RequestDrawer({ context, guardrails, openedByKeyRef, request, requestId
                         </>
                       )}
                       {r.forkedFrom !== null && (
-                        <div className="mono secondary" title={`fork of ${r.forkedFrom}`}>
+                        <div className="mono muted" title={`fork of ${r.forkedFrom}`}>
                           {forkLabel(r.forkedFrom, r.forkDepth)}
                         </div>
                       )}
@@ -913,7 +913,7 @@ function AttemptValue({ attempt: a }: { attempt: Attempt }) {
   return (
     <>
       <Link to={accountHref(a.accountId)}>{a.accountId}</Link> <StatusBadge status={a.upstreamStatus} /> {OUTCOME_LABEL[a.outcome]}, {fmtMs(a.durationMs)}
-      {a.cooldownSet && <div className="secondary">{cooldownLine(a.cooldownSet)}</div>}
+      {a.cooldownSet && <div className="muted">{cooldownLine(a.cooldownSet)}</div>}
       {ids.length > 0 && <Chips chips={ids} />}
     </>
   );
@@ -951,7 +951,7 @@ function DroppedThinkingValue({ dropped, source }: { dropped: InputTransformatio
           </div>
         );
       })}
-      {sender !== null && <div className="secondary">{sender}</div>}
+      {sender !== null && <div className="muted">{sender}</div>}
     </>
   );
 }

@@ -1273,11 +1273,6 @@
   margin-left: auto;
 }
 
-/* A week's date reads as a fact row's label does, beside its figure. */
-.allowance__date {
-  color: var(--ink-2);
-}
-
 .allowance__total {
   padding-top: 8px;
   border-top: 1px solid var(--hairline);
@@ -1412,13 +1407,6 @@
   gap: 12px;
   padding: 16px var(--card-inset);
   border-bottom: 1px solid var(--hairline);
-}
-
-.pool__title {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: center;
 }
 
 .pool__title .card__title {
@@ -2378,9 +2366,6 @@
 }
 
 .settings {
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
   max-width: 980px;
 }
 
@@ -2618,10 +2603,6 @@
   grid-template-columns: 84px 84px minmax(80px, 1fr);
   gap: 14px;
   align-items: center;
-}
-
-.return-rate__age {
-  color: var(--ink-2);
 }
 
 /* Keepalive */
@@ -3120,11 +3101,6 @@
 .allowance-table td.col-fill .sub {
   font-family: var(--font-sans);
   line-height: 16px;
-}
-
-/* The Traffic grid's eight cards pair off, and its rule spans the last card should the count turn odd. */
-.traffic-grid > .card:last-child:nth-child(odd) {
-  grid-column: 1 / -1;
 }
 
 /* The Cache warming grid's five cards sit two to a row in `.grid-2`, which fits three 340 px columns and their two

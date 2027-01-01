@@ -95,7 +95,7 @@ export function RangeControl({ now, onChange, sentence, value, window: shown }: 
           <Field label="To">
             <Input type="datetime-local" aria-label="To" max={toLocalInput(now())} value={edit?.to ?? ''} onChange={(e) => type('to', e.target.value)} />
           </Field>
-          {invalid && <span className="secondary">End must be after start.</span>}
+          {invalid && <span className="muted">End must be after start.</span>}
         </div>
         <div className="popover__foot">
           <Button size="sm" onClick={close}>

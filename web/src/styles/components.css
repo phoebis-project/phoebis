@@ -455,14 +455,6 @@
   background: var(--accent);
 }
 
-.tabs__count {
-  padding: 0 6px;
-  font-size: 11px;
-  color: var(--ink-2);
-  background: var(--surface-3);
-  border-radius: var(--radius-pill);
-}
-
 /* The shared surface of the boxes in the page's flow. The floating boxes' rule adds a shadow to the same three. */
 .accounts__list,
 .card,

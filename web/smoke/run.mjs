@@ -13160,7 +13160,7 @@ const customPressed = (page) => pressedRange(page) !== null && pressedRange(page
 const rangeBox = () => document.querySelector('.popover');
 const rangeFields = () => ['From', 'To'].map((label) => rangeBox()?.querySelector(`input[aria-label="${label}"]`)?.value ?? null);
 const rangeButton = (text) => [...(rangeBox()?.querySelectorAll('.popover__foot button') ?? [])].find((b) => b.textContent?.trim() === text);
-const rangeLine = () => [...(rangeBox()?.querySelectorAll('span.secondary') ?? [])].map((e) => e.textContent?.trim()).join();
+const rangeLine = () => [...(rangeBox()?.querySelectorAll('span.muted') ?? [])].map((e) => e.textContent?.trim()).join();
 const typeRangeField = (label, text) => {
   const input = rangeBox()?.querySelector(`input[aria-label="${label}"]`);
   if (!input) return;
@@ -14928,7 +14928,7 @@ expect('/requests/:desktop drawer', m.text(), ['Not captured for this key']);
     }
     results.push({
       name: '/requests the Dropped thinking row follows Diagnostics with a line per key, the known key first under its label and the other as sent, then the sender in the secondary ink',
-      ok: listed.after && listed.title !== null && JSON.stringify(listed.lines) === JSON.stringify([['Dropped, other model: 154 blocks, first at messages.3', ''], ['thinking.prefix_binding_mismatch: 1 block, first at messages.5', ''], ['token sent by the client', 'secondary']]),
+      ok: listed.after && listed.title !== null && JSON.stringify(listed.lines) === JSON.stringify([['Dropped, other model: 154 blocks, first at messages.3', ''], ['thinking.prefix_binding_mismatch: 1 block, first at messages.5', ''], ['token sent by the client', 'muted']]),
       missing: [clientRow.id, JSON.stringify(listed)],
     });
     results.push({ name: '/requests the Dropped thinking row reads an answer that listed nothing as none dropped, with the sender', ok: empty.text === 'none dropped, token added by the router', missing: [routerRow.id, JSON.stringify(empty)] });

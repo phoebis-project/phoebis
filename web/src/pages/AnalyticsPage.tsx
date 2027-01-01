@@ -863,7 +863,7 @@ export function AnalyticsPage() {
 
         {tab === 'traffic' && (
           <Section id="traffic" shown={shown} title="Traffic" meta={sourced(loading ? undefined : `${fmtInt(totals.requests)} requests, ${pctOrDash(errorRateOf(totals), 1)} errors`)}>
-            <div className="grid-2 traffic-grid">
+            <div className="grid-2">
               <ChartCard title="Requests by outcome" subtitle={noted('Per bucket, stacked', partial)} loading={loading} legend={OUTCOME_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(totals[s.key]) }))}>
                 <BarChart data={buckets} margin={CHART_MARGIN} barCategoryGap={BAR_GAP}>
                   {frameOf(ink, { cursor: 'band', tip: timeTip<Bucket>((p) => OUTCOME_SERIES.map((s) => ({ color: ink.series[s.slot], label: s.label, value: fmtInt(p[s.key]) }))), x: axis, y: COUNT_AXIS })}
